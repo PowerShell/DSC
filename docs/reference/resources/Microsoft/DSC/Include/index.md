@@ -30,9 +30,11 @@ resources:
       # Specify the nested configuration with one of the following properties:
       configurationFile:    string # Path to a configuration document file.
       configurationContent: string # Inline configuration document as text.
+      configuration:        object # Inline configuration document.
       # Optionally specify parameters with one of the following properties:
       parametersFile:    string # Path to a parameters file.
       parametersContent: string # Inline parameters as text.
+      parameters:        object # Inline parameter name/value pairs.
 ```
 
 ## Description
@@ -49,16 +51,18 @@ Use the `Microsoft.DSC/Include` resource when you want to:
 - Split a large configuration into smaller, focused documents that are easier to maintain.
 - Apply the same configuration with different parameter values in different contexts.
 
-You define the nested configuration in one of two mutually exclusive ways:
+You define the nested configuration in one of three mutually exclusive ways:
 
 - Reference a document on disk with the [configurationFile](#configurationfile) property.
 - Embed the document inline as text with the [configurationContent](#configurationcontent) property.
+- Embed the document as an object with the [configuration](#configuration) property.
 
-Similarly, you can optionally pass parameters to the nested document in one of two mutually
+Similarly, you can optionally pass parameters to the nested document in one of three mutually
 exclusive ways:
 
 - Reference a parameters file on disk with the [parametersFile](#parametersfile) property.
 - Embed the parameters inline as text with the [parametersContent](#parameterscontent) property.
+- Specify parameter name/value pairs as an object with the [parameters](#parameters) property.
 
 Both the configuration and the parameters can be authored as either YAML or JSON. DSC detects the
 format when it parses the content.
@@ -117,17 +121,19 @@ The following list describes the properties for the resource.
 
 - **Configuration properties:** <a id="configuration-properties"></a> You must define exactly one of
   the following properties to specify the nested configuration document. An instance that defines
-  neither property, or both, is invalid.
+  none of these properties, or more than one, is invalid.
 
   - [configurationFile](#configurationfile) - The path to a configuration document file.
   - [configurationContent](#configurationcontent) - An inline configuration document as text.
+  - [configuration](#configuration) - An inline configuration document as an object.
 
 - **Parameter properties:** <a id="parameter-properties"></a> You can optionally define one of the
   following properties to pass parameters to the nested configuration document. An instance that
-  defines both properties is invalid.
+  defines more than one of these properties is invalid.
 
   - [parametersFile](#parametersfile) - The path to a parameters file.
   - [parametersContent](#parameterscontent) - Inline parameters as text.
+  - [parameters](#parameters) - Inline parameter name/value pairs as an object.
 
 ### configurationFile
 
@@ -148,7 +154,7 @@ JSON. When you specify a relative path, DSC resolves it against the parent confi
 directory and the path can't reference a parent directory. For more information, see
 [Path resolution and security](#path-resolution-and-security).
 
-Define either this property or [configurationContent](#configurationcontent), but not both.
+Define exactly one of the [configuration properties](#configuration-properties).
 
 ### configurationContent
 
@@ -168,7 +174,30 @@ Defines the configuration document to include as inline text. The content can be
 JSON. Use this property when you want to keep the nested configuration in the same document rather
 than referencing a separate file.
 
-Define either this property or [configurationFile](#configurationfile), but not both.
+Define exactly one of the [configuration properties](#configuration-properties).
+
+### configuration
+
+<details><summary>Expand for <code>configuration</code> property metadata</summary>
+
+```yaml
+Type             : object
+IsRequired       : false
+IsKey            : false
+IsReadOnly       : false
+IsWriteOnly      : false
+```
+
+</details>
+
+Defines the nested configuration document as an object instead of a file path or serialized text.
+The object has the same structure as a DSC configuration document.
+
+Define exactly one of the [configuration properties](#configuration-properties).
+
+Expressions in the object are evaluated in the parent configuration. To defer an expression to the
+nested configuration, escape its opening bracket with another bracket, for example
+`"[[parameters('message')]"`.
 
 ### parametersFile
 
@@ -190,7 +219,7 @@ DSC resolves it against the parent configuration document's directory and the pa
 parent directory. For more information, see
 [Path resolution and security](#path-resolution-and-security).
 
-Define either this property or [parametersContent](#parameterscontent), but not both. This property
+Define at most one of the [parameter properties](#parameter-properties). This property
 is optional. When you don't specify parameters, the nested configuration uses the default value for
 each of its parameters.
 
@@ -212,9 +241,40 @@ Defines the parameters for the nested configuration document as inline text. The
 authored as YAML or JSON. Use this property when you want to keep the parameter values in the same
 document rather than referencing a separate file.
 
-Define either this property or [parametersFile](#parametersfile), but not both. This property is
+Define at most one of the [parameter properties](#parameter-properties). This property is
 optional. When you don't specify parameters, the nested configuration uses the default value for
 each of its parameters.
+
+### parameters
+
+<details><summary>Expand for <code>parameters</code> property metadata</summary>
+
+```yaml
+Type             : object
+IsRequired       : false
+IsKey            : false
+IsReadOnly       : false
+IsWriteOnly      : false
+```
+
+</details>
+
+Defines parameter name/value pairs for the nested configuration as an object. Unlike a parameters
+file, this object doesn't require an outer `parameters` property. Values can use expressions to
+reference parameters in the parent configuration. Omitted values use the nested configuration's
+parameter defaults.
+
+Define at most one of the [parameter properties](#parameter-properties).
+
+```yaml
+resources:
+  - name: get os info
+    type: Microsoft.DSC/Include
+    properties:
+      configurationFile: osinfo_parameters.dsc.yaml
+      parameters:
+        osFamily: macOS
+```
 
 ## Instance validating schema
 
@@ -236,6 +296,9 @@ non validating keywords are omitted.
       "description": "The configuration document to include as inline text.",
       "type": "string"
     },
+    "configuration": {
+      "type": "object"
+    },
     "parametersFile": {
       "title": "Parameters file",
       "description": "The path to a parameters file for the included configuration.",
@@ -245,14 +308,22 @@ non validating keywords are omitted.
       "title": "Parameters content",
       "description": "The parameters for the included configuration as inline text.",
       "type": "string"
+    },
+    "parameters": {
+      "type": "object"
     }
   },
   "oneOf": [
     { "required": ["configurationFile"] },
-    { "required": ["configurationContent"] }
+    { "required": ["configurationContent"] },
+    { "required": ["configuration"] }
   ],
   "not": {
-    "required": ["parametersFile", "parametersContent"]
+    "anyOf": [
+      { "required": ["parametersFile", "parametersContent"] },
+      { "required": ["parametersFile", "parameters"] },
+      { "required": ["parametersContent", "parameters"] }
+    ]
   },
   "additionalProperties": false
 }
