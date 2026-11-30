@@ -8,6 +8,7 @@ name = "dsc-bicep-ext"
 path = "src/main.rs"
 
 [dependencies]
+async-stream = { workspace = true }
 dsc-lib = { workspace = true }
 clap = { workspace = true }
 prost = { workspace = true }

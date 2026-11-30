@@ -173,7 +173,8 @@ split-debuginfo = "packed"  # generates a seperate *.dwp/*.dSYM so the binary ca
 strip = "symbols"           # See split-debuginfo - allows us to drop the size by ~65%
 
 [workspace.dependencies]
-#external dependencies
+# dsc-bicep-ext for Windows builds
+async-stream = { version = "0.3" }
 # file_dsc
 base16ct = { version = "1.0.0", features = ["alloc"] }
 # dsc-lib
@@ -287,7 +288,7 @@ tracing-subscriber = { version = "0.3.23", features = ["ansi", "env-filter", "js
 tree-sitter = { version = "0.27.2" }
 # tree-sitter-dscexpression, tree-sitter-ssh-server-config
 tree-sitter-language = { version = "0.1.9" }
-# registry, dsc-lib-registry
+# registry, dsc-lib-registry, dsctest
 utfx = { version = "0.1" }
 # dsc-lib
 uuid = { version = "1.29.3", features = ["v4"] }
