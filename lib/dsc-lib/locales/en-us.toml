@@ -69,6 +69,7 @@ invocationOrder = "Resource invocation order"
 filteredInstances = "Export filter reduced %{original} instances to %{retained}"
 
 [configure.mod]
+localTimeUnavailable = "Unable to determine local time; using UTC: %{error}"
 nestedArraysNotSupported = "Nested arrays not supported"
 arrayElementCouldNotTransformAsString = "Array element could not be transformed as string"
 valueCouldNotBeTransformedAsString = "Property value '%{value}' could not be transformed as string"

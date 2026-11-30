@@ -11,7 +11,7 @@ use std::{
     sync::OnceLock,
 };
 
-use chrono::{Datelike, NaiveDate};
+use time::{Date, Month, Weekday};
 use miette::Diagnostic;
 use regex::Regex;
 use rust_i18n::t;
@@ -46,7 +46,7 @@ use crate::schemas::dsc_repo::{DscRepoSchema, schema_i18n};
 #[derive(Debug, Clone, Serialize, Deserialize, DscRepoSchema)]
 #[dsc_repo_schema(base_name = "dateVersion", folder_path = "definitions")]
 #[serde(try_from = "String", into = "String")]
-pub struct DateVersion(NaiveDate, Option<String>);
+pub struct DateVersion(Date, Option<String>);
 
 /// Indicates an error with parsing or converting a [`DateVersion`].
 #[derive(Debug, Error, Diagnostic)]
@@ -190,7 +190,6 @@ impl DateVersion {
     ///
     /// ```rust
     /// # use dsc_lib::types::DateVersion;
-    /// # use chrono::Datelike;
     /// # use pretty_assertions::assert_eq;
     /// let version = DateVersion::parse("2026-02-03").unwrap();
     ///
@@ -244,8 +243,12 @@ impl DateVersion {
             .expect("day is always a valid non-zero u32");
 
         Self::validate_date(year, month, day, text)?;
-        let date = NaiveDate::from_ymd_opt(year, month, day)
-            .expect("date is pre-validated");
+        let date = Date::from_calendar_date(
+            year,
+            Month::try_from(u8::try_from(month).expect("month is pre-validated"))
+                .expect("month is pre-validated"),
+            u8::try_from(day).expect("day is pre-validated"),
+        ).expect("date is pre-validated");
 
         match captures.name("prerelease") {
             None => Ok(Self(date, None)),
@@ -256,7 +259,7 @@ impl DateVersion {
         }
     }
 
-    /// Returns the underlying [`NaiveDate`] representation for an instance of [`DateVersion`].
+    /// Returns the underlying [`Date`] representation for an instance of [`DateVersion`].
     ///
     /// # Examples
     ///
@@ -264,11 +267,11 @@ impl DateVersion {
     /// returns the underlying naive date.
     ///
     /// ```rust
-    /// # use chrono::{Datelike, NaiveDate};
+    /// # use time::{Date, Month};
     /// # use dsc_lib::types::DateVersion;
     /// # use pretty_assertions::assert_eq;
     /// let version: DateVersion = "2026-02-01".parse().unwrap();
-    /// let expected: NaiveDate = "2026-02-01".parse().unwrap();
+    /// let expected = Date::from_calendar_date(2026, Month::February, 1).unwrap();
     /// assert_eq!(version.as_naive_date(), expected);
     /// ```
     ///
@@ -276,7 +279,6 @@ impl DateVersion {
     /// does define the `prerelease` segment.
     ///
     /// ```rust
-    /// # use chrono::{Datelike, NaiveDate};
     /// # use dsc_lib::types::DateVersion;
     /// # use pretty_assertions::{assert_eq, assert_ne};
     /// let stable_version: DateVersion = "2026-02-01".parse().unwrap();
@@ -292,7 +294,7 @@ impl DateVersion {
     ///     preview_version
     /// );
     /// ```
-    pub fn as_naive_date(&self) -> NaiveDate {
+    pub fn as_naive_date(&self) -> Date {
         self.0
     }
 
@@ -498,84 +500,94 @@ impl JsonSchema for DateVersion {
     }
 }
 
-impl Datelike for DateVersion {
-    fn day(&self) -> u32 {
-        self.as_ref().day()
+impl DateVersion {
+    /// Returns the day of the month, starting at one.
+    pub fn day(&self) -> u32 {
+        u32::from(self.0.day())
     }
-    fn day0(&self) -> u32 {
-        self.as_ref().day0()
+    /// Returns the day of the month, starting at zero.
+    pub fn day0(&self) -> u32 {
+        self.day() - 1
     }
-    fn year(&self) -> i32 {
-        self.as_ref().year()
+    /// Returns the year.
+    pub fn year(&self) -> i32 {
+        self.0.year()
     }
-    fn month(&self) -> u32 {
-        self.as_ref().month()
+    /// Returns the month number, starting at one.
+    pub fn month(&self) -> u32 {
+        u32::from(u8::from(self.0.month()))
     }
-    fn month0(&self) -> u32 {
-        self.as_ref().month0()
+    /// Returns the month number, starting at zero.
+    pub fn month0(&self) -> u32 {
+        self.month() - 1
     }
-    fn ordinal(&self) -> u32 {
-        self.as_ref().ordinal()
+    /// Returns the day of the year, starting at one.
+    pub fn ordinal(&self) -> u32 {
+        u32::from(self.0.ordinal())
     }
-    fn ordinal0(&self) -> u32 {
-        self.as_ref().ordinal0()
+    /// Returns the day of the year, starting at zero.
+    pub fn ordinal0(&self) -> u32 {
+        self.ordinal() - 1
     }
-    fn weekday(&self) -> chrono::Weekday {
-        self.as_ref().weekday()
+    /// Returns the day of the week.
+    pub fn weekday(&self) -> Weekday {
+        self.0.weekday()
     }
-    fn iso_week(&self) -> chrono::IsoWeek {
-        self.as_ref().iso_week()
+    /// Returns the ISO 8601 week number.
+    pub fn iso_week(&self) -> u8 {
+        self.0.iso_week()
     }
-    fn with_year(&self, year: i32) -> Option<Self> {
+    /// Replaces the year, retaining the prerelease segment if the resulting date is valid.
+    pub fn with_year(&self, year: i32) -> Option<Self> {
         self.as_ref()
-            .with_year(year)
+            .replace_year(year).ok()
             .map(|new_date| Self(new_date, self.1.clone()))
     }
-    fn with_month(&self, month: u32) -> Option<Self> {
+    /// Replaces the one-based month if the resulting date is valid.
+    pub fn with_month(&self, month: u32) -> Option<Self> {
         self.as_ref()
-            .with_month(month)
+            .replace_month(Month::try_from(u8::try_from(month).ok()?).ok()?).ok()
             .map(|new_date| Self(new_date, self.1.clone()))
     }
-    fn with_month0(&self, month0: u32) -> Option<Self> {
+    /// Replaces the zero-based month if the resulting date is valid.
+    pub fn with_month0(&self, month0: u32) -> Option<Self> {
+        self.with_month(month0.checked_add(1)?)
+    }
+    /// Replaces the one-based day if the resulting date is valid.
+    pub fn with_day(&self, day: u32) -> Option<Self> {
         self.as_ref()
-            .with_month0(month0)
+            .replace_day(u8::try_from(day).ok()?).ok()
             .map(|new_date| Self(new_date, self.1.clone()))
     }
-    fn with_day(&self, day: u32) -> Option<Self> {
+    /// Replaces the zero-based day if the resulting date is valid.
+    pub fn with_day0(&self, day0: u32) -> Option<Self> {
+        self.with_day(day0.checked_add(1)?)
+    }
+    /// Replaces the one-based day of the year if the resulting date is valid.
+    pub fn with_ordinal(&self, ordinal: u32) -> Option<Self> {
         self.as_ref()
-            .with_day(day)
+            .replace_ordinal(u16::try_from(ordinal).ok()?).ok()
             .map(|new_date| Self(new_date, self.1.clone()))
     }
-    fn with_day0(&self, day0: u32) -> Option<Self> {
-        self.as_ref()
-            .with_day0(day0)
-            .map(|new_date| Self(new_date, self.1.clone()))
-    }
-    fn with_ordinal(&self, ordinal: u32) -> Option<Self> {
-        self.as_ref()
-            .with_ordinal(ordinal)
-            .map(|new_date| Self(new_date, self.1.clone()))
-    }
-    fn with_ordinal0(&self, ordinal0: u32) -> Option<Self> {
-        self.as_ref()
-            .with_ordinal0(ordinal0)
-            .map(|new_date| Self(new_date, self.1.clone()))
+    /// Replaces the zero-based day of the year if the resulting date is valid.
+    pub fn with_ordinal0(&self, ordinal0: u32) -> Option<Self> {
+        self.with_ordinal(ordinal0.checked_add(1)?)
     }
 }
 
 impl Display for DateVersion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Some(prerelease) = &self.1 {
-            write!(f, "{}-{}", self.0.format("%Y-%m-%d"), prerelease)
+            write!(f, "{}-{}", self.0, prerelease)
         } else {
-            write!(f, "{}", self.0.format("%Y-%m-%d"))
+            write!(f, "{}", self.0)
         }
     }
 }
 
 // Reference a date version as a naive date
-impl AsRef<NaiveDate> for DateVersion {
-    fn as_ref(&self) -> &NaiveDate {
+impl AsRef<Date> for DateVersion {
+    fn as_ref(&self) -> &Date {
         &self.0
     }
 }
@@ -607,16 +619,16 @@ impl From<DateVersion> for String {
     }
 }
 
-impl TryFrom<NaiveDate> for DateVersion {
+impl TryFrom<Date> for DateVersion {
     type Error = DateVersionError;
-    fn try_from(value: NaiveDate) -> Result<Self, Self::Error> {
-        Self::validate_date(value.year(), value.month(), value.day(), value.to_string().as_str())?;
+    fn try_from(value: Date) -> Result<Self, Self::Error> {
+        Self::validate_date(value.year(), u32::from(u8::from(value.month())), u32::from(value.day()), value.to_string().as_str())?;
 
         Ok(Self(value, None))
     }
 }
 
-impl From<DateVersion> for NaiveDate {
+impl From<DateVersion> for Date {
     fn from(value: DateVersion) -> Self {
         value.0
     }
@@ -648,13 +660,13 @@ impl PartialEq for DateVersion {
     }
 }
 
-impl PartialEq<NaiveDate> for DateVersion {
-    fn eq(&self, other: &NaiveDate) -> bool {
+impl PartialEq<Date> for DateVersion {
+    fn eq(&self, other: &Date) -> bool {
         self.0.eq(other)
     }
 }
 
-impl PartialEq<DateVersion> for NaiveDate {
+impl PartialEq<DateVersion> for Date {
     fn eq(&self, other: &DateVersion) -> bool {
         self.eq(&other.0)
     }
@@ -742,8 +754,8 @@ impl PartialOrd for DateVersion {
     }
 }
 
-impl PartialOrd<NaiveDate> for DateVersion {
-    fn partial_cmp(&self, other: &NaiveDate) -> Option<std::cmp::Ordering> {
+impl PartialOrd<Date> for DateVersion {
+    fn partial_cmp(&self, other: &Date) -> Option<std::cmp::Ordering> {
         match Self::try_from(*other) {
             Ok(_) => self.0.partial_cmp(other),
             Err(_) => None,
@@ -751,7 +763,7 @@ impl PartialOrd<NaiveDate> for DateVersion {
     }
 }
 
-impl PartialOrd<DateVersion> for NaiveDate {
+impl PartialOrd<DateVersion> for Date {
     fn partial_cmp(&self, other: &DateVersion) -> Option<std::cmp::Ordering> {
         match DateVersion::try_from(*self) {
             Ok(_) => self.partial_cmp(&other.0),
