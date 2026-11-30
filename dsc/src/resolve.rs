@@ -146,6 +146,9 @@ pub fn get_contents(input: &str) -> Result<(Option<String>, String), String> {
             Some(parameters_json)
         },
         Some(IncludeParametersKind::Parameters(parameters)) => {
+            let parameters: Map<String, Value> = parameters.into_iter()
+                .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+                .collect();
             Some(serde_json::json!({ "parameters": parameters }).to_string())
         },
         None => {
@@ -208,7 +211,13 @@ mod tests {
 
         assert_eq!(serde_json::from_str::<Value>(&resolved_configuration).unwrap(), configuration);
         assert_eq!(serde_json::from_str::<Value>(&resolved_parameters.unwrap()).unwrap(),
-            json!({ "parameters": parameters }));
+            json!({ "parameters": {
+                "text": { "value": "value" },
+                "number": { "value": 42 },
+                "enabled": { "value": true },
+                "items": { "value": ["one", "two"] },
+                "object": { "value": { "nested": "value" } }
+            } }));
     }
 
     #[test]
@@ -227,7 +236,7 @@ mod tests {
         let (parameters, configuration) = get_contents(&input.to_string()).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&configuration).unwrap(), json!({ "resources": [] }));
         assert_eq!(serde_json::from_str::<Value>(&parameters.unwrap()).unwrap(),
-            json!({ "parameters": { "osFamily": "macOS" } }));
+            json!({ "parameters": { "osFamily": { "value": "macOS" } } }));
     }
 
     #[test]

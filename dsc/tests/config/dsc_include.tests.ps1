@@ -232,6 +232,38 @@ Describe 'Include tests' {
         $out.hadErrors | Should -BeFalse
     }
 
+    It 'Include preserves inline object parameters containing a value property' {
+        $config = @'
+            $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: include
+              type: Microsoft.DSC/Include
+              properties:
+                configuration:
+                  $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+                  parameters:
+                    settings:
+                      type: object
+                  resources:
+                  - name: echo
+                    type: Microsoft.DSC.Debug/Echo
+                    properties:
+                      output: "[[parameters('settings')]"
+                parameters:
+                  settings:
+                    value: 42
+                    unit: seconds
+'@
+
+        $out = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.hadErrors | Should -BeFalse
+        $actual = $out.results[0].result[0].result.actualState.output
+        $actual.value | Should -Be 42
+        $actual.unit | Should -BeExactly 'seconds'
+        @($actual.psobject.Properties).Count | Should -Be 2
+    }
+
     It 'Invalid file path: <test>' -TestCases @(
         @{ test = 'non-existing configuration'; config = 'include/non-existing.dsc.yaml'; parameters = $null }
         @{ test = 'non-existing parameters'; config = 'include/osinfo_parameters.dsc.yaml'; parameters = 'include/non-existing.parameters.yaml' }
