@@ -161,11 +161,12 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     };
 
     let mut context = Context::new();
-    context.execution_type = execution_kind;
     context.properties = Some(convert_input_to_map(input)?);
     if !exist && resource.has_resource_capability(&ResourceCapability::Delete) && !resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
         debug!("{}", t!("resource_command.routingToDelete"));
 
+        // Always read real current state for previews/results.
+        context.execution_type = ExecutionKind::Actual;
         let before_state = match resource.get(input, &context) {
             Ok(GetResult::Resource(response)) => response.actual_state,
             Ok(_) => unreachable!(),
@@ -175,43 +176,64 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             }
         };
 
-        if let Err(err) = resource.delete(input, &context) {
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
-
-        let after_state = match resource.get(input, &context) {
-            Ok(GetResult::Resource(response)) => response.actual_state,
-            Ok(_) => unreachable!(),
+        // Execute delete with the requested execution kind and use its returned result for WhatIf.
+        context.execution_type = execution_kind;
+        let delete_result_kind = match context.complete_resource_operation(resource.delete(input, &context)) {
+            Ok(result) => result,
             Err(err) => {
                 error!("{err}");
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
         };
 
-        let diff = get_diff(&before_state, &after_state);
-        if let Err(err) = context.complete_resource_operation(Ok(())) {
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
+        match delete_result_kind {
+            DeleteResultKind::ResourceActual => {
+                // After an actual delete, re-read state and compute diff.
+                context.execution_type = ExecutionKind::Actual;
+                let after_state = match resource.get(input, &context) {
+                    Ok(GetResult::Resource(response)) => response.actual_state,
+                    Ok(_) => unreachable!(),
+                    Err(err) => {
+                        error!("{err}");
+                        return Err(ExitCode::from(EXIT_DSC_ERROR));
+                    }
+                };
+
+                let diff = get_diff(&before_state, &after_state);
+                let result = SetResult::Resource(ResourceSetResponse {
+                    before_state,
+                    after_state,
+                    changed_properties: Some(diff),
+                });
+
+                let json = match serde_json::to_string(&result) {
+                    Ok(json) => json,
+                    Err(err) => {
+                        error!("{}", t!("resource_command.jsonError", err = err));
+                        return Err(ExitCode::from(EXIT_JSON_ERROR));
+                    }
+                };
+                write_object(&json, format, false)?;
+            }
+            DeleteResultKind::ResourceWhatIf(delete_result) => {
+                let json = match serde_json::to_string(&delete_result) {
+                    Ok(json) => json,
+                    Err(err) => {
+                        error!("{}", t!("resource_command.jsonError", err = err));
+                        return Err(ExitCode::from(EXIT_JSON_ERROR));
+                    }
+                };
+                write_object(&json, format, false)?;
+            }
+            DeleteResultKind::SyntheticWhatIf(_) => {
+                info!("{} {}", resource.type_name(), t!("resource_command.syntheticWhatIf"));
+            }
         }
 
-        let result = SetResult::Resource(ResourceSetResponse {
-            before_state,
-            after_state,
-            changed_properties: Some(diff),
-        });
-
-        let json = match serde_json::to_string(&result) {
-            Ok(json) => json,
-            Err(err) => {
-                error!("{}", t!("resource_command.jsonError", err = err));
-                return Err(ExitCode::from(EXIT_JSON_ERROR));
-            }
-        };
-        write_object(&json, format, false)?;
         return Ok(());
     }
 
+    context.execution_type = execution_kind;
     match context.complete_resource_operation(resource.set(input, true, &context)) {
         Ok(result) => {
             // convert to json
