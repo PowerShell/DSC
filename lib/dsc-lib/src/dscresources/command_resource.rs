@@ -6,7 +6,7 @@ use dsc_lib_security_context::{SecurityContext, get_security_context};
 use jsonschema::Validator;
 use rust_i18n::t;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::{collections::HashMap, env, path::{Path, PathBuf}, process::Stdio};
 use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
@@ -193,6 +193,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
             let mut result: SetResult = test_result.into();
             result.preserve_noop_state();
+            if let SetResult::Resource(response) = &mut result {
+                normalize_adapter_before_state(resource, &mut response.before_state);
+            }
             return Ok(result);
         }
     }
@@ -222,24 +225,13 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         verify_json_from_manifest(resource, &stdout, context)?;
     }
 
-    let pre_state_value: Value = if exit_code == 0 {
+    let mut pre_state: Value = if exit_code == 0 {
         serde_json::from_str(&stdout)?
     }
     else {
         return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
     };
-    let mut pre_state = if pre_state_value.is_object() {
-        let mut pre_state_map: Map<String, Value> = serde_json::from_value(pre_state_value)?;
-
-        // if the resource is an adapter, then the `get` will return a `result`, but a full `set` expects the before state to be `resources`
-        if resource.kind == Kind::Adapter && pre_state_map.contains_key("result") && !pre_state_map.contains_key("resources") {
-            pre_state_map.insert("resources".to_string(), pre_state_map["result"].clone());
-            pre_state_map.remove("result");
-        }
-        serde_json::to_value(pre_state_map)?
-    } else {
-        pre_state_value
-    };
+    normalize_adapter_before_state(resource, &mut pre_state);
 
     let mut env: Option<HashMap<String, String>> = None;
     let mut input_desired: Option<&str> = None;
@@ -344,6 +336,16 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 changed_properties: Some(diff_properties),
             }))
         },
+    }
+}
+
+fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Value) {
+    // Full adapters return `result` from get/test, but set callers expect `resources` in beforeState.
+    if resource.kind == Kind::Adapter
+        && let Some(state) = before_state.as_object_mut()
+        && !state.contains_key("resources")
+        && let Some(resources) = state.remove("result") {
+            state.insert("resources".to_string(), resources);
     }
 }
 
