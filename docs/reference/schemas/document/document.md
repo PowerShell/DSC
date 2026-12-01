@@ -69,10 +69,13 @@ Define at least one non-secure value [output][02]. Secure outputs are skipped ac
 configuration rules. Public outputs must not contain secure transport values. Conditional outputs
 can be omitted; if all conditions are false, the public state is an empty object.
 
-Secure values can be forwarded intact to resources. Within document resources and their nested
-groups, applying expression functions to secure values or accessing their wrapped contents isn't
-supported. These operations are rejected before they can remove the secure wrapper. Variables
-retain the same restriction. Ordinary configurations outside this scope retain their existing behavior.
+Secure values can be forwarded intact to resources without exposing their contents in DSC trace logs.
+Literal `secureString` and `secureObject` transport wrappers in resource properties are opaque:
+DSC doesn't evaluate expressions inside them, including wrappers nested in objects or arrays.
+Within document resources and their nested groups, applying expression functions to secure values or
+accessing their wrapped contents isn't supported. These operations are rejected before they can remove
+the secure wrapper. Variables retain the same restriction. Ordinary configurations outside this scope
+retain their existing behavior.
 
 - **Get** returns evaluated outputs as `actualState`.
 - **Set** returns outputs evaluated against child before/after result views as `beforeState` and

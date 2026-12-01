@@ -139,8 +139,8 @@ pub struct ResourceSetResult {
 impl From<ResourceTestResult> for ResourceSetResult {
     fn from(test_result: ResourceTestResult) -> Self {
         Self {
-            execution_information: None,
-            metadata: None,
+            execution_information: test_result.execution_information,
+            metadata: test_result.metadata,
             name: test_result.name,
             resource_type: test_result.resource_type,
             result: test_result.result.into(),
@@ -318,5 +318,52 @@ impl ConfigurationExportResult {
 impl Default for ConfigurationExportResult {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn document_pretest_group_conversion_preserves_restart_metadata() {
+        let restarts = json!([{"system": "pretest"}]);
+        let mut result = json!({
+            "name": "leaf",
+            "type": "Test/RestartRequired",
+            "executionInformation": {"restartRequired": restarts},
+            "metadata": {"Microsoft.DSC": {"restartRequired": restarts}},
+            "result": {
+                "desiredState": {},
+                "actualState": {},
+                "inDesiredState": true,
+                "differingProperties": [],
+            },
+        });
+        for name in ["inner", "outer"] {
+            result = json!({
+                "name": name,
+                "type": "Test/Group",
+                "executionInformation": {"restartRequired": restarts},
+                "metadata": {"Microsoft.DSC": {"restartRequired": restarts}},
+                "result": [result],
+            });
+        }
+        let original: ResourceTestResult = serde_json::from_value(result).unwrap();
+        let mut converted: ResourceSetResult = original.into();
+        loop {
+            let information = serde_json::to_value(&converted.execution_information).unwrap();
+            let metadata = serde_json::to_value(&converted.metadata).unwrap();
+            assert_eq!(information["restartRequired"], restarts);
+            assert_eq!(metadata["Microsoft.DSC"]["restartRequired"], restarts);
+            match converted.result {
+                SetResult::Group(mut children) => converted = children.remove(0),
+                SetResult::Resource(response) => {
+                    assert!(response.changed_properties.is_none());
+                    break;
+                },
+            }
+        }
     }
 }

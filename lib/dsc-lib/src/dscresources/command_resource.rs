@@ -933,7 +933,8 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
 
     if let Some(input) = input {
         if !redact_diagnostics {
-            trace!("{}", t!("dscresources.commandResource.writingStdin", input = input));
+            trace!("{}", t!("dscresources.commandResource.writingStdin", input =
+                serde_json::from_str::<serde_json::Value>(input).map(|value| redact(&value)) : {:?}));
         }
         let Some(mut stdin) = child.stdin.take() else {
             return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));

@@ -9,7 +9,7 @@ use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
-    dscresource::{get_diff, validate_properties, get_adapter_input_kind},
+    dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
     resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
 };
 use crate::discovery::{Discovery, ResourceKind};
@@ -814,7 +814,8 @@ impl Configurator {
             };
 
             let desired = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
-            trace!("{}", t!("configure.mod.desired", state = desired));
+            trace!("{}", t!("configure.mod.desired", state =
+                serde_json::from_str::<serde_json::Value>(&desired).map(|value| redact(&value)) : {:?}));
 
             let end_datetime;
             let mut set_result;
@@ -1001,7 +1002,8 @@ impl Configurator {
 
             let start_datetime = chrono::Local::now();
             let expected = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
-            trace!("{}", t!("configure.mod.expectedState", state = expected));
+            trace!("{}", t!("configure.mod.expectedState", state =
+                serde_json::from_str::<serde_json::Value>(&expected).map(|value| redact(&value)) : {:?}));
             let mut test_result = match dsc_resource.test(&expected, &self.context) {
                 Ok(result) => result,
                 Err(e) => {
@@ -1530,8 +1532,11 @@ pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, pr
     let mut result: Map<String, Value> = Map::new();
     if let Some(properties) = properties {
         for (name, value) in properties {
-            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = value));
+            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = redact(value)));
             match value {
+                Value::Object(_) if is_secure_value(value) => {
+                    result.insert(name.clone(), value.clone());
+                },
                 Value::Object(object) => {
                     let value = invoke_property_expressions(parser, context, Some(object))?;
                     result.insert(name.clone(), serde_json::to_value(value)?);
@@ -1540,6 +1545,9 @@ pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, pr
                     let mut result_array: Vec<Value> = Vec::new();
                     for element in array {
                         match element {
+                            Value::Object(_) if is_secure_value(element) => {
+                                result_array.push(element.clone());
+                            },
                             Value::Object(object) => {
                                 let value = invoke_property_expressions(parser, context, Some(object))?;
                                 result_array.push(serde_json::to_value(value)?);
@@ -1669,6 +1677,24 @@ mod tests {
     use crate::dscresources::dscresource::DscResource;
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn document_secure_wrappers_are_opaque_property_values() {
+        let properties = json!({
+            "direct": {"secureString": "[parameters('missing')]"},
+            "array": [
+                {"secureString": "[parameters('missing')]"},
+                {"nested": {"secureObject": {"token": "[parameters('missing')]"}}},
+            ],
+            "plain": "[string(5)]",
+        });
+        let mut expected = properties.as_object().unwrap().clone();
+        expected.insert("plain".to_string(), json!("5"));
+        let result = invoke_property_expressions(
+            &mut Statement::new().unwrap(), &Context::new(), properties.as_object(),
+        ).unwrap().unwrap();
+        assert_eq!(result, expected);
+    }
 
     #[test]
     fn jsonrpc_concurrent_configurators_own_independent_pools() {

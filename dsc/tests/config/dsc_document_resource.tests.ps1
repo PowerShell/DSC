@@ -484,6 +484,96 @@ $properties = @{
         $result.results[0].executionInformation.restartRequired.system | Should -Contain 'nested-document'
     }
 
+    It 'preserves restarts when nested compliant group pretests have <Pretest> implementsPretest' -ForEach @(
+        @{ Pretest = 'omitted' }
+        @{ Pretest = 'false' }
+    ) {
+        $directory = Split-Path -Path (Get-Command dsc).Source -Parent
+        $manifest = Get-Content -LiteralPath (Join-Path $directory 'group.dsc.resource.json') -Raw |
+            ConvertFrom-Json -AsHashtable
+        $manifest.type = 'Test/PretestGroup'
+        if ($Pretest -eq 'omitted') {
+            $manifest.set.Remove('implementsPretest')
+        } else {
+            $manifest.set.implementsPretest = $false
+        }
+        $manifest.set.executable = 'pwsh'
+        $manifest.set.args = @('-NoProfile', '-Command', "throw 'compliant group set was invoked'")
+        $manifest | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-group.dsc.resource.json')
+        $child = @{
+            name = 'restart'
+            type = 'Test/RestartRequired'
+            properties = @{ _restartRequired = @(@{ system = 'compliant-pretest' }) }
+        }
+        foreach ($name in 'inner', 'outer') {
+            $child = @{
+                name = $name
+                type = 'Test/PretestGroup'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = @($child)
+                }
+            }
+        }
+        $definition.resources = @($child)
+        $definition.outputs.publicValue.value = 'public'
+        Save-DocumentDefinition $definition
+        $consumer = New-DocumentConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.outputs.changed | Should -BeFalse
+        $result.executionInformation.restartRequired.system | Should -Contain 'compliant-pretest'
+        $result.results[0].executionInformation.restartRequired.system | Should -Contain 'compliant-pretest'
+    }
+
+    It 'forwards <Source> secure values during <Operation> without tracing plaintext' -ForEach @(
+        @{ Source = 'parameter'; Operation = 'get' }
+        @{ Source = 'parameter'; Operation = 'set' }
+        @{ Source = 'parameter'; Operation = 'test' }
+        @{ Source = 'literal'; Operation = 'get' }
+        @{ Source = 'literal'; Operation = 'set' }
+        @{ Source = 'literal'; Operation = 'test' }
+    ) {
+        $secret = 'private_document_secret'
+        $capturePath = Join-Path $TestDrive "$([guid]::NewGuid()).secure.json"
+        $scriptPath = Join-Path $TestDrive 'secure-child.ps1'
+        @'
+param([string]$CapturePath)
+$ErrorActionPreference = 'Stop'
+$payload = $input | Out-String
+Set-Content -LiteralPath $CapturePath -Value $payload
+'{"value":"public"}'
+'@ | Set-Content -LiteralPath $scriptPath
+        $arguments = @('-NoProfile', '-File', $scriptPath, '-CapturePath', $capturePath)
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/SecureDocumentChild'
+            version = '1.0.0'
+            get = @{ executable = 'pwsh'; args = $arguments; input = 'stdin' }
+            set = @{ executable = 'pwsh'; args = $arguments; input = 'stdin'; return = 'state'; implementsPretest = $true }
+            test = @{ executable = 'pwsh'; args = $arguments; input = 'stdin'; return = 'state' }
+            schema = @{ embedded = @{ type = 'object'; properties = @{ value = @{} } } }
+        } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $TestDrive 'secure-child.dsc.resource.json')
+        $definition.parameters.secret = @{ type = 'secureString' }
+        $definition.manifest.schema.properties.secret = @{ type = 'string' }
+        $value = if ($Source -eq 'parameter') { "[parameters('secret')]" } else { @{ secureString = $secret } }
+        $definition.resources = @(@{ name = 'secure'; type = 'Test/SecureDocumentChild'; properties = @{ value = $value } })
+        $definition.outputs.publicValue.value = 'public'
+        Save-DocumentDefinition $definition
+        $errorFile = Join-Path $TestDrive 'secure-forwarding.log'
+        $result = dsc -l trace resource $Operation -r Test/Document -i '{"secret":"private_document_secret"}' 2> $errorFile
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result | Should -Not -Match $secret
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        $errors.Contains($secret) | Should -BeFalse
+        $forwarded = (Get-Content -LiteralPath $capturePath -Raw | ConvertFrom-Json).value
+        $forwarded.secureString | Should -BeExactly $secret
+        @($forwarded.PSObject.Properties.Name) | Should -Be @('secureString')
+    }
+
     It 'rejects secure transformations without logging plaintext for <Expression> through group <ThroughGroup>' -ForEach @(
         @{ Expression = "[string(parameters('secret'))]"; ThroughGroup = $false }
         @{ Expression = "[parameters('secret').secureString]"; ThroughGroup = $false }
