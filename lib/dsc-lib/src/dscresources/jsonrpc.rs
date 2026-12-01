@@ -188,6 +188,10 @@ impl RpcProcess {
         if let Some(args) = &rpc.args { command.args(args); }
         if let Some(directory) = directory { command.current_dir(directory); }
         if !context.reuse_resources { command.env("DSC_RESOURCE_REUSE_FORBIDDEN", "1"); }
+        if let Some(root) = &context.config_root { command.env("DSC_CONFIG_ROOT", root); }
+        if !context.document_stack.is_empty() {
+            command.env(super::document_resource::DOCUMENT_STACK_ENV, json!(context.document_stack).to_string());
+        }
         command.env_remove("DEBUG_DSC");
         let mut child = command.spawn().map_err(|err| DscError::CommandOperation(err.to_string(), executable))?;
         let mut stdin = child.stdin.take().ok_or_else(protocol_error)?;
@@ -262,7 +266,11 @@ impl RpcProcess {
             "securityContext": context.security_context,
             "hostServices": if self.reverse_requests { vec!["secret.get"] } else { vec![] },
         });
-        if let Ok(root) = std::env::var("DSC_CONFIG_ROOT") { params["configRoot"] = json!(root); }
+        if let Some(root) = &context.config_root {
+            params["configRoot"] = json!(root);
+        } else if let Ok(root) = std::env::var("DSC_CONFIG_ROOT") {
+            params["configRoot"] = json!(root);
+        }
         let initialize_timeout = if settings.initialize_timeout_ms.scope == DscSettingsScope::Default {
             rpc.initialize_timeout_ms.unwrap_or(250)
         } else { settings.initialize_timeout_ms.value.get() };

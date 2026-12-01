@@ -1,0 +1,421 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+use std::{collections::HashSet, path::Path};
+
+use jsonschema::Validator;
+use rust_i18n::t;
+use schemars::{JsonSchema, Schema};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    DscError,
+    configure::{
+        Configurator,
+        config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
+        context::{Context, DocumentOutcome},
+    },
+    progress::ProgressFormat,
+    resources::invoke_result::{
+        GetResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse,
+        SetResult, TestResult, get_in_desired_state,
+    },
+    schemas::{dsc_repo::DscRepoSchema, transforms::idiomaticize_string_enum},
+    types::{FullyQualifiedTypeName, ResourceVersion, TagList},
+    util::{contains_secure_value, resource_id},
+};
+
+use super::{dscresource::{DscResource, ImplementedAs, ResourceCapability}, resource_manifest::Kind};
+
+pub(crate) const DOCUMENT_STACK_ENV: &str = "DSC_DOCUMENT_RESOURCE_STACK";
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(inline, transform = idiomaticize_string_enum)]
+pub enum DocumentOperation {
+    Get,
+    Set,
+    Test,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[dsc_repo_schema(base_name = "manifest", folder_path = "document")]
+#[schemars(transform = Self::transform_export_schema_uris, transform = Self::transform_schema_docs)]
+pub struct DocumentManifest {
+    #[serde(rename = "type")]
+    pub type_name: FullyQualifiedTypeName,
+    pub version: ResourceVersion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "TagList::is_empty")]
+    pub tags: TagList,
+    #[schemars(length(min = 1), extend("uniqueItems" = true))]
+    pub operations: Vec<DocumentOperation>,
+    pub schema: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
+#[serde(deny_unknown_fields)]
+#[dsc_repo_schema(base_name = "document", folder_path = "document", should_bundle = true)]
+#[schemars(
+    transform = Self::document_schema,
+    transform = Self::transform_export_schema_uris,
+    transform = Self::transform_schema_docs
+)]
+pub struct DocumentResource {
+    pub manifest: DocumentManifest,
+    #[serde(flatten)]
+    pub configuration: Configuration,
+}
+
+impl DocumentResource {
+    fn document_schema(schema: &mut Schema) {
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.insert("$schema".to_string(),
+                Self::recognized_schema_uris_subschema(&mut schemars::SchemaGenerator::default()).to_value());
+            if let Some(outputs) = properties.get_mut("outputs").and_then(Value::as_object_mut) {
+                outputs.insert("type".to_string(), json!("object"));
+                outputs.insert("minProperties".to_string(), json!(1));
+            }
+        }
+        if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+            required.push(json!("outputs"));
+        }
+    }
+
+    pub fn load(self, path: Option<&Path>) -> Result<DscResource, DscError> {
+        if !Self::is_recognized_schema_uri(&self.configuration.schema)
+            || self.manifest.operations.is_empty()
+            || self.manifest.operations.iter().enumerate().any(|(i, op)| self.manifest.operations[..i].contains(op))
+            || !self.configuration.outputs.as_ref().is_some_and(|outputs| outputs.values().any(|output|
+                !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
+                    && matches!(output.value_or_copy, ValueOrCopy::Value(_))))
+        {
+            return Err(DscError::InvalidManifest(t!("document.invalidDefinition").to_string()));
+        }
+        self.validator()?;
+        let mut resource = DscResource::new();
+        resource.type_name.clone_from(&self.manifest.type_name);
+        resource.version.clone_from(&self.manifest.version);
+        resource.description.clone_from(&self.manifest.description);
+        resource.author.clone_from(&self.manifest.author);
+        resource.kind = Kind::Document;
+        resource.implemented_as = Some(ImplementedAs::Custom("document".to_string()));
+        resource.path = path.map(Path::to_path_buf);
+        resource.directory = path.and_then(Path::parent).map(Path::to_path_buf);
+        resource.capabilities = self.manifest.operations.iter().map(|op| match op {
+            DocumentOperation::Get => ResourceCapability::Get,
+            DocumentOperation::Set => ResourceCapability::Set,
+            DocumentOperation::Test => ResourceCapability::Test,
+        }).collect();
+        resource.document = Some(Box::new(self));
+        Ok(resource)
+    }
+
+    fn validator(&self) -> Result<Validator, DscError> {
+        let schema = Value::Object(self.manifest.schema.clone());
+        // Only fragment references are supported. Never fetch schemas while discovering resources.
+        fn local_references(value: &Value) -> bool {
+            match value {
+                Value::Object(map) => map.iter().all(|(key, value)| {
+                    if key == "$ref" || key == "$dynamicRef" {
+                        value.as_str().is_some_and(|reference| reference.starts_with('#'))
+                    } else {
+                        local_references(value)
+                    }
+                }),
+                Value::Array(values) => values.iter().all(local_references),
+                _ => true,
+            }
+        }
+        if !local_references(&schema) {
+            return Err(DscError::InvalidManifest(t!("document.localSchemaOnly").to_string()));
+        }
+        Validator::new(&schema)
+            .map_err(|_| DscError::InvalidManifest(t!("document.invalidSchema").to_string()))
+    }
+
+    pub(crate) fn prepare(&self, resource: &DscResource, input: &str, parent: &Context) -> Result<Configurator, DscError> {
+        let mut configuration = self.configuration.clone();
+        configuration.schema = Configuration::default_schema_id_uri();
+        let mut context = Context::new();
+        context.dsc_version.clone_from(&parent.dsc_version);
+        context.system_root.clone_from(&parent.system_root);
+        context.security_context.clone_from(&parent.security_context);
+        context.reuse_resources = parent.reuse_resources && parent.reuse_resource;
+        context.document_stack.clone_from(&parent.document_stack);
+        if context.document_stack.is_empty() && let Some(stack) = std::env::var_os(DOCUMENT_STACK_ENV) {
+            let stack = stack.to_str().ok_or_else(||
+                DscError::Validation(t!("document.invalidStack").to_string()))?;
+            context.document_stack = serde_json::from_str(stack)
+                .map_err(|_| DscError::Validation(t!("document.invalidStack").to_string()))?;
+        }
+        let identity = (resource.type_name.to_string().to_lowercase(), resource.version.to_string());
+        if context.document_stack.contains(&identity) {
+            return Err(DscError::Validation(t!("document.recursion", resource = resource.type_name).to_string()));
+        }
+        context.document_stack.push(identity);
+        context.config_root = resource.directory.clone().or_else(|| parent.config_root.clone());
+        let mut configurator = Configurator::new_with_context(
+            &serde_json::to_string(&configuration)?, ProgressFormat::None, context,
+        )?;
+        let mut input: Map<String, Value> = if input.is_empty() { Map::new() } else { serde_json::from_str(input)? };
+        // Caller expressions already ran; unwrap secure transport values only for secure parameters.
+        if let Some(parameters) = &configuration.parameters {
+            for (name, value) in &mut input {
+                if let Some(parameter) = parameters.get(name) {
+                    let key = match parameter.parameter_type {
+                        DataType::SecureString => Some("secureString"),
+                        DataType::SecureObject => Some("secureObject"),
+                        _ => None,
+                    };
+                    if let Some(inner) = key.and_then(|key| value.get(key)) {
+                        *value = inner.clone();
+                    }
+                }
+            }
+        }
+        let parameters = (!input.is_empty()).then(|| json!({"parameters": input}));
+        configurator.set_context(parameters.as_ref())
+            .map_err(|_| DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()))?;
+        let effective: Map<String, Value> = configurator.context.parameters.iter().map(|(name, (value, kind))| {
+            let value = match kind {
+                DataType::SecureString => value.get("secureString").unwrap_or(value),
+                DataType::SecureObject => value.get("secureObject").unwrap_or(value),
+                _ => value,
+            };
+            (name.clone(), value.clone())
+        }).collect();
+        if !self.validator()?.is_valid(&Value::Object(effective)) {
+            return Err(DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()));
+        }
+        Ok(configurator)
+    }
+
+    pub(crate) fn check_operation(&self, operation: DocumentOperation, context: &Context) -> Result<(), DscError> {
+        if context.execution_type == ExecutionKind::WhatIf || !self.manifest.operations.contains(&operation) {
+            return Err(self.unsupported());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unsupported(&self) -> DscError {
+        DscError::NotSupported(t!("document.unsupported", resource = self.manifest.type_name).to_string())
+    }
+
+    fn outputs(configurator: &Configurator) -> Result<Value, DscError> {
+        let value = Value::Object(configurator.context.outputs.clone());
+        if contains_secure_value(&value) {
+            return Err(DscError::Validation(t!("document.secureOutput").to_string()));
+        }
+        Ok(value)
+    }
+
+    fn report(configurator: &Configurator, parent: &Context, changed: bool) {
+        *parent.document_outcome.lock().unwrap() = Some(DocumentOutcome {
+            changed,
+            restart_required: configurator.context.restart_required.clone(),
+        });
+    }
+
+    pub(crate) fn get(&self, resource: &DscResource, input: &str, context: &Context) -> Result<GetResult, DscError> {
+        self.check_operation(DocumentOperation::Get, context)?;
+        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "get").entered();
+        let mut config = self.prepare(resource, input, context)?;
+        config.invoke_get()?;
+        let actual_state = Self::outputs(&config)?;
+        Self::report(&config, context, false);
+        Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
+    }
+
+    pub(crate) fn set(&self, resource: &DscResource, input: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
+        self.check_operation(DocumentOperation::Set, context)?;
+        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "set").entered();
+        let mut config = self.prepare(resource, input, context)?;
+        let result = config.invoke_set(skip_test)?;
+        let after_state = Self::outputs(&config)?;
+        for child in &result.results {
+            config.context.references.insert(resource_id(&child.resource_type, &child.name), set_view(&child.result)?);
+        }
+        config.context.outputs.clear();
+        config.process_output()?;
+        let before_state = Self::outputs(&config)?;
+        let changed_properties = output_diff(&before_state, &after_state);
+        let changed = config.context.state_changed.values().any(|changed| *changed);
+        Self::report(&config, context, changed);
+        Ok(SetResult::Resource(ResourceSetResponse {
+            before_state, after_state, changed_properties: Some(changed_properties),
+        }))
+    }
+
+    pub(crate) fn test(&self, resource: &DscResource, input: &str, context: &Context) -> Result<TestResult, DscError> {
+        self.check_operation(DocumentOperation::Test, context)?;
+        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
+        let mut config = self.prepare(resource, input, context)?;
+        let result = config.invoke_test()?;
+        let actual_state = Self::outputs(&config)?;
+        for child in &result.results {
+            config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
+        }
+        config.context.outputs.clear();
+        config.process_output()?;
+        let desired_state = Self::outputs(&config)?;
+        let diff_properties = output_diff(&desired_state, &actual_state);
+        let in_desired_state = result.results.iter().all(|child| get_in_desired_state(&child.result));
+        Self::report(&config, context, false);
+        Ok(TestResult::Resource(ResourceTestResponse {
+            desired_state, actual_state, diff_properties, in_desired_state,
+        }))
+    }
+}
+
+fn set_view(result: &SetResult) -> Result<Value, DscError> {
+    fn before(result: &mut SetResult) {
+        match result {
+            SetResult::Resource(result) => {
+                result.after_state.clone_from(&result.before_state);
+                result.changed_properties = Some(Vec::new());
+            },
+            SetResult::Group(children) => children.iter_mut().for_each(|child| before(&mut child.result)),
+        }
+    }
+    let mut result = result.clone();
+    before(&mut result);
+    match result {
+        SetResult::Resource(result) => Ok(result.before_state),
+        SetResult::Group(children) => children.iter().map(|child| serde_json::to_value(&child.result))
+            .collect::<Result<Vec<_>, _>>().map(Value::Array).map_err(DscError::from),
+    }
+}
+
+fn test_view(result: &TestResult) -> Result<Value, DscError> {
+    fn desired(result: &mut TestResult) {
+        match result {
+            TestResult::Resource(result) => {
+                result.actual_state.clone_from(&result.desired_state);
+                result.in_desired_state = true;
+                result.diff_properties.clear();
+            },
+            TestResult::Group(children) => children.iter_mut().for_each(|child| desired(&mut child.result)),
+        }
+    }
+    let mut result = result.clone();
+    desired(&mut result);
+    match result {
+        TestResult::Resource(result) => Ok(result.desired_state),
+        TestResult::Group(children) => children.iter().map(|child| serde_json::to_value(&child.result))
+            .collect::<Result<Vec<_>, _>>().map(Value::Array).map_err(DscError::from),
+    }
+}
+
+fn output_diff(before: &Value, after: &Value) -> Vec<String> {
+    let keys: HashSet<_> = before.as_object().into_iter().chain(after.as_object()).flat_map(Map::keys).collect();
+    let mut changed: Vec<_> = keys.into_iter().filter(|key| before.get(*key) != after.get(*key)).cloned().collect();
+    changed.sort();
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resources::resource_invoke::ResourceInvoke;
+
+    fn definition() -> Value {
+        json!({
+            "$schema": DocumentResource::default_schema_id_uri(),
+            "manifest": {
+                "type": "Test/Document", "version": "1.0.0", "operations": ["get", "set", "test"],
+                "schema": {
+                    "type": "object", "required": ["text"], "additionalProperties": false,
+                    "$defs": {"text": {"type": "string", "minLength": 1}},
+                    "properties": {"text": {"$ref": "#/$defs/text"}}
+                }
+            },
+            "parameters": {"text": {"type": "string", "defaultValue": "default"}},
+            "resources": [],
+            "outputs": {"text": {"type": "string", "value": "[parameters('text')]"}}
+        })
+    }
+
+    fn resource(value: Value) -> Result<DscResource, DscError> {
+        serde_json::from_value::<DocumentResource>(value)?.load(None)
+    }
+
+    #[test]
+    fn document_defaults_and_literal_inputs() {
+        let resource = resource(definition()).unwrap();
+        let GetResult::Resource(default) = resource.get("", &Context::new()).unwrap() else { panic!() };
+        assert_eq!(default.actual_state, json!({"text": "default"}));
+        let GetResult::Resource(literal) = resource.get(r#"{"text":"[notAFunction()]"}"#, &Context::new()).unwrap() else { panic!() };
+        assert_eq!(literal.actual_state, json!({"text": "[notAFunction()]"}));
+        assert!(resource.get(r#"{"text":""}"#, &Context::new()).is_err());
+        assert!(resource.get(r#"{"unknown":"value"}"#, &Context::new()).is_err());
+    }
+
+    #[test]
+    fn document_definition_rejects_invalid_contracts() {
+        for update in [
+            json!({"manifest": {"operations": []}}),
+            json!({"manifest": {"operations": ["get", "get"]}}),
+            json!({"manifest": {"operations": ["export"]}}),
+            json!({"manifest": {"schema": {"$ref": "https://example.invalid/schema"}}}),
+            json!({"manifest": {"schema": {"$ref": "#/$defs/missing"}}}),
+            json!({"outputs": {}}),
+            json!({"outputs": {"secret": {"type": "secureString", "value": "secret"}}}),
+            json!({"unexpected": true}),
+        ] {
+            let mut definition = definition();
+            for (key, value) in update.as_object().unwrap() {
+                if key == "manifest" {
+                    definition[key].as_object_mut().unwrap().extend(value.as_object().unwrap().clone());
+                } else {
+                    definition[key] = value.clone();
+                }
+            }
+            assert!(resource(definition).is_err(), "{update}");
+        }
+    }
+
+    #[test]
+    fn document_scopes_and_unsupported_operations() {
+        let resource = resource(definition()).unwrap();
+        let mut parent = Context::new();
+        parent.parameters.insert("parent".to_string(), (json!("private"), DataType::String));
+        parent.references.insert("parent".to_string(), json!("private"));
+        parent.reuse_resources = false;
+        let document = resource.document.as_ref().unwrap();
+        let child = document.prepare(&resource, "", &parent).unwrap();
+        assert!(!child.context.parameters.contains_key("parent"));
+        assert!(child.context.references.is_empty());
+        assert!(!child.context.reuse_resources);
+        assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));
+        assert!(document.prepare(&resource, "", &child.context).is_err());
+        assert!(document.prepare(&resource, "", &parent).is_ok());
+        parent.execution_type = ExecutionKind::WhatIf;
+        assert!(resource.set("{}", true, &parent).is_err());
+        assert!(resource.export("", &parent).is_err());
+        assert!(resource.delete("", &parent).is_err());
+    }
+
+    #[test]
+    fn document_conditional_projection_removes_stale_outputs() {
+        let mut value = definition();
+        value["outputs"]["text"]["condition"] = json!("[false()]");
+        let resource = resource(value).unwrap();
+        let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
+        assert_eq!(result.actual_state, json!({}));
+        assert_eq!(output_diff(&json!({"removed": 1}), &json!({"added": 1})), vec!["added", "removed"]);
+    }
+
+    #[test]
+    fn document_schema_uses_its_own_identity_and_configuration_fields() {
+        let schema = schemars::schema_for!(DocumentResource).to_value();
+        assert_eq!(schema["properties"]["$schema"]["enum"], json!(DocumentResource::recognized_schema_uris()));
+        assert!(schema["properties"]["resources"].is_object());
+        assert!(schema["properties"]["manifest"].is_object());
+    }
+}

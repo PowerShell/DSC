@@ -38,6 +38,7 @@ pub const DSC_ADAPTED_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.adaptedresource.js
 pub const DSC_EXTENSION_EXTENSIONS: [&str; 3] = [".dsc.extension.json", ".dsc.extension.yaml", ".dsc.extension.yml"];
 pub const DSC_MANIFEST_LIST_EXTENSIONS: [&str; 3] = [".dsc.manifests.json", ".dsc.manifests.yaml", ".dsc.manifests.yml"];
 pub const DSC_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.resource.json", ".dsc.resource.yaml", ".dsc.resource.yml"];
+pub const DSC_DOCUMENT_EXTENSIONS: [&str; 3] = [".dsc.document.json", ".dsc.document.yaml", ".dsc.document.yml"];
 
 static ADAPTERS: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
@@ -366,7 +367,7 @@ impl ResourceDiscovery for CommandDiscovery {
                         };
                         let file_name_lowercase = file_name.to_lowercase();
                         if DSC_MANIFEST_LIST_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) ||
-                            (matches!(kind, DiscoveryKind::Action | DiscoveryKind::Resource) &&(DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)))) ||
+                            (matches!(kind, DiscoveryKind::Action | DiscoveryKind::Resource) &&(DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_DOCUMENT_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)))) ||
                             (kind == &DiscoveryKind::Extension && DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext))) {
                             trace!("{}", t!("discovery.commandDiscovery.foundManifest", path = path.to_string_lossy()));
                             let imported_manifests = match load_manifest(&path) {
@@ -411,6 +412,9 @@ impl ResourceDiscovery for CommandDiscovery {
                                                 }
                                                 // also make sure to add adapters as a resource as well
                                                 trace!("{}", t!("discovery.commandDiscovery.resourceFound", resource = resource.type_name, version = resource.version));
+                                                insert_resource(&mut resources, Box::new(resource.clone()));
+                                            }
+                                            if resource.document.is_some() {
                                                 insert_resource(&mut resources, Box::new(resource.clone()));
                                             }
                                             if let Some(_adapter) = &resource.require_adapter {
@@ -808,6 +812,10 @@ fn evaluate_condition(condition: Option<&str>) -> Result<bool, DscError> {
 /// # Errors
 /// * Returns a `DscError` if the manifest could not be loaded or parsed.
 pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, DscError> {
+    if content.get("manifest").is_some() {
+        let document: crate::dscresources::document_resource::DocumentResource = serde_json::from_value(content.clone())?;
+        return Ok(vec![ImportedManifest::Resource(document.load(None)?)]);
+    }
     if let Ok(action) = serde_json::from_value::<ActionManifest>(content.clone()) {
         if !evaluate_condition(action.condition.as_deref())? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = action.condition.unwrap_or_default(), resource = action.type_name));
@@ -902,6 +910,14 @@ pub fn load_manifest(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));
     };
     let extension_is_json = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if DSC_DOCUMENT_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
+        let document: crate::dscresources::document_resource::DocumentResource = if extension_is_json {
+            serde_json::from_str(&contents)?
+        } else {
+            serde_yaml::from_str(&contents)?
+        };
+        return Ok(vec![ImportedManifest::Resource(document.load(Some(path))?)]);
+    }
     if DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let action = if extension_is_json {
             match serde_json::from_str::<ActionManifest>(&contents) {
@@ -1111,6 +1127,9 @@ pub fn load_adapted_resource_manifest(path: Option<&Path>, manifest: &AdaptedDsc
 }
 
 fn load_resource_manifest(path: Option<&Path>, manifest: &ResourceManifest) -> Result<DscResource, DscError> {
+    if manifest.kind == Some(Kind::Document) {
+        return Err(DscError::InvalidManifest(t!("document.invalidDefinition").to_string()));
+    }
     manifest.validate_transport()?;
     if manifest.version.is_date_version() {
         warn!("{}", t!(

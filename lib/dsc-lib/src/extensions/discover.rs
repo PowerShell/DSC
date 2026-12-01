@@ -8,6 +8,7 @@ use crate::{
         DSC_EXTENSION_EXTENSIONS,
         DSC_MANIFEST_LIST_EXTENSIONS,
         DSC_RESOURCE_EXTENSIONS,
+        DSC_DOCUMENT_EXTENSIONS,
         ImportedManifest,
         load_manifest,
         load_manifest_content
@@ -221,5 +222,6 @@ fn recognized_extensions() -> Vec<String> {
         .chain(DSC_EXTENSION_EXTENSIONS.iter())
         .chain(DSC_MANIFEST_LIST_EXTENSIONS.iter())
         .chain(DSC_RESOURCE_EXTENSIONS.iter())
+        .chain(DSC_DOCUMENT_EXTENSIONS.iter())
         .map(|extension| (*extension).to_string()).collect()
 }

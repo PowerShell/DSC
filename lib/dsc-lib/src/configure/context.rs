@@ -21,7 +21,16 @@ pub enum ProcessMode {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct DocumentOutcome {
+    pub changed: bool,
+    pub restart_required: Option<Vec<RestartRequired>>,
+}
+
+#[derive(Clone, Debug)]
 pub struct Context {
+    pub(crate) document_outcome: std::sync::Arc<std::sync::Mutex<Option<DocumentOutcome>>>,
+    pub(crate) document_stack: Vec<(String, String)>,
+    pub config_root: Option<PathBuf>,
     pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
     pub(crate) reuse_resources: bool,
     pub(crate) reuse_resource: bool,
@@ -80,6 +89,9 @@ impl Context {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            document_outcome: Default::default(),
+            document_stack: Vec::new(),
+            config_root: None,
             resource_processes: Default::default(),
             reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")
                 && crate::settings::global::get_or_init().resolved().resource_reuse.value,

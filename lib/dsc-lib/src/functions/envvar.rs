@@ -28,7 +28,11 @@ impl Function for Envvar {
         }
     }
 
-    fn invoke(&self, args: &[Value], _context: &Context) -> Result<Value, DscError> {
+    fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        if args[0].as_str() == Some("DSC_CONFIG_ROOT")
+            && let Some(root) = &context.config_root {
+                return Ok(Value::String(root.to_string_lossy().into_owned()));
+            }
         if let Ok(val) = env::var(args[0].as_str().unwrap_or_default()) {
             return Ok(Value::String(val));
         }

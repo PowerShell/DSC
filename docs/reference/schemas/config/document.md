@@ -28,6 +28,10 @@ define a desired state.
 A configuration document can be defined as either YAML or JSON. For ease of authoring, Microsoft
 recommends drafting configuration documents in YAML.
 
+To publish a parameterized configuration as a discoverable resource, use the dedicated
+[document resource format](../document/document.md). Ordinary configuration documents don't accept
+the embedded `manifest` used by document resources.
+
 For DSC's authoring tools to recognize a file as a DSC Configuration document, the filename must
 end with one of the following:
 

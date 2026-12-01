@@ -73,6 +73,9 @@ pub struct DscResource {
     pub adapted_manifest: Option<AdaptedDscResourceManifest>,
     /// The content of the adapted resource, if available.
     pub adapted_content: Option<Map<String, Value>>,
+    /// The definition of a configuration-backed resource.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<Box<super::document_resource::DocumentResource>>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema, Ord, PartialOrd)]
@@ -134,6 +137,7 @@ impl DscResource {
             manifest: None,
             adapted_manifest: None,
             adapted_content: None,
+            document: None,
         }
     }
 
@@ -324,6 +328,9 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
+        if let Some(document) = &self.document {
+            return document.get(self, filter, context);
+        }
         debug!("{}", t!("dscresources.dscresource.invokeGet", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -346,6 +353,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
+        if let Some(document) = &self.document {
+            return document.set(self, desired, skip_test, context);
+        }
         debug!("{}", t!("dscresources.dscresource.invokeSet", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -368,6 +378,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
+        if let Some(document) = &self.document {
+            return document.test(self, expected, context);
+        }
         debug!("{}", t!("dscresources.dscresource.invokeTest", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -432,6 +445,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
+        if let Some(document) = &self.document {
+            return Err(document.unsupported());
+        }
         debug!("{}", t!("dscresources.dscresource.invokeDelete", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -454,6 +470,10 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
+        if let Some(document) = &self.document {
+            document.prepare(self, config, context)?;
+            return Ok(ValidateResult { valid: true, reason: None });
+        }
         debug!("{}", t!("dscresources.dscresource.invokeValidate", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -473,6 +493,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
+        if let Some(document) = &self.document {
+            return Ok(serde_json::to_string(&document.manifest.schema)?);
+        }
         let target_resource = context.target_resource.as_ref().unwrap_or(self);
         if let Some(schema) = get_resource_schema(&target_resource.type_name, &target_resource.version) {
             debug!("{}", t!("dscresources.dscresource.retrievedSchemaFromCache", resource = target_resource.type_name, version = target_resource.version));
@@ -503,6 +526,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
+        if let Some(document) = &self.document {
+            return Err(document.unsupported());
+        }
         debug!("{}", t!("dscresources.dscresource.invokeExport", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -518,6 +544,9 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
+        if let Some(document) = &self.document {
+            return Err(document.unsupported());
+        }
         debug!("{}", t!("dscresources.dscresource.invokeResolve", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
             warn!("{}", t!("dscresources.dscresource.deprecationMessage", resource = self.type_name, message = deprecation_message));
@@ -835,6 +864,11 @@ fn is_schema_write_only(schema: Option<&Value>, property_name: &str) -> bool {
 ///
 /// * `DscError` - Error if the schema is invalid
 pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, context: &Context) -> Result<(), DscError> {
+    if resource.as_dsc_resource().is_some_and(|resource| resource.document.is_some()) {
+        let input = if properties.is_null() { String::new() } else { properties.to_string() };
+        resource.validate(&input, context)?;
+        return Ok(());
+    }
     // if so, see if it implements validate via the resource manifest
     let type_name = resource.type_name();
     if let Some(schema) = &resource.schema_as_map() {

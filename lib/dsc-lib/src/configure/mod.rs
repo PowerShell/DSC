@@ -487,6 +487,15 @@ fn get_metadata_from_result(mut context: Option<&mut Context>, properties: &mut 
     Ok(())
 }
 
+fn take_document_outcome(context: &mut Context, execution_information: &mut ExecutionInformation) -> Option<bool> {
+    let outcome = context.document_outcome.lock().unwrap().take()?;
+    if let Some(restarts) = outcome.restart_required {
+        context.restart_required.get_or_insert_with(Vec::new).extend(restarts.clone());
+        execution_information.restart_required = Some(restarts);
+    }
+    Some(outcome.changed)
+}
+
 #[cfg(windows)]
 fn read_windows_registry(hive: &str, path: &str) -> Result<HashMap<String, String>, DscError> {
     use registry::Hive;
@@ -563,7 +572,7 @@ impl Configurator {
     /// # Errors
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
-    fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
+    pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
         let document: Configuration = serde_json::from_str(json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
         let discovery = Discovery::new();
@@ -700,6 +709,7 @@ impl Configurator {
                 },
             }
 
+            take_document_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceGetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -901,6 +911,7 @@ impl Configurator {
                 },
             }
 
+            let document_changed = take_document_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -909,7 +920,7 @@ impl Configurator {
                 result: set_result.clone(),
             };
             result.results.push(resource_result);
-            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), set_result.is_changed());
+            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), document_changed.unwrap_or_else(|| set_result.is_changed()));
             progress.set_result(&serde_json::to_value(set_result)?);
             progress.write_increment(1);
         }
@@ -999,6 +1010,7 @@ impl Configurator {
                 },
             }
 
+            take_document_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceTestResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
