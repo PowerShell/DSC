@@ -297,7 +297,6 @@ impl ResourceVersion {
     /// The following snippet shows how you can parse a resource version from input strings:
     ///
     /// ```rust
-    /// use chrono::Datelike;
     /// use dsc_lib::types::ResourceVersion;
     ///
     /// let semantic = ResourceVersion::parse("1.2.3").unwrap();

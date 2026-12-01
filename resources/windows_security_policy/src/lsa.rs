@@ -196,7 +196,7 @@ impl LsaPolicy {
         // `allrights` is always false: `true` would strip every right from the account.
         // SAFETY: `identity.sid` and `name` are valid for the duration of the call.
         let status =
-            unsafe { LsaRemoveAccountRights(self.0, identity.sid.as_psid(), false, Some(std::slice::from_ref(name.as_raw()))) };
+            unsafe { LsaRemoveAccountRights(self.0, identity.sid.as_psid(), 0, Some(std::slice::from_ref(name.as_raw()))) };
         if status == STATUS_OBJECT_NAME_NOT_FOUND {
             return Ok(());
         }

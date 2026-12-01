@@ -30,6 +30,7 @@ use rust_i18n::t;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::collections::HashMap;
+use time::{OffsetDateTime, macros::format_description};
 use tracing::{debug, info, trace, warn};
 
 pub mod context;
@@ -40,6 +41,24 @@ pub mod depends_on;
 pub mod parameters;
 mod export_filter;
 pub(crate) mod schema_cache;
+
+fn local_now() -> OffsetDateTime {
+    OffsetDateTime::now_local().unwrap_or_else(|err| {
+        warn!("{}", t!("configure.mod.localTimeUnavailable", error = err));
+        OffsetDateTime::now_utc()
+    })
+}
+
+fn format_datetime(datetime: OffsetDateTime) -> String {
+    // Keep the existing 0/3/6/9 fractional digits and explicit UTC offset.
+    let format = match datetime.nanosecond() {
+        0 => format_description!("[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"),
+        nanos if nanos % 1_000_000 == 0 => format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3][offset_hour sign:mandatory]:[offset_minute]"),
+        nanos if nanos % 1_000 == 0 => format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:6][offset_hour sign:mandatory]:[offset_minute]"),
+        _ => format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:9][offset_hour sign:mandatory]:[offset_minute]"),
+    };
+    datetime.format(format).expect("datetime supports all format components")
+}
 
 pub struct Configurator {
     json: String,
@@ -135,9 +154,9 @@ pub fn add_resource_export_results_to_configuration(
         info!("{}", t!("configure.mod.engineExportFiltering", resource = resource.type_name()));
     }
 
-    let start_datetime = chrono::Local::now();
+    let start_datetime = local_now();
     let mut export_result = resource.export(resource_input, &context)?;
-    let end_datetime = chrono::Local::now();
+    let end_datetime = local_now();
 
     if let Some(filters) = input_filters.as_deref() {
         export_filter::apply_export_filter(&mut export_result.actual_state, filters);
@@ -667,7 +686,7 @@ impl Configurator {
             let adapter = get_require_adapter_from_directive(&resource.directives);
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
             let properties = self.get_properties(&resource, &*dsc_resource)?;
-            let start_datetime = chrono::Local::now();
+            let start_datetime = local_now();
             let filter = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             let mut get_result = match dsc_resource.get(&filter, &self.context) {
                 Ok(result) => result,
@@ -677,7 +696,7 @@ impl Configurator {
                     return Err(e);
                 },
             };
-            let end_datetime = chrono::Local::now();
+            let end_datetime = local_now();
             let mut execution_information = ExecutionInformation::new_with_duration(&start_datetime, &end_datetime);
             let mut metadata = Metadata {
                 microsoft: Some(
@@ -769,7 +788,7 @@ impl Configurator {
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
             let properties = self.get_properties(&resource, &*dsc_resource)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
-            let start_datetime = chrono::Local::now();
+            let start_datetime = local_now();
             // see if the properties contains `_exist` and is false
             let exist = match &properties {
                 Some(property_map) => {
@@ -800,7 +819,7 @@ impl Configurator {
                         return Err(e);
                     },
                 };
-                end_datetime = chrono::Local::now();
+                end_datetime = local_now();
             } else if dsc_resource.has_resource_capability(&ResourceCapability::Delete) {
                 debug!("{}", t!("configure.mod.implementsDelete"));
 
@@ -824,7 +843,7 @@ impl Configurator {
 
                 match delete_result {
                     DeleteResultKind::SyntheticWhatIf(test_result) => {
-                        end_datetime = chrono::Local::now();
+                        end_datetime = local_now();
                         set_result = test_result.into();
                     },
                     _ => {
@@ -840,7 +859,7 @@ impl Configurator {
                                 return Err(e);
                             },
                         };
-                        end_datetime = chrono::Local::now();
+                        end_datetime = local_now();
 
                         set_result = match before_result {
                             GetResult::Resource(before_response) => {
@@ -966,7 +985,7 @@ impl Configurator {
             let properties = self.get_properties(&resource, &*dsc_resource)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
 
-            let start_datetime = chrono::Local::now();
+            let start_datetime = local_now();
             let expected = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             trace!("{}", t!("configure.mod.expectedState", state = expected));
             let mut test_result = match dsc_resource.test(&expected, &self.context) {
@@ -977,7 +996,7 @@ impl Configurator {
                     return Err(e);
                 },
             };
-            let end_datetime = chrono::Local::now();
+            let end_datetime = local_now();
             let mut execution_information = ExecutionInformation::new_with_duration(&start_datetime, &end_datetime);
             let mut metadata = Metadata {
                 microsoft: Some(
@@ -1350,17 +1369,17 @@ impl Configurator {
     }
 
     fn get_result_metadata(&self, operation: Operation) -> Metadata {
-        let end_datetime = chrono::Local::now();
+        let end_datetime = local_now();
         Metadata {
             microsoft: Some(
                 MicrosoftDscMetadata {
-                    duration: Some(end_datetime.signed_duration_since(self.context.start_datetime).to_string()),
-                    end_datetime: Some(end_datetime.to_rfc3339()),
+                    duration: Some(config_doc::format_duration(end_datetime - self.context.start_datetime)),
+                    end_datetime: Some(format_datetime(end_datetime)),
                     execution_type: Some(self.context.execution_type.clone()),
                     operation: Some(operation),
                     restart_required: self.context.restart_required.clone(),
                     security_context: Some(self.context.security_context.clone()),
-                    start_datetime: Some(self.context.start_datetime.to_rfc3339()),
+                    start_datetime: Some(format_datetime(self.context.start_datetime)),
                     version: Some(self.context.dsc_version.to_string()),
                     copy_loops: None,
                 }
@@ -1370,10 +1389,10 @@ impl Configurator {
     }
 
     fn get_execution_information(&self, operation: Operation, execution_information: &mut ExecutionInformation) {
-        let end_datetime = chrono::Local::now();
-        execution_information.duration = Some(end_datetime.signed_duration_since(self.context.start_datetime).to_string());
-        execution_information.end_datetime = Some(end_datetime.to_rfc3339());
-        execution_information.start_datetime = Some(self.context.start_datetime.to_rfc3339());
+        let end_datetime = local_now();
+        execution_information.duration = Some(config_doc::format_duration(end_datetime - self.context.start_datetime));
+        execution_information.end_datetime = Some(format_datetime(end_datetime));
+        execution_information.start_datetime = Some(format_datetime(self.context.start_datetime));
         execution_information.version = Some(self.context.dsc_version.to_string());
         execution_information.execution_type = Some(self.context.execution_type.clone());
         execution_information.operation = Some(operation);
@@ -1628,6 +1647,14 @@ mod tests {
     use crate::dscresources::dscresource::DscResource;
     use super::*;
     use serde_json::json;
+
+    #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06 UTC), "2026-02-03T04:05:06+00:00"; "whole seconds")]
+    #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06.010 UTC), "2026-02-03T04:05:06.010+00:00"; "milliseconds")]
+    #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06.000010 UTC), "2026-02-03T04:05:06.000010+00:00"; "microseconds")]
+    #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06.000000010 -08:30), "2026-02-03T04:05:06.000000010-08:30"; "nanoseconds and local offset")]
+    fn execution_timestamp(datetime: OffsetDateTime, expected: &str) {
+        assert_eq!(format_datetime(datetime), expected);
+    }
 
     #[test]
     fn jsonrpc_concurrent_configurators_own_independent_pools() {

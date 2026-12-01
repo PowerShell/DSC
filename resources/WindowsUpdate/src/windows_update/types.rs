@@ -104,11 +104,11 @@ use windows::{
 pub fn extract_update_info(update: &IUpdate) -> Result<UpdateInfo> {
 
     unsafe {
-        let title = update.Title()?.to_string();
+        let title = String::from_utf16_lossy(&update.Title()?);
         let identity = update.Identity()?;
-        let update_id = identity.UpdateID()?.to_string();
+        let update_id = String::from_utf16_lossy(&identity.UpdateID()?);
         let is_installed = update.IsInstalled()?.as_bool();
-        let description = update.Description()?.to_string();
+        let description = String::from_utf16_lossy(&update.Description()?);
         let is_uninstallable = update.IsUninstallable()?.as_bool();
 
         // Get KB Article IDs
@@ -117,7 +117,7 @@ pub fn extract_update_info(update: &IUpdate) -> Result<UpdateInfo> {
         let mut kb_article_ids = Vec::new();
         for j in 0..kb_count {
             if let Ok(kb_str) = kb_articles.get_Item(j) {
-                kb_article_ids.push(kb_str.to_string());
+                kb_article_ids.push(String::from_utf16_lossy(&kb_str));
             }
         }
 
@@ -129,7 +129,7 @@ pub fn extract_update_info(update: &IUpdate) -> Result<UpdateInfo> {
 
         // Get MSRC Severity
         let msrc_severity = if let Ok(severity_str) = update.MsrcSeverity() {
-            match severity_str.to_string().as_str() {
+            match String::from_utf16_lossy(&severity_str).as_str() {
                 "Critical" => Some(MsrcSeverity::Critical),
                 "Important" => Some(MsrcSeverity::Important),
                 "Moderate" => Some(MsrcSeverity::Moderate),
@@ -146,7 +146,7 @@ pub fn extract_update_info(update: &IUpdate) -> Result<UpdateInfo> {
         let mut security_bulletin_ids = Vec::new();
         for j in 0..bulletin_count {
             if let Ok(bulletin_str) = security_bulletins.get_Item(j) {
-                security_bulletin_ids.push(bulletin_str.to_string());
+                security_bulletin_ids.push(String::from_utf16_lossy(&bulletin_str));
             }
         }
 
