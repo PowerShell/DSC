@@ -473,7 +473,7 @@ impl ResourceInvoke for DscResource {
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
         if let Some(document) = &self.document {
-            document.prepare(self, config, context)?;
+            document.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
         }
         debug!("{}", t!("dscresources.dscresource.invokeValidate", resource = self.type_name));

@@ -1305,9 +1305,16 @@ impl Configurator {
                     let mut value = if default_value.is_string() {
                         if let Some(value) = default_value.as_str() {
                             self.context.process_mode = ProcessMode::ParametersDefault;
-                            let result = self.statement_parser.parse_and_execute(value, &self.context)?;
+                            // Defaults are still plaintext until secure parameter wrapping below.
+                            let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                                tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), ||
+                                    self.statement_parser.parse_and_execute(value, &self.context))
+                                    .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
+                            } else {
+                                self.statement_parser.parse_and_execute(value, &self.context)
+                            };
                             self.context.process_mode = ProcessMode::Normal;
-                            result
+                            result?
                         } else {
                             return Err(DscError::Parser(t!("configure.mod.defaultStringNotDefined").to_string()));
                         }

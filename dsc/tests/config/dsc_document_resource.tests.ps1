@@ -48,6 +48,23 @@ Describe 'Document resources' {
             }
         }
 
+        function Save-PretestGroup {
+            param([string]$Pretest = 'false')
+            $directory = Split-Path -Path (Get-Command dsc).Source -Parent
+            $manifest = Get-Content -LiteralPath (Join-Path $directory 'group.dsc.resource.json') -Raw |
+                ConvertFrom-Json -AsHashtable
+            $manifest.type = 'Test/PretestGroup'
+            if ($Pretest -eq 'omitted') {
+                $manifest.set.Remove('implementsPretest')
+            } else {
+                $manifest.set.implementsPretest = $false
+            }
+            $manifest.set.executable = 'pwsh'
+            $manifest.set.args = @('-NoProfile', '-Command', "throw 'compliant group set was invoked'")
+            $manifest | ConvertTo-Json -Depth 20 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-group.dsc.resource.json')
+        }
+
         $childScript = Join-Path $TestDrive 'child.ps1'
         @'
 param([string]$Operation)
@@ -488,19 +505,7 @@ $properties = @{
         @{ Pretest = 'omitted' }
         @{ Pretest = 'false' }
     ) {
-        $directory = Split-Path -Path (Get-Command dsc).Source -Parent
-        $manifest = Get-Content -LiteralPath (Join-Path $directory 'group.dsc.resource.json') -Raw |
-            ConvertFrom-Json -AsHashtable
-        $manifest.type = 'Test/PretestGroup'
-        if ($Pretest -eq 'omitted') {
-            $manifest.set.Remove('implementsPretest')
-        } else {
-            $manifest.set.implementsPretest = $false
-        }
-        $manifest.set.executable = 'pwsh'
-        $manifest.set.args = @('-NoProfile', '-Command', "throw 'compliant group set was invoked'")
-        $manifest | ConvertTo-Json -Depth 20 |
-            Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-group.dsc.resource.json')
+        Save-PretestGroup -Pretest $Pretest
         $child = @{
             name = 'restart'
             type = 'Test/RestartRequired'
@@ -526,6 +531,128 @@ $properties = @{
         $result.outputs.changed | Should -BeFalse
         $result.executionInformation.restartRequired.system | Should -Contain 'compliant-pretest'
         $result.results[0].executionInformation.restartRequired.system | Should -Contain 'compliant-pretest'
+    }
+
+    It 'preserves observed-only outputs in a no-op set through group <ThroughGroup>' -ForEach @(
+        @{ ThroughGroup = $false }
+        @{ ThroughGroup = $true }
+    ) {
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/ObservedChild'
+            version = '1.0.0'
+            get = @{ executable = 'pwsh'; args = @('-NoProfile', '-Command', '''{"value":"desired","id":"generated"}''') }
+            set = @{ executable = 'pwsh'; args = @('-NoProfile', '-Command', "throw 'compliant child set was invoked'"); return = 'state' }
+            schema = @{
+                embedded = @{
+                    type = 'object'
+                    additionalProperties = $false
+                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true } }
+                }
+            }
+        } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $TestDrive 'observed-child.dsc.resource.json')
+        $pretest = dsc resource test -r Test/ObservedChild -i '{"value":"desired"}' | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $pretest.inDesiredState | Should -BeTrue
+        $pretest.actualState.id | Should -BeExactly 'generated'
+        $definition.resources = @(@{ name = 'child'; type = 'Test/ObservedChild'; properties = @{ value = 'desired' } })
+        $definition.outputs.publicValue.value = "[reference(resourceId('Test/ObservedChild', 'child')).id]"
+        if ($ThroughGroup) {
+            Save-PretestGroup
+            $definition.resources = @(@{
+                name = 'group'
+                type = 'Test/PretestGroup'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = $definition.resources
+                }
+            })
+            $definition.outputs.publicValue.value = "[reference(resourceId('Test/PretestGroup', 'group'))[0].afterState.id]"
+        }
+        Save-DocumentDefinition $definition
+        $consumer = New-DocumentConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        $configuration = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $configuration.outputs.changed | Should -BeFalse
+        $result = $configuration.results[0].result
+        $result.beforeState.publicValue | Should -BeExactly 'generated'
+        $result.afterState.publicValue | Should -BeExactly 'generated'
+        $result.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'validates unresolved document input expressions through group <ThroughGroup>' -ForEach @(
+        @{ ThroughGroup = $false }
+        @{ ThroughGroup = $true }
+    ) {
+        $definition.parameters.port = @{ type = 'int' }
+        $definition.manifest.schema.properties.port = @{ type = 'integer'; minimum = 1 }
+        $definition.resources = @()
+        $definition.outputs.publicValue.value = "[string(parameters('port'))]"
+        Save-DocumentDefinition $definition
+        $consumer = New-DocumentConsumer
+        $consumer.variables.port = 42
+        $consumer.resources[0].properties.port = "[variables('port')]"
+        if ($ThroughGroup) {
+            $consumer = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'group'; type = 'Microsoft.DSC/Group'; properties = $consumer })
+            }
+        }
+        $json = $consumer | ConvertTo-Json -Depth 20
+        $validation = dsc config validate -i $json | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $validation.valid | Should -BeTrue
+        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
+        $result = dsc config get -i $json | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        if ($ThroughGroup) {
+            $result.results[0].result[0].result.actualState.publicValue | Should -BeExactly '42'
+        } else {
+            $result.results[0].result.actualState.publicValue | Should -BeExactly '42'
+        }
+    }
+
+    It 'does not trace an omitted secure parameter with a <DefaultKind> default during <Operation>' -ForEach @(
+        @{ DefaultKind = 'literal'; Operation = 'get' }
+        @{ DefaultKind = 'envvar'; Operation = 'get' }
+        @{ DefaultKind = 'literal'; Operation = 'set' }
+        @{ DefaultKind = 'envvar'; Operation = 'set' }
+        @{ DefaultKind = 'literal'; Operation = 'test' }
+        @{ DefaultKind = 'envvar'; Operation = 'test' }
+    ) {
+        $secret = 'default_document_secret'
+        $previousSecret = $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET
+        try {
+            $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET = $secret
+            $default = if ($DefaultKind -eq 'envvar') { "[envvar('DSC_DOCUMENT_TEST_DEFAULT_SECRET')]" } else { $secret }
+            $definition.parameters.secret = @{ type = 'secureString'; defaultValue = $default }
+            $definition.manifest.schema.properties.secret = @{ type = 'string'; const = $secret }
+            $definition.resources = @()
+            $definition.outputs.publicValue.value = 'public'
+            Save-DocumentDefinition $definition
+            $errorFile = Join-Path $TestDrive 'secure-default.log'
+            $result = dsc -l trace resource $Operation -r Test/Document -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result | Should -Not -Match $secret
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $errors.Contains($secret) | Should -BeFalse
+        } finally {
+            $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET = $previousSecret
+        }
+    }
+
+    It 'does not expose failed secure defaults in diagnostics' {
+        $secret = 'failed_default_secret'
+        $consumer = New-DocumentConsumer
+        $consumer.parameters = @{ secret = @{ type = 'secureString'; defaultValue = "[concat('$secret', , 'invalid')]" } }
+        $errorFile = Join-Path $TestDrive 'failed-secure-default.log'
+        $null = dsc -l trace config get -i ($consumer | ConvertTo-Json -Depth 10) 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        $errors.Contains($secret) | Should -BeFalse
+        $errors | Should -Match "Failed to evaluate the default for secure parameter 'secret'"
     }
 
     It 'forwards <Source> secure values during <Operation> without tracing plaintext' -ForEach @(

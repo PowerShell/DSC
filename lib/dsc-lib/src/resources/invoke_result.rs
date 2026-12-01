@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use crate::configure::config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult};
+use crate::dscresources::dscresource::redact;
 use crate::schemas::dsc_repo::DscRepoSchema;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -86,6 +87,18 @@ impl From<TestResult> for SetResult {
 }
 
 impl SetResult {
+    /// Keep observed properties when a compliant pretest skips the actual set operation.
+    pub(crate) fn preserve_noop_state(&mut self) {
+        match self {
+            Self::Resource(result) => {
+                result.after_state.clone_from(&result.before_state);
+                result.before_state = redact(&result.before_state);
+                result.changed_properties = None;
+            },
+            Self::Group(children) => children.iter_mut().for_each(|child| child.result.preserve_noop_state()),
+        }
+    }
+
     #[must_use]
     pub fn is_changed(&self) -> bool {
         match self {

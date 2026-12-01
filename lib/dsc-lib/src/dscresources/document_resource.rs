@@ -12,8 +12,9 @@ use serde_json::{Map, Value, json};
 use crate::{
     DscError,
     configure::{
-        Configurator,
+        Configurator, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
+        constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, DocumentOutcome},
     },
     progress::ProgressFormat,
@@ -23,7 +24,7 @@ use crate::{
     },
     schemas::{dsc_repo::DscRepoSchema, transforms::idiomaticize_string_enum},
     types::{FullyQualifiedTypeName, ResourceVersion, TagList},
-    util::{contains_secure_value, resource_id},
+    util::{contains_secure_value, is_secure_value, resource_id},
 };
 
 use super::{dscresource::{DscResource, ImplementedAs, ResourceCapability}, resource_manifest::Kind};
@@ -137,6 +138,70 @@ impl DocumentResource {
         }
         Validator::new(&schema)
             .map_err(|_| DscError::InvalidManifest(t!("document.invalidSchema").to_string()))
+    }
+
+    pub(crate) fn validate_input(&self, input: &str) -> Result<(), DscError> {
+        fn has_expression(value: &Value) -> bool {
+            match value {
+                Value::String(value) => value.starts_with('[') && !value.starts_with("[[") && value.ends_with(']'),
+                Value::Object(object) if !is_secure_value(value) => object.values().any(has_expression),
+                Value::Array(values) => values.iter().any(has_expression),
+                _ => false,
+            }
+        }
+
+        let invalid = || DscError::Validation(t!("document.invalidInput", resource = self.manifest.type_name).to_string());
+        let mut effective: Map<String, Value> = if input.is_empty() { Map::new() } else {
+            serde_json::from_str(input).map_err(|_| invalid())?
+        };
+        let parameters = self.configuration.parameters.as_ref();
+        if effective.keys().any(|name| !parameters.is_some_and(|parameters| parameters.contains_key(name))) {
+            return Err(invalid());
+        }
+        let mut deferred = Vec::new();
+        if let Some(parameters) = parameters {
+            for (name, parameter) in parameters {
+                if !effective.contains_key(name) && let Some(default) = &parameter.default_value {
+                    effective.insert(name.clone(), default.clone());
+                }
+                let Some(value) = effective.get_mut(name) else { continue };
+                if has_expression(value) {
+                    deferred.push(format!("/{}", name.replace('~', "~0").replace('/', "~1")));
+                    continue;
+                }
+                if let Some(string) = value.as_str().and_then(|value| value.strip_prefix("[[")) {
+                    *value = Value::String(format!("[{string}"));
+                }
+                let key = match parameter.parameter_type {
+                    DataType::SecureString => Some("secureString"),
+                    DataType::SecureObject => Some("secureObject"),
+                    _ => None,
+                };
+                if is_secure_value(value) && let Some(inner) = key.and_then(|key| value.get(key)) {
+                    *value = inner.clone();
+                }
+                let typed = if let Some(key) = key { json!({key: value}) } else { value.clone() };
+                validate_parameter_type(name, &typed, &parameter.parameter_type).map_err(|_| invalid())?;
+                check_length(name, value, parameter).map_err(|_| invalid())?;
+                check_allowed_values(name, value, parameter).map_err(|_| invalid())?;
+                check_number_limits(name, value, parameter).map_err(|_| invalid())?;
+            }
+        }
+        let effective = Value::Object(effective);
+        if self.manifest.schema.get("required").and_then(Value::as_array).is_some_and(|required|
+            required.iter().filter_map(Value::as_str).any(|name| effective.get(name).is_none())) {
+            return Err(invalid());
+        }
+        for error in self.validator()?.iter_errors(&effective) {
+            let path = error.instance_path().to_string();
+            // Cross-property checks and unresolved parameter subtrees need runtime values.
+            if !deferred.is_empty() && (path.is_empty() || deferred.iter().any(|prefix|
+                path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))) {
+                continue;
+            }
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     pub(crate) fn prepare(&self, resource: &DscResource, input: &str, parent: &Context) -> Result<Configurator, DscError> {
@@ -358,6 +423,58 @@ mod tests {
         assert_eq!(literal.actual_state, json!({"text": "[notAFunction()]"}));
         assert!(resource.get(r#"{"text":""}"#, &Context::new()).is_err());
         assert!(resource.get(r#"{"unknown":"value"}"#, &Context::new()).is_err());
+    }
+
+    #[test]
+    fn document_static_validation_defers_only_unresolved_inputs() {
+        let mut definition = definition();
+        definition["parameters"]["port"] = json!({"type": "int"});
+        definition["parameters"]["portExtra"] = json!({"type": "int", "defaultValue": 1});
+        definition["parameters"]["settings"] = json!({"type": "object"});
+        definition["manifest"]["schema"]["required"] = json!(["text", "port"]);
+        definition["manifest"]["schema"]["properties"]["port"] = json!({"type": "integer", "minimum": 1});
+        definition["manifest"]["schema"]["properties"]["portExtra"] = json!({"type": "integer", "minimum": 1});
+        definition["manifest"]["schema"]["properties"]["settings"] = json!({
+            "type": "object", "properties": {"count": {"type": "integer"}},
+        });
+        let resource = resource(definition).unwrap();
+        for input in [
+            json!({"port": "[variables('port')]"}),
+            json!({"port": 42, "text": "[reference(resourceId('Test/Child', 'child')).value]"}),
+            json!({"port": 42, "settings": {"count": "[variables('port')]"}}),
+        ] {
+            assert!(resource.validate(&input.to_string(), &Context::new()).is_ok(), "{input}");
+        }
+        assert!(resource.get(r#"{"port":"[variables('port')]"}"#, &Context::new()).is_err());
+        for input in [
+            json!({}),
+            json!({"port": "invalid"}),
+            json!({"port": 0}),
+            json!({"port": "[variables('port')]", "text": ""}),
+            json!({"port": "[variables('port')]", "portExtra": 0}),
+            json!({"port": "[variables('port')]", "unknown": true}),
+        ] {
+            assert!(resource.validate(&input.to_string(), &Context::new()).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn document_static_validation_handles_secure_and_escaped_defaults() {
+        let mut definition = definition();
+        definition["parameters"]["secret"] = json!({"type": "secureString"});
+        definition["parameters"]["settings"] = json!({"type": "secureObject"});
+        definition["parameters"]["text"]["defaultValue"] = json!("[[literal]");
+        definition["manifest"]["schema"]["properties"]["text"] = json!({"const": "[literal]"});
+        definition["manifest"]["schema"]["properties"]["secret"] = json!({"type": "string"});
+        definition["manifest"]["schema"]["properties"]["settings"] = json!({"type": "object"});
+        let resource = resource(definition).unwrap();
+        for input in [
+            json!({"secret": {"secureString": "[literal]"}, "settings": {"secureObject": {"token": "[literal]"}}}),
+            json!({"secret": "plain", "settings": {"token": "plain"}}),
+        ] {
+            assert!(resource.validate(&input.to_string(), &Context::new()).is_ok(), "{input}");
+        }
+        assert!(resource.validate(r#"{"secret":42}"#, &Context::new()).is_err());
     }
 
     #[test]

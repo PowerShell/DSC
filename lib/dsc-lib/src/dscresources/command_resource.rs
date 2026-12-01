@@ -190,30 +190,10 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         if is_synthetic_what_if {
             return Ok(test_result.into());
         }
-        let (in_desired_state, actual_state) = match &test_result {
-            TestResult::Group(group_response) => {
-                let in_desired_state = get_in_desired_state(&test_result);
-                let mut result_array: Vec<Value> = Vec::new();
-                for result in group_response {
-                    result_array.push(serde_json::to_value(result)?);
-                }
-                (in_desired_state, Value::from(result_array))
-            },
-            TestResult::Resource(response) => {
-                (response.in_desired_state, response.actual_state.clone())
-            }
-        };
-
-        if in_desired_state && context.execution_type == ExecutionKind::Actual {
-            if matches!(test_result, TestResult::Group(_)) {
-                return Ok(test_result.into());
-            }
-            let before_state = redact(&serde_json::from_str(desired)?);
-            return Ok(SetResult::Resource(ResourceSetResponse{
-                before_state,
-                after_state: actual_state,
-                changed_properties: None,
-            }));
+        if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
+            let mut result: SetResult = test_result.into();
+            result.preserve_noop_state();
+            return Ok(result);
         }
     }
 

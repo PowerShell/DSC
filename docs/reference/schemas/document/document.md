@@ -57,6 +57,10 @@ parameters and their defaults, DSC validates the effective input object against 
 JSON Schema `default` annotations don't supply runtime defaults. Unknown parameter names and schema
 validation failures are errors, before any child operation runs.
 
+Configuration validation checks known input values without executing the document. Checks for
+unresolved consumer expressions, expression-based defaults, and related cross-property schema
+conditions are deferred until execution, when DSC validates all effective inputs.
+
 Child parameters, variables, functions, references, and outputs don't leak into the consumer's scope.
 The document inherits the host version, system root, and resource-reuse prohibitions. Its security
 requirements are checked normally; nesting doesn't grant elevation. `DSC_CONFIG_ROOT` resolves to the
@@ -70,6 +74,8 @@ configuration rules. Public outputs must not contain secure transport values. Co
 can be omitted; if all conditions are false, the public state is an empty object.
 
 Secure values can be forwarded intact to resources without exposing their contents in DSC trace logs.
+Secure parameter defaults, including expression-based defaults, are evaluated without payload
+diagnostics before DSC wraps their values.
 Literal `secureString` and `secureObject` transport wrappers in resource properties are opaque:
 DSC doesn't evaluate expressions inside them, including wrappers nested in objects or arrays.
 Within document resources and their nested groups, applying expression functions to secure values or
@@ -79,7 +85,8 @@ retain their existing behavior.
 
 - **Get** returns evaluated outputs as `actualState`.
 - **Set** returns outputs evaluated against child before/after result views as `beforeState` and
-  `afterState`. `changedProperties` lists changed public output names.
+  `afterState`. Compliant pretests preserve observed-only properties in both views.
+  `changedProperties` lists changed public output names.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
   aggregates every child test result, even if the public outputs don't expose the drift.
 
