@@ -165,6 +165,8 @@ impl DscResource {
         // don't process expressions again as they would have already been processed before being passed to the adapter
         configurator.context.process_mode = ProcessMode::NoExpressionEvaluation;
         configurator.context.reuse_resources &= context.reuse_resources;
+        configurator.context.config_root.clone_from(&context.config_root);
+        configurator.context.document_stack.clone_from(&context.document_stack);
         Ok(configurator)
     }
 
@@ -922,7 +924,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
     debug!("{}: {source}", t!("dscresources.dscresource.validatingSchema"));
-    trace!("{}", t!("dscresources.dscresource.json", json = json));
+    trace!("{}", t!("dscresources.dscresource.json", json = redact(json)));
     trace!("{}", t!("dscresources.dscresource.schema", schema = schema));
     let compiled_schema = match Validator::new(schema) {
         Ok(compiled_schema) => compiled_schema,
@@ -948,6 +950,8 @@ mod jsonrpc_tests {
             let mut context = Context::new();
             context.reuse_resources = document_reuse;
             context.reuse_resource = false;
+            context.config_root = Some(PathBuf::from("document-root"));
+            context.document_stack.push(("Test/Document".to_string(), "1.0.0".to_string()));
             let mut resource = DscResource::new();
             resource.type_name = "Adapted/JsonRpcOne".parse().unwrap();
             let wrapper = resource.create_config_for_adapter(
@@ -955,6 +959,8 @@ mod jsonrpc_tests {
             ).unwrap();
             assert_eq!(wrapper.context.reuse_resources, document_reuse);
             assert!(wrapper.context.reuse_resource);
+            assert_eq!(wrapper.context.config_root, context.config_root);
+            assert_eq!(wrapper.context.document_stack, context.document_stack);
             assert!(!std::sync::Arc::ptr_eq(&wrapper.context.resource_processes, &context.resource_processes));
         }
     }

@@ -69,6 +69,11 @@ Define at least one non-secure value [output][02]. Secure outputs are skipped ac
 configuration rules. Public outputs must not contain secure transport values. Conditional outputs
 can be omitted; if all conditions are false, the public state is an empty object.
 
+Secure values can be forwarded intact to resources. Within document resources and their nested
+groups, applying expression functions to secure values or accessing their wrapped contents isn't
+supported. These operations are rejected before they can remove the secure wrapper. Variables
+retain the same restriction. Ordinary configurations outside this scope retain their existing behavior.
+
 - **Get** returns evaluated outputs as `actualState`.
 - **Set** returns outputs evaluated against child before/after result views as `beforeState` and
   `afterState`. `changedProperties` lists changed public output names.
@@ -79,6 +84,9 @@ Inputs and outputs can have different names and shapes. DSC doesn't compare inpu
 to the public output object to decide compliance. Parent `reference()` reads output properties directly.
 Parent `stateChanged()` retains aggregate child changes, including changes hidden by public outputs.
 Restart requirements flow through execution information, not extra public state properties.
+Groups preserve child compliance and restart requirements across subprocess boundaries.
+Document set results also carry an aggregate `executionInformation.stateChanged` signal, so
+changes hidden by nested document outputs aren't lost when a group invokes them.
 
 Outputs are projections, not extra deployments. Before-state and desired-state projection doesn't
 rerun child mutations. Outputs using operation context, such as `stateChanged()`, retain that context

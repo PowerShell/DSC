@@ -68,6 +68,11 @@ pub struct Context {
 }
 
 impl Context {
+    pub(crate) fn is_document_scope(&self) -> bool {
+        !self.document_stack.is_empty()
+            || std::env::var_os(crate::dscresources::document_resource::DOCUMENT_STACK_ENV).is_some()
+    }
+
     /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
     pub fn restrict_resource_reuse(&mut self, document: Option<bool>, instance: Option<bool>) {
         self.reuse_resources &= document.unwrap_or(true);

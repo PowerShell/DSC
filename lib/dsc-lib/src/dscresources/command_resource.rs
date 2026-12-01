@@ -205,6 +205,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         };
 
         if in_desired_state && context.execution_type == ExecutionKind::Actual {
+            if matches!(test_result, TestResult::Group(_)) {
+                return Ok(test_result.into());
+            }
             let before_state = redact(&serde_json::from_str(desired)?);
             return Ok(SetResult::Resource(ResourceSetResponse{
                 before_state,
@@ -284,6 +287,10 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         && std::ptr::eq(set_method, &manifest.what_if) { "whatIf" } else { "set" };
     let (exit_code, stdout, stderr) = invoke_native(resource, native_operation, Some(desired), context, return_kind, None, &set.executable, ||
         invoke_command(&set.executable, args, input_desired, resource.directory.as_deref(), resource_environment(context, env), manifest.exit_codes.as_ref()))?;
+
+    if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State) {
+        return Ok(SetResult::Group(serde_json::from_str(&stdout)?));
+    }
 
     match return_kind {
         Some(ReturnKind::State) => {
@@ -395,7 +402,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     let (exit_code, stdout, stderr) = invoke_native(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, ||
         invoke_command(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
 
-    if command_resource.kind == Kind::Importer {
+    if matches!(command_resource.kind, Kind::Group | Kind::Importer) {
         debug!("{}", t!("dscresources.commandResource.testGroupTestResponse"));
         let group_test_response: Vec<ResourceTestResult> = serde_json::from_str(&stdout)?;
         return Ok(TestResult::Group(group_test_response));
@@ -601,7 +608,8 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 ///
 /// Error is returned if the underlying command returns a non-zero exit code.
 pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name, config = &config));
+    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name,
+        config = serde_json::from_str::<serde_json::Value>(config).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -1056,7 +1064,8 @@ pub(crate) fn invoke_command_with_options(executable: &str, args: Option<Vec<Str
 
     let run_async = async {
         if !options.redact_diagnostics {
-            trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable, args = args : {:?}));
+            trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable,
+                args = args.as_ref().map_or(0, Vec::len)));
         }
         if let Some(cwd) = cwd {
             trace!("{}", t!("dscresources.commandResource.commandCwd", cwd = cwd.display()));
@@ -1302,14 +1311,16 @@ fn get_command_input(input_kind: Option<&InputKind>, input: &str) -> Result<Comm
 }
 
 fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
-    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name, json = json));
+    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
+        json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
     // see if resource implements validate
     if manifest.validate.is_some() {
-        trace!("{}", t!("dscresources.commandResource.validateJson", json = json));
+        trace!("{}", t!("dscresources.commandResource.validateJson",
+            json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
         let result = invoke_validate(resource, json, context)?;
         if result.valid {
             return Ok(());

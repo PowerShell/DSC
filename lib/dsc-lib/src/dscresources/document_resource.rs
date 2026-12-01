@@ -173,13 +173,17 @@ impl DocumentResource {
                         DataType::SecureObject => Some("secureObject"),
                         _ => None,
                     };
-                    if let Some(inner) = key.and_then(|key| value.get(key)) {
+                    if let Some(inner) = key.filter(|_| crate::util::is_secure_value(value)).and_then(|key| value.get(key)) {
                         *value = inner.clone();
                     }
                 }
             }
         }
-        let parameters = (!input.is_empty()).then(|| json!({"parameters": input}));
+        let parameters = (!input.is_empty()).then(|| {
+            let parameters: Map<String, Value> = input.into_iter()
+                .map(|(name, value)| (name, json!({"value": value}))).collect();
+            json!({"parameters": parameters})
+        });
         configurator.set_context(parameters.as_ref())
             .map_err(|_| DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()))?;
         let effective: Map<String, Value> = configurator.context.parameters.iter().map(|(name, (value, kind))| {
@@ -354,6 +358,28 @@ mod tests {
         assert_eq!(literal.actual_state, json!({"text": "[notAFunction()]"}));
         assert!(resource.get(r#"{"text":""}"#, &Context::new()).is_err());
         assert!(resource.get(r#"{"unknown":"value"}"#, &Context::new()).is_err());
+    }
+
+    #[test]
+    fn document_object_inputs_preserve_value_members() {
+        for kind in ["object", "secureObject"] {
+            for value in [
+                json!({"value": "x", "other": 1}),
+                json!({"value": {"nested": true}, "other": 1}),
+                json!({"secureObject": {"nested": true}, "value": "x", "other": 1}),
+            ] {
+                let mut definition = definition();
+                definition["parameters"]["settings"] = json!({"type": kind});
+                definition["manifest"]["schema"]["properties"]["settings"] = json!({
+                    "type": "object", "required": ["value", "other"],
+                });
+                let resource = resource(definition).unwrap();
+                let document = resource.document.as_ref().unwrap();
+                let config = document.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
+                let bound = &config.context.parameters["settings"].0;
+                assert_eq!(if kind == "secureObject" { &bound["secureObject"] } else { bound }, &value);
+            }
+        }
     }
 
     #[test]

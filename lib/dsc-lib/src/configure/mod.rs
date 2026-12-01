@@ -496,6 +496,23 @@ fn take_document_outcome(context: &mut Context, execution_information: &mut Exec
     Some(outcome.changed)
 }
 
+fn inherit_group_restarts<'a>(
+    context: &mut Context,
+    execution_information: &mut ExecutionInformation,
+    children: impl Iterator<Item = Option<&'a ExecutionInformation>>,
+) {
+    for restart in children.flatten().filter_map(|info| info.restart_required.as_ref()).flatten() {
+        let restarts = context.restart_required.get_or_insert_with(Vec::new);
+        if !restarts.contains(restart) {
+            restarts.push(restart.clone());
+        }
+        let restarts = execution_information.restart_required.get_or_insert_with(Vec::new);
+        if !restarts.contains(restart) {
+            restarts.push(restart.clone());
+        }
+    }
+}
+
 #[cfg(windows)]
 fn read_windows_registry(hive: &str, path: &str) -> Result<HashMap<String, String>, DscError> {
     use registry::Hive;
@@ -701,6 +718,8 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 GetResult::Group(ref group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
                     for result in group {
                         results.push(serde_json::to_value(&result.result)?);
@@ -903,8 +922,10 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.after_state, &mut metadata, &mut execution_information)?;
                 },
                 SetResult::Group(group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
-                    for result in group {
+                    for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
                     self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
@@ -912,6 +933,7 @@ impl Configurator {
             }
 
             let document_changed = take_document_outcome(&mut self.context, &mut execution_information);
+            execution_information.state_changed = document_changed;
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -1002,8 +1024,10 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_test_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 TestResult::Group(group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
-                    for result in group {
+                    for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
                     self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
@@ -1338,7 +1362,12 @@ impl Configurator {
             else {
                 value.clone()
             };
-            info!("{}", t!("configure.mod.setVariable", name = name, value = new_value));
+            let logged_value = if crate::util::contains_secure_value(&new_value) {
+                Value::String(parameters::SECURE_VALUE_REDACTED.to_string())
+            } else {
+                new_value.clone()
+            };
+            info!("{}", t!("configure.mod.setVariable", name = name, value = logged_value));
             self.context.variables.insert(name.to_string(), new_value);
         }
         Ok(())

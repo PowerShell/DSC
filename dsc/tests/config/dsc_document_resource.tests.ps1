@@ -311,20 +311,18 @@ outputs:
         Save-DocumentDefinition $definition
         $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        $result.beforeState.publicValue[0].result[0].result.actualState.value | Should -BeExactly 'initial'
-        $result.afterState.publicValue[0].result.afterState[0].result.afterState.value | Should -BeExactly 'desired'
+        $result.beforeState.publicValue[0][0].result.afterState.value | Should -BeExactly 'initial'
+        $result.afterState.publicValue[0][0].result.afterState.value | Should -BeExactly 'desired'
         @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Where-Object { $_ -eq 'set' }) |
             Should -HaveCount 1
-        $definition.outputs.publicValue.type = 'string'
-        $definition.outputs.publicValue.value = "[string(reference(resourceId('Microsoft.DSC/Group', 'outer')))]"
-        Save-DocumentDefinition $definition
+        $test = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $test.inDesiredState | Should -BeTrue
         Remove-Item -LiteralPath $env:DSC_DOCUMENT_TEST_STATE
         $result = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        ($result.desiredState.publicValue | ConvertFrom-Json).resources[0].properties.resources[0].properties.value |
-            Should -BeExactly 'desired'
-        ($result.actualState.publicValue | ConvertFrom-Json)[0].result.actualState[0].result.actualState.value |
-            Should -BeExactly 'initial'
+        $result.desiredState.publicValue[0][0].result.actualState.value | Should -BeExactly 'desired'
+        $result.actualState.publicValue[0][0].result.actualState.value | Should -BeExactly 'initial'
         $result.inDesiredState | Should -BeFalse
     }
 
@@ -372,6 +370,54 @@ outputs:
         $result.afterState.value | Should -Be 42
     }
 
+    It 'propagates the definition root and recursion stack to a <InputKind> adapter' -ForEach @(
+        @{ InputKind = 'full' }
+        @{ InputKind = 'sequence' }
+    ) {
+        $adapterScript = Join-Path $TestDrive 'document-adapter.ps1'
+        @'
+$ErrorActionPreference = 'Stop'
+$properties = @{
+    value = (Get-Content -LiteralPath (Join-Path $env:DSC_CONFIG_ROOT 'relative.txt') -Raw).Trim()
+    root = $env:DSC_CONFIG_ROOT
+    stack = $env:DSC_DOCUMENT_RESOURCE_STACK
+}
+@{ result = @(@{ name = 'adapted'; type = 'Test/DocumentAdapted'; properties = $properties }) } |
+    ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $adapterScript
+        'definition-relative' | Set-Content -LiteralPath (Join-Path $TestDrive 'relative.txt')
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/DocumentAdapter'; version = '1.0.0'; kind = 'adapter'
+            adapter = @{ inputKind = $InputKind }
+            get = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $adapterScript); input = 'stdin' }
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'adapter.dsc.resource.json')
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+            type = 'Test/DocumentAdapted'; version = '1.0.0'; kind = 'resource'
+            requireAdapter = 'Test/DocumentAdapter'; capabilities = @('get')
+            content = @{}; schema = @{ type = 'object' }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'adapted.dsc.adaptedresource.json')
+        $definition.resources = @(@{ name = 'adapted'; type = 'Test/DocumentAdapted' })
+        $definition.outputs = @{
+            publicValue = @{ type = 'object'; value = "[reference(resourceId('Test/DocumentAdapted', 'adapted'))]" }
+        }
+        Save-DocumentDefinition $definition
+        $previousRoot = $env:DSC_CONFIG_ROOT
+        try {
+            $env:DSC_CONFIG_ROOT = 'caller-root'
+            $result = dsc resource get -r Test/Document | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState.publicValue.value | Should -BeExactly 'definition-relative'
+            $result.actualState.publicValue.root | Should -BeExactly $TestDrive
+            $result.actualState.publicValue.stack | Should -Match 'test/document'
+            $env:DSC_CONFIG_ROOT | Should -BeExactly 'caller-root'
+        } finally {
+            $env:DSC_CONFIG_ROOT = $previousRoot
+        }
+    }
+
     It 'propagates child restart requirements without adding public state properties' {
         $definition.resources = @(
             @{ name = 'restart'; type = 'Test/RestartRequired'; properties = @{ _restartRequired = @(@{ system = 'document' }) } }
@@ -384,6 +430,97 @@ outputs:
         $result.executionInformation.restartRequired[0].system | Should -BeExactly 'document'
         $result.results[0].executionInformation.restartRequired[0].system | Should -BeExactly 'document'
         @($result.results[0].result.actualState.PSObject.Properties.Name) | Should -Be @('publicValue')
+    }
+
+    It 'preserves hidden document changes through a group subprocess' {
+        $inner = New-DocumentDefinition
+        $inner.manifest.type = 'Test/InnerDocument'
+        $inner.outputs.publicValue.value = 'constant'
+        Save-DocumentDefinition $inner 'inner.dsc.document.json'
+        $definition.resources = @(
+            @{
+                name = 'group'; type = 'Microsoft.DSC/Group'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = @(@{ name = 'inner'; type = 'Test/InnerDocument' })
+                }
+            }
+        )
+        $definition.outputs.publicValue.value = 'constant'
+        Save-DocumentDefinition $definition
+        $consumer = New-DocumentConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.outputs.changed | Should -BeTrue
+        $result.results[0].result.changedProperties | Should -BeNullOrEmpty
+        $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.outputs.changed | Should -BeFalse
+    }
+
+    It 'propagates restarts through nested groups during <Operation>' -ForEach @(
+        @{ Operation = 'get' }
+        @{ Operation = 'set' }
+        @{ Operation = 'test' }
+    ) {
+        $child = @{ name = 'restart'; type = 'Test/RestartRequired'; properties = @{ _restartRequired = @(@{ system = 'nested-document' }) } }
+        foreach ($name in 'inner', 'outer') {
+            $child = @{
+                name = $name; type = 'Microsoft.DSC/Group'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = @($child)
+                }
+            }
+        }
+        $definition.resources = @($child)
+        $definition.outputs.publicValue.value = 'public'
+        Save-DocumentDefinition $definition
+        $consumer = New-DocumentConsumer
+        $result = dsc config $Operation -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.executionInformation.restartRequired.system | Should -Contain 'nested-document'
+        $result.results[0].executionInformation.restartRequired.system | Should -Contain 'nested-document'
+    }
+
+    It 'rejects secure transformations without logging plaintext for <Expression> through group <ThroughGroup>' -ForEach @(
+        @{ Expression = "[string(parameters('secret'))]"; ThroughGroup = $false }
+        @{ Expression = "[parameters('secret').secureString]"; ThroughGroup = $false }
+        @{ Expression = "[string(variables('secret'))]"; ThroughGroup = $false }
+        @{ Expression = "[format('{0}', parameters('secret'))]"; ThroughGroup = $false }
+        @{ Expression = "[createObject('public', 'value')[parameters('secret')]]"; ThroughGroup = $false }
+        @{ Expression = "[string(variables('secret'))]"; ThroughGroup = $true }
+    ) {
+        $definition.resources = @()
+        $definition.parameters.secret = @{ type = 'secureString' }
+        $definition.manifest.schema.properties.secret = @{ type = 'string' }
+        $definition.variables = @{ secret = "[parameters('secret')]" }
+        $definition.outputs.publicValue.value = $Expression
+        if ($ThroughGroup) {
+            $definition.resources = @(@{
+                name = 'secure group'
+                type = 'Microsoft.DSC/Group'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    variables = @{ secret = @{ secureString = 'private_document_secret' } }
+                    resources = @(@{
+                        name = 'secure expression'
+                        type = 'Microsoft.DSC.Debug/Echo'
+                        properties = @{ output = $Expression }
+                    })
+                }
+            })
+            $definition.outputs.publicValue.value = 'public'
+        }
+        Save-DocumentDefinition $definition
+        $errorFile = Join-Path $TestDrive 'secure-transform.log'
+        $result = dsc -l trace resource get -r Test/Document -i '{"secret":"private_document_secret"}' 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        $result | Should -Not -Match 'private_document_secret'
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        $errors | Should -Not -Match 'private_document_secret'
+        $errors | Should -Match 'Secure values must be passed intact'
     }
 
     It 'does not return secure values or include them in input validation diagnostics' {

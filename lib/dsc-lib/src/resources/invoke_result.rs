@@ -98,7 +98,8 @@ impl SetResult {
             },
             SetResult::Group(group_set_result) => {
                 for result in group_set_result {
-                    if result.result.is_changed() {
+                    if result.execution_information.as_ref().and_then(|info| info.state_changed)
+                        .unwrap_or_else(|| result.result.is_changed()) {
                         return true;
                     }
                 }
