@@ -885,7 +885,7 @@ Describe 'dsc settings tests' {
                     '--trace-format', $format
                     'resource', 'get'
                     '--resource', 'Microsoft.DSC.Debug/Echo'
-                    '--input', (@{ $invalidKey = $format} | ConvertTo-Json -Compress)
+                    '--input', (@{ output = $format; $invalidKey = $format } | ConvertTo-Json -Compress)
                 )
                 dsc @params 2> $TestDrive/tracing.txt
                 $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
@@ -1010,7 +1010,7 @@ Describe 'dsc settings tests' {
                 $params = @(
                     'resource', 'get'
                     '--resource', 'Microsoft.DSC.Debug/Echo'
-                    '--input', (@{ $invalidKey = $format} | ConvertTo-Json -Compress)
+                    '--input', (@{ output = $format; $invalidKey = $format } | ConvertTo-Json -Compress)
                 )
                 dsc @params 2> $TestDrive/tracing.txt
                 $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
@@ -1286,7 +1286,7 @@ Describe 'dsc settings tests' {
                     $params = @(
                         'resource', 'get'
                         '--resource', 'Microsoft.DSC.Debug/Echo'
-                        '--input', (@{ $invalidKey = $format} | ConvertTo-Json -Compress)
+                        '--input', (@{ output = $format; $invalidKey = $format } | ConvertTo-Json -Compress)
                     )
                     dsc @params 2> $TestDrive/tracing.txt
                     $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
@@ -2188,7 +2188,7 @@ Describe 'dsc settings tests' {
                 $params = @(
                     'resource', 'get'
                     '--resource', 'Microsoft.DSC.Debug/Echo'
-                    '--input', (@{ $invalidKey = $format} | ConvertTo-Json -Compress)
+                    '--input', (@{ output = $format; $invalidKey = $format } | ConvertTo-Json -Compress)
                 )
                 dsc @params 2> $TestDrive/tracing.txt
                 $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
