@@ -192,6 +192,14 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         }
         if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
             let mut result: SetResult = test_result.into();
+            if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
+                // Adapter tests can return only compliance flags rather than the observed resource properties.
+                let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
+                    return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
+                        operation = "get", resource = resource.type_name).to_string()));
+                };
+                response.before_state = observed.actual_state;
+            }
             result.preserve_noop_state();
             if let SetResult::Resource(response) = &mut result {
                 normalize_adapter_before_state(resource, &mut response.before_state);
