@@ -241,20 +241,23 @@ Describe 'Tests for adapter support' {
         }
 
         It 'Specifying includeQuotes should include quotes for path' {
-            $out = dsc -l trace resource set -r Adapted/Two -i '{"two":"2"}' 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
-            $errorLog = Get-Content $TestDrive/error.log -Raw
-            $LASTEXITCODE | Should -Be 0 -Because $errorLog
-            $out.afterState.two | Should -BeExactly 'value2' -Because $errorLog
-            $expectedMessage = @(
-                "Invoking command '.+dsctest(\.exe)?' with args Some\(`\["
-                '"adapter", "--operation", "set", '
-                '"--input", "\{\\"two\\":\\"2\\"\}", '
-                '"--resource-type", "Adapted/Two", '
-                '"--resource-path", "\\".+adaptedTest\.dsc\.adaptedResource\.json\\"", '
-                '"--resource-version", "2\.0\.0"'
-                '\]\)'
-            ) -join ''
-            "$TestDrive/error.log" | Should -FileContentMatch $expectedMessage -Because $errorLog
+            $previousPathLog = $env:DSC_TEST_ADAPTER_PATH_LOG
+            $pathLog = Join-Path $TestDrive 'adapter-path.json'
+            try {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $pathLog
+                $out = dsc -l trace resource set -r Adapted/Two -i '{"two":"2"}' 2>$TestDrive/error.log |
+                    ConvertFrom-Json -Depth 10
+                $errorLog = Get-Content $TestDrive/error.log -Raw
+                $LASTEXITCODE | Should -Be 0 -Because $errorLog
+                $out.afterState.two | Should -BeExactly 'value2' -Because $errorLog
+                $parent = Split-Path -Path (Get-Command dsc).Source -Parent
+                $expectedPath = Join-Path -Path $parent -ChildPath 'adaptedTest.dsc.adaptedResource.json'
+                $receivedPath = Get-Content -LiteralPath $pathLog -Raw | ConvertFrom-Json
+                $receivedPath | Should -BeExactly "`"$expectedPath`""
+            }
+            finally {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $previousPathLog
+            }
         }
 
         It 'Adapted resource with condition false should not be returned' {
