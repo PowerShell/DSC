@@ -80,7 +80,7 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
 
                 // Check title match
                 if let Some(search_title) = &update_input.title {
-                    let title = update.Title()?.to_string();
+                    let title = String::from_utf16_lossy(&update.Title()?);
                     if !title.eq_ignore_ascii_case(search_title) {
                         continue; // Title doesn't match, skip this update
                     }
@@ -89,7 +89,7 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
                 // Check id match
                 if let Some(search_id) = &update_input.id {
                     let identity = update.Identity()?;
-                    let update_id = identity.UpdateID()?.to_string();
+                    let update_id = String::from_utf16_lossy(&identity.UpdateID()?);
                     if !update_id.eq_ignore_ascii_case(search_id) {
                         continue; // ID doesn't match, skip this update
                     }
@@ -110,7 +110,7 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
                     let mut kb_article_ids = Vec::new();
                     for j in 0..kb_count {
                         if let Ok(kb_str) = kb_articles.get_Item(j) {
-                            kb_article_ids.push(kb_str.to_string());
+                            kb_article_ids.push(String::from_utf16_lossy(&kb_str));
                         }
                     }
 
@@ -145,7 +145,7 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
                 // Check MSRC severity match
                 if let Some(search_severity) = &update_input.msrc_severity {
                     let msrc_severity = if let Ok(severity_str) = update.MsrcSeverity() {
-                        match severity_str.to_string().as_str() {
+                        match String::from_utf16_lossy(&severity_str).as_str() {
                             "Critical" => Some(crate::windows_update::types::MsrcSeverity::Critical),
                             "Important" => Some(crate::windows_update::types::MsrcSeverity::Important),
                             "Moderate" => Some(crate::windows_update::types::MsrcSeverity::Moderate),

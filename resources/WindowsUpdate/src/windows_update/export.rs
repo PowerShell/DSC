@@ -74,7 +74,7 @@ pub fn handle_export(input: &str) -> Result<String> {
             for i in 0..count {
                 let update = updates.get_Item(i)?;
                 let identity = update.Identity()?;
-                let update_id = identity.UpdateID()?.to_string();
+                let update_id = String::from_utf16_lossy(&identity.UpdateID()?);
 
                 // Extract all update information for filtering
                 let update_info = extract_update_info(&update)?;
