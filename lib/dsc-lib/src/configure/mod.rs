@@ -1322,6 +1322,19 @@ impl Configurator {
                         default_value.clone()
                     };
 
+                    let constraint_value = if is_secure_value(&value) {
+                        match parameter.parameter_type {
+                            DataType::SecureString => value.get("secureString").unwrap_or(&value),
+                            DataType::SecureObject => value.get("secureObject").unwrap_or(&value),
+                            _ => &value,
+                        }
+                    } else {
+                        &value
+                    };
+                    check_length(name, constraint_value, parameter)?;
+                    check_allowed_values(name, constraint_value, parameter)?;
+                    check_number_limits(name, constraint_value, parameter)?;
+
                     if parameter.parameter_type == DataType::SecureString && value.is_string() && !is_secure_value(&value){
                         let secure_string = SecureString {
                             secure_string: value.as_str().unwrap().to_string(),
@@ -1334,9 +1347,6 @@ impl Configurator {
                         value = serde_json::to_value(secure_object)?;
                     }
 
-                    check_length(name, &value, parameter)?;
-                    check_allowed_values(name, &value, parameter)?;
-                    check_number_limits(name, &value, parameter)?;
                     validate_parameter_type(name, &value, &parameter.parameter_type)?;
                     self.context.parameters.insert(name.to_string(), (value, parameter.parameter_type.clone()));
                     resolved_in_this_pass.push(name.clone());
@@ -1682,8 +1692,40 @@ fn get_failure_from_error(err: &DscError) -> Option<Failure> {
 #[cfg(test)]
 mod tests {
     use crate::dscresources::dscresource::DscResource;
+    use crate::schemas::dsc_repo::DscRepoSchema;
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn document_secure_default_constraints_match_explicit_inputs() {
+        for (constraints, valid) in [
+            (json!({"minLength": 1, "maxLength": 3}), true),
+            (json!({"allowedValues": ["abc"]}), true),
+            (json!({"minLength": 4}), false),
+            (json!({"maxLength": 2}), false),
+            (json!({"allowedValues": ["different"]}), false),
+        ] {
+            for default in [json!("abc"), json!({"secureString": "abc"})] {
+                for supplied in [false, true] {
+                    let mut parameter = constraints.as_object().unwrap().clone();
+                    parameter.insert("type".to_string(), json!("secureString"));
+                    parameter.insert("defaultValue".to_string(), default.clone());
+                    let configuration = json!({
+                        "$schema": Configuration::default_schema_id_uri(),
+                        "parameters": {"secret": parameter},
+                        "resources": [],
+                    });
+                    let mut configurator = Configurator::new(&configuration.to_string(), ProgressFormat::None).unwrap();
+                    let input = supplied.then(|| json!({"parameters": {"secret": {"value": "abc"}}}));
+                    let result = configurator.set_context(input.as_ref());
+                    assert_eq!(result.is_ok(), valid, "{constraints}, {default}, supplied={supplied}: {result:?}");
+                    if valid {
+                        assert_eq!(configurator.context.parameters["secret"].0, json!({"secureString": "abc"}));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn document_secure_wrappers_are_opaque_property_values() {

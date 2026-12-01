@@ -627,7 +627,13 @@ $properties = @{
         try {
             $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET = $secret
             $default = if ($DefaultKind -eq 'envvar') { "[envvar('DSC_DOCUMENT_TEST_DEFAULT_SECRET')]" } else { $secret }
-            $definition.parameters.secret = @{ type = 'secureString'; defaultValue = $default }
+            $definition.parameters.secret = @{
+                type = 'secureString'
+                defaultValue = $default
+                minLength = 1
+                maxLength = $secret.Length
+                allowedValues = @($secret)
+            }
             $definition.manifest.schema.properties.secret = @{ type = 'string'; const = $secret }
             $definition.resources = @()
             $definition.outputs.publicValue.value = 'public'

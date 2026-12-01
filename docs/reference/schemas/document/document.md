@@ -54,6 +54,8 @@ scope. A supplied literal string that looks like an expression isn't evaluated a
 
 Existing parameter types, constraints, default values, and secure-value handling apply. After binding
 parameters and their defaults, DSC validates the effective input object against `manifest.schema`.
+Secure parameter constraints apply to the unwrapped value for both defaults and explicitly supplied
+inputs; DSC retains the secure wrapper for storage and forwarding.
 JSON Schema `default` annotations don't supply runtime defaults. Unknown parameter names and schema
 validation failures are errors, before any child operation runs.
 
