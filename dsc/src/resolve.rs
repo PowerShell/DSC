@@ -5,6 +5,7 @@ use dsc_lib::util::parse_input_to_json;
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::io::Read;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub enum IncludeKind {
     ConfigurationFile(String),
     #[serde(rename = "configurationContent")]
     ConfigurationContent(String),
+    #[serde(rename = "configuration")]
+    Configuration(Map<String, Value>),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -29,6 +32,8 @@ pub enum IncludeParametersKind {
     ParametersFile(String),
     #[serde(rename = "parametersContent")]
     ParametersContent(String),
+    #[serde(rename = "parameters")]
+    Parameters(Map<String, Value>),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -39,7 +44,7 @@ pub struct Include {
     pub parameters: Option<IncludeParametersKind>,
 }
 
-/// Read the file specified in the Include input and return the content as a JSON string.
+/// Resolve the configuration and parameters specified in the Include input as JSON strings.
 ///
 /// # Arguments
 ///
@@ -47,7 +52,7 @@ pub struct Include {
 ///
 /// # Returns
 ///
-/// A tuple containing the contents of the parameters file as JSON and the configuration content
+/// A tuple containing the parameters as JSON and the configuration content
 /// as a JSON string.
 ///
 /// # Errors
@@ -107,7 +112,8 @@ pub fn get_contents(input: &str) -> Result<(Option<String>, String), String> {
                     return Err(t!("resolve.invalidContent", error = err.to_string()).to_string());
                 }
             }
-        }
+        },
+        IncludeKind::Configuration(configuration) => Value::Object(configuration).to_string(),
     };
 
     let parameters = match include.parameters {
@@ -138,6 +144,12 @@ pub fn get_contents(input: &str) -> Result<(Option<String>, String), String> {
                 }
             };
             Some(parameters_json)
+        },
+        Some(IncludeParametersKind::Parameters(parameters)) => {
+            let parameters: Map<String, Value> = parameters.into_iter()
+                .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+                .collect();
+            Some(serde_json::json!({ "parameters": parameters }).to_string())
         },
         None => {
             debug!("{}", t!("resolve.noParameters"));
@@ -173,5 +185,76 @@ fn normalize_path(path: &Path) -> Result<PathBuf, String> {
 
         // combine the current directory with the Include path
         Ok(Path::new(&current_directory).join(path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn include_objects() {
+        let configuration = json!({ "resources": [] });
+        let parameters = json!({
+            "text": "value",
+            "number": 42,
+            "enabled": true,
+            "items": ["one", "two"],
+            "object": { "nested": "value" }
+        });
+        let input = json!({
+            "configuration": configuration,
+            "parameters": parameters
+        });
+        let (resolved_parameters, resolved_configuration) = get_contents(&input.to_string()).unwrap();
+
+        assert_eq!(serde_json::from_str::<Value>(&resolved_configuration).unwrap(), configuration);
+        assert_eq!(serde_json::from_str::<Value>(&resolved_parameters.unwrap()).unwrap(),
+            json!({ "parameters": {
+                "text": { "value": "value" },
+                "number": { "value": 42 },
+                "enabled": { "value": true },
+                "items": { "value": ["one", "two"] },
+                "object": { "value": { "nested": "value" } }
+            } }));
+    }
+
+    #[test]
+    fn include_object_without_parameters() {
+        let input = json!({ "configuration": { "resources": [] } });
+        let (parameters, _) = get_contents(&input.to_string()).unwrap();
+        assert_eq!(parameters, None);
+    }
+
+    #[test]
+    fn include_content_with_parameter_object() {
+        let input = json!({
+            "configurationContent": "resources: []",
+            "parameters": { "osFamily": "macOS" }
+        });
+        let (parameters, configuration) = get_contents(&input.to_string()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&configuration).unwrap(), json!({ "resources": [] }));
+        assert_eq!(serde_json::from_str::<Value>(&parameters.unwrap()).unwrap(),
+            json!({ "parameters": { "osFamily": { "value": "macOS" } } }));
+    }
+
+    #[test]
+    fn include_object_with_parameter_content() {
+        let input = json!({
+            "configuration": { "resources": [] },
+            "parametersContent": "parameters:\n  osFamily: macOS"
+        });
+        let (parameters, _) = get_contents(&input.to_string()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&parameters.unwrap()).unwrap(),
+            json!({ "parameters": { "osFamily": "macOS" } }));
+    }
+
+    #[test]
+    fn include_requires_objects() {
+        for value in [json!("text"), json!([]), json!(null), json!(42), json!(true)] {
+            assert!(serde_json::from_value::<Include>(json!({ "configuration": value })).is_err());
+            assert!(serde_json::from_value::<IncludeParametersKind>(json!({ "parameters": value })).is_err());
+        }
     }
 }
