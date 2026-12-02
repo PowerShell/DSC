@@ -62,6 +62,29 @@ information. For example, `dsc config --help` or `dsc config set --help`.
 
 ## Options
 
+### --parameter
+
+Specifies one configuration parameter as a name and value. Repeat this option for multiple
+parameters. Names and values are case-sensitive. Values for `string` parameters are passed
+literally, `int` values must be signed integers, and `bool` values must be `true` or `false`.
+For an `array` parameter, provide comma-separated strings; empty elements are preserved.
+Object, secure string, and secure object parameters can't be passed with this option. Use
+`--parameters` or `--parameters-file` for those types, and avoid exposing secure values on
+the command line.
+
+Values provided by `--parameter` override values from `--parameters`, `--parameters-file`, or
+an include's parameters. If a name is repeated, its last value takes precedence.
+
+```sh
+dsc config --parameter osFamily Windows --parameter name test get -f ./foo.dsc.yaml
+```
+
+```yaml
+Type        : string pair
+Mandatory   : false
+LongSyntax  : --parameter <NAME> <VALUE>
+```
+
 ### -f, --parameters-file
 
 <a id="-f"></a>

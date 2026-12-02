@@ -2,6 +2,104 @@
 # Licensed under the MIT License.
 
 Describe 'Parameters tests' {
+    Context 'Individual command-line parameters' {
+        BeforeAll {
+            $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  text:
+    type: string
+    allowedValues: ['true', hello, file]
+  count:
+    type: int
+  enabled:
+    type: bool
+  items:
+    type: array
+  secret:
+    type: secureString
+  secureObject:
+    type: secureObject
+  object:
+    type: object
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output:
+      text: "[parameters('text')]"
+      count: "[parameters('count')]"
+      enabled: "[parameters('enabled')]"
+      items: "[parameters('items')]"
+'@
+            $defaults = '{"parameters":{"text":{"value":"file"},"count":{"value":1},"enabled":{"value":false},"items":{"value":["original"]}}}'
+        }
+
+        It 'Converts declared types, supports repetition, and overrides complex parameter input' {
+            $result = $config | dsc config -p $defaults --parameter text true --parameter count -42 --parameter enabled true --parameter items one,two --parameter text hello get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $output = $result.results[0].result.actualState.output
+            $output.text | Should -BeExactly 'hello'
+            $output.count | Should -Be -42
+            $output.enabled | Should -BeTrue
+            $output.items | Should -Be @('one', 'two')
+        }
+
+        It 'Accepts individual parameters without another parameter source' {
+            $result = $config | dsc config --parameter text hello --parameter count 7 --parameter enabled false --parameter items one,two get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.count | Should -Be 7
+        }
+
+        It 'Preserves a string that resembles a boolean' {
+            $result = $config | dsc config -p $defaults --parameter text true get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.text | Should -BeExactly 'true'
+        }
+
+        It 'Overrides file and inline values while retaining other file parameters' {
+            $parameterFile = Join-Path $TestDrive 'cli.parameters.json'
+            Set-Content -Path $parameterFile -Value $defaults
+            $inline = '{"parameters":{"text":{"value":"true"},"count":{"value":2}}}'
+            $result = $config | dsc config -f $parameterFile -p $inline --parameter count 3 get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.count | Should -Be 3
+            $result.results[0].result.actualState.output.text | Should -BeExactly 'true'
+            $result.results[0].result.actualState.output.items | Should -Be @('original')
+        }
+
+        It 'Rejects unsupported <name> without echoing its value' -TestCases @(
+            @{ name = 'secret' }
+            @{ name = 'secureObject' }
+            @{ name = 'object' }
+        ) {
+            param($name)
+            $output = & { $config | dsc config -p $defaults --parameter $name sensitive-value get -f - 2>&1 }
+            $LASTEXITCODE | Should -Be 4
+            $output | Should -Match 'cannot be passed via CLI'
+            $output | Should -Not -Match 'sensitive-value'
+        }
+
+        It 'Rejects invalid or unknown parameter <name>' -TestCases @(
+            @{ name = 'count'; value = 'not-an-int' }
+            @{ name = 'enabled'; value = 'not-a-bool' }
+            @{ name = 'missing'; value = 'value' }
+            @{ name = 'Text'; value = 'hello' }
+            @{ name = 'text'; value = 'not-allowed' }
+        ) {
+            param($name, $value)
+            $output = & { $config | dsc config -p $defaults --parameter $name $value get -f - 2>&1 }
+            $LASTEXITCODE | Should -Be 4
+            $output | Should -Match 'Parameter input failure'
+        }
+
+        It 'Requires both a name and a value' {
+            $output = & { dsc config --parameter text 2>&1 }
+            $LASTEXITCODE | Should -Not -Be 0
+            ($output | Out-String) | Should -Match 'VALUE'
+        }
+    }
+
     It 'Input can be provided as <inputType>' -TestCases @(
         @{ inputType = 'string' }
         @{ inputType = 'file' }

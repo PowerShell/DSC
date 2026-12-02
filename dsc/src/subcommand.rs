@@ -9,8 +9,8 @@ use crate::util::{current_dsc_version, get_input, get_schema, in_desired_state, 
 use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
-use dsc_lib::{configure::{config_doc::{Configuration, ExecutionKind, Resource},
-    config_result::ResourceGetResult, Configurator, context::Context},
+use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
@@ -287,7 +287,33 @@ fn initialize_config_root(path: Option<&String>) -> Result<Option<String>, ExitC
 
 #[allow(clippy::too_many_lines)]
 #[allow(clippy::too_many_arguments)]
-pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+fn cli_parameters(config: &Configuration, existing: Option<&serde_json::Value>, arguments: &[String]) -> Result<serde_json::Value, String> {
+    let mut values = match existing {
+        Some(parameters) => import_parameters(parameters).map_err(|err| err.to_string())?,
+        None => HashMap::new(),
+    };
+    for pair in arguments.as_chunks::<2>().0 {
+        let name = &pair[0];
+        let parameter = config.parameters.as_ref().and_then(|parameters| parameters.get(name))
+            .ok_or_else(|| t!("subcommand.cliParameterNotDefined", name = name).to_string())?;
+        let value = match parameter.parameter_type {
+            DataType::String => serde_json::Value::String(pair[1].clone()),
+            DataType::Int => pair[1].parse::<i64>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "int").to_string())?,
+            DataType::Bool => pair[1].parse::<bool>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "bool").to_string())?,
+            DataType::Array => serde_json::Value::Array(pair[1].split(',').map(|value| serde_json::Value::String(value.to_string())).collect()),
+            DataType::Object | DataType::SecureString | DataType::SecureObject => {
+                return Err(t!("subcommand.cliParameterUnsupportedType", name = name, datatype = parameter.parameter_type.to_string()).to_string());
+            }
+        };
+        values.insert(name.clone(), value);
+    }
+    Ok(serde_json::json!({ "parameters": values }))
+}
+
+pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>, &[String]), mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    let (parameters, parameter) = parameter_inputs;
     let (new_parameters, json_string) = match subcommand {
         ConfigSubCommand::Get { input, file, .. } |
         ConfigSubCommand::Set { input, file, .. } |
@@ -335,7 +361,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
 
-    let parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
+    let mut parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
         &new_parameters
     } else {
         parameters
@@ -368,6 +394,16 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
             }
         }
     };
+
+    if !parameter.is_empty() {
+        parameters = Some(match cli_parameters(configurator.get_config(), parameters.as_ref(), parameter) {
+            Ok(parameters) => parameters,
+            Err(err) => {
+                error!("{}: {err}", t!("subcommand.failedSetParameters"));
+                return Err(ExitCode::from(EXIT_INVALID_INPUT));
+            }
+        });
+    }
 
     if let Some(path) = mounted_path {
         if !Path::new(&path).exists() {

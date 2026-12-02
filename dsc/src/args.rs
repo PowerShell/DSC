@@ -95,6 +95,8 @@ pub enum SubCommand {
         subcommand: ConfigSubCommand,
         #[clap(short, long, help = t!("args.parameters").to_string())]
         parameters: Option<String>,
+        #[clap(long = "parameter", value_names = ["NAME", "VALUE"], num_args = 2, action = clap::ArgAction::Append, allow_hyphen_values = true, help = t!("args.parameter").to_string())]
+        parameter: Vec<String>,
         #[clap(short = 'f', long, help = t!("args.parametersFile").to_string())]
         parameters_file: Option<String>,
         #[clap(short = 'r', long, help = t!("args.systemRoot").to_string())]
