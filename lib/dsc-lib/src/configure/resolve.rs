@@ -1,0 +1,745 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+//! Configuration materialization without discovery or resource invocation.
+
+use super::{
+    Configurator,
+    config_doc::{Configuration, IntOrExpression, Resource, ValueOrCopy},
+    context::{Context, ProcessMode},
+    depends_on::get_type_and_name,
+    include::{self, Include, IncludeKind},
+};
+use crate::{
+    discovery::Discovery,
+    dscerror::DscError,
+    dscresources::dscresource::validate_json,
+    parser::Statement,
+    progress::ProgressFormat,
+    schemas::dsc_repo::{DscRepoSchema, RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix},
+    types::{FullyQualifiedTypeName, SemanticVersion},
+    util::{parse_input_to_json, resource_id},
+};
+use rust_i18n::t;
+use serde_json::{Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
+
+const INCLUDE: &str = "Microsoft.DSC/Include";
+const GROUP: &str = "Microsoft.DSC/Group";
+type ResourceIdentity = (FullyQualifiedTypeName, String);
+
+impl Configurator {
+    /// Prepare a document for static evaluation without discovering its resources.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
+    pub fn new_for_resolve(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
+        let value: Value = serde_json::from_str(json)?;
+        validate_document(&value)?;
+        let config: Configuration = serde_json::from_value(value)?;
+        if let Some(required) = config.directives.as_ref().and_then(|d| d.version.as_ref())
+            && !required.matches(&dsc_version)
+        {
+            return Err(DscError::Validation(
+                t!(
+                    "configure.mod.versionNotSatisfied",
+                    required_version = required,
+                    current_version = dsc_version
+                )
+                .to_string(),
+            ));
+        }
+        let mut context = Context::new();
+        context.static_resolution = true;
+        context.dsc_version = dsc_version;
+        Ok(Self {
+            json: json.to_owned(),
+            config,
+            context,
+            discovery: Discovery::new(),
+            statement_parser: Statement::new()?,
+            progress_format: ProgressFormat::None,
+        })
+    }
+
+    /// Materialize a prepared static configuration, embedding built-in includes and groups.
+    ///
+    /// # Errors
+    /// Returns an error for runtime expressions, invalid dependencies, or unreadable includes.
+    pub fn resolve(&mut self, base: &Path) -> Result<Configuration, DscError> {
+        if !self.context.static_resolution {
+            return Err(DscError::Validation(
+                t!("configure.resolve.staticContextRequired").to_string(),
+            ));
+        }
+        self.resolve_inner(base, &mut Vec::new())
+    }
+
+    fn resolve_inner(
+        &mut self,
+        base: &Path,
+        files: &mut Vec<PathBuf>,
+    ) -> Result<Configuration, DscError> {
+        let mut config = self.config.clone();
+        let mut resources = Vec::new();
+        let mut excluded = HashSet::new();
+        for resource in &config.resources {
+            self.expand_resource(resource, base, files, &mut resources, &mut excluded)
+                .map_err(|error| {
+                    DscError::Validation(
+                        t!(
+                            "configure.resolve.resourceError",
+                            name = resource.name,
+                            error = error
+                        )
+                        .to_string(),
+                    )
+                })?;
+        }
+        let group_type: FullyQualifiedTypeName = GROUP.parse()?;
+        let replacements: HashMap<_, _> = resources
+            .iter()
+            .filter(|r| r.resource_type == INCLUDE)
+            .map(|r| {
+                (
+                    (r.resource_type.clone(), r.name.clone()),
+                    (group_type.clone(), r.name.clone()),
+                )
+            })
+            .collect();
+        for resource in &mut resources {
+            if resource.resource_type == INCLUDE {
+                resource.resource_type = group_type.clone();
+            }
+            if let Some(dependencies) = &mut resource.depends_on {
+                for dependency in dependencies {
+                    let identity = get_type_and_name(dependency)?;
+                    let (resource_type, name) = replacements.get(&identity).unwrap_or(&identity);
+                    *dependency = resource_id(resource_type, name);
+                }
+            }
+        }
+        config.resources = order_resources(resources)?;
+        let excluded: HashSet<_> = excluded
+            .into_iter()
+            .map(|id| replacements.get(&id).cloned().unwrap_or(id))
+            .collect();
+        config.resources.retain(|resource| {
+            !excluded.contains(&(resource.resource_type.clone(), resource.name.clone()))
+        });
+        for resource in &mut config.resources {
+            if let Some(dependencies) = &mut resource.depends_on {
+                let mut resolved = Vec::new();
+                for dependency in dependencies.iter() {
+                    let identity = get_type_and_name(dependency)?;
+                    if !excluded.contains(&identity) {
+                        resolved.push(dependency_expression(&identity.0, &identity.1));
+                    }
+                }
+                *dependencies = resolved;
+            }
+            resource.name = escape_string(&resource.name);
+        }
+        if let Some(outputs) = &mut config.outputs {
+            let mut resolved = HashMap::new();
+            for (name, output) in outputs.iter() {
+                if let Some(condition) = &output.condition
+                    && self
+                        .statement_parser
+                        .parse_and_execute(condition, &self.context)?
+                        != Value::Bool(true)
+                {
+                    continue;
+                }
+                let ValueOrCopy::Value(expression) = &output.value_or_copy else {
+                    return Err(DscError::NotSupported(
+                        t!("configure.mod.copyNotSupported", name = name).to_string(),
+                    ));
+                };
+                let value = self
+                    .statement_parser
+                    .parse_and_execute(expression, &self.context)?;
+                super::validate_parameter_type(name, &value, &output.r#type)?;
+                let mut output = output.clone();
+                output.condition = None;
+                output.value_or_copy = ValueOrCopy::Value(constant_expression(&value)?);
+                resolved.insert(name.clone(), output);
+            }
+            *outputs = resolved;
+        }
+        config.parameters = None;
+        config.variables = None;
+        config.functions = None;
+        validate_document(&serde_json::to_value(&config)?)?;
+        Ok(config)
+    }
+
+    fn expand_resource(
+        &mut self,
+        resource: &Resource,
+        base: &Path,
+        files: &mut Vec<PathBuf>,
+        resources: &mut Vec<Resource>,
+        excluded: &mut HashSet<ResourceIdentity>,
+    ) -> Result<(), DscError> {
+        if let Some(copy) = &resource.copy {
+            if copy.mode.is_some() || copy.batch_size.is_some() {
+                return Err(DscError::NotSupported(
+                    t!("configure.resolve.copyOptions").to_string(),
+                ));
+            }
+            let count = match &copy.count {
+                IntOrExpression::Int(count) => *count,
+                IntOrExpression::Expression(expression) => self
+                    .statement_parser
+                    .parse_and_execute(expression, &self.context)?
+                    .as_i64()
+                    .ok_or_else(|| {
+                        DscError::Validation(t!("configure.resolve.invalidCopyCount").to_string())
+                    })?,
+            };
+            if count < 0 {
+                return Err(DscError::Validation(
+                    t!("configure.resolve.invalidCopyCount").to_string(),
+                ));
+            }
+            let saved = self.context.clone();
+            self.context.process_mode = ProcessMode::Copy;
+            self.context.copy_current_loop_name.clone_from(&copy.name);
+            for index in 0..count {
+                self.context.copy.insert(copy.name.clone(), index);
+                let mut instance = resource.clone();
+                instance.copy = None;
+                self.expand_resource(&instance, base, files, resources, excluded)?;
+            }
+            self.context = saved;
+            return Ok(());
+        }
+        let mut resource = resource.clone();
+        resource.name = self
+            .statement_parser
+            .parse_and_execute(&resource.name, &self.context)?
+            .as_str()
+            .ok_or_else(|| {
+                DscError::Validation(t!("configure.mod.nameResultNotString").to_string())
+            })?
+            .to_owned();
+        if let Some(dependencies) = &mut resource.depends_on {
+            for dependency in dependencies {
+                *dependency = self
+                    .statement_parser
+                    .parse_and_execute(dependency, &self.context)?
+                    .as_str()
+                    .ok_or_else(|| {
+                        DscError::Validation(
+                            t!(
+                                "configure.dependsOn.syntaxIncorrect",
+                                dependency = dependency
+                            )
+                            .to_string(),
+                        )
+                    })?
+                    .to_owned();
+                get_type_and_name(dependency)?;
+            }
+        }
+        if let Some(condition) = &resource.condition
+            && self
+                .statement_parser
+                .parse_and_execute(condition, &self.context)?
+                != Value::Bool(true)
+        {
+            excluded.insert((resource.resource_type.clone(), resource.name.clone()));
+            resource.properties = None;
+            resources.push(resource);
+            return Ok(());
+        }
+        resource.condition = None;
+        let properties = resource.properties.take();
+        resource.properties = if resource.resource_type == INCLUDE {
+            let mut descriptor = properties.unwrap_or_default();
+            // Embedded configuration expressions belong to the child, not its parent.
+            for (name, value) in &mut descriptor {
+                if name != "configuration" {
+                    *value = evaluate_value(&mut self.statement_parser, &self.context, value)?;
+                }
+            }
+            let input = serde_json::to_string(&descriptor)?;
+            let include: Include = serde_json::from_str(&input)?;
+            let (parameters, document) =
+                include::get_contents(&input, base).map_err(DscError::Validation)?;
+            let parameters = parameters
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?;
+            let child_base;
+            let mut path = None;
+            if let IncludeKind::ConfigurationFile(file) = include.configuration {
+                let file = include::normalize_path(Path::new(&file), base)
+                    .map_err(DscError::Validation)?
+                    .canonicalize()?;
+                if files.contains(&file) {
+                    let mut chain: Vec<_> = files.iter().map(|p| p.display().to_string()).collect();
+                    chain.push(file.display().to_string());
+                    return Err(DscError::Validation(
+                        t!("configure.resolve.includeCycle", chain = chain.join(" -> "))
+                            .to_string(),
+                    ));
+                }
+                child_base = file.parent().unwrap_or(base).to_path_buf();
+                files.push(file.clone());
+                path = Some(file);
+            } else {
+                child_base = base.to_path_buf();
+            }
+            let child = self.resolve_child(&document, parameters.as_ref(), &child_base, files)?;
+            if path.is_some() {
+                files.pop();
+            }
+            Some(
+                serde_json::to_value(child)?
+                    .as_object()
+                    .expect("configuration object")
+                    .clone(),
+            )
+        } else if resource.resource_type == GROUP {
+            let document = serde_json::to_string(&properties.unwrap_or_default())?;
+            let child = self.resolve_child(&document, None, base, files)?;
+            Some(
+                serde_json::to_value(child)?
+                    .as_object()
+                    .expect("configuration object")
+                    .clone(),
+            )
+        } else {
+            properties
+                .as_ref()
+                .map(|properties| {
+                    let value = evaluate_value(
+                        &mut self.statement_parser,
+                        &self.context,
+                        &Value::Object(properties.clone()),
+                    )?;
+                    Ok::<_, DscError>(
+                        escape_literals(value)
+                            .as_object()
+                            .expect("properties object")
+                            .clone(),
+                    )
+                })
+                .transpose()?
+        };
+        if resource.resources.is_some() {
+            return Err(DscError::NotSupported(
+                t!("configure.resolve.nestedResources").to_string(),
+            ));
+        }
+        resources.push(resource);
+        Ok(())
+    }
+
+    fn resolve_child(
+        &self,
+        document: &str,
+        parameters: Option<&Value>,
+        base: &Path,
+        files: &mut Vec<PathBuf>,
+    ) -> Result<Configuration, DscError> {
+        let json = parse_input_to_json(document)?;
+        let mut child = Self::new_for_resolve(&json, self.context.dsc_version.clone())?;
+        child.set_context(parameters)?;
+        child.resolve_inner(base, files)
+    }
+}
+
+fn validate_document(value: &Value) -> Result<(), DscError> {
+    let schema = Configuration::generate_schema(
+        RecognizedSchemaVersion::default(),
+        SchemaForm::Bundled,
+        SchemaUriPrefix::AkaDotMs,
+    );
+    validate_json("Configuration", &serde_json::to_value(schema)?, value)
+}
+
+pub(super) fn evaluate_value(
+    parser: &mut Statement,
+    context: &Context,
+    value: &Value,
+) -> Result<Value, DscError> {
+    match value {
+        Value::String(value) => parser.parse_and_execute(value, context),
+        Value::Array(values) => values
+            .iter()
+            .map(|v| evaluate_value(parser, context, v))
+            .collect(),
+        Value::Object(values) => values
+            .iter()
+            .map(|(k, v)| Ok((k.clone(), evaluate_value(parser, context, v)?)))
+            .collect::<Result<Map<_, _>, DscError>>()
+            .map(Value::Object),
+        _ => Ok(value.clone()),
+    }
+}
+
+fn escape_string(value: &str) -> String {
+    if value.starts_with('[') {
+        format!("[{value}")
+    } else {
+        value.to_owned()
+    }
+}
+
+fn escape_literals(value: Value) -> Value {
+    match value {
+        Value::String(value) => Value::String(escape_string(&value)),
+        Value::Array(values) => Value::Array(values.into_iter().map(escape_literals).collect()),
+        Value::Object(values) => Value::Object(
+            values
+                .into_iter()
+                .map(|(k, v)| (k, escape_literals(v)))
+                .collect(),
+        ),
+        value => value,
+    }
+}
+
+fn constant_expression(value: &Value) -> Result<String, DscError> {
+    Ok(format!(
+        "[json('{}')]",
+        serde_json::to_string(value)?.replace('\'', "''")
+    ))
+}
+
+fn dependency_expression(resource_type: &str, name: &str) -> String {
+    format!(
+        "[resourceId('{}','{}')]",
+        resource_type,
+        name.replace('\'', "''")
+    )
+}
+
+fn order_resources(resources: Vec<Resource>) -> Result<Vec<Resource>, DscError> {
+    let mut identities = HashMap::new();
+    for (index, resource) in resources.iter().enumerate() {
+        if identities
+            .insert(
+                (resource.resource_type.clone(), resource.name.clone()),
+                index,
+            )
+            .is_some()
+        {
+            return Err(DscError::Validation(
+                t!(
+                    "configure.dependsOn.duplicateResource",
+                    name = resource.name,
+                    type_name = resource.resource_type
+                )
+                .to_string(),
+            ));
+        }
+    }
+    let mut result = Vec::new();
+    let mut states = vec![0; resources.len()];
+    for index in 0..resources.len() {
+        visit(index, &resources, &identities, &mut states, &mut result)?;
+    }
+    Ok(result)
+}
+
+fn visit(
+    index: usize,
+    resources: &[Resource],
+    identities: &HashMap<ResourceIdentity, usize>,
+    states: &mut [u8],
+    result: &mut Vec<Resource>,
+) -> Result<(), DscError> {
+    let resource = &resources[index];
+    match states[index] {
+        2 => return Ok(()),
+        1 => {
+            return Err(DscError::Validation(
+                t!(
+                    "configure.dependsOn.circularDependency",
+                    resource = resource.name
+                )
+                .to_string(),
+            ));
+        }
+        _ => {}
+    }
+    states[index] = 1;
+    for id in resource.depends_on.iter().flatten() {
+        let identity = get_type_and_name(id)?;
+        let dependency_index = identities.get(&identity).ok_or_else(|| {
+            DscError::Validation(
+                t!(
+                    "configure.dependsOn.dependencyNotFound",
+                    dependency_name = id,
+                    resource_name = resource.name
+                )
+                .to_string(),
+            )
+        })?;
+        visit(*dependency_index, resources, identities, states, result)?;
+    }
+    states[index] = 2;
+    result.push(resource.clone());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn document(resources: Value) -> Value {
+        json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+            "resources": resources,
+        })
+    }
+
+    fn resolve(value: &Value, parameters: Option<&Value>) -> Result<Value, DscError> {
+        let mut configurator =
+            Configurator::new_for_resolve(&value.to_string(), "3.4.0".parse().unwrap())?;
+        configurator.set_context(parameters)?;
+        serde_json::to_value(configurator.resolve(Path::new("."))?).map_err(DscError::from)
+    }
+
+    #[test]
+    fn static_resolve_typed_values_and_roundtrip() {
+        let mut config = document(json!([{
+            "type": "NotInstalled/Resource", "name": "[concat('Ex', 'ample')]",
+            "properties": {
+                "number": "[add(1,2)]", "flag": "[true()]",
+                "nested": [["[int('4')]", {"literal": "[[envvar('PATH')]"}]],
+                "provided": "[parameters('count')]", "variable": "[variables('value')]",
+            }
+        }]));
+        config["parameters"] = json!({"count": {"type": "int", "defaultValue": 10}});
+        config["variables"] = json!({"value": {"nested": ["[add(2,3)]"]}});
+        let result = resolve(&config, Some(&json!({"parameters":{"count":7}}))).unwrap();
+        let properties = &result["resources"][0]["properties"];
+        assert_eq!(properties["number"], 3);
+        assert_eq!(properties["flag"], true);
+        assert_eq!(properties["nested"][0][0], 4);
+        assert_eq!(properties["nested"][0][1]["literal"], "[[envvar('PATH')]");
+        assert_eq!(properties["provided"], 7);
+        assert_eq!(properties["variable"], json!({"nested":[5]}));
+        assert_eq!(result, resolve(&result, None).unwrap());
+        assert!(result.get("parameters").is_none());
+    }
+
+    #[test]
+    fn static_resolve_runtime_functions_are_blocked_in_all_modes() {
+        for expression in [
+            "[envvar('PATH')]",
+            "[context()]",
+            "[reference('Example:One')]",
+            "[secret('password')]",
+            "[tryWhich('dsc')]",
+            "[utcNow()]",
+            "[systemRoot()]",
+            "[properties()]",
+            "[restartRequired()]",
+            "[stateChanged('Example:One')]",
+            "[stdout()]",
+            "[map(createArray(1), lambda('x', envvar('PATH')))]",
+        ] {
+            let config = document(json!([{
+                "type":"Unknown/Resource", "name":"Example", "properties":{"value":expression}
+            }]));
+            let error = resolve(&config, None).unwrap_err().to_string();
+            assert!(
+                error.contains("requires runtime information"),
+                "{expression}: {error}"
+            );
+        }
+        let mut config = document(json!([]));
+        config["parameters"] = json!({"value":{"type":"string","defaultValue":"[utcNow()]" }});
+        assert!(
+            resolve(&config, None)
+                .unwrap_err()
+                .to_string()
+                .contains("utcNow")
+        );
+    }
+
+    #[test]
+    fn static_resolve_user_functions_keep_safety_policy() {
+        let mut config = document(json!([{
+            "type":"Unknown/Resource", "name":"Example", "properties":{"value":"[test.value()]"}
+        }]));
+        config["functions"] = json!([{"namespace":"test","members":{
+            "value":{"parameters":[],"output":{"type":"string","value":"[concat('a','b')]"}}
+        }}]);
+        assert_eq!(
+            resolve(&config, None).unwrap()["resources"][0]["properties"]["value"],
+            "ab"
+        );
+        config["functions"][0]["members"]["value"]["output"]["value"] = json!("[envvar('PATH')]");
+        assert!(
+            resolve(&config, None)
+                .unwrap_err()
+                .to_string()
+                .contains("requires runtime information")
+        );
+    }
+
+    #[test]
+    fn static_resolve_embeds_scoped_includes_and_rewrites_dependencies() {
+        let mut child = document(json!([{
+            "type":"Unknown/Resource", "name":"Child", "properties":{"value":"[parameters('text')]"}
+        }]));
+        child["parameters"] = json!({"text":{"type":"string"}});
+        let mut config = document(json!([
+            {"type":"Unknown/Resource", "name":"Last", "dependsOn":["[resourceId('Microsoft.DSC/Include','First')]"]},
+            {"type":"microsoft.dsc/INCLUDE", "name":"First", "properties":{
+                "configuration":child, "parameters":{"text":"[parameters('parent')]"}
+            }},
+            {"type":INCLUDE, "name":"Other", "properties":{
+                "configuration":child, "parameters":{"text":"other"}
+            }}
+        ]));
+        config["parameters"] = json!({"parent":{"type":"string","defaultValue":"parent"}});
+        let result = resolve(&config, None).unwrap();
+        let resources = &result["resources"];
+        assert_eq!(resources[0]["type"], GROUP);
+        assert_eq!(
+            resources[0]["properties"]["resources"][0]["properties"]["value"],
+            "parent"
+        );
+        assert_eq!(resources[1]["name"], "Last");
+        assert_eq!(
+            resources[1]["dependsOn"][0],
+            "[resourceId('Microsoft.DSC/Group','First')]"
+        );
+        assert_eq!(
+            resources[2]["properties"]["resources"][0]["properties"]["value"],
+            "other"
+        );
+        assert_eq!(result, resolve(&result, None).unwrap());
+    }
+
+    #[test]
+    fn static_resolve_orders_transitive_dependencies_and_rejects_cycles() {
+        let mut config = document(json!([
+            {"type":"Unknown/Resource","name":"Last","dependsOn":["[resourceId('Unknown/Resource','Middle')]"]},
+            {"type":"Unknown/Resource","name":"Middle","dependsOn":["[resourceId('Unknown/Resource','First')]"]},
+            {"type":"Unknown/Resource","name":"First"}
+        ]));
+        let result = resolve(&config, None).unwrap();
+        let names: Vec<_> = result["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["First", "Middle", "Last"]);
+        config["resources"][2]["dependsOn"] = json!(["[resourceId('Unknown/Resource','Last')]"]);
+        let error = resolve(&config, None).unwrap_err().to_string();
+        assert!(error.to_lowercase().contains("circular"), "{error}");
+        config["resources"][2]["dependsOn"] = json!(["[resourceId('Unknown/Resource','Missing')]"]);
+        assert!(resolve(&config, None).is_err());
+    }
+
+    #[test]
+    fn static_resolve_resource_identities_follow_type_case_rules() {
+        let mut config = document(json!([
+            {"type":"Unknown/Resource","name":"Last","dependsOn":["[resourceId('unknown/RESOURCE','First')]"]},
+            {"type":"UNKNOWN/resource","name":"First"},
+            {"type":"Unknown/Resource","name":"first"}
+        ]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"][0]["name"], "First");
+        assert_eq!(result["resources"][1]["name"], "Last");
+        assert_eq!(result["resources"][2]["name"], "first");
+        assert_eq!(result, resolve(&result, None).unwrap());
+
+        config["resources"][2]["name"] = json!("First");
+        assert!(resolve(&config, None).is_err());
+    }
+
+    #[test]
+    fn static_resolve_copy_conditions_and_group_collision() {
+        let config = document(json!([{
+            "type":"Unknown/Resource", "name":"[format('Item{0}',copyIndex())]",
+            "copy":{"name":"items","count":"[add(1,2)]"},
+            "condition":"[less(copyIndex(),2)]", "properties":{"index":"[copyIndex()]"}
+        }]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"].as_array().unwrap().len(), 2);
+        assert_eq!(result["resources"][1]["name"], "Item1");
+        assert_eq!(result["resources"][1]["properties"]["index"], 1);
+        assert!(result["resources"][1].get("copy").is_none());
+
+        let config = document(json!([
+            {"type":INCLUDE,"name":"Same","properties":{"configuration":document(json!([]))}},
+            {"type":GROUP,"name":"Same","properties":document(json!([]))}
+        ]));
+        assert!(resolve(&config, None).is_err());
+    }
+
+    #[test]
+    fn static_resolve_preserves_order_through_excluded_dependencies() {
+        let config = document(json!([
+            {"type":"Unknown/Resource","name":"Last","dependsOn":["[resourceId('unknown/resource','Skipped')]"]},
+            {"type":"Unknown/Resource","name":"Skipped","condition":"[false()]",
+                "dependsOn":["[resourceId('Unknown/Resource','First')]"],
+                "properties":{"unreachable":"[envvar('PATH')]"}},
+            {"type":"Unknown/Resource","name":"First"}
+        ]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"].as_array().unwrap().len(), 2);
+        assert_eq!(result["resources"][0]["name"], "First");
+        assert_eq!(result["resources"][1]["name"], "Last");
+        assert_eq!(result["resources"][1]["dependsOn"], json!([]));
+        assert_eq!(result, resolve(&result, None).unwrap());
+    }
+
+    #[test]
+    fn static_resolve_dynamic_copy_dependencies_and_punctuation() {
+        let config = document(json!([
+            {"type":"Unknown/Resource","name":"[format('Second-{0}',copyIndex())]",
+                "copy":{"name":"seconds","count":2},
+                "dependsOn":["[resourceId('Unknown/Resource',format('First-{0}',copyIndex()))]"]},
+            {"type":"Unknown/Resource","name":"[format('First-{0}',copyIndex())]",
+                "copy":{"name":"firsts","count":2}}
+        ]));
+        let result = resolve(&config, None).unwrap();
+        let names: Vec<_> = result["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["First-0", "Second-0", "First-1", "Second-1"]);
+        assert_eq!(result, resolve(&result, None).unwrap());
+    }
+
+    #[test]
+    fn static_resolve_outputs_are_typed_constants() {
+        let mut config = document(json!([]));
+        config["outputs"] = json!({
+            "number":{"type":"int","condition":null,"value":"[add(1,2)]"},
+            "text":{"type":"string","condition":null,"value":"[[literal]"},
+        });
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result, resolve(&result, None).unwrap());
+        config["outputs"]["number"]["value"] = json!("[envvar('PATH')]");
+        assert!(resolve(&config, None).is_err());
+    }
+
+    #[test]
+    fn static_resolve_validates_schema_and_parameters_without_discovery() {
+        assert!(resolve(&json!({"resources":[]}), None).is_err());
+        let mut config = document(json!([]));
+        config["parameters"] = json!({"required":{"type":"int","minValue":3}});
+        assert!(resolve(&config, None).is_err());
+        assert!(resolve(&config, Some(&json!({"parameters":{"required":2}}))).is_err());
+        assert!(resolve(&config, Some(&json!({"parameters":{"required":3}}))).is_ok());
+    }
+}

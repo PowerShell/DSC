@@ -149,6 +149,11 @@ pub struct FunctionMetadata {
 
 /// A function that can be invoked.
 pub trait Function {
+    /// Internal evaluation metadata; runtime functions cannot be used to resolve a document.
+    fn requires_runtime(&self) -> bool {
+        false
+    }
+
     /// Invoke the function.
     ///
     /// # Arguments
@@ -287,6 +292,9 @@ impl FunctionDispatcher {
         };
 
         let metadata = function.get_metadata();
+        if context.static_resolution && function.requires_runtime() {
+            return Err(DscError::Parser(t!("functions.runtimeDuringResolve", name = name).to_string()));
+        }
 
         // check if arg number are valid
         let min_args = metadata.min_args;

@@ -93,6 +93,12 @@ resource. DSC resolves each level of nesting in turn, so you can build a hierarc
 documents. You can also define more than one `Microsoft.DSC/Include` instance in the same document
 to compose several configurations together.
 
+Use [dsc config resolve](../../../../cli/config/resolve.md) to embed included documents in a
+self-contained configuration without invoking any resources. Resolution replaces each Include with
+a Group, evaluates static expressions in the child's own scope, and orders its resources by their
+dependencies. Nested file paths are resolved relative to the file declaring the Include.
+Runtime functions such as `envvar()` and `systemRoot()` aren't available during static resolution.
+
 ## Capabilities
 
 The resource has the following capabilities:

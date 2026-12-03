@@ -12,6 +12,8 @@ use tracing::debug;
 pub struct Reference {}
 
 impl Function for Reference {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "reference".to_string(),

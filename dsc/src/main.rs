@@ -122,7 +122,12 @@ fn dsc_main() -> Result<(), ExitCode> {
             generate(shell, &mut cmd, "dsc", &mut io::stdout());
         },
         SubCommand::Config { subcommand, parameters, parameter, parameters_file, system_root, as_group, as_assert, as_include } => {
-            let Ok(params) = get_input(None, parameters_file.as_ref()) else {
+            let params = if matches!(subcommand, args::ConfigSubCommand::Resolve { .. }) {
+                util::get_static_input(None, parameters_file.as_ref())
+            } else {
+                get_input(None, parameters_file.as_ref())
+            };
+            let Ok(params) = params else {
                 return Err(ExitCode::from(util::EXIT_INVALID_INPUT));
             };
             let file_params = if params.is_empty() {

@@ -1,0 +1,203 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+Describe 'Static configuration resolution' {
+    BeforeAll {
+        $schema = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        $errorLog = Join-Path $TestDrive 'resolve-errors.log'
+        $leaf = @{
+            '$schema' = $schema
+            parameters = @{ text = @{ type = 'string'; defaultValue = 'default' } }
+            resources = @(
+                @{ name = 'Echo'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = "[parameters('text')]" } }
+            )
+        }
+        $leafPath = Join-Path $TestDrive 'leaf.json'
+        $leaf | ConvertTo-Json -Depth 30 | Set-Content -Path $leafPath
+        $parametersPath = Join-Path $TestDrive 'parameters.yaml'
+        'parameters: {text: supplied}' | Set-Content -Path $parametersPath
+    }
+
+    It 'Resolves JSON input, YAML stdin, and command-line parameter precedence' {
+        $json = $leaf | ConvertTo-Json -Depth 30 -Compress
+        $result = dsc config -p '{"parameters":{"text":"inline"}}' --parameter text final resolve -i $json | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.resources[0].properties.output | Should -BeExactly 'final'
+        $result.PSObject.Properties.Name | Should -Not -Contain 'parameters'
+
+        $yaml = @"
+`$schema: $schema
+resources:
+- name: Number
+  type: NotInstalled/Resource
+  properties:
+    value: "[add(1,2)]"
+"@
+        $result = $yaml | dsc config resolve -f - | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.resources[0].properties.value | Should -Be 3
+    }
+
+    It 'Embeds <configurationKind> with <parameterKind>' -ForEach @(
+        @{ configurationKind = 'configurationFile'; parameterKind = 'parametersFile' }
+        @{ configurationKind = 'configurationFile'; parameterKind = 'parametersContent' }
+        @{ configurationKind = 'configurationFile'; parameterKind = 'parameters' }
+        @{ configurationKind = 'configurationContent'; parameterKind = 'parametersFile' }
+        @{ configurationKind = 'configurationContent'; parameterKind = 'parametersContent' }
+        @{ configurationKind = 'configurationContent'; parameterKind = 'parameters' }
+        @{ configurationKind = 'configuration'; parameterKind = 'parametersFile' }
+        @{ configurationKind = 'configuration'; parameterKind = 'parametersContent' }
+        @{ configurationKind = 'configuration'; parameterKind = 'parameters' }
+    ) {
+        $include = @{}
+        $include[$configurationKind] = switch ($configurationKind) {
+            'configurationFile' { $leafPath }
+            'configurationContent' { $leaf | ConvertTo-Json -Depth 30 -Compress }
+            'configuration' { $leaf }
+        }
+        $include[$parameterKind] = switch ($parameterKind) {
+            'parametersFile' { $parametersPath }
+            'parametersContent' { 'parameters: {text: supplied}' }
+            'parameters' { @{ text = 'supplied' } }
+        }
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{ name = 'Include'; type = 'Microsoft.DSC/Include'; properties = $include })
+        } | ConvertTo-Json -Depth 40 -Compress
+        $result = dsc config resolve -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.resources[0].type | Should -BeExactly 'Microsoft.DSC/Group'
+        $result.resources[0].properties.resources[0].properties.output | Should -BeExactly 'supplied'
+    }
+
+    It 'Uses each included file directory for nested relative configurations and parameters' {
+        $nested = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'nested')
+        $leaf | ConvertTo-Json -Depth 30 | Set-Content -Path (Join-Path $nested 'leaf.json')
+        'parameters: {text: nested}' | Set-Content -Path (Join-Path $nested 'values.yaml')
+        $branch = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Nested'; type = 'Microsoft.DSC/Include'
+                properties = @{ configurationFile = 'leaf.json'; parametersFile = 'values.yaml' }
+            })
+        }
+        $branch | ConvertTo-Json -Depth 30 | Set-Content -Path (Join-Path $nested 'branch.json')
+        $configPath = Join-Path $TestDrive 'root.yaml'
+        @"
+`$schema: $schema
+resources:
+- name: Branch
+  type: Microsoft.DSC/Include
+  properties:
+    configurationFile: nested/branch.json
+"@ | Set-Content -Path $configPath
+        $result = dsc config resolve -f $configPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.resources[0].properties.resources[0].properties.resources[0].properties.output | Should -BeExactly 'nested'
+    }
+
+    It 'Rejects include cycles while permitting repeated file inclusion' {
+        $configPath = Join-Path $TestDrive 'cycle.json'
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Cycle'; type = 'Microsoft.DSC/Include'; properties = @{ configurationFile = $configPath }
+            })
+        }
+        $config | ConvertTo-Json -Depth 30 | Set-Content -Path $configPath
+        $output = dsc config resolve -f $configPath 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $errorLog | Should -FileContentMatch 'Recursive configuration include'
+
+        $config.resources = @(
+            @{ name = 'One'; type = 'Microsoft.DSC/Include'; properties = @{ configurationFile = $leafPath } }
+            @{ name = 'Two'; type = 'Microsoft.DSC/Include'; properties = @{ configurationFile = $leafPath } }
+        )
+        $result = dsc config resolve -i ($config | ConvertTo-Json -Depth 30 -Compress) | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.resources | Should -HaveCount 2
+    }
+
+    It 'Rejects runtime functions without emitting a partial configuration' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Runtime'; type = 'NotInstalled/Resource'; properties = @{ value = "[envvar('PATH')]" }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc config resolve -i $config 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $errorLog | Should -FileContentMatch 'requires runtime information'
+    }
+
+    It 'Preserves the hidden Include result envelope' {
+        $inputJson = @{ configuration = $leaf; parameters = @{ text = 'included' } } | ConvertTo-Json -Depth 30 -Compress
+        $result = dsc config --as-include resolve -i $inputJson | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.configuration.resources[0].type | Should -BeExactly 'Microsoft.DSC.Debug/Echo'
+        $result.parameters.text | Should -BeExactly 'included'
+    }
+
+    It 'Does not invoke import/discover extensions or resource operations when reading files' {
+        $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'noinvoke')
+        $marker = Join-Path $fixture 'invoked'
+        $script = Join-Path $fixture 'marker.ps1'
+        @'
+Set-Content -Path (Join-Path $PSScriptRoot 'invoked') -Value invoked
+exit 1
+'@ | Set-Content -Path $script
+        $method = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $script) }
+        $manifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/NoInvoke'; version = '1.0.0'; kind = 'resource'
+            get = $method; validate = $method; resolve = $method
+            schema = @{ command = $method }
+        }
+        $manifest | ConvertTo-Json -Depth 30 | Set-Content -Path (Join-Path $fixture 'marker.dsc.resource.json')
+        $extension = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+            type = 'Test/NoInvoke'; version = '1.0.0'; discover = $method
+            import = @{ executable = 'pwsh'; args = $method.args; fileExtensions = @('json', 'yaml') }
+        }
+        $extension | ConvertTo-Json -Depth 30 | Set-Content -Path (Join-Path $fixture 'marker.dsc.extension.json')
+        $configPath = Join-Path $fixture 'config.json'
+        $config = $leaf.Clone()
+        $config.resources = @(@{ name = 'Marker'; type = 'Test/NoInvoke'; properties = @{ text = "[parameters('text')]" } })
+        $config | ConvertTo-Json -Depth 30 | Set-Content -Path $configPath
+        $oldPath = $env:PATH
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        try {
+            $env:PATH = "$fixture$([IO.Path]::PathSeparator)$oldPath"
+            $env:DSC_RESOURCE_PATH = $fixture
+            $result = dsc config --parameters-file $parametersPath resolve -f $configPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.resources[0].properties.text | Should -BeExactly 'supplied'
+            $marker | Should -Not -Exist
+            dsc resource get -r Test/NoInvoke 2>$null
+            $marker | Should -Exist -Because 'the fixture must execute when ordinary resource invocation is requested'
+        } finally {
+            $env:PATH = $oldPath
+            $env:DSC_RESOURCE_PATH = $oldResourcePath
+        }
+    }
+
+    It 'Produces a reusable configuration with the same literal values' {
+        $config = $leaf.Clone()
+        $config.resources = @(@{
+            name = 'Echo'; type = 'Microsoft.DSC.Debug/Echo'
+            properties = @{ output = @{ literal = "[[envvar('PATH')]"; number = '[add(1,2)]' } }
+        })
+        $json = $config | ConvertTo-Json -Depth 30 -Compress
+        $resolved = dsc config resolve -i $json
+        $LASTEXITCODE | Should -Be 0
+        $again = dsc config resolve -i $resolved
+        $LASTEXITCODE | Should -Be 0
+        $again | Should -BeExactly $resolved
+        $result = dsc config get -i $resolved | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.results[0].result.actualState.output.literal | Should -BeExactly "[envvar('PATH')]"
+        $result.results[0].result.actualState.output.number | Should -Be 3
+    }
+}

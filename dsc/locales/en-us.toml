@@ -66,22 +66,6 @@ Press any key to close this window"""
 failedToStartServer = "Failed to start server: %{error}"
 failedToGetSystem = "Failed to get system information"
 
-[resolve]
-processingInclude = "Processing Include input"
-invalidInclude = "Failed to deserialize Include input"
-failedToReadFile = "Failed to read file '%{path}': %{error}"
-failedToOpenFile = "Failed to open included file '%{path}': %{error}"
-invalidFileContent = "Invalid UTF-8 sequence in included file '%{path}': %{error}"
-invalidFile = "Failed to read the configuration file as YAML or JSON '%{path}': %{error}"
-invalidContent = "Invalid content provided, expected JSON or YAML: %{error}"
-resolvingParameters = "Resolving parameters from file"
-failedParseParametersFile = "Failed to parse parameters file '%{path}'or content to JSON: %{error}"
-couldNotReadParametersFile = "Could not read parameters file '%{path}': %{error}"
-invalidParametersContent = "Invalid parameters content provided, expected JSON or YAML: %{error}"
-invalidPath = "Include path '%{path}' must not contain '..'"
-failedGetCurrentDirectory = "Failed to get current directory"
-noParameters = "No parameters specified"
-
 [resource_command]
 implementedAs = "implemented as"
 invalidOperation = "Can not perform this operation on %{resource}"

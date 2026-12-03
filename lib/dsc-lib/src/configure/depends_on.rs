@@ -233,7 +233,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
   Ok(())
 }
 
-fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeName, String), DscError> {
+pub(super) fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeName, String), DscError> {
     let parts: Vec<&str> = statement.split(':').collect();
     if parts.len() != 2 {
         return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = statement).to_string()));

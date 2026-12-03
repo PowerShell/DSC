@@ -13,6 +13,8 @@ use super::Function;
 pub struct Secret {}
 
 impl Function for Secret {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "secret".to_string(),

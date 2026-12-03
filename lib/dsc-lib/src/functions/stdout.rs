@@ -12,6 +12,8 @@ use super::Function;
 pub struct Stdout {}
 
 impl Function for Stdout {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "stdout".to_string(),

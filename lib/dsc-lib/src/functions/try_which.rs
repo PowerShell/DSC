@@ -13,6 +13,8 @@ use which::which;
 pub struct TryWhich {}
 
 impl Function for TryWhich {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "tryWhich".to_string(),

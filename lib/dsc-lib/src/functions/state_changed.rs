@@ -20,6 +20,8 @@ pub enum RestartKind {
 }
 
 impl Function for StateChanged {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "stateChanged".to_string(),

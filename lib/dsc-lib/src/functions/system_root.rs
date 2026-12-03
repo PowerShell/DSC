@@ -14,6 +14,8 @@ pub struct SystemRoot {}
 /// Implements the `systemRoot` function.
 /// This function returns the value of the specified system root path.
 impl Function for SystemRoot {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "systemRoot".to_string(),

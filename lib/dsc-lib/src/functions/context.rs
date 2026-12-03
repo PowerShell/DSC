@@ -19,6 +19,8 @@ pub struct ContextInfo {
 pub struct Context {}
 
 impl Function for Context {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "context".to_string(),

@@ -14,6 +14,8 @@ use tracing::debug;
 pub struct UtcNow {}
 
 impl Function for UtcNow {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "utcNow".to_string(),

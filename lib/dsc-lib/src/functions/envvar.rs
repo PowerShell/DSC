@@ -13,6 +13,8 @@ use std::env;
 pub struct Envvar {}
 
 impl Function for Envvar {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "envvar".to_string(),

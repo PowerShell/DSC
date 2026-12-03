@@ -196,7 +196,7 @@ pub enum ConfigSubCommand {
         #[clap(short = 'o', long, help = t!("args.outputFormat").to_string())]
         output_format: Option<OutputFormat>,
     },
-    #[clap(name = "resolve", about = t!("args.resolveAbout").to_string(), hide = true)]
+    #[clap(name = "resolve", about = t!("args.resolveAbout").to_string())]
     Resolve {
         #[clap(short = 'i', long, help = t!("args.input").to_string(), conflicts_with = "file")]
         input: Option<String>,

@@ -13,6 +13,8 @@ pub struct Properties {}
 /// Implements the `properties` function.
 /// Returns the properties from the context as a JSON object.
 impl Function for Properties {
+    fn requires_runtime(&self) -> bool { true }
+
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
             name: "properties".to_string(),

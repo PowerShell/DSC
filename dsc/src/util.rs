@@ -371,6 +371,18 @@ pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
 }
 
 pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
+    get_input_impl(input, file, true)
+}
+
+/// Read JSON/YAML input without discovering or invoking import extensions.
+///
+/// # Errors
+/// Returns an exit code for unreadable or invalid input.
+pub fn get_static_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
+    get_input_impl(input, file, false)
+}
+
+fn get_input_impl(input: Option<&String>, file: Option<&String>, allow_extensions: bool) -> Result<String, ExitCode> {
     trace!("Input: {input:?}, File: {file:?}");
     let value = if let Some(input) = input {
         debug!("{}", t!("util.readingInput"));
@@ -406,11 +418,13 @@ pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String
             }
         } else {
             // see if an extension should handle this file
-            let mut discovery = Discovery::new();
-            let path_buf = Path::new(path);
-            for extension in discovery.get_extensions(&Capability::Import) {
-                if let Ok(content) = extension.import(path_buf) {
-                    return Ok(content);
+            if allow_extensions {
+                let mut discovery = Discovery::new();
+                let path_buf = Path::new(path);
+                for extension in discovery.get_extensions(&Capability::Import) {
+                    if let Ok(content) = extension.import(path_buf) {
+                        return Ok(content);
+                    }
                 }
             }
             match std::fs::read_to_string(path) {
