@@ -296,6 +296,47 @@ exit 1
         }
     }
 
+    It 'Preserves dependencies on literal name <literalName> across resolution and deployment' -ForEach @(
+        @{ literalName = '[literal]' }
+        @{ literalName = '[add(1,2)]' }
+        @{ literalName = '[[literal]' }
+    ) {
+        $dependency = "[resourceId('Microsoft.DSC.Debug/Echo','$literalName')]"
+        $config = @{
+            '$schema' = $schema
+            resources = @(
+                @{
+                    name = 'Dependent'; type = 'Microsoft.DSC.Debug/Echo'; dependsOn = @($dependency)
+                    properties = @{ output = 'dependent' }
+                }
+                @{
+                    name = "[$literalName"; type = 'Microsoft.DSC.Debug/Echo'
+                    properties = @{ output = 'literal' }
+                }
+                @{
+                    name = 'Another'; type = 'Microsoft.DSC.Debug/Echo'; dependsOn = @($dependency)
+                    properties = @{ output = 'another' }
+                }
+            )
+        } | ConvertTo-Json -Depth 30 -Compress
+        $resolved = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $again = dsc config resolve -i $resolved
+        $LASTEXITCODE | Should -Be 0
+        $again | Should -BeExactly $resolved
+        $result = dsc config get -i $resolved | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.results | Should -HaveCount 3
+        $result.results[0].name | Should -BeExactly $literalName
+        $result.results[0].result.actualState.output | Should -BeExactly 'literal'
+        $result.results[1].name | Should -BeExactly 'Dependent'
+        $result.results[2].name | Should -BeExactly 'Another'
+
+        $original = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $original.results.name | Should -BeExactly $result.results.name
+    }
+
     It 'Produces a reusable configuration with the same literal values' {
         $config = $leaf.Clone()
         $config.resources = @(@{
