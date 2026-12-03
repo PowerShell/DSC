@@ -327,7 +327,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn document_pretest_group_conversion_preserves_restart_metadata() {
+    fn config_resource_pretest_group_conversion_preserves_restart_metadata() {
         let restarts = json!([{"system": "pretest"}]);
         let mut result = json!({
             "name": "leaf",

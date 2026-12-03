@@ -1,4 +1,4 @@
-$schema: https://aka.ms/dsc/schemas/vNext/bundled/document/document.json
+$schema: https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.json
 manifest:
   type: Example/Greeting
   version: 1.0.0

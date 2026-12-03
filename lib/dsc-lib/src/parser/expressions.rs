@@ -139,7 +139,7 @@ impl Expression {
             Ok(result)
         }
         else {
-            if is_secure && context.is_document_scope() {
+            if is_secure && context.is_config_resource_scope() {
                 return Err(DscError::Validation(t!("parser.secureValueTransformation").to_string()));
             }
             debug!("{}", t!("parser.expression.evalAccessors"));
@@ -165,7 +165,7 @@ impl Expression {
                     Accessor::IndexExpression(expression) => {
                         debug!("{}", t!("parser.expression.evaluatingIndexExpression", expression = expression : {:?}));
                         index = expression.invoke(function_dispatcher, context)?;
-                        if context.is_document_scope() && contains_secure_value(&index) {
+                        if context.is_config_resource_scope() && contains_secure_value(&index) {
                             return Err(DscError::Validation(t!("parser.secureValueTransformation").to_string()));
                         }
                         trace!("{}", t!("parser.expression.expressionResult", index = index : {:?}));

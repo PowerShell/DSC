@@ -44,7 +44,7 @@ fn invoke_native(
 }
 
 fn resource_environment(context: &Context, env: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
-    if context.reuse_resources && context.config_root.is_none() && context.document_stack.is_empty() { return env; }
+    if context.reuse_resources && context.config_root.is_none() && context.config_resource_stack.is_empty() { return env; }
     let mut env = env.unwrap_or_default();
     if !context.reuse_resources {
         env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
@@ -52,8 +52,8 @@ fn resource_environment(context: &Context, env: Option<HashMap<String, String>>)
     if let Some(root) = &context.config_root {
         env.insert("DSC_CONFIG_ROOT".to_string(), root.to_string_lossy().into_owned());
     }
-    if !context.document_stack.is_empty() {
-        env.insert(super::document_resource::DOCUMENT_STACK_ENV.to_string(), serde_json::json!(context.document_stack).to_string());
+    if !context.config_resource_stack.is_empty() {
+        env.insert(super::config_resource::CONFIG_RESOURCE_STACK_ENV.to_string(), serde_json::json!(context.config_resource_stack).to_string());
     }
     Some(env)
 }

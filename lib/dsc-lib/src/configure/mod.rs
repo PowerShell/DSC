@@ -10,7 +10,7 @@ use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
-    document_resource::DocumentResource,
+    config_resource::ConfigResource,
     resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
 };
 use crate::discovery::{Discovery, ResourceKind};
@@ -489,8 +489,8 @@ fn get_metadata_from_result(mut context: Option<&mut Context>, properties: &mut 
     Ok(())
 }
 
-fn take_document_outcome(context: &mut Context, execution_information: &mut ExecutionInformation) -> Option<bool> {
-    let outcome = context.document_outcome.lock().unwrap().take()?;
+fn take_config_resource_outcome(context: &mut Context, execution_information: &mut ExecutionInformation) -> Option<bool> {
+    let outcome = context.config_resource_outcome.lock().unwrap().take()?;
     if let Some(restarts) = outcome.restart_required {
         context.restart_required.get_or_insert_with(Vec::new).extend(restarts.clone());
         execution_information.restart_required = Some(restarts);
@@ -593,9 +593,9 @@ impl Configurator {
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
     pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
         let value: Value = serde_json::from_str(json)?;
-        let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if DocumentResource::is_recognized_schema_uri(schema)) {
+        let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if ConfigResource::is_recognized_schema_uri(schema)) {
             // Running the file as a configuration doesn't require a symmetric resource contract.
-            let mut document = serde_json::from_value::<DocumentResource>(value)?.configuration;
+            let mut document = serde_json::from_value::<ConfigResource>(value)?.configuration;
             document.schema = Configuration::default_schema_id_uri();
             serde_json::to_string(&document)?
         } else {
@@ -739,7 +739,7 @@ impl Configurator {
                 },
             }
 
-            take_document_outcome(&mut self.context, &mut execution_information);
+            take_config_resource_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceGetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -944,8 +944,8 @@ impl Configurator {
                 },
             }
 
-            let document_changed = take_document_outcome(&mut self.context, &mut execution_information);
-            execution_information.state_changed = document_changed;
+            let config_resource_changed = take_config_resource_outcome(&mut self.context, &mut execution_information);
+            execution_information.state_changed = config_resource_changed;
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -954,7 +954,7 @@ impl Configurator {
                 result: set_result.clone(),
             };
             result.results.push(resource_result);
-            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), document_changed.unwrap_or_else(|| set_result.is_changed()));
+            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), config_resource_changed.unwrap_or_else(|| set_result.is_changed()));
             progress.set_result(&serde_json::to_value(set_result)?);
             progress.write_increment(1);
         }
@@ -1047,7 +1047,7 @@ impl Configurator {
                 },
             }
 
-            take_document_outcome(&mut self.context, &mut execution_information);
+            take_config_resource_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceTestResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -1708,7 +1708,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn document_secure_default_constraints_match_explicit_inputs() {
+    fn config_resource_secure_default_constraints_match_explicit_inputs() {
         for (constraints, valid) in [
             (json!({"minLength": 1, "maxLength": 3}), true),
             (json!({"allowedValues": ["abc"]}), true),
@@ -1739,7 +1739,7 @@ mod tests {
     }
 
     #[test]
-    fn document_secure_wrappers_are_opaque_property_values() {
+    fn config_resource_secure_wrappers_are_opaque_property_values() {
         let properties = json!({
             "direct": {"secureString": "[parameters('missing')]"},
             "array": [

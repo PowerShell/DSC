@@ -189,8 +189,8 @@ impl RpcProcess {
         if let Some(directory) = directory { command.current_dir(directory); }
         if !context.reuse_resources { command.env("DSC_RESOURCE_REUSE_FORBIDDEN", "1"); }
         if let Some(root) = &context.config_root { command.env("DSC_CONFIG_ROOT", root); }
-        if !context.document_stack.is_empty() {
-            command.env(super::document_resource::DOCUMENT_STACK_ENV, json!(context.document_stack).to_string());
+        if !context.config_resource_stack.is_empty() {
+            command.env(super::config_resource::CONFIG_RESOURCE_STACK_ENV, json!(context.config_resource_stack).to_string());
         }
         command.env_remove("DEBUG_DSC");
         let mut child = command.spawn().map_err(|err| DscError::CommandOperation(err.to_string(), executable))?;

@@ -1,13 +1,13 @@
 _version = 1
 
-[document]
-invalidDefinition = "A document resource requires its document schema URI, unique supported operations, and at least one non-secure value output"
-schemaMismatch = "Parameters and outputs of document resource '%{resource}' must declare matching schemas"
-invalidInput = "Invalid parameters for document resource '%{resource}'; check parameter types and constraints"
-recursion = "Recursive document resource invocation detected for '%{resource}'"
-invalidStack = "Invalid inherited document resource invocation stack"
-unsupported = "The requested operation or what-if execution is not declared or supported by document resource '%{resource}'"
-secureOutput = "A document resource output must not contain a secure value"
+[configResource]
+invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
+schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
+invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
+recursion = "Recursive configuration resource invocation detected for '%{resource}'"
+invalidStack = "Invalid inherited configuration resource invocation stack"
+unsupported = "The requested operation or what-if execution is not declared or supported by configuration resource '%{resource}'"
+secureOutput = "A configuration resource output must not contain a secure value"
 
 [dscresources.jsonrpc]
 applicationError = "JSON-RPC resource error"

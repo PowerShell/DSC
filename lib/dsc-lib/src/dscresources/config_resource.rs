@@ -14,7 +14,7 @@ use crate::{
         Configurator, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
         constraints::{check_allowed_values, check_length, check_number_limits},
-        context::{Context, DocumentOutcome},
+        context::{Context, ConfigResourceOutcome},
     },
     progress::ProgressFormat,
     resources::invoke_result::{
@@ -28,12 +28,12 @@ use crate::{
 
 use super::{dscresource::{DscResource, ImplementedAs, ResourceCapability}, resource_manifest::Kind};
 
-pub(crate) const DOCUMENT_STACK_ENV: &str = "DSC_DOCUMENT_RESOURCE_STACK";
+pub(crate) const CONFIG_RESOURCE_STACK_ENV: &str = "DSC_CONFIG_RESOURCE_STACK";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(inline, transform = idiomaticize_string_enum)]
-pub enum DocumentOperation {
+pub enum ConfigResourceOperation {
     Get,
     Set,
     Test,
@@ -41,9 +41,9 @@ pub enum DocumentOperation {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-#[dsc_repo_schema(base_name = "manifest", folder_path = "document")]
+#[dsc_repo_schema(base_name = "manifest", folder_path = "configResource")]
 #[schemars(transform = Self::transform_export_schema_uris, transform = Self::transform_schema_docs)]
-pub struct DocumentManifest {
+pub struct ConfigResourceManifest {
     #[serde(rename = "type")]
     pub type_name: FullyQualifiedTypeName,
     pub version: ResourceVersion,
@@ -54,25 +54,25 @@ pub struct DocumentManifest {
     #[serde(default, skip_serializing_if = "TagList::is_empty")]
     pub tags: TagList,
     #[schemars(length(min = 1), extend("uniqueItems" = true))]
-    pub operations: Vec<DocumentOperation>,
+    pub operations: Vec<ConfigResourceOperation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[serde(deny_unknown_fields)]
-#[dsc_repo_schema(base_name = "document", folder_path = "document", should_bundle = true)]
+#[dsc_repo_schema(base_name = "configResource", folder_path = "configResource", should_bundle = true)]
 #[schemars(
-    transform = Self::document_schema,
+    transform = Self::config_resource_schema,
     transform = Self::transform_export_schema_uris,
     transform = Self::transform_schema_docs
 )]
-pub struct DocumentResource {
-    pub manifest: DocumentManifest,
+pub struct ConfigResource {
+    pub manifest: ConfigResourceManifest,
     #[serde(flatten)]
     pub configuration: Configuration,
 }
 
-impl DocumentResource {
-    fn document_schema(schema: &mut Schema) {
+impl ConfigResource {
+    fn config_resource_schema(schema: &mut Schema) {
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
             properties.insert("$schema".to_string(),
                 Self::recognized_schema_uris_subschema(&mut schemars::SchemaGenerator::default()).to_value());
@@ -94,7 +94,7 @@ impl DocumentResource {
                 !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
                     && matches!(output.value_or_copy, ValueOrCopy::Value(_))))
         {
-            return Err(DscError::InvalidManifest(t!("document.invalidDefinition").to_string()));
+            return Err(DscError::InvalidManifest(t!("configResource.invalidDefinition").to_string()));
         }
         self.resource_schema()?;
         let mut resource = DscResource::new();
@@ -102,16 +102,16 @@ impl DocumentResource {
         resource.version.clone_from(&self.manifest.version);
         resource.description.clone_from(&self.manifest.description);
         resource.author.clone_from(&self.manifest.author);
-        resource.kind = Kind::Document;
-        resource.implemented_as = Some(ImplementedAs::Custom("document".to_string()));
+        resource.kind = Kind::ConfigResource;
+        resource.implemented_as = Some(ImplementedAs::Custom("configResource".to_string()));
         resource.path = path.map(Path::to_path_buf);
         resource.directory = path.and_then(Path::parent).map(Path::to_path_buf);
         resource.capabilities = self.manifest.operations.iter().map(|op| match op {
-            DocumentOperation::Get => ResourceCapability::Get,
-            DocumentOperation::Set => ResourceCapability::Set,
-            DocumentOperation::Test => ResourceCapability::Test,
+            ConfigResourceOperation::Get => ResourceCapability::Get,
+            ConfigResourceOperation::Set => ResourceCapability::Set,
+            ConfigResourceOperation::Test => ResourceCapability::Test,
         }).collect();
-        resource.document = Some(Box::new(self));
+        resource.config_resource = Some(Box::new(self));
         Ok(resource)
     }
 
@@ -138,7 +138,7 @@ impl DocumentResource {
                 (name.clone(), schema)
             })).collect();
         if parameters != outputs {
-            return Err(DscError::InvalidManifest(t!("document.schemaMismatch", resource = self.manifest.type_name).to_string()));
+            return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", resource = self.manifest.type_name).to_string()));
         }
         // Defaults and constraints govern input binding; conditional outputs can omit properties.
         Ok(json!({"type": "object", "properties": parameters, "additionalProperties": false}))
@@ -154,7 +154,7 @@ impl DocumentResource {
             }
         }
 
-        let invalid = || DscError::Validation(t!("document.invalidInput", resource = self.manifest.type_name).to_string());
+        let invalid = || DscError::Validation(t!("configResource.invalidInput", resource = self.manifest.type_name).to_string());
         let mut effective: Map<String, Value> = if input.is_empty() { Map::new() } else {
             serde_json::from_str(input).map_err(|_| invalid())?
         };
@@ -200,18 +200,18 @@ impl DocumentResource {
         context.system_root.clone_from(&parent.system_root);
         context.security_context.clone_from(&parent.security_context);
         context.reuse_resources = parent.reuse_resources && parent.reuse_resource;
-        context.document_stack.clone_from(&parent.document_stack);
-        if context.document_stack.is_empty() && let Some(stack) = std::env::var_os(DOCUMENT_STACK_ENV) {
+        context.config_resource_stack.clone_from(&parent.config_resource_stack);
+        if context.config_resource_stack.is_empty() && let Some(stack) = std::env::var_os(CONFIG_RESOURCE_STACK_ENV) {
             let stack = stack.to_str().ok_or_else(||
-                DscError::Validation(t!("document.invalidStack").to_string()))?;
-            context.document_stack = serde_json::from_str(stack)
-                .map_err(|_| DscError::Validation(t!("document.invalidStack").to_string()))?;
+                DscError::Validation(t!("configResource.invalidStack").to_string()))?;
+            context.config_resource_stack = serde_json::from_str(stack)
+                .map_err(|_| DscError::Validation(t!("configResource.invalidStack").to_string()))?;
         }
         let identity = (resource.type_name.to_string().to_lowercase(), resource.version.to_string());
-        if context.document_stack.contains(&identity) {
-            return Err(DscError::Validation(t!("document.recursion", resource = resource.type_name).to_string()));
+        if context.config_resource_stack.contains(&identity) {
+            return Err(DscError::Validation(t!("configResource.recursion", resource = resource.type_name).to_string()));
         }
-        context.document_stack.push(identity);
+        context.config_resource_stack.push(identity);
         context.config_root = resource.directory.clone().or_else(|| parent.config_root.clone());
         let mut configurator = Configurator::new_with_context(
             &serde_json::to_string(&configuration)?, ProgressFormat::None, context,
@@ -238,11 +238,11 @@ impl DocumentResource {
             json!({"parameters": parameters})
         });
         configurator.set_context(parameters.as_ref())
-            .map_err(|_| DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()))?;
+            .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()))?;
         Ok(configurator)
     }
 
-    pub(crate) fn check_operation(&self, operation: DocumentOperation, context: &Context) -> Result<(), DscError> {
+    pub(crate) fn check_operation(&self, operation: ConfigResourceOperation, context: &Context) -> Result<(), DscError> {
         if context.execution_type == ExecutionKind::WhatIf || !self.manifest.operations.contains(&operation) {
             return Err(self.unsupported());
         }
@@ -250,27 +250,27 @@ impl DocumentResource {
     }
 
     pub(crate) fn unsupported(&self) -> DscError {
-        DscError::NotSupported(t!("document.unsupported", resource = self.manifest.type_name).to_string())
+        DscError::NotSupported(t!("configResource.unsupported", resource = self.manifest.type_name).to_string())
     }
 
     fn outputs(configurator: &Configurator) -> Result<Value, DscError> {
         let value = Value::Object(configurator.context.outputs.clone());
         if contains_secure_value(&value) {
-            return Err(DscError::Validation(t!("document.secureOutput").to_string()));
+            return Err(DscError::Validation(t!("configResource.secureOutput").to_string()));
         }
         Ok(value)
     }
 
     fn report(configurator: &Configurator, parent: &Context, changed: bool) {
-        *parent.document_outcome.lock().unwrap() = Some(DocumentOutcome {
+        *parent.config_resource_outcome.lock().unwrap() = Some(ConfigResourceOutcome {
             changed,
             restart_required: configurator.context.restart_required.clone(),
         });
     }
 
     pub(crate) fn get(&self, resource: &DscResource, input: &str, context: &Context) -> Result<GetResult, DscError> {
-        self.check_operation(DocumentOperation::Get, context)?;
-        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "get").entered();
+        self.check_operation(ConfigResourceOperation::Get, context)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "get").entered();
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let actual_state = Self::outputs(&config)?;
@@ -279,8 +279,8 @@ impl DocumentResource {
     }
 
     pub(crate) fn set(&self, resource: &DscResource, input: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        self.check_operation(DocumentOperation::Set, context)?;
-        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "set").entered();
+        self.check_operation(ConfigResourceOperation::Set, context)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "set").entered();
         let mut config = self.prepare(resource, input, context)?;
         let result = config.invoke_set(skip_test)?;
         let after_state = Self::outputs(&config)?;
@@ -299,8 +299,8 @@ impl DocumentResource {
     }
 
     pub(crate) fn test(&self, resource: &DscResource, input: &str, context: &Context) -> Result<TestResult, DscError> {
-        self.check_operation(DocumentOperation::Test, context)?;
-        let _span = tracing::info_span!("document", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
+        self.check_operation(ConfigResourceOperation::Test, context)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
         let mut config = self.prepare(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::outputs(&config)?;
@@ -372,9 +372,9 @@ mod tests {
 
     fn definition() -> Value {
         json!({
-            "$schema": DocumentResource::default_schema_id_uri(),
+            "$schema": ConfigResource::default_schema_id_uri(),
             "manifest": {
-                "type": "Test/Document", "version": "1.0.0", "operations": ["get", "set", "test"]
+                "type": "Test/ConfigResource", "version": "1.0.0", "operations": ["get", "set", "test"]
             },
             "parameters": {"text": {"type": "string", "defaultValue": "default", "minLength": 1}},
             "resources": [],
@@ -383,11 +383,11 @@ mod tests {
     }
 
     fn resource(value: Value) -> Result<DscResource, DscError> {
-        serde_json::from_value::<DocumentResource>(value)?.load(None)
+        serde_json::from_value::<ConfigResource>(value)?.load(None)
     }
 
     #[test]
-    fn document_defaults_and_literal_inputs() {
+    fn config_resource_defaults_and_literal_inputs() {
         let resource = resource(definition()).unwrap();
         let GetResult::Resource(default) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(default.actual_state, json!({"text": "default"}));
@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn document_static_validation_defers_only_unresolved_inputs() {
+    fn config_resource_static_validation_defers_only_unresolved_inputs() {
         let mut definition = definition();
         definition["parameters"]["port"] = json!({"type": "int", "minValue": 1});
         definition["parameters"]["portExtra"] = json!({"type": "int", "defaultValue": 1, "minValue": 1});
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn document_static_validation_handles_secure_and_escaped_defaults() {
+    fn config_resource_static_validation_handles_secure_and_escaped_defaults() {
         let mut definition = definition();
         definition["parameters"]["secret"] = json!({"type": "secureString"});
         definition["parameters"]["settings"] = json!({"type": "secureObject"});
@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn document_object_inputs_preserve_value_members() {
+    fn config_resource_object_inputs_preserve_value_members() {
         for kind in ["object", "secureObject"] {
             for value in [
                 json!({"value": "x", "other": 1}),
@@ -458,8 +458,8 @@ mod tests {
                 definition["parameters"]["settings"] = json!({"type": kind});
                 definition["outputs"]["settings"] = json!({"type": kind, "value": "[parameters('settings')]"});
                 let resource = resource(definition).unwrap();
-                let document = resource.document.as_ref().unwrap();
-                let config = document.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
+                let config_resource = resource.config_resource.as_ref().unwrap();
+                let config = config_resource.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
                 let bound = &config.context.parameters["settings"].0;
                 assert_eq!(if kind == "secureObject" { &bound["secureObject"] } else { bound }, &value);
             }
@@ -467,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn document_definition_rejects_invalid_contracts() {
+    fn config_resource_definition_rejects_invalid_contracts() {
         for update in [
             json!({"manifest": {"operations": []}}),
             json!({"manifest": {"operations": ["get", "get"]}}),
@@ -494,20 +494,20 @@ mod tests {
     }
 
     #[test]
-    fn document_scopes_and_unsupported_operations() {
+    fn config_resource_scopes_and_unsupported_operations() {
         let resource = resource(definition()).unwrap();
         let mut parent = Context::new();
         parent.parameters.insert("parent".to_string(), (json!("private"), DataType::String));
         parent.references.insert("parent".to_string(), json!("private"));
         parent.reuse_resources = false;
-        let document = resource.document.as_ref().unwrap();
-        let child = document.prepare(&resource, "", &parent).unwrap();
+        let config_resource = resource.config_resource.as_ref().unwrap();
+        let child = config_resource.prepare(&resource, "", &parent).unwrap();
         assert!(!child.context.parameters.contains_key("parent"));
         assert!(child.context.references.is_empty());
         assert!(!child.context.reuse_resources);
         assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));
-        assert!(document.prepare(&resource, "", &child.context).is_err());
-        assert!(document.prepare(&resource, "", &parent).is_ok());
+        assert!(config_resource.prepare(&resource, "", &child.context).is_err());
+        assert!(config_resource.prepare(&resource, "", &parent).is_ok());
         parent.execution_type = ExecutionKind::WhatIf;
         assert!(resource.set("{}", true, &parent).is_err());
         assert!(resource.export("", &parent).is_err());
@@ -515,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn document_conditional_projection_removes_stale_outputs() {
+    fn config_resource_conditional_projection_removes_stale_outputs() {
         let mut value = definition();
         value["outputs"]["text"]["condition"] = json!("[false()]");
         let resource = resource(value).unwrap();
@@ -525,15 +525,15 @@ mod tests {
     }
 
     #[test]
-    fn document_schema_uses_its_own_identity_and_configuration_fields() {
-        let schema = schemars::schema_for!(DocumentResource).to_value();
-        assert_eq!(schema["properties"]["$schema"]["enum"], json!(DocumentResource::recognized_schema_uris()));
+    fn config_resource_schema_uses_its_own_identity_and_configuration_fields() {
+        let schema = schemars::schema_for!(ConfigResource).to_value();
+        assert_eq!(schema["properties"]["$schema"]["enum"], json!(ConfigResource::recognized_schema_uris()));
         assert!(schema["properties"]["resources"].is_object());
         assert!(schema["properties"]["manifest"].is_object());
     }
 
     #[test]
-    fn document_resource_schema_matches_parameter_and_output_types() {
+    fn config_resource_schema_matches_parameter_and_output_types() {
         let mut definition = definition();
         for kind in ["string", "secureString", "int", "bool", "object", "secureObject", "array"] {
             definition["parameters"][kind] = json!({"type": kind});
@@ -559,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn document_resource_contract_is_not_required_for_ordinary_configuration_execution() {
+    fn config_resource_contract_is_not_required_for_ordinary_configuration_execution() {
         for matching in [true, false] {
             let mut definition = definition();
             if !matching {

@@ -75,7 +75,7 @@ pub struct DscResource {
     pub adapted_content: Option<Map<String, Value>>,
     /// The definition of a configuration-backed resource.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub document: Option<Box<super::document_resource::DocumentResource>>,
+    pub config_resource: Option<Box<super::config_resource::ConfigResource>>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema, Ord, PartialOrd)]
@@ -137,7 +137,7 @@ impl DscResource {
             manifest: None,
             adapted_manifest: None,
             adapted_content: None,
-            document: None,
+            config_resource: None,
         }
     }
 
@@ -166,7 +166,7 @@ impl DscResource {
         configurator.context.process_mode = ProcessMode::NoExpressionEvaluation;
         configurator.context.reuse_resources &= context.reuse_resources;
         configurator.context.config_root.clone_from(&context.config_root);
-        configurator.context.document_stack.clone_from(&context.document_stack);
+        configurator.context.config_resource_stack.clone_from(&context.config_resource_stack);
         Ok(configurator)
     }
 
@@ -330,8 +330,8 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
-        if let Some(document) = &self.document {
-            return document.get(self, filter, context);
+        if let Some(config_resource) = &self.config_resource {
+            return config_resource.get(self, filter, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeGet", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -355,8 +355,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        if let Some(document) = &self.document {
-            return document.set(self, desired, skip_test, context);
+        if let Some(config_resource) = &self.config_resource {
+            return config_resource.set(self, desired, skip_test, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeSet", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -380,8 +380,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
-        if let Some(document) = &self.document {
-            return document.test(self, expected, context);
+        if let Some(config_resource) = &self.config_resource {
+            return config_resource.test(self, expected, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeTest", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -447,8 +447,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
-        if let Some(document) = &self.document {
-            return Err(document.unsupported());
+        if let Some(config_resource) = &self.config_resource {
+            return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeDelete", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -472,8 +472,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-        if let Some(document) = &self.document {
-            document.validate_input(config)?;
+        if let Some(config_resource) = &self.config_resource {
+            config_resource.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
         }
         debug!("{}", t!("dscresources.dscresource.invokeValidate", resource = self.type_name));
@@ -495,8 +495,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
-        if let Some(document) = &self.document {
-            return Ok(serde_json::to_string(&document.resource_schema()?)?);
+        if let Some(config_resource) = &self.config_resource {
+            return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
         let target_resource = context.target_resource.as_ref().unwrap_or(self);
         if let Some(schema) = get_resource_schema(&target_resource.type_name, &target_resource.version) {
@@ -528,8 +528,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
-        if let Some(document) = &self.document {
-            return Err(document.unsupported());
+        if let Some(config_resource) = &self.config_resource {
+            return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeExport", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -546,8 +546,8 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
-        if let Some(document) = &self.document {
-            return Err(document.unsupported());
+        if let Some(config_resource) = &self.config_resource {
+            return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeResolve", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -866,7 +866,7 @@ fn is_schema_write_only(schema: Option<&Value>, property_name: &str) -> bool {
 ///
 /// * `DscError` - Error if the schema is invalid
 pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, context: &Context) -> Result<(), DscError> {
-    if resource.as_dsc_resource().is_some_and(|resource| resource.document.is_some()) {
+    if resource.as_dsc_resource().is_some_and(|resource| resource.config_resource.is_some()) {
         let input = if properties.is_null() { String::new() } else { properties.to_string() };
         resource.validate(&input, context)?;
         return Ok(());
@@ -951,7 +951,7 @@ mod jsonrpc_tests {
             context.reuse_resources = document_reuse;
             context.reuse_resource = false;
             context.config_root = Some(PathBuf::from("document-root"));
-            context.document_stack.push(("Test/Document".to_string(), "1.0.0".to_string()));
+            context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
             let mut resource = DscResource::new();
             resource.type_name = "Adapted/JsonRpcOne".parse().unwrap();
             let wrapper = resource.create_config_for_adapter(
@@ -960,7 +960,7 @@ mod jsonrpc_tests {
             assert_eq!(wrapper.context.reuse_resources, document_reuse);
             assert!(wrapper.context.reuse_resource);
             assert_eq!(wrapper.context.config_root, context.config_root);
-            assert_eq!(wrapper.context.document_stack, context.document_stack);
+            assert_eq!(wrapper.context.config_resource_stack, context.config_resource_stack);
             assert!(!std::sync::Arc::ptr_eq(&wrapper.context.resource_processes, &context.resource_processes));
         }
     }

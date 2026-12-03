@@ -21,15 +21,15 @@ pub enum ProcessMode {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct DocumentOutcome {
+pub(crate) struct ConfigResourceOutcome {
     pub changed: bool,
     pub restart_required: Option<Vec<RestartRequired>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Context {
-    pub(crate) document_outcome: std::sync::Arc<std::sync::Mutex<Option<DocumentOutcome>>>,
-    pub(crate) document_stack: Vec<(String, String)>,
+    pub(crate) config_resource_outcome: std::sync::Arc<std::sync::Mutex<Option<ConfigResourceOutcome>>>,
+    pub(crate) config_resource_stack: Vec<(String, String)>,
     pub config_root: Option<PathBuf>,
     pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
     pub(crate) reuse_resources: bool,
@@ -68,9 +68,9 @@ pub struct Context {
 }
 
 impl Context {
-    pub(crate) fn is_document_scope(&self) -> bool {
-        !self.document_stack.is_empty()
-            || std::env::var_os(crate::dscresources::document_resource::DOCUMENT_STACK_ENV).is_some()
+    pub(crate) fn is_config_resource_scope(&self) -> bool {
+        !self.config_resource_stack.is_empty()
+            || std::env::var_os(crate::dscresources::config_resource::CONFIG_RESOURCE_STACK_ENV).is_some()
     }
 
     /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
@@ -94,8 +94,8 @@ impl Context {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            document_outcome: Default::default(),
-            document_stack: Vec::new(),
+            config_resource_outcome: Default::default(),
+            config_resource_stack: Vec::new(),
             config_root: None,
             resource_processes: Default::default(),
             reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")

@@ -1,42 +1,42 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-Describe 'Document resources' {
+Describe 'Configuration resources' {
     BeforeAll {
-        function New-DocumentDefinition {
+        function New-ConfigResourceDefinition {
             @{
-                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/document/document.json'
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json'
                 manifest = @{
-                    type = 'Test/Document'
+                    type = 'Test/ConfigResource'
                     version = '1.0.0'
-                    description = 'Document fixture'
-                    tags = @('documentTest')
+                    description = 'Configuration resource fixture'
+                    tags = @('configResourceTest')
                     operations = @('get', 'set', 'test')
                 }
                 parameters = @{ publicValue = @{ type = 'string'; defaultValue = 'desired'; minLength = 1 } }
                 resources = @(
-                    @{ name = 'child'; type = 'Test/DocumentChild'; properties = @{ value = "[parameters('publicValue')]" } }
+                    @{ name = 'child'; type = 'Test/ConfigResourceChild'; properties = @{ value = "[parameters('publicValue')]" } }
                 )
                 outputs = @{
-                    publicValue = @{ type = 'string'; value = "[reference(resourceId('Test/DocumentChild', 'child')).value]" }
+                    publicValue = @{ type = 'string'; value = "[reference(resourceId('Test/ConfigResourceChild', 'child')).value]" }
                 }
             }
         }
 
-        function Save-DocumentDefinition {
+        function Save-ConfigResourceDefinition {
             param([hashtable]$Definition, [string]$Name = 'fixture.dsc.configResource.json')
             $Definition | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $TestDrive $Name)
         }
 
-        function New-DocumentConsumer {
+        function New-ConfigResourceConsumer {
             @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
                 variables = @{ desired = 'updated' }
                 resources = @(
-                    @{ name = 'document'; type = 'Test/Document'; properties = @{ publicValue = "[variables('desired')]" } }
+                    @{ name = 'configResource'; type = 'Test/ConfigResource'; properties = @{ publicValue = "[variables('desired')]" } }
                 )
                 outputs = @{
-                    value = @{ type = 'string'; value = "[reference(resourceId('Test/Document', 'document')).publicValue]" }
+                    value = @{ type = 'string'; value = "[reference(resourceId('Test/ConfigResource', 'configResource')).publicValue]" }
                 }
             }
         }
@@ -62,25 +62,25 @@ Describe 'Document resources' {
         @'
 param([string]$Operation)
 $ErrorActionPreference = 'Stop'
-Add-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG -Value $Operation
-if ($env:DSC_DOCUMENT_TEST_FAIL -eq '1') {
-    [Console]::Error.WriteLine('{"error":"document child failed"}')
+Add-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG -Value $Operation
+if ($env:DSC_CONFIG_RESOURCE_TEST_FAIL -eq '1') {
+    [Console]::Error.WriteLine('{"error":"configuration child failed"}')
     exit 1
 }
-$value = if (Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_STATE) {
-    Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_STATE -Raw | ConvertFrom-Json
+$value = if (Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE) {
+    Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE -Raw | ConvertFrom-Json
 } else {
     'initial'
 }
 if ($Operation -eq 'set') {
     $value = ($input | Out-String | ConvertFrom-Json).value
-    ConvertTo-Json -InputObject $value | Set-Content -LiteralPath $env:DSC_DOCUMENT_TEST_STATE
+    ConvertTo-Json -InputObject $value | Set-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE
 }
 @{ value = $value } | ConvertTo-Json -Compress
 '@ | Set-Content -LiteralPath $childScript
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
-            type = 'Test/DocumentChild'
+            type = 'Test/ConfigResourceChild'
             version = '1.0.0'
             get = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $childScript, 'get') }
             set = @{
@@ -102,50 +102,52 @@ if ($Operation -eq 'set') {
     BeforeEach {
         $previousResourcePath = $env:DSC_RESOURCE_PATH
         $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
-        $previousState = $env:DSC_DOCUMENT_TEST_STATE
-        $previousLog = $env:DSC_DOCUMENT_TEST_LOG
-        $previousFail = $env:DSC_DOCUMENT_TEST_FAIL
+        $previousState = $env:DSC_CONFIG_RESOURCE_TEST_STATE
+        $previousLog = $env:DSC_CONFIG_RESOURCE_TEST_LOG
+        $previousFail = $env:DSC_CONFIG_RESOURCE_TEST_FAIL
         $env:DSC_RESOURCE_PATH = $TestDrive
         $env:DSC_RESTRICTED_PATH = $null
-        $env:DSC_DOCUMENT_TEST_STATE = Join-Path $TestDrive "$([guid]::NewGuid()).state"
-        $env:DSC_DOCUMENT_TEST_LOG = Join-Path $TestDrive "$([guid]::NewGuid()).log"
-        $env:DSC_DOCUMENT_TEST_FAIL = $null
-        $definition = New-DocumentDefinition
-        Save-DocumentDefinition $definition
+        $env:DSC_CONFIG_RESOURCE_TEST_STATE = Join-Path $TestDrive "$([guid]::NewGuid()).state"
+        $env:DSC_CONFIG_RESOURCE_TEST_LOG = Join-Path $TestDrive "$([guid]::NewGuid()).log"
+        $env:DSC_CONFIG_RESOURCE_TEST_FAIL = $null
+        $definition = New-ConfigResourceDefinition
+        Save-ConfigResourceDefinition $definition
     }
 
     AfterEach {
         $env:DSC_RESOURCE_PATH = $previousResourcePath
         $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
-        $env:DSC_DOCUMENT_TEST_STATE = $previousState
-        $env:DSC_DOCUMENT_TEST_LOG = $previousLog
-        $env:DSC_DOCUMENT_TEST_FAIL = $previousFail
+        $env:DSC_CONFIG_RESOURCE_TEST_STATE = $previousState
+        $env:DSC_CONFIG_RESOURCE_TEST_LOG = $previousLog
+        $env:DSC_CONFIG_RESOURCE_TEST_FAIL = $previousFail
         Get-ChildItem -LiteralPath $TestDrive -File |
             Where-Object Name -Like '*.dsc.configResource.*' |
             Remove-Item
     }
 
-    It 'discovers document metadata without executing children' {
-        $result = dsc resource list Test/Document --tags documentTest | ConvertFrom-Json
+    It 'discovers configuration resource metadata without executing children' {
+        $result = dsc resource list Test/ConfigResource --tags configResourceTest | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        $result.kind | Should -BeExactly 'document'
+        $result.kind | Should -BeExactly 'configResource'
+        $result.implementedAs | Should -BeExactly 'configResource'
+        $result.PSObject.Properties.Name | Should -Not -Contain 'document'
         $result.version | Should -BeExactly '1.0.0'
         $result.capabilities | Should -HaveCount 3
         $result.capabilities | Should -Contain 'test'
-        $result.description | Should -BeExactly 'Document fixture'
-        $result.document.manifest.tags | Should -Contain 'documentTest'
-        @(dsc resource list Test/Document --tags differentTag | ConvertFrom-Json) | Should -HaveCount 0
-        $table = dsc resource list Test/Document --tags DOCUMENTTEST --output-format table-no-truncate | Out-String
+        $result.description | Should -BeExactly 'Configuration resource fixture'
+        $result.configResource.manifest.tags | Should -Contain 'configResourceTest'
+        @(dsc resource list Test/ConfigResource --tags differentTag | ConvertFrom-Json) | Should -HaveCount 0
+        $table = dsc resource list Test/ConfigResource --tags CONFIGRESOURCETEST --output-format table-no-truncate | Out-String
         $LASTEXITCODE | Should -Be 0
-        $table | Should -Match 'Test/Document'
-        $table | Should -Match 'Document'
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
-        $schema = dsc resource schema -r Test/Document | ConvertFrom-Json
+        $table | Should -Match 'Test/ConfigResource'
+        $table | Should -Match 'ConfigResource'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+        $schema = dsc resource schema -r Test/ConfigResource | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $schema.type | Should -BeExactly 'object'
         $schema.properties.publicValue.type | Should -BeExactly 'string'
         $schema.additionalProperties | Should -BeFalse
-        $result.document.manifest.PSObject.Properties.Name | Should -Not -Contain 'schema'
+        $result.configResource.manifest.PSObject.Properties.Name | Should -Not -Contain 'schema'
     }
 
     It 'discovers <Extension> files with case-insensitive extensions' -ForEach @(
@@ -153,9 +155,9 @@ if ($Operation -eq 'set') {
         @{ Extension = 'yml' }
     ) {
         @'
-$schema: https://aka.ms/dsc/schemas/v3/bundled/document/document.json
+$schema: https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json
 manifest:
-  type: Test/YamlDocument
+  type: Test/YamlConfigResource
   version: 1.0.0
   operations: [get]
 parameters:
@@ -164,19 +166,19 @@ resources: []
 outputs:
   value: {type: string, value: yaml}
 '@ | Set-Content -LiteralPath (Join-Path $TestDrive "yaml.dsc.CONFIGRESOURCE.$Extension")
-        $result = dsc resource get -r Test/YamlDocument | ConvertFrom-Json
+        $result = dsc resource get -r Test/YamlConfigResource | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.actualState.value | Should -BeExactly 'yaml'
     }
 
     It 'selects versions and does not discover ordinary configuration files' {
         $definition.manifest.version = '2.0.0'
-        Save-DocumentDefinition $definition 'new.dsc.configResource.json'
+        Save-ConfigResourceDefinition $definition 'new.dsc.configResource.json'
         $definition.manifest.type = 'Test/NotDiscovered'
-        Save-DocumentDefinition $definition 'ordinary.dsc.config.json'
+        Save-ConfigResourceDefinition $definition 'ordinary.dsc.config.json'
         $definition.manifest.type = 'Test/OldExtension'
-        Save-DocumentDefinition $definition 'old.dsc.document.json'
-        $result = dsc resource get -r Test/Document --version '=1.0.0' | ConvertFrom-Json
+        Save-ConfigResourceDefinition $definition 'old.dsc.document.json'
+        $result = dsc resource get -r Test/ConfigResource --version '=1.0.0' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.actualState.publicValue | Should -BeExactly 'initial'
         $listed = @(dsc resource list Test/NotDiscovered | ConvertFrom-Json)
@@ -202,11 +204,11 @@ outputs:
         $fileName = "standalone.dsc.configResource.$Extension"
         $filePath = Join-Path $TestDrive $fileName
         if ($Extension -eq 'json') {
-            Save-DocumentDefinition $definition $fileName
+            Save-ConfigResourceDefinition $definition $fileName
         } else {
             $output = $definition.outputs[$outputName]
             @"
-`$schema: https://aka.ms/dsc/schemas/v3/bundled/document/document.json
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json
 manifest:
   type: Test/Standalone
   version: 1.0.0
@@ -216,7 +218,7 @@ parameters:
   publicValue: {type: string, defaultValue: desired, minLength: 1}
 resources:
   - name: child
-    type: Test/DocumentChild
+    type: Test/ConfigResourceChild
     properties:
       value: "[parameters('publicValue')]"
 outputs:
@@ -233,12 +235,12 @@ outputs:
                 $result.valid | Should -BeTrue
             } else {
                 $result.hadErrors | Should -BeFalse
-                $result.results[0].type | Should -BeExactly 'Test/DocumentChild'
+                $result.results[0].type | Should -BeExactly 'Test/ConfigResourceChild'
                 $expected = if (-not $Matching) { 7 } elseif ($operation -eq 'set') { 'desired' } else { 'initial' }
                 $result.outputs.$outputName | Should -Be $expected
             }
         }
-        $operationCount = @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG).Count
+        $operationCount = @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG).Count
         if (-not $Matching) {
             $env:DSC_RESTRICTED_PATH = $TestDrive
         }
@@ -249,19 +251,19 @@ outputs:
         } else {
             $LASTEXITCODE | Should -Not -Be 0
             Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
-            @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG) | Should -HaveCount $operationCount
+            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount $operationCount
         }
     }
 
     It 'lists the tagged example as a resource and executes it in both modes' {
-        $exampleDirectory = Join-Path $PSScriptRoot '..\..\examples\document-resources' -Resolve
+        $exampleDirectory = Join-Path $PSScriptRoot '..\..\examples\config-resources' -Resolve
         $examplePath = Join-Path $exampleDirectory 'greeting.dsc.configResource.yaml'
         $env:DSC_RESOURCE_PATH = $exampleDirectory
         $listed = dsc resource list Example/Greeting --tags greeting | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $listed.type | Should -BeExactly 'Example/Greeting'
-        $listed.kind | Should -BeExactly 'document'
-        $listed.document.manifest.tags | Should -Contain 'greeting'
+        $listed.kind | Should -BeExactly 'configResource'
+        $listed.configResource.manifest.tags | Should -Contain 'greeting'
         $resource = dsc resource get -r Example/Greeting -i '{"greeting":"Hello, DSC!"}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $resource.actualState.greeting | Should -BeExactly 'Hello, DSC!'
@@ -271,29 +273,29 @@ outputs:
     }
 
     It 'projects get, test and set state and remains idempotent' {
-        $get = dsc resource get -r Test/Document | ConvertFrom-Json
+        $get = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         @($get.actualState.PSObject.Properties.Name) | Should -Be @('publicValue')
         $get.actualState.publicValue | Should -BeExactly 'initial'
-        $test = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        $test = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $test.inDesiredState | Should -BeFalse
         $test.desiredState.publicValue | Should -BeExactly 'desired'
         $test.actualState.publicValue | Should -BeExactly 'initial'
-        $set = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
+        $set = dsc resource set -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $set.beforeState.publicValue | Should -BeExactly 'initial'
         $set.afterState.publicValue | Should -BeExactly 'desired'
         $set.changedProperties | Should -Contain 'publicValue'
-        $test = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        $test = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $test.inDesiredState | Should -BeTrue
-        $set = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
+        $set = dsc resource set -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $set.changedProperties | Should -BeNullOrEmpty
     }
 
     It 'binds caller expressions and exposes only public outputs through reference' {
-        $consumer = New-DocumentConsumer
+        $consumer = New-ConfigResourceConsumer
         $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.outputs.value | Should -BeExactly 'updated'
@@ -301,26 +303,26 @@ outputs:
     }
 
     It 'projects conditional outputs independently for before and after state' {
-        $definition.outputs.publicValue.condition = "[equals(reference(resourceId('Test/DocumentChild', 'child')).value, 'desired')]"
-        Save-DocumentDefinition $definition
-        $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
+        $definition.outputs.publicValue.condition = "[equals(reference(resourceId('Test/ConfigResourceChild', 'child')).value, 'desired')]"
+        Save-ConfigResourceDefinition $definition
+        $result = dsc resource set -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.beforeState.PSObject.Properties | Should -BeNullOrEmpty
         $result.afterState.publicValue | Should -BeExactly 'desired'
         $result.changedProperties | Should -Be @('publicValue')
-        @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Where-Object { $_ -eq 'set' }) |
+        @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Where-Object { $_ -eq 'set' }) |
             Should -HaveCount 1
     }
 
     It 'preserves drift and change signals even when public outputs do not change' {
         $definition.outputs.publicValue.value = 'constant'
-        Save-DocumentDefinition $definition
-        $test = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        Save-ConfigResourceDefinition $definition
+        $test = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $test.inDesiredState | Should -BeFalse
         $test.diffProperties | Should -BeNullOrEmpty
-        $consumer = New-DocumentConsumer
-        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        $consumer = New-ConfigResourceConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/ConfigResource', 'configResource'))]" }
         $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.results[0].result.changedProperties | Should -BeNullOrEmpty
@@ -331,47 +333,47 @@ outputs:
     }
 
     It 'rejects invalid effective inputs before invoking any children' {
-        $null = dsc resource set -r Test/Document -i '{"publicValue":""}' 2> (Join-Path $TestDrive 'error.log')
+        $null = dsc resource set -r Test/ConfigResource -i '{"publicValue":""}' 2> (Join-Path $TestDrive 'error.log')
         $LASTEXITCODE | Should -Not -Be 0
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_STATE | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE | Should -BeFalse
         Get-Content -LiteralPath (Join-Path $TestDrive 'error.log') -Raw | Should -Match 'Invalid parameters'
     }
 
     It 'rejects undeclared operations and what-if before invoking children' {
         $definition.manifest.operations = @('get')
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'error.log'
-        $null = dsc resource set -r Test/Document -i '{}' 2> $errorFile
+        $null = dsc resource set -r Test/ConfigResource -i '{}' 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        $null = dsc resource test -r Test/Document -i '{}' 2> $errorFile
+        $null = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        $null = dsc resource export -r Test/Document 2> $errorFile
+        $null = dsc resource export -r Test/ConfigResource 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
         $definition.manifest.operations = @('get', 'set', 'test')
-        Save-DocumentDefinition $definition
-        $null = dsc resource set -r Test/Document -i '{}' --what-if 2> $errorFile
+        Save-ConfigResourceDefinition $definition
+        $null = dsc resource set -r Test/ConfigResource -i '{}' --what-if 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
-    It 'supports nested documents and rejects recursive invocation' {
-        $outer = New-DocumentDefinition
-        $outer.manifest.type = 'Test/OuterDocument'
-        $outer.resources[0].type = 'Test/Document'
+    It 'supports nested configuration resources and rejects recursive invocation' {
+        $outer = New-ConfigResourceDefinition
+        $outer.manifest.type = 'Test/OuterConfigResource'
+        $outer.resources[0].type = 'Test/ConfigResource'
         $outer.resources[0].properties = @{ publicValue = "[parameters('publicValue')]" }
-        $outer.outputs.publicValue.value = "[reference(resourceId('Test/Document', 'child')).publicValue]"
-        Save-DocumentDefinition $outer 'outer.dsc.configResource.json'
-        $result = dsc resource set -r Test/OuterDocument -i '{}' | ConvertFrom-Json
+        $outer.outputs.publicValue.value = "[reference(resourceId('Test/ConfigResource', 'child')).publicValue]"
+        Save-ConfigResourceDefinition $outer 'outer.dsc.configResource.json'
+        $result = dsc resource set -r Test/OuterConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.afterState.publicValue | Should -BeExactly 'desired'
-        $definition.resources[0].type = 'Test/OuterDocument'
+        $definition.resources[0].type = 'Test/OuterConfigResource'
         $definition.resources[0].properties = @{ publicValue = "[parameters('publicValue')]" }
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'recursion.log'
-        $null = dsc resource get -r Test/OuterDocument 2> $errorFile
+        $null = dsc resource get -r Test/OuterConfigResource 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Recursive document resource'
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Recursive configuration resource'
     }
 
     It 'rejects recursive invocation through a group subprocess' {
@@ -382,18 +384,18 @@ outputs:
                 properties = @{
                     '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
                     resources = @(
-                        @{ name = 'recursive'; type = 'Test/Document' }
+                        @{ name = 'recursive'; type = 'Test/ConfigResource' }
                     )
                 }
             }
         )
         $definition.outputs.publicValue.value = 'public'
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'group-recursion.log'
-        $null = dsc resource get -r Test/Document 2> $errorFile
+        $null = dsc resource get -r Test/ConfigResource 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Recursive document resource'
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Recursive configuration resource'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
     It 'projects state through nested groups without rerunning child mutations' {
@@ -420,18 +422,18 @@ outputs:
         $definition.outputs.publicValue.type = 'array'
         $definition.parameters.publicValue = @{ type = 'array'; defaultValue = @() }
         $definition.outputs.publicValue.value = "[reference(resourceId('Microsoft.DSC/Group', 'outer'))]"
-        Save-DocumentDefinition $definition
-        $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
+        Save-ConfigResourceDefinition $definition
+        $result = dsc resource set -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.beforeState.publicValue[0][0].result.afterState.value | Should -BeExactly 'initial'
         $result.afterState.publicValue[0][0].result.afterState.value | Should -BeExactly 'desired'
-        @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Where-Object { $_ -eq 'set' }) |
+        @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Where-Object { $_ -eq 'set' }) |
             Should -HaveCount 1
-        $test = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        $test = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $test.inDesiredState | Should -BeTrue
-        Remove-Item -LiteralPath $env:DSC_DOCUMENT_TEST_STATE
-        $result = dsc resource test -r Test/Document -i '{}' | ConvertFrom-Json
+        Remove-Item -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE
+        $result = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.desiredState.publicValue[0][0].result.actualState.value | Should -BeExactly 'desired'
         $result.actualState.publicValue[0][0].result.actualState.value | Should -BeExactly 'initial'
@@ -441,11 +443,11 @@ outputs:
     It 'uses the definition directory for relative configuration paths without changing the caller environment' {
         $definition.resources = @()
         $definition.outputs.publicValue.value = "[envvar('DSC_CONFIG_ROOT')]"
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $previousRoot = $env:DSC_CONFIG_ROOT
         try {
             $env:DSC_CONFIG_ROOT = 'caller-root'
-            $result = dsc resource get -r Test/Document | ConvertFrom-Json
+            $result = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0
             $result.actualState.publicValue | Should -BeExactly $TestDrive
             $env:DSC_CONFIG_ROOT | Should -BeExactly 'caller-root'
@@ -454,13 +456,13 @@ outputs:
         }
     }
 
-    It 'propagates child failures with document tracing context' {
-        $env:DSC_DOCUMENT_TEST_FAIL = '1'
+    It 'propagates child failures with configuration resource tracing context' {
+        $env:DSC_CONFIG_RESOURCE_TEST_FAIL = '1'
         $errorFile = Join-Path $TestDrive 'failure.log'
-        $null = dsc -l trace resource set -r Test/Document -i '{}' 2> $errorFile
+        $null = dsc -l trace resource set -r Test/ConfigResource -i '{}' 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
         $errorText = Get-Content -LiteralPath $errorFile -Raw
-        $errorText | Should -Match 'document'
+        $errorText | Should -Match 'configResource'
         $errorText | Should -Match 'child failed'
     }
 
@@ -477,8 +479,8 @@ outputs:
             value = @{ type = 'int'; value = "[reference(resourceId('Adapted/JsonRpcOne', 'adapted')).value]" }
         }
         $definition.parameters = @{ value = @{ type = 'int'; defaultValue = 42 } }
-        Save-DocumentDefinition $definition
-        $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
+        Save-ConfigResourceDefinition $definition
+        $result = dsc resource set -r Test/ConfigResource -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.afterState.value | Should -Be 42
     }
@@ -487,45 +489,45 @@ outputs:
         @{ InputKind = 'full' }
         @{ InputKind = 'sequence' }
     ) {
-        $adapterScript = Join-Path $TestDrive 'document-adapter.ps1'
+        $adapterScript = Join-Path $TestDrive 'config-resource-adapter.ps1'
         @'
 $ErrorActionPreference = 'Stop'
 $properties = @{
     value = (Get-Content -LiteralPath (Join-Path $env:DSC_CONFIG_ROOT 'relative.txt') -Raw).Trim()
     root = $env:DSC_CONFIG_ROOT
-    stack = $env:DSC_DOCUMENT_RESOURCE_STACK
+    stack = $env:DSC_CONFIG_RESOURCE_STACK
 }
-@{ result = @(@{ name = 'adapted'; type = 'Test/DocumentAdapted'; properties = $properties }) } |
+@{ result = @(@{ name = 'adapted'; type = 'Test/ConfigResourceAdapted'; properties = $properties }) } |
     ConvertTo-Json -Depth 10 -Compress
 '@ | Set-Content -LiteralPath $adapterScript
         'definition-relative' | Set-Content -LiteralPath (Join-Path $TestDrive 'relative.txt')
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
-            type = 'Test/DocumentAdapter'; version = '1.0.0'; kind = 'adapter'
+            type = 'Test/ConfigResourceAdapter'; version = '1.0.0'; kind = 'adapter'
             adapter = @{ inputKind = $InputKind }
             get = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $adapterScript); input = 'stdin' }
             schema = @{ embedded = @{ type = 'object' } }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'adapter.dsc.resource.json')
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
-            type = 'Test/DocumentAdapted'; version = '1.0.0'; kind = 'resource'
-            requireAdapter = 'Test/DocumentAdapter'; capabilities = @('get')
+            type = 'Test/ConfigResourceAdapted'; version = '1.0.0'; kind = 'resource'
+            requireAdapter = 'Test/ConfigResourceAdapter'; capabilities = @('get')
             content = @{}; schema = @{ type = 'object' }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'adapted.dsc.adaptedresource.json')
-        $definition.resources = @(@{ name = 'adapted'; type = 'Test/DocumentAdapted' })
+        $definition.resources = @(@{ name = 'adapted'; type = 'Test/ConfigResourceAdapted' })
         $definition.outputs = @{
-            publicValue = @{ type = 'object'; value = "[reference(resourceId('Test/DocumentAdapted', 'adapted'))]" }
+            publicValue = @{ type = 'object'; value = "[reference(resourceId('Test/ConfigResourceAdapted', 'adapted'))]" }
         }
         $definition.parameters.publicValue = @{ type = 'object'; defaultValue = @{} }
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $previousRoot = $env:DSC_CONFIG_ROOT
         try {
             $env:DSC_CONFIG_ROOT = 'caller-root'
-            $result = dsc resource get -r Test/Document | ConvertFrom-Json
+            $result = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0
             $result.actualState.publicValue.value | Should -BeExactly 'definition-relative'
             $result.actualState.publicValue.root | Should -BeExactly $TestDrive
-            $result.actualState.publicValue.stack | Should -Match 'test/document'
+            $result.actualState.publicValue.stack | Should -Match 'test/configresource'
             $env:DSC_CONFIG_ROOT | Should -BeExactly 'caller-root'
         } finally {
             $env:DSC_CONFIG_ROOT = $previousRoot
@@ -534,36 +536,36 @@ $properties = @{
 
     It 'propagates child restart requirements without adding public state properties' {
         $definition.resources = @(
-            @{ name = 'restart'; type = 'Test/RestartRequired'; properties = @{ _restartRequired = @(@{ system = 'document' }) } }
+            @{ name = 'restart'; type = 'Test/RestartRequired'; properties = @{ _restartRequired = @(@{ system = 'configResource' }) } }
         )
         $definition.outputs.publicValue.value = 'public'
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
         $result = dsc config get -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        $result.executionInformation.restartRequired[0].system | Should -BeExactly 'document'
-        $result.results[0].executionInformation.restartRequired[0].system | Should -BeExactly 'document'
+        $result.executionInformation.restartRequired[0].system | Should -BeExactly 'configResource'
+        $result.results[0].executionInformation.restartRequired[0].system | Should -BeExactly 'configResource'
         @($result.results[0].result.actualState.PSObject.Properties.Name) | Should -Be @('publicValue')
     }
 
-    It 'preserves hidden document changes through a group subprocess' {
-        $inner = New-DocumentDefinition
-        $inner.manifest.type = 'Test/InnerDocument'
+    It 'preserves hidden configuration resource changes through a group subprocess' {
+        $inner = New-ConfigResourceDefinition
+        $inner.manifest.type = 'Test/InnerConfigResource'
         $inner.outputs.publicValue.value = 'constant'
-        Save-DocumentDefinition $inner 'inner.dsc.configResource.json'
+        Save-ConfigResourceDefinition $inner 'inner.dsc.configResource.json'
         $definition.resources = @(
             @{
                 name = 'group'; type = 'Microsoft.DSC/Group'
                 properties = @{
                     '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
-                    resources = @(@{ name = 'inner'; type = 'Test/InnerDocument' })
+                    resources = @(@{ name = 'inner'; type = 'Test/InnerConfigResource' })
                 }
             }
         )
         $definition.outputs.publicValue.value = 'constant'
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
-        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/ConfigResource', 'configResource'))]" }
         $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.outputs.changed | Should -BeTrue
@@ -590,8 +592,8 @@ $properties = @{
         }
         $definition.resources = @($child)
         $definition.outputs.publicValue.value = 'public'
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
         $result = dsc config $Operation -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.executionInformation.restartRequired.system | Should -Contain 'nested-document'
@@ -620,9 +622,9 @@ $properties = @{
         }
         $definition.resources = @($child)
         $definition.outputs.publicValue.value = 'public'
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
-        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/ConfigResource', 'configResource'))]" }
         $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.outputs.changed | Should -BeFalse
@@ -667,9 +669,9 @@ $properties = @{
             })
             $definition.outputs.publicValue.value = "[reference(resourceId('Test/PretestGroup', 'group'))[0].afterState.id]"
         }
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
-        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/Document', 'document'))]" }
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
+        $consumer.outputs.changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/ConfigResource', 'configResource'))]" }
         $configuration = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $configuration.outputs.changed | Should -BeFalse
@@ -679,7 +681,7 @@ $properties = @{
         $result.changedProperties | Should -BeNullOrEmpty
     }
 
-    It 'validates unresolved document input expressions through group <ThroughGroup>' -ForEach @(
+    It 'validates unresolved configuration resource input expressions through group <ThroughGroup>' -ForEach @(
         @{ ThroughGroup = $false }
         @{ ThroughGroup = $true }
     ) {
@@ -687,8 +689,8 @@ $properties = @{
         $definition.outputs.port = @{ type = 'int'; value = "[parameters('port')]" }
         $definition.resources = @()
         $definition.outputs.publicValue.value = "[string(parameters('port'))]"
-        Save-DocumentDefinition $definition
-        $consumer = New-DocumentConsumer
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
         $consumer.variables.port = 42
         $consumer.resources[0].properties.port = "[variables('port')]"
         if ($ThroughGroup) {
@@ -701,7 +703,7 @@ $properties = @{
         $validation = dsc config validate -i $json | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $validation.valid | Should -BeTrue
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
         $result = dsc config get -i $json | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         if ($ThroughGroup) {
@@ -720,10 +722,10 @@ $properties = @{
         @{ DefaultKind = 'envvar'; Operation = 'test' }
     ) {
         $secret = 'default_document_secret'
-        $previousSecret = $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET
+        $previousSecret = $env:DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET
         try {
-            $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET = $secret
-            $default = if ($DefaultKind -eq 'envvar') { "[envvar('DSC_DOCUMENT_TEST_DEFAULT_SECRET')]" } else { $secret }
+            $env:DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET = $secret
+            $default = if ($DefaultKind -eq 'envvar') { "[envvar('DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET')]" } else { $secret }
             $definition.parameters.secret = @{
                 type = 'secureString'
                 defaultValue = $default
@@ -734,21 +736,21 @@ $properties = @{
             $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
             $definition.resources = @()
             $definition.outputs.publicValue.value = 'public'
-            Save-DocumentDefinition $definition
+            Save-ConfigResourceDefinition $definition
             $errorFile = Join-Path $TestDrive 'secure-default.log'
-            $result = dsc -l trace resource $Operation -r Test/Document -i '{}' 2> $errorFile
+            $result = dsc -l trace resource $Operation -r Test/ConfigResource -i '{}' 2> $errorFile
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $result | Should -Not -Match $secret
             $errors = Get-Content -LiteralPath $errorFile -Raw
             $errors.Contains($secret) | Should -BeFalse
         } finally {
-            $env:DSC_DOCUMENT_TEST_DEFAULT_SECRET = $previousSecret
+            $env:DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET = $previousSecret
         }
     }
 
     It 'does not expose failed secure defaults in diagnostics' {
         $secret = 'failed_default_secret'
-        $consumer = New-DocumentConsumer
+        $consumer = New-ConfigResourceConsumer
         $consumer.parameters = @{ secret = @{ type = 'secureString'; defaultValue = "[concat('$secret', , 'invalid')]" } }
         $errorFile = Join-Path $TestDrive 'failed-secure-default.log'
         $null = dsc -l trace config get -i ($consumer | ConvertTo-Json -Depth 10) 2> $errorFile
@@ -779,7 +781,7 @@ Set-Content -LiteralPath $CapturePath -Value $payload
         $arguments = @('-NoProfile', '-File', $scriptPath, '-CapturePath', $capturePath)
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
-            type = 'Test/SecureDocumentChild'
+            type = 'Test/SecureConfigResourceChild'
             version = '1.0.0'
             get = @{ executable = 'pwsh'; args = $arguments; input = 'stdin' }
             set = @{ executable = 'pwsh'; args = $arguments; input = 'stdin'; return = 'state'; implementsPretest = $true }
@@ -790,11 +792,11 @@ Set-Content -LiteralPath $CapturePath -Value $payload
         $definition.parameters.secret = @{ type = 'secureString' }
         $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
         $value = if ($Source -eq 'parameter') { "[parameters('secret')]" } else { @{ secureString = $secret } }
-        $definition.resources = @(@{ name = 'secure'; type = 'Test/SecureDocumentChild'; properties = @{ value = $value } })
+        $definition.resources = @(@{ name = 'secure'; type = 'Test/SecureConfigResourceChild'; properties = @{ value = $value } })
         $definition.outputs.publicValue.value = 'public'
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure-forwarding.log'
-        $result = dsc -l trace resource $Operation -r Test/Document -i '{"secret":"private_document_secret"}' 2> $errorFile
+        $result = dsc -l trace resource $Operation -r Test/ConfigResource -i '{"secret":"private_document_secret"}' 2> $errorFile
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
         $result | Should -Not -Match $secret
         $errors = Get-Content -LiteralPath $errorFile -Raw
@@ -833,9 +835,9 @@ Set-Content -LiteralPath $CapturePath -Value $payload
             })
             $definition.outputs.publicValue.value = 'public'
         }
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure-transform.log'
-        $result = dsc -l trace resource get -r Test/Document -i '{"secret":"private_document_secret"}' 2> $errorFile
+        $result = dsc -l trace resource get -r Test/ConfigResource -i '{"secret":"private_document_secret"}' 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
         $result | Should -Not -Match 'private_document_secret'
         $errors = Get-Content -LiteralPath $errorFile -Raw
@@ -846,16 +848,16 @@ Set-Content -LiteralPath $CapturePath -Value $payload
     It 'does not return secure values or include them in input validation diagnostics' {
         $definition.parameters.secret = @{ type = 'secureString'; minLength = 100 }
         $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
-        Save-DocumentDefinition $definition
+        Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure.log'
         $secretInput = '{"publicValue":"valid","secret":"private_document_secret"}'
-        $null = dsc resource get -r Test/Document -i $secretInput 2> $errorFile
+        $null = dsc resource get -r Test/ConfigResource -i $secretInput 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -LiteralPath $errorFile -Raw | Should -Not -Match 'private_document_secret'
-        Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
         $definition.parameters.secret.minLength = 1
-        Save-DocumentDefinition $definition
-        $result = dsc resource get -r Test/Document -i $secretInput 2> $errorFile
+        Save-ConfigResourceDefinition $definition
+        $result = dsc resource get -r Test/ConfigResource -i $secretInput 2> $errorFile
         $LASTEXITCODE | Should -Be 0
         $result | Should -Not -Match 'private_document_secret'
         ($result | ConvertFrom-Json).actualState.publicValue | Should -BeExactly 'initial'

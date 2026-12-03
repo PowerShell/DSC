@@ -160,7 +160,7 @@ Format: date-time
 
 ### stateChanged
 
-Document-resource set results include this optional boolean to preserve aggregate child changes,
+Configuration-resource set results include this optional boolean to preserve aggregate child changes,
 including changes hidden by their public outputs. Groups carry the signal across subprocess
 boundaries so the enclosing configuration's `stateChanged()` function remains accurate. It isn't
 a public resource state property and doesn't alter `changedProperties`, which describes outputs.

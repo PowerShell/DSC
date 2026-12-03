@@ -10,7 +10,7 @@ title:       DSC Resource kind schema reference
 ## Synopsis
 
 Identifies whether a resource is an adapter resource, a group resource, an importer resource, an
-exporter resource, a document resource, or a normal resource.
+exporter resource, a configuration resource, or a normal resource.
 
 ## Metadata
 
@@ -18,7 +18,7 @@ exporter resource, a document resource, or a normal resource.
 SchemaDialect: https://json-schema.org/draft/2020-12/schema
 SchemaID:      https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json
 Type:          string
-ValidValues:  [resource, adapter, group, importer, exporter, document]
+ValidValues:  [resource, adapter, group, importer, exporter, configResource]
 ```
 
 ## Description
@@ -31,9 +31,9 @@ DSC supports several kinds of command resources:
 - `importer` - Indicates that the manifest is for an [importer resource](#importer-resources).
 - `exporter` - Indicates that the manifest is for an [exporter resource](#exporter-resources).
 
-Discovery also reports `document` for [document resources](../document/document.md). These resources
+Discovery also reports `configResource` for [configuration resources](../configResource/configResource.md). These resources
 use a dedicated `.dsc.configResource.json`, `.dsc.configResource.yaml`, or `.dsc.configResource.yml`
-definition, not a command-resource manifest. Don't specify `kind: document` in a command-resource
+definition, not a command-resource manifest. Don't specify `kind: configResource` in a command-resource
 manifest.
 
 When `kind` isn't defined in the resource manifest for a command resource, DSC infers the value for

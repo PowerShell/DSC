@@ -23,7 +23,7 @@ use crate::{
 #[dsc_repo_schema(base_name = "resourceKind", folder_path = "definitions")]
 pub enum Kind {
     Adapter,
-    Document,
+    ConfigResource,
     Exporter,
     Group,
     Importer,

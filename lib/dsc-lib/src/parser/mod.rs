@@ -120,7 +120,7 @@ mod tests {
     fn secure_values_cannot_be_converted_or_unwrapped_in_expressions() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
-        context.document_stack.push(("Test/Document".to_string(), "1.0.0".to_string()));
+        context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
         let secret = serde_json::json!({"secureString": "private"});
         context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
         context.variables.insert("secret".to_string(), secret.clone());
