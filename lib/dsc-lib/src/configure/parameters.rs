@@ -55,7 +55,8 @@ impl Display for SecureObject {
 
 pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, DscError> {
     let parameters = match serde_json::from_value::<ComplexInput>(parameters.clone()) {
-        Ok(complex_input) => {
+        Ok(complex_input) if parameters.get("parameters").and_then(Value::as_object)
+            .is_some_and(|values| values.values().all(Value::is_object)) => {
             trace!("{}", t!("configure.parameters.importingParametersFromComplexInput"));
             let mut result: HashMap<String, Value> = HashMap::new();
             for (name, input_object) in complex_input.parameters {
@@ -63,7 +64,7 @@ pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, D
             }
             result
         },
-        Err(_) => {
+        _ => {
             match serde_json::from_value::<SimpleInput>(parameters.clone()) {
                 Ok(simple_input) => {
                     trace!("{}", t!("configure.parameters.importingParametersFromInput"));
@@ -76,4 +77,27 @@ pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, D
         }
     };
     Ok(parameters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::import_parameters;
+    use serde_json::json;
+
+    #[test]
+    fn import_array_parameters_and_complex_wrappers() {
+        for value in [
+            json!([]),
+            json!(["one"]),
+            json!(["one", "two"]),
+            json!([{"value": "one"}]),
+            json!([[1, 2]]),
+        ] {
+            let simple = json!({ "parameters": { "items": value } });
+            assert_eq!(import_parameters(&simple).unwrap()["items"], value);
+
+            let complex = json!({ "parameters": { "items": { "value": value } } });
+            assert_eq!(import_parameters(&complex).unwrap()["items"], value);
+        }
+    }
 }

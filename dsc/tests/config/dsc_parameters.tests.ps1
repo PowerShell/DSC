@@ -158,6 +158,46 @@ resources:
         $out.results[0].result.actualState.output | Should -BeExactly $value
     }
 
+    It 'Preserves <description> array input from <inputType>' -TestCases @(
+        @{ description = 'empty'; value = '[]'; inputType = 'inline' }
+        @{ description = 'one-item'; value = '["https://example.test"]'; inputType = 'inline' }
+        @{ description = 'two-item'; value = '["one","two"]'; inputType = 'inline' }
+        @{ description = 'one-object'; value = '[{"value":"one"}]'; inputType = 'inline' }
+        @{ description = 'wrapped one-item'; value = '{"value":["one"]}'; inputType = 'inline' }
+        @{ description = 'one-item'; value = '["one"]'; inputType = 'file' }
+        @{ description = 'one-item with CLI override'; value = '["one"]'; inputType = 'override' }
+    ) {
+        param($description, $value, $inputType)
+
+        $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  items:
+    type: array
+  text:
+    type: string
+    defaultValue: original
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output: "[parameters('items')]"
+'@
+        $parameters = '{"parameters":{"items":' + $value + '}}'
+        if ($inputType -eq 'file') {
+            $parameterFile = Join-Path $TestDrive 'array.parameters.json'
+            Set-Content -Path $parameterFile -Value $parameters
+            $result = $config | dsc config -f $parameterFile get -f - | ConvertFrom-Json
+        } elseif ($inputType -eq 'override') {
+            $result = $config | dsc config -p $parameters --parameter text updated get -f - | ConvertFrom-Json
+        } else {
+            $result = $config | dsc config -p $parameters get -f - | ConvertFrom-Json
+        }
+        $LASTEXITCODE | Should -Be 0
+        $expected = if ($description -eq 'wrapped one-item') { '["one"]' } else { $value }
+        ConvertTo-Json -InputObject $result.results[0].result.actualState.output -Compress -Depth 10 | Should -BeExactly $expected
+    }
+
     It 'Input is incorrect type <type>' -TestCases @(
         @{ type = 'string'; value = 42 }
         @{ type = 'int'; value = 'hello' }
