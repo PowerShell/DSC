@@ -3,7 +3,6 @@
 
 use std::{collections::HashSet, path::Path};
 
-use jsonschema::Validator;
 use rust_i18n::t;
 use schemars::{JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
@@ -56,7 +55,6 @@ pub struct DocumentManifest {
     pub tags: TagList,
     #[schemars(length(min = 1), extend("uniqueItems" = true))]
     pub operations: Vec<DocumentOperation>,
-    pub schema: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -98,7 +96,7 @@ impl DocumentResource {
         {
             return Err(DscError::InvalidManifest(t!("document.invalidDefinition").to_string()));
         }
-        self.validator()?;
+        self.resource_schema()?;
         let mut resource = DscResource::new();
         resource.type_name.clone_from(&self.manifest.type_name);
         resource.version.clone_from(&self.manifest.version);
@@ -117,27 +115,33 @@ impl DocumentResource {
         Ok(resource)
     }
 
-    fn validator(&self) -> Result<Validator, DscError> {
-        let schema = Value::Object(self.manifest.schema.clone());
-        // Only fragment references are supported. Never fetch schemas while discovering resources.
-        fn local_references(value: &Value) -> bool {
-            match value {
-                Value::Object(map) => map.iter().all(|(key, value)| {
-                    if key == "$ref" || key == "$dynamicRef" {
-                        value.as_str().is_some_and(|reference| reference.starts_with('#'))
-                    } else {
-                        local_references(value)
-                    }
-                }),
-                Value::Array(values) => values.iter().all(local_references),
-                _ => true,
+    pub(crate) fn resource_schema(&self) -> Result<Value, DscError> {
+        fn property_schema(kind: &DataType) -> Value {
+            match kind {
+                DataType::String => json!({"type": "string"}),
+                DataType::SecureString => json!({"type": "string", "writeOnly": true}),
+                DataType::Int => json!({"type": "integer"}),
+                DataType::Bool => json!({"type": "boolean"}),
+                DataType::Object => json!({"type": "object"}),
+                DataType::SecureObject => json!({"type": "object", "writeOnly": true}),
+                DataType::Array => json!({"type": "array"}),
             }
         }
-        if !local_references(&schema) {
-            return Err(DscError::InvalidManifest(t!("document.localSchemaOnly").to_string()));
+        let parameters: Map<String, Value> = self.configuration.parameters.iter().flat_map(|parameters|
+            parameters.iter().map(|(name, parameter)| (name.clone(), property_schema(&parameter.parameter_type)))).collect();
+        let outputs: Map<String, Value> = self.configuration.outputs.iter().flat_map(|outputs|
+            outputs.iter().map(|(name, output)| {
+                let schema = property_schema(&output.r#type);
+                let schema = if matches!(output.value_or_copy, ValueOrCopy::Copy(_)) {
+                    json!({"type": "array", "items": schema})
+                } else { schema };
+                (name.clone(), schema)
+            })).collect();
+        if parameters != outputs {
+            return Err(DscError::InvalidManifest(t!("document.schemaMismatch", resource = self.manifest.type_name).to_string()));
         }
-        Validator::new(&schema)
-            .map_err(|_| DscError::InvalidManifest(t!("document.invalidSchema").to_string()))
+        // Defaults and constraints govern input binding; conditional outputs can omit properties.
+        Ok(json!({"type": "object", "properties": parameters, "additionalProperties": false}))
     }
 
     pub(crate) fn validate_input(&self, input: &str) -> Result<(), DscError> {
@@ -158,15 +162,13 @@ impl DocumentResource {
         if effective.keys().any(|name| !parameters.is_some_and(|parameters| parameters.contains_key(name))) {
             return Err(invalid());
         }
-        let mut deferred = Vec::new();
         if let Some(parameters) = parameters {
             for (name, parameter) in parameters {
                 if !effective.contains_key(name) && let Some(default) = &parameter.default_value {
                     effective.insert(name.clone(), default.clone());
                 }
-                let Some(value) = effective.get_mut(name) else { continue };
+                let Some(value) = effective.get_mut(name) else { return Err(invalid()) };
                 if has_expression(value) {
-                    deferred.push(format!("/{}", name.replace('~', "~0").replace('/', "~1")));
                     continue;
                 }
                 if let Some(string) = value.as_str().and_then(|value| value.strip_prefix("[[")) {
@@ -186,20 +188,6 @@ impl DocumentResource {
                 check_allowed_values(name, value, parameter).map_err(|_| invalid())?;
                 check_number_limits(name, value, parameter).map_err(|_| invalid())?;
             }
-        }
-        let effective = Value::Object(effective);
-        if self.manifest.schema.get("required").and_then(Value::as_array).is_some_and(|required|
-            required.iter().filter_map(Value::as_str).any(|name| effective.get(name).is_none())) {
-            return Err(invalid());
-        }
-        for error in self.validator()?.iter_errors(&effective) {
-            let path = error.instance_path().to_string();
-            // Cross-property checks and unresolved parameter subtrees need runtime values.
-            if !deferred.is_empty() && (path.is_empty() || deferred.iter().any(|prefix|
-                path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))) {
-                continue;
-            }
-            return Err(invalid());
         }
         Ok(())
     }
@@ -251,17 +239,6 @@ impl DocumentResource {
         });
         configurator.set_context(parameters.as_ref())
             .map_err(|_| DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()))?;
-        let effective: Map<String, Value> = configurator.context.parameters.iter().map(|(name, (value, kind))| {
-            let value = match kind {
-                DataType::SecureString => value.get("secureString").unwrap_or(value),
-                DataType::SecureObject => value.get("secureObject").unwrap_or(value),
-                _ => value,
-            };
-            (name.clone(), value.clone())
-        }).collect();
-        if !self.validator()?.is_valid(&Value::Object(effective)) {
-            return Err(DscError::Validation(t!("document.invalidInput", resource = resource.type_name).to_string()));
-        }
         Ok(configurator)
     }
 
@@ -397,14 +374,9 @@ mod tests {
         json!({
             "$schema": DocumentResource::default_schema_id_uri(),
             "manifest": {
-                "type": "Test/Document", "version": "1.0.0", "operations": ["get", "set", "test"],
-                "schema": {
-                    "type": "object", "required": ["text"], "additionalProperties": false,
-                    "$defs": {"text": {"type": "string", "minLength": 1}},
-                    "properties": {"text": {"$ref": "#/$defs/text"}}
-                }
+                "type": "Test/Document", "version": "1.0.0", "operations": ["get", "set", "test"]
             },
-            "parameters": {"text": {"type": "string", "defaultValue": "default"}},
+            "parameters": {"text": {"type": "string", "defaultValue": "default", "minLength": 1}},
             "resources": [],
             "outputs": {"text": {"type": "string", "value": "[parameters('text')]"}}
         })
@@ -428,15 +400,12 @@ mod tests {
     #[test]
     fn document_static_validation_defers_only_unresolved_inputs() {
         let mut definition = definition();
-        definition["parameters"]["port"] = json!({"type": "int"});
-        definition["parameters"]["portExtra"] = json!({"type": "int", "defaultValue": 1});
-        definition["parameters"]["settings"] = json!({"type": "object"});
-        definition["manifest"]["schema"]["required"] = json!(["text", "port"]);
-        definition["manifest"]["schema"]["properties"]["port"] = json!({"type": "integer", "minimum": 1});
-        definition["manifest"]["schema"]["properties"]["portExtra"] = json!({"type": "integer", "minimum": 1});
-        definition["manifest"]["schema"]["properties"]["settings"] = json!({
-            "type": "object", "properties": {"count": {"type": "integer"}},
-        });
+        definition["parameters"]["port"] = json!({"type": "int", "minValue": 1});
+        definition["parameters"]["portExtra"] = json!({"type": "int", "defaultValue": 1, "minValue": 1});
+        definition["parameters"]["settings"] = json!({"type": "object", "defaultValue": {}});
+        definition["outputs"]["port"] = json!({"type": "int", "value": "[parameters('port')]"});
+        definition["outputs"]["portExtra"] = json!({"type": "int", "value": "[parameters('portExtra')]"});
+        definition["outputs"]["settings"] = json!({"type": "object", "value": "[parameters('settings')]"});
         let resource = resource(definition).unwrap();
         for input in [
             json!({"port": "[variables('port')]"}),
@@ -464,9 +433,9 @@ mod tests {
         definition["parameters"]["secret"] = json!({"type": "secureString"});
         definition["parameters"]["settings"] = json!({"type": "secureObject"});
         definition["parameters"]["text"]["defaultValue"] = json!("[[literal]");
-        definition["manifest"]["schema"]["properties"]["text"] = json!({"const": "[literal]"});
-        definition["manifest"]["schema"]["properties"]["secret"] = json!({"type": "string"});
-        definition["manifest"]["schema"]["properties"]["settings"] = json!({"type": "object"});
+        definition["parameters"]["text"]["allowedValues"] = json!(["[literal]"]);
+        definition["outputs"]["secret"] = json!({"type": "secureString", "value": "[parameters('secret')]"});
+        definition["outputs"]["settings"] = json!({"type": "secureObject", "value": "[parameters('settings')]"});
         let resource = resource(definition).unwrap();
         for input in [
             json!({"secret": {"secureString": "[literal]"}, "settings": {"secureObject": {"token": "[literal]"}}}),
@@ -487,9 +456,7 @@ mod tests {
             ] {
                 let mut definition = definition();
                 definition["parameters"]["settings"] = json!({"type": kind});
-                definition["manifest"]["schema"]["properties"]["settings"] = json!({
-                    "type": "object", "required": ["value", "other"],
-                });
+                definition["outputs"]["settings"] = json!({"type": kind, "value": "[parameters('settings')]"});
                 let resource = resource(definition).unwrap();
                 let document = resource.document.as_ref().unwrap();
                 let config = document.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
@@ -505,8 +472,11 @@ mod tests {
             json!({"manifest": {"operations": []}}),
             json!({"manifest": {"operations": ["get", "get"]}}),
             json!({"manifest": {"operations": ["export"]}}),
-            json!({"manifest": {"schema": {"$ref": "https://example.invalid/schema"}}}),
-            json!({"manifest": {"schema": {"$ref": "#/$defs/missing"}}}),
+            json!({"manifest": {"schema": {"type": "object"}}}),
+            json!({"parameters": {"different": {"type": "string"}}}),
+            json!({"outputs": {"text": {"type": "int", "value": "[length('a')]"}}}),
+            json!({"outputs": {"text": {"type": "string", "value": "value"}, "extra": {"type": "bool", "value": "[true()]"}}}),
+            json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}}),
             json!({"outputs": {}}),
             json!({"outputs": {"secret": {"type": "secureString", "value": "secret"}}}),
             json!({"unexpected": true}),
@@ -560,5 +530,49 @@ mod tests {
         assert_eq!(schema["properties"]["$schema"]["enum"], json!(DocumentResource::recognized_schema_uris()));
         assert!(schema["properties"]["resources"].is_object());
         assert!(schema["properties"]["manifest"].is_object());
+    }
+
+    #[test]
+    fn document_resource_schema_matches_parameter_and_output_types() {
+        let mut definition = definition();
+        for kind in ["string", "secureString", "int", "bool", "object", "secureObject", "array"] {
+            definition["parameters"][kind] = json!({"type": kind});
+            definition["outputs"][kind] = json!({"type": kind, "value": format!("[parameters('{kind}')]")});
+        }
+        let dsc_resource = resource(definition.clone()).unwrap();
+        let schema: Value = serde_json::from_str(&dsc_resource.schema(&Context::new()).unwrap()).unwrap();
+        assert_eq!(schema["properties"], json!({
+            "text": {"type": "string"},
+            "string": {"type": "string"},
+            "secureString": {"type": "string", "writeOnly": true},
+            "int": {"type": "integer"},
+            "bool": {"type": "boolean"},
+            "object": {"type": "object"},
+            "secureObject": {"type": "object", "writeOnly": true},
+            "array": {"type": "array"},
+        }));
+        for (parameter_type, output_type) in [("string", "int"), ("string", "secureString"), ("object", "secureObject")] {
+            definition["parameters"]["text"]["type"] = json!(parameter_type);
+            definition["outputs"]["text"]["type"] = json!(output_type);
+            assert!(resource(definition.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn document_resource_contract_is_not_required_for_ordinary_configuration_execution() {
+        for matching in [true, false] {
+            let mut definition = definition();
+            if !matching {
+                definition["outputs"] = json!({"different": {"type": "int", "value": "[length('a')]" }});
+            }
+            let mut config = Configurator::new(&definition.to_string(), ProgressFormat::None).unwrap();
+            config.set_context(None).unwrap();
+            config.invoke_get().unwrap();
+            assert_eq!(config.context.outputs, if matching {
+                json!({"text": "default"}).as_object().unwrap().clone()
+            } else {
+                json!({"different": 1}).as_object().unwrap().clone()
+            });
+        }
     }
 }

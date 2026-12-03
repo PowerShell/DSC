@@ -10,11 +10,13 @@ use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
+    document_resource::DocumentResource,
     resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
 };
 use crate::discovery::{Discovery, ResourceKind};
 use crate::parser::Statement;
 use crate::progress::{Failure, ProgressBar, ProgressFormat};
+use crate::schemas::dsc_repo::DscRepoSchema;
 use crate::resources::{
     invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ExportResult, ResourceSetResponse},
     resource_invoke::ResourceInvoke,
@@ -590,11 +592,20 @@ impl Configurator {
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
     pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
-        let document: Configuration = serde_json::from_str(json)?;
+        let value: Value = serde_json::from_str(json)?;
+        let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if DocumentResource::is_recognized_schema_uri(schema)) {
+            // Running the file as a configuration doesn't require a symmetric resource contract.
+            let mut document = serde_json::from_value::<DocumentResource>(value)?.configuration;
+            document.schema = Configuration::default_schema_id_uri();
+            serde_json::to_string(&document)?
+        } else {
+            json.to_owned()
+        };
+        let document: Configuration = serde_json::from_str(&json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
         let discovery = Discovery::new();
         let mut config = Configurator {
-            json: json.to_owned(),
+            json,
             config: Configuration::new(),
             context,
             discovery: discovery.clone(),

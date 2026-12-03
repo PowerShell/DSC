@@ -496,7 +496,7 @@ impl ResourceInvoke for DscResource {
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
         if let Some(document) = &self.document {
-            return Ok(serde_json::to_string(&document.manifest.schema)?);
+            return Ok(serde_json::to_string(&document.resource_schema()?)?);
         }
         let target_resource = context.target_resource.as_ref().unwrap_or(self);
         if let Some(schema) = get_resource_schema(&target_resource.type_name, &target_resource.version) {

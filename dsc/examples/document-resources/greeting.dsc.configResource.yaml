@@ -1,0 +1,20 @@
+$schema: https://aka.ms/dsc/schemas/vNext/bundled/document/document.json
+manifest:
+  type: Example/Greeting
+  version: 1.0.0
+  description: Exposes a greeting through a debug resource.
+  tags: [example, greeting]
+  operations: [get, set, test]
+parameters:
+  greeting:
+    type: string
+    defaultValue: Hello, World!
+resources:
+  - name: message
+    type: Microsoft.DSC.Debug/Echo
+    properties:
+      output: "[parameters('greeting')]"
+outputs:
+  greeting:
+    type: string
+    value: "[reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output]"

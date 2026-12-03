@@ -2,9 +2,8 @@ _version = 1
 
 [document]
 invalidDefinition = "A document resource requires its document schema URI, unique supported operations, and at least one non-secure value output"
-localSchemaOnly = "Document resource schemas must be self-contained and use only local fragment references"
-invalidSchema = "The document resource input schema is invalid or has an unresolved reference"
-invalidInput = "Invalid parameters for document resource '%{resource}'; check parameter constraints and the manifest schema"
+schemaMismatch = "Parameters and outputs of document resource '%{resource}' must declare matching schemas"
+invalidInput = "Invalid parameters for document resource '%{resource}'; check parameter types and constraints"
 recursion = "Recursive document resource invocation detected for '%{resource}'"
 invalidStack = "Invalid inherited document resource invocation stack"
 unsupported = "The requested operation or what-if execution is not declared or supported by document resource '%{resource}'"

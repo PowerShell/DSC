@@ -3,7 +3,7 @@ resources:
   - name: greeting
     type: Example/Greeting
     properties:
-      name: DSC
+      greeting: Hello, DSC!
 outputs:
   greeting:
     type: string

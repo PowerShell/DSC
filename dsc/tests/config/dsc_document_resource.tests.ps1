@@ -12,17 +12,10 @@ Describe 'Document resources' {
                     description = 'Document fixture'
                     tags = @('documentTest')
                     operations = @('get', 'set', 'test')
-                    schema = @{
-                        type = 'object'
-                        required = @('value')
-                        additionalProperties = $false
-                        '$defs' = @{ text = @{ type = 'string'; minLength = 1 } }
-                        properties = @{ value = @{ '$ref' = '#/$defs/text' } }
-                    }
                 }
-                parameters = @{ value = @{ type = 'string'; defaultValue = 'desired' } }
+                parameters = @{ publicValue = @{ type = 'string'; defaultValue = 'desired'; minLength = 1 } }
                 resources = @(
-                    @{ name = 'child'; type = 'Test/DocumentChild'; properties = @{ value = "[parameters('value')]" } }
+                    @{ name = 'child'; type = 'Test/DocumentChild'; properties = @{ value = "[parameters('publicValue')]" } }
                 )
                 outputs = @{
                     publicValue = @{ type = 'string'; value = "[reference(resourceId('Test/DocumentChild', 'child')).value]" }
@@ -31,7 +24,7 @@ Describe 'Document resources' {
         }
 
         function Save-DocumentDefinition {
-            param([hashtable]$Definition, [string]$Name = 'fixture.dsc.document.json')
+            param([hashtable]$Definition, [string]$Name = 'fixture.dsc.configResource.json')
             $Definition | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $TestDrive $Name)
         }
 
@@ -40,7 +33,7 @@ Describe 'Document resources' {
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
                 variables = @{ desired = 'updated' }
                 resources = @(
-                    @{ name = 'document'; type = 'Test/Document'; properties = @{ value = "[variables('desired')]" } }
+                    @{ name = 'document'; type = 'Test/Document'; properties = @{ publicValue = "[variables('desired')]" } }
                 )
                 outputs = @{
                     value = @{ type = 'string'; value = "[reference(resourceId('Test/Document', 'document')).publicValue]" }
@@ -128,7 +121,7 @@ if ($Operation -eq 'set') {
         $env:DSC_DOCUMENT_TEST_LOG = $previousLog
         $env:DSC_DOCUMENT_TEST_FAIL = $previousFail
         Get-ChildItem -LiteralPath $TestDrive -File |
-            Where-Object Name -Like '*.dsc.document.*' |
+            Where-Object Name -Like '*.dsc.configResource.*' |
             Remove-Item
     }
 
@@ -140,10 +133,19 @@ if ($Operation -eq 'set') {
         $result.capabilities | Should -HaveCount 3
         $result.capabilities | Should -Contain 'test'
         $result.description | Should -BeExactly 'Document fixture'
+        $result.document.manifest.tags | Should -Contain 'documentTest'
+        @(dsc resource list Test/Document --tags differentTag | ConvertFrom-Json) | Should -HaveCount 0
+        $table = dsc resource list Test/Document --tags DOCUMENTTEST --output-format table-no-truncate | Out-String
+        $LASTEXITCODE | Should -Be 0
+        $table | Should -Match 'Test/Document'
+        $table | Should -Match 'Document'
         Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
         $schema = dsc resource schema -r Test/Document | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        $schema.'$defs'.text.minLength | Should -Be 1
+        $schema.type | Should -BeExactly 'object'
+        $schema.properties.publicValue.type | Should -BeExactly 'string'
+        $schema.additionalProperties | Should -BeFalse
+        $result.document.manifest.PSObject.Properties.Name | Should -Not -Contain 'schema'
     }
 
     It 'discovers <Extension> files with case-insensitive extensions' -ForEach @(
@@ -156,11 +158,12 @@ manifest:
   type: Test/YamlDocument
   version: 1.0.0
   operations: [get]
-  schema: {type: object}
+parameters:
+  value: {type: string, defaultValue: yaml}
 resources: []
 outputs:
   value: {type: string, value: yaml}
-'@ | Set-Content -LiteralPath (Join-Path $TestDrive "yaml.dsc.document.$Extension")
+'@ | Set-Content -LiteralPath (Join-Path $TestDrive "yaml.dsc.CONFIGRESOURCE.$Extension")
         $result = dsc resource get -r Test/YamlDocument | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.actualState.value | Should -BeExactly 'yaml'
@@ -168,14 +171,103 @@ outputs:
 
     It 'selects versions and does not discover ordinary configuration files' {
         $definition.manifest.version = '2.0.0'
-        Save-DocumentDefinition $definition 'new.dsc.document.json'
+        Save-DocumentDefinition $definition 'new.dsc.configResource.json'
         $definition.manifest.type = 'Test/NotDiscovered'
         Save-DocumentDefinition $definition 'ordinary.dsc.config.json'
+        $definition.manifest.type = 'Test/OldExtension'
+        Save-DocumentDefinition $definition 'old.dsc.document.json'
         $result = dsc resource get -r Test/Document --version '=1.0.0' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.actualState.publicValue | Should -BeExactly 'initial'
         $listed = @(dsc resource list Test/NotDiscovered | ConvertFrom-Json)
         $listed | Should -HaveCount 0
+        @(dsc resource list Test/OldExtension | ConvertFrom-Json) | Should -HaveCount 0
+        Remove-Item -LiteralPath (Join-Path $TestDrive 'old.dsc.document.json')
+    }
+
+    It 'executes a <Extension> resource file as a normal configuration with matching schemas <Matching>' -ForEach @(
+        @{ Extension = 'json'; Matching = $true }
+        @{ Extension = 'yaml'; Matching = $true }
+        @{ Extension = 'yml'; Matching = $true }
+        @{ Extension = 'json'; Matching = $false }
+        @{ Extension = 'yaml'; Matching = $false }
+        @{ Extension = 'yml'; Matching = $false }
+    ) {
+        $definition.manifest.type = 'Test/Standalone'
+        $definition.manifest.operations = @('get')
+        $outputName = if ($Matching) { 'publicValue' } else { 'different' }
+        if (-not $Matching) {
+            $definition.outputs = @{ different = @{ type = 'int'; value = "[length(parameters('publicValue'))]" } }
+        }
+        $fileName = "standalone.dsc.configResource.$Extension"
+        $filePath = Join-Path $TestDrive $fileName
+        if ($Extension -eq 'json') {
+            Save-DocumentDefinition $definition $fileName
+        } else {
+            $output = $definition.outputs[$outputName]
+            @"
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/document/document.json
+manifest:
+  type: Test/Standalone
+  version: 1.0.0
+  operations: [get]
+  tags: [normalConfig]
+parameters:
+  publicValue: {type: string, defaultValue: desired, minLength: 1}
+resources:
+  - name: child
+    type: Test/DocumentChild
+    properties:
+      value: "[parameters('publicValue')]"
+outputs:
+  ${outputName}:
+    type: $($output.type)
+    value: "$($output.value)"
+"@ | Set-Content -LiteralPath $filePath
+        }
+        $errorPath = Join-Path $TestDrive 'standalone.log'
+        foreach ($operation in 'get', 'test', 'set', 'validate') {
+            $result = dsc config $operation -f $filePath 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            if ($operation -eq 'validate') {
+                $result.valid | Should -BeTrue
+            } else {
+                $result.hadErrors | Should -BeFalse
+                $result.results[0].type | Should -BeExactly 'Test/DocumentChild'
+                $expected = if (-not $Matching) { 7 } elseif ($operation -eq 'set') { 'desired' } else { 'initial' }
+                $result.outputs.$outputName | Should -Be $expected
+            }
+        }
+        $operationCount = @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG).Count
+        if (-not $Matching) {
+            $env:DSC_RESTRICTED_PATH = $TestDrive
+        }
+        $resource = dsc resource get -r Test/Standalone 2> $errorPath | ConvertFrom-Json
+        if ($Matching) {
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $resource.actualState.publicValue | Should -BeExactly 'desired'
+        } else {
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
+            @(Get-Content -LiteralPath $env:DSC_DOCUMENT_TEST_LOG) | Should -HaveCount $operationCount
+        }
+    }
+
+    It 'lists the tagged example as a resource and executes it in both modes' {
+        $exampleDirectory = Join-Path $PSScriptRoot '..\..\examples\document-resources' -Resolve
+        $examplePath = Join-Path $exampleDirectory 'greeting.dsc.configResource.yaml'
+        $env:DSC_RESOURCE_PATH = $exampleDirectory
+        $listed = dsc resource list Example/Greeting --tags greeting | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $listed.type | Should -BeExactly 'Example/Greeting'
+        $listed.kind | Should -BeExactly 'document'
+        $listed.document.manifest.tags | Should -Contain 'greeting'
+        $resource = dsc resource get -r Example/Greeting -i '{"greeting":"Hello, DSC!"}' | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resource.actualState.greeting | Should -BeExactly 'Hello, DSC!'
+        $configuration = dsc config get -f $examplePath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $configuration.outputs.greeting | Should -BeExactly 'Hello, World!'
     }
 
     It 'projects get, test and set state and remains idempotent' {
@@ -239,7 +331,7 @@ outputs:
     }
 
     It 'rejects invalid effective inputs before invoking any children' {
-        $null = dsc resource set -r Test/Document -i '{"value":""}' 2> (Join-Path $TestDrive 'error.log')
+        $null = dsc resource set -r Test/Document -i '{"publicValue":""}' 2> (Join-Path $TestDrive 'error.log')
         $LASTEXITCODE | Should -Not -Be 0
         Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
         Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_STATE | Should -BeFalse
@@ -267,12 +359,14 @@ outputs:
         $outer = New-DocumentDefinition
         $outer.manifest.type = 'Test/OuterDocument'
         $outer.resources[0].type = 'Test/Document'
+        $outer.resources[0].properties = @{ publicValue = "[parameters('publicValue')]" }
         $outer.outputs.publicValue.value = "[reference(resourceId('Test/Document', 'child')).publicValue]"
-        Save-DocumentDefinition $outer 'outer.dsc.document.json'
+        Save-DocumentDefinition $outer 'outer.dsc.configResource.json'
         $result = dsc resource set -r Test/OuterDocument -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $result.afterState.publicValue | Should -BeExactly 'desired'
         $definition.resources[0].type = 'Test/OuterDocument'
+        $definition.resources[0].properties = @{ publicValue = "[parameters('publicValue')]" }
         Save-DocumentDefinition $definition
         $errorFile = Join-Path $TestDrive 'recursion.log'
         $null = dsc resource get -r Test/OuterDocument 2> $errorFile
@@ -324,6 +418,7 @@ outputs:
             }
         )
         $definition.outputs.publicValue.type = 'array'
+        $definition.parameters.publicValue = @{ type = 'array'; defaultValue = @() }
         $definition.outputs.publicValue.value = "[reference(resourceId('Microsoft.DSC/Group', 'outer'))]"
         Save-DocumentDefinition $definition
         $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
@@ -381,6 +476,7 @@ outputs:
         $definition.outputs = @{
             value = @{ type = 'int'; value = "[reference(resourceId('Adapted/JsonRpcOne', 'adapted')).value]" }
         }
+        $definition.parameters = @{ value = @{ type = 'int'; defaultValue = 42 } }
         Save-DocumentDefinition $definition
         $result = dsc resource set -r Test/Document -i '{}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
@@ -420,6 +516,7 @@ $properties = @{
         $definition.outputs = @{
             publicValue = @{ type = 'object'; value = "[reference(resourceId('Test/DocumentAdapted', 'adapted'))]" }
         }
+        $definition.parameters.publicValue = @{ type = 'object'; defaultValue = @{} }
         Save-DocumentDefinition $definition
         $previousRoot = $env:DSC_CONFIG_ROOT
         try {
@@ -453,7 +550,7 @@ $properties = @{
         $inner = New-DocumentDefinition
         $inner.manifest.type = 'Test/InnerDocument'
         $inner.outputs.publicValue.value = 'constant'
-        Save-DocumentDefinition $inner 'inner.dsc.document.json'
+        Save-DocumentDefinition $inner 'inner.dsc.configResource.json'
         $definition.resources = @(
             @{
                 name = 'group'; type = 'Microsoft.DSC/Group'
@@ -586,8 +683,8 @@ $properties = @{
         @{ ThroughGroup = $false }
         @{ ThroughGroup = $true }
     ) {
-        $definition.parameters.port = @{ type = 'int' }
-        $definition.manifest.schema.properties.port = @{ type = 'integer'; minimum = 1 }
+        $definition.parameters.port = @{ type = 'int'; minValue = 1 }
+        $definition.outputs.port = @{ type = 'int'; value = "[parameters('port')]" }
         $definition.resources = @()
         $definition.outputs.publicValue.value = "[string(parameters('port'))]"
         Save-DocumentDefinition $definition
@@ -634,7 +731,7 @@ $properties = @{
                 maxLength = $secret.Length
                 allowedValues = @($secret)
             }
-            $definition.manifest.schema.properties.secret = @{ type = 'string'; const = $secret }
+            $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
             $definition.resources = @()
             $definition.outputs.publicValue.value = 'public'
             Save-DocumentDefinition $definition
@@ -691,7 +788,7 @@ Set-Content -LiteralPath $CapturePath -Value $payload
         } | ConvertTo-Json -Depth 10 |
             Set-Content -LiteralPath (Join-Path $TestDrive 'secure-child.dsc.resource.json')
         $definition.parameters.secret = @{ type = 'secureString' }
-        $definition.manifest.schema.properties.secret = @{ type = 'string' }
+        $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
         $value = if ($Source -eq 'parameter') { "[parameters('secret')]" } else { @{ secureString = $secret } }
         $definition.resources = @(@{ name = 'secure'; type = 'Test/SecureDocumentChild'; properties = @{ value = $value } })
         $definition.outputs.publicValue.value = 'public'
@@ -717,7 +814,7 @@ Set-Content -LiteralPath $CapturePath -Value $payload
     ) {
         $definition.resources = @()
         $definition.parameters.secret = @{ type = 'secureString' }
-        $definition.manifest.schema.properties.secret = @{ type = 'string' }
+        $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
         $definition.variables = @{ secret = "[parameters('secret')]" }
         $definition.outputs.publicValue.value = $Expression
         if ($ThroughGroup) {
@@ -747,17 +844,16 @@ Set-Content -LiteralPath $CapturePath -Value $payload
     }
 
     It 'does not return secure values or include them in input validation diagnostics' {
-        $definition.parameters.secret = @{ type = 'secureString' }
-        $definition.manifest.schema.properties.secret = @{ type = 'string'; minLength = 100 }
+        $definition.parameters.secret = @{ type = 'secureString'; minLength = 100 }
         $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
         Save-DocumentDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure.log'
-        $secretInput = '{"value":"valid","secret":"private_document_secret"}'
+        $secretInput = '{"publicValue":"valid","secret":"private_document_secret"}'
         $null = dsc resource get -r Test/Document -i $secretInput 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -LiteralPath $errorFile -Raw | Should -Not -Match 'private_document_secret'
         Test-Path -LiteralPath $env:DSC_DOCUMENT_TEST_LOG | Should -BeFalse
-        $definition.manifest.schema.properties.secret.minLength = 1
+        $definition.parameters.secret.minLength = 1
         Save-DocumentDefinition $definition
         $result = dsc resource get -r Test/Document -i $secretInput 2> $errorFile
         $LASTEXITCODE | Should -Be 0

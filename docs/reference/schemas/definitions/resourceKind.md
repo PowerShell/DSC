@@ -32,8 +32,9 @@ DSC supports several kinds of command resources:
 - `exporter` - Indicates that the manifest is for an [exporter resource](#exporter-resources).
 
 Discovery also reports `document` for [document resources](../document/document.md). These resources
-use a dedicated `.dsc.document.json`, `.dsc.document.yaml`, or `.dsc.document.yml` definition, not a
-command-resource manifest. Don't specify `kind: document` in a command-resource manifest.
+use a dedicated `.dsc.configResource.json`, `.dsc.configResource.yaml`, or `.dsc.configResource.yml`
+definition, not a command-resource manifest. Don't specify `kind: document` in a command-resource
+manifest.
 
 When `kind` isn't defined in the resource manifest for a command resource, DSC infers the value for
 the property. If the `adapter` property is defined in the resource manifest, DSC infers the value

@@ -1,6 +1,6 @@
 ---
 description: Author reusable DSC resources as parameterized configuration documents.
-ms.date: 11/30/2026
+ms.date: 12/03/2026
 ms.topic: reference
 title: DSC document resource schema reference
 ---
@@ -13,18 +13,23 @@ kind as `document`. Unlike a group, it exposes only declared configuration outpu
 
 ## File format and discovery
 
-Publish a UTF-8 JSON or YAML file ending in `.dsc.document.json`, `.dsc.document.yaml`, or
-`.dsc.document.yml` in a configured resource search directory. Discovery uses the same search
-paths and version selection as other resources; it doesn't inspect ordinary configuration files
-or execute the document's resources.
+Publish a UTF-8 JSON or YAML file ending in `.dsc.configResource.json`, `.dsc.configResource.yaml`, or
+`.dsc.configResource.yml` in a configured resource search directory. Extensions are case-insensitive.
+Discovery uses the same search paths and version selection as other resources; it doesn't inspect
+ordinary configuration files or execute the document's resources.
 
 The document uses the document-resource schema, for example
 `https://aka.ms/dsc/schemas/vNext/bundled/document/document.json`. This new schema is generated
 from the Rust models with the repository's schema exporter.
 
 The root contains a required `manifest` and the existing [configuration document][01] fields,
-including `resources`, `parameters`, `variables`, `directives`, and `outputs`. Ordinary configuration
-documents don't accept `manifest`; command-resource manifests can't declare `kind: document`.
+including `resources`, `parameters`, `variables`, `directives`, and `outputs`. Documents using the
+ordinary configuration schema don't accept `manifest`; command-resource manifests can't declare
+`kind: document`.
+
+The same file can also run directly with `dsc config get`, `set`, `test`, or `validate --file <path>`.
+In this mode, DSC processes the nested configuration normally. The manifest's operation list and
+the resource-only requirement for matching parameter/output schemas don't apply.
 
 ## Manifest
 
@@ -33,7 +38,6 @@ documents don't accept `manifest`; command-resource manifests can't declare `kin
 | `type` | Yes | Fully qualified resource type name. |
 | `version` | Yes | Resource version used for discovery and version requirements. |
 | `operations` | Yes | Nonempty, unique list drawn from `get`, `set`, and `test`. |
-| `schema` | Yes | Inline JSON Schema describing the effective input properties. |
 | `description` | No | Description displayed by resource discovery. |
 | `author` | No | Resource author. |
 | `tags` | No | Tags using the normal resource tag syntax. |
@@ -43,8 +47,16 @@ document operation. Children must support the operations that the document actua
 The first implementation doesn't support export, delete, resolve, invoke, or what-if for document
 resources. These requests fail before the document invokes its children.
 
-The input schema can use `$defs` and local fragment `$ref` references. References to external schemas
-aren't supported; discovery doesn't download schemas. The schema describes inputs, not returned outputs.
+Don't declare `schema` in the manifest. DSC infers the resource's JSON Schema from `parameters` and
+`outputs`. Both declarations must have the same property names and types when the file is used as a
+resource; mismatches are errors before child operations run. DSC maps `int` to JSON Schema `integer`,
+`bool` to `boolean`, and secure types to their underlying type with `writeOnly: true`. Object and
+array declarations don't infer nested property or item types. Output copy loops infer arrays of their
+declared item type and must also match the input schema.
+
+Parameter defaults and constraints retain their normal input-binding behavior; they aren't output
+constraints or part of structural schema matching. Conditional outputs may omit properties. These
+resource-contract restrictions don't apply when running the file as an ordinary configuration.
 
 ## Inputs and defaults
 
@@ -53,15 +65,14 @@ consumer's scope once, then evaluates the document's own expressions in an isola
 scope. A supplied literal string that looks like an expression isn't evaluated again.
 
 Existing parameter types, constraints, default values, and secure-value handling apply. After binding
-parameters and their defaults, DSC validates the effective input object against `manifest.schema`.
+parameters and their defaults, DSC validates their declared types and constraints.
 Secure parameter constraints apply to the unwrapped value for both defaults and explicitly supplied
 inputs; DSC retains the secure wrapper for storage and forwarding.
-JSON Schema `default` annotations don't supply runtime defaults. Unknown parameter names and schema
-validation failures are errors, before any child operation runs.
+Unknown parameter names and validation failures are errors, before any child operation runs.
 
 Configuration validation checks known input values without executing the document. Checks for
-unresolved consumer expressions, expression-based defaults, and related cross-property schema
-conditions are deferred until execution, when DSC validates all effective inputs.
+unresolved consumer expressions and expression-based defaults are deferred until execution, when
+DSC validates all effective inputs.
 
 Child parameters, variables, functions, references, and outputs don't leak into the consumer's scope.
 The document inherits the host version, system root, and resource-reuse prohibitions. Its security
@@ -92,8 +103,9 @@ retain their existing behavior.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
   aggregates every child test result, even if the public outputs don't expose the drift.
 
-Inputs and outputs can have different names and shapes. DSC doesn't compare input parameters directly
-to the public output object to decide compliance. Parent `reference()` reads output properties directly.
+Resource inputs and outputs have matching declared schemas, but DSC doesn't compare input parameters
+directly to the public output object to decide compliance. Parent `reference()` reads output
+properties directly.
 Parent `stateChanged()` retains aggregate child changes, including changes hidden by public outputs.
 Restart requirements flow through execution information, not extra public state properties.
 Groups preserve child compliance and restart requirements across subprocess boundaries.
@@ -112,14 +124,16 @@ resources already applied.
 ## Example
 
 The repository includes a reusable greeting at
-`dsc\examples\document-resources\greeting.dsc.document.yaml` and a consumer at
+`dsc\examples\document-resources\greeting.dsc.configResource.yaml` and a consumer at
 `dsc\examples\document-resource.dsc.config.yaml`. From the repository root, with the debug Echo
 resource available:
 
 ```powershell
 $env:DSC_RESOURCE_PATH = Join-Path (Get-Location) 'dsc\examples\document-resources'
 dsc resource list Example/Greeting
+dsc resource list --tags greeting
 dsc config get --file .\dsc\examples\document-resource.dsc.config.yaml
+dsc config get --file .\dsc\examples\document-resources\greeting.dsc.configResource.yaml
 ```
 
 The consumer reads `greeting` with
