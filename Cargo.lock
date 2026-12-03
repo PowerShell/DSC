@@ -2685,10 +2685,8 @@ dependencies = [
 name = "oci_registry"
 version = "0.1.0"
 dependencies = [
- "base16ct",
  "clap",
  "dsc-lib-security_context",
- "futures-util",
  "http-auth",
  "oci-client",
  "reqwest",
@@ -2698,7 +2696,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "tempfile",
  "tokio",
  "url",

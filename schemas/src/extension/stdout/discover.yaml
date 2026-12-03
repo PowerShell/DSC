@@ -4,7 +4,7 @@ $id:     <HOST>/<PREFIX>/<VERSION>/extension/stdout/discover.yaml
 
 title: Discover extension operation stdout
 description: >-
-  Represents a DSC manifest path or manifest content, with optional registry provenance.
+  Represents a DSC manifest path, manifest content, or remote resource listing metadata.
 markdownDescription: | # VS Code only
   ***
   [_Online Documentation_][00]
@@ -14,7 +14,7 @@ markdownDescription: | # VS Code only
   for the **Discover** operation to adhere to this schema. An extension indicates that it supports
   the **Discover** operation by defining the [discover][01] field in its manifest.
 
-  The output must be a JSON object that defines exactly one of `manifestPath` or `manifestContent`.
+  The output must define exactly one of `manifestPath`, `manifestContent`, or `resourceMetadata`.
   Remotely discovered resources can include their registry friendly name in `registry`.
 
   If the extension doesn't discover any resources, it shouldn't emit any data to stdout.
@@ -31,7 +31,32 @@ additionalProperties: false
 oneOf:
   - required: [manifestPath]
   - required: [manifestContent]
+  - required: [resourceMetadata, registry]
 properties:
+  resourceMetadata:
+    description: Listing metadata for an uninstalled resource in a remote registry.
+    type: object
+    additionalProperties: false
+    required: [type, version, kind, capabilities]
+    properties:
+      type:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+      version:
+        $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+      kind:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
+      capabilities:
+        type: array
+        items:
+          enum: [get, set, setHandlesExist, setWhatIf, test, delete, deleteWhatIf, export, resolve]
+      requireAdapter:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+          - type: 'null'
+      description:
+        type: [string, 'null']
+      author:
+        type: [string, 'null']
   registry:
     description: The registry friendly name for a remotely discovered resource.
     type: [string, 'null']

@@ -87,31 +87,35 @@ The OCI Discover manifest sets `discover.network` to `true`. Resource lookups ca
 local manifests, non-network Discover extensions, and installed adapters fail to satisfy the
 requested type, version, and adapter requirements. `dsc resource list` still enumerates the
 registries, after local discovery, to include available remote metadata.
-Schema lookup checks or discovers matching network metadata before enumerating installed
-adapters, allowing remote embedded schemas to be read without executing adapter list commands.
 
 When called, the extension enumerates
 registry repositories under `dsc/resource/`, paginates tags, and reads the resource indexes
 defined by the OCI resource distribution RFC. It lists all published versions, including
 prereleases, that have a descriptor for the host operating system and architecture.
-It retrieves the digest-pinned platform document and its individual JSON DSC resource manifest,
-verifying SHA-256 digests, sizes, and resource identity. It does **not** download implementation
-ZIPs, install packages, or modify resource search paths. Resources still need their implementations
-installed before invocation.
+Listing metadata comes exclusively from the index's top-level annotations:
 
-Index, platform manifest, and JSON resource downloads enforce an 8 MiB limit while streaming,
-including responses without a declared size. Malformed metadata, integrity failures, and oversized
+- `com.microsoft.dsc.resource.id`, `com.microsoft.dsc.version`, and `com.microsoft.dsc.kind`
+  provide the resource type, version, and kind.
+- `com.microsoft.dsc.capabilities` is a JSON-encoded array of capability names.
+- `com.microsoft.dsc.require-adapter` identifies the required adapter; an empty or omitted value
+  means no adapter is required.
+- `org.opencontainers.image.description` provides the description, and
+  `com.microsoft.dsc.publisher` provides the author.
+
+The extension does **not** retrieve platform manifests, JSON DSC resource manifests, schemas, or
+implementation ZIPs. It does not install packages or modify resource search paths. Resources still
+need their implementations installed before invocation or schema lookup.
+
+Index downloads enforce an 8 MiB limit while streaming, including responses without a declared
+size. Malformed metadata and oversized
 documents produce sanitized warnings identifying the registry, repository, and tag. Discovery
 continues with later tags and preserves valid resources already collected from that registry.
 Catalog pagination failures retain repositories already enumerated; repository and tag pagination
 failures do not discard collected tags or prevent other repositories from being processed.
 
-Remote definitions are imported as ordinary or adapted DSC resource metadata, without evaluating
-conditions or executing schema commands. Adapted resources retain their required adapter,
-capabilities, content, and schema; known embedded schemas can be read without enumerating or
-invoking installed adapters. Action and
-manifest-list payloads are rejected, and remote definitions cannot supply trusted local resource
-paths. A remote adapted resource remains uninstalled even when it names an existing local path.
+Annotation metadata is returned through the Discover operation's `resourceMetadata` property.
+DSC imports it without executable commands, resource content, schemas, or local paths. Adapted
+resources retain their required adapter and advertised capabilities, but remain uninstalled.
 
 Remote list results include `registry` set to the friendly name. Locally discovered resources
 include `registry: local`. An installed local resource takes precedence over a remote resource

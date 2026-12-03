@@ -9,7 +9,7 @@ title:       DSC extension discover operation stdout schema reference
 
 ## Synopsis
 
-Represents a manifest not discoverable in the `PATH` or `DSC_RESOURCE_PATH` environment variables.
+Represents a discovered manifest or listing metadata for an uninstalled remote resource.
 
 ## Metadata
 
@@ -22,11 +22,12 @@ Type:          object
 ## Description
 
 Represents a DSC manifest that the extension discovered, either as the absolute path to the
-manifest file on the system or as the content of the manifest. DSC expects every JSON Line emitted
-to stdout for the **Discover** operation to adhere to this schema.
+manifest file on the system or as the content of the manifest. Extensions can also return
+metadata-only listings for remote resources. DSC expects every JSON Line emitted to stdout
+for the **Discover** operation to adhere to this schema.
 
-The output must be a JSON object. The object must define exactly one of the [manifestPath][01] or
-[manifestContent][02] properties. If an extension returns JSON that is invalid against this schema,
+The output must be a JSON object. The object must define exactly one of the [manifestPath][01],
+[manifestContent][02], or [resourceMetadata][04] properties. If an extension returns JSON that is invalid against this schema,
 DSC warns and skips that record, preserving other valid results.
 
 The optional [registry][03] property identifies the source registry for discovered resources.
@@ -46,6 +47,7 @@ The output for the `discover` operation must include exactly one of these proper
 
 - [manifestPath](#manifestpath)
 - [manifestContent](#manifestcontent)
+- [resourceMetadata](#resourcemetadata)
 
 ## Properties
 
@@ -61,7 +63,7 @@ returned path, it writes an informational message and skips that manifest.
 
 ```yaml
 Type:     string
-Required: true (when manifestContent isn't defined)
+Required: true (when neither manifestContent nor resourceMetadata is defined)
 ```
 
 ### manifestContent
@@ -75,7 +77,33 @@ property was added in DSC version 3.3.0.
 
 ```yaml
 Type:     object
-Required: true (when manifestPath isn't defined)
+Required: true (when neither manifestPath nor resourceMetadata is defined)
+```
+
+### resourceMetadata
+
+Listing metadata for an uninstalled remote resource. This object requires `type`, `version`,
+`kind`, and `capabilities`. It can also include `requireAdapter`, `description`, and `author`.
+`capabilities` is an array of DSC capability names. Use `null` or omit `requireAdapter` when no
+adapter is required. Other properties are rejected.
+
+This form requires a nonempty `registry` other than `local`. DSC includes the metadata in resource
+list results without treating it as an executable manifest or an installed resource. It does not
+provide a schema. OCI discovery uses this form to list resources solely from index annotations,
+without downloading resource manifests or blobs.
+
+```json
+{
+  "resourceMetadata": {
+    "type": "Microsoft.DSC.Transitional/PowerShellScript",
+    "version": "0.2.0",
+    "kind": "resource",
+    "capabilities": ["get", "set", "test"],
+    "description": "Enable running PowerShell 7 scripts inline",
+    "author": "Microsoft Corporation"
+  },
+  "registry": "example"
+}
 ```
 
 ### registry
@@ -111,3 +139,4 @@ The extension must return one of the following exit codes:
 [01]: #manifestpath
 [02]: #manifestcontent
 [03]: #registry
+[04]: #resourcemetadata

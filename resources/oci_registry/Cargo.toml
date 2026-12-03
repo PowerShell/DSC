@@ -7,9 +7,7 @@ edition = "2024"
 winresource = { workspace = true }
 
 [dependencies]
-base16ct = { workspace = true }
 clap = { workspace = true }
-futures-util = { workspace = true }
 http-auth = { workspace = true }
 oci-client = { workspace = true }
 reqwest = { workspace = true }
@@ -18,7 +16,6 @@ schemars = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 url = { workspace = true }

@@ -206,6 +206,73 @@ if ($Operation -eq 'list') {
         $result.results[0].result.actualState.authenticated | Should -BeTrue
     }
 
+    It 'lists annotation-only registry metadata with adapter <Adapter> without treating it as installed' -ForEach @(
+        @{ Adapter = $null }
+        @{ Adapter = 'Test/UninstalledAdapter' }
+    ) {
+        New-NetworkDiscoverFixture
+        $metadata = @{
+            type = 'Test/AnnotationOnly'
+            version = '0.2.0'
+            kind = 'resource'
+            capabilities = @('get', 'set', 'test')
+            requireAdapter = $Adapter
+            description = 'Annotation description'
+            author = 'Annotation publisher'
+        }
+        $settings.requests = @()
+        $settings.results = @(@{ resourceMetadata = $metadata; registry = 'oci-test' })
+        Set-RpcSettings
+        $resource = dsc resource list Test/AnnotationOnly 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $resource.type | Should -BeExactly $metadata.type
+        $resource.version | Should -BeExactly $metadata.version
+        $resource.kind | Should -BeExactly $metadata.kind
+        $resource.capabilities | Should -Be @('get', 'set', 'test')
+        $resource.requireAdapter | Should -Be $Adapter
+        $resource.description | Should -BeExactly $metadata.description
+        $resource.author | Should -BeExactly $metadata.author
+        $resource.registry | Should -BeExactly 'oci-test'
+        $resource.path | Should -BeNullOrEmpty
+        $resource.manifest | Should -BeNullOrEmpty
+        $resource.schema | Should -BeNullOrEmpty
+        if ($Adapter) {
+            $adapted = dsc resource list Test/AnnotationOnly -a $Adapter 2>$TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+            $adapted.requireAdapter | Should -BeExactly $Adapter
+        }
+        $null = dsc resource get -r Test/AnnotationOnly 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw $TestDrive/error.log | Should -Match 'not installed'
+    }
+
+    It 'skips invalid resource metadata without losing valid registry results' -ForEach @(
+        @{ Invalid = @{ capabilities = @('invalid') } }
+        @{ Invalid = @{ path = 'C:\untrusted.exe' } }
+        @{ Invalid = @{ registry = 'local' } }
+        @{ Invalid = @{ registry = $null } }
+    ) {
+        New-NetworkDiscoverFixture
+        $metadata = @{ type = 'Test/AnnotationOnly'; version = '0.2.0'; kind = 'resource'; capabilities = @('get') }
+        $invalidMetadata = $metadata.Clone()
+        $registry = 'oci-test'
+        foreach ($key in $Invalid.Keys) {
+            if ($key -eq 'registry') { $registry = $Invalid[$key] }
+            else { $invalidMetadata[$key] = $Invalid[$key] }
+        }
+        $settings.requests = @()
+        $settings.results = @(
+            @{ resourceMetadata = $invalidMetadata; registry = $registry }
+            @{ resourceMetadata = $metadata; registry = 'oci-test' }
+        )
+        Set-RpcSettings
+        $resources = @(dsc resource list Test/AnnotationOnly 2>$TestDrive/error.log | ConvertFrom-Json)
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $resources | Should -HaveCount 1
+        $resources[0].registry | Should -BeExactly 'oci-test'
+        Get-Content -Raw $TestDrive/error.log | Should -Match 'WARN'
+    }
+
     It 'skips network discovery for a locally satisfied <Operation> request' -ForEach @(
         @{ Operation = 'get' }
         @{ Operation = 'schema' }
@@ -638,13 +705,24 @@ if ($Operation -eq 'list') {
         Join-Path $testDirectory adapter-calls.log | Should -Not -Exist
     }
 
-    It 'still discovers installed adapted schemas when no matching resource metadata is available with network <Network>' -ForEach @(
-        @{ Network = $false }
-        @{ Network = $true }
+    It 'still discovers installed adapted schemas with annotation-only metadata <MetadataOnly> and network <Network>' -ForEach @(
+        @{ Network = $false; MetadataOnly = $false }
+        @{ Network = $true; MetadataOnly = $false }
+        @{ Network = $false; MetadataOnly = $true }
+        @{ Network = $true; MetadataOnly = $true }
     ) {
         New-RegistryAdapterFixture
         if ($Network) { New-NetworkDiscoverFixture }
         $settings.manifest.type = 'Test/OtherMetadata'
+        if ($MetadataOnly) {
+            $settings.results = @(@{
+                resourceMetadata = @{
+                    type = 'Test/SecretDiscovered'; version = '0.1.0'; kind = 'resource'
+                    capabilities = @('get', 'set'); requireAdapter = 'Test/InstalledRegistryAdapter'
+                }
+                registry = 'oci-test'
+            })
+        }
         Set-RpcSettings
         $schema = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log |
             ConvertFrom-Json
@@ -1176,11 +1254,26 @@ Start-Sleep -Seconds 30
         @{ SchemaPath = 'bundled\extension\stdout\discover.json' }
         @{ SchemaPath = 'bundled\extension\stdout\discover.vscode.json' }
     ) {
-        $schemaPath = Join-Path "$PSScriptRoot\..\..\..\schemas\v3" $SchemaPath
-        $schema = Get-Content -LiteralPath $schemaPath -Raw
+        $schemaFile = Join-Path "$PSScriptRoot\..\..\..\schemas\v3" $SchemaPath
+        $schema = Get-Content -LiteralPath $schemaFile -Raw | ConvertFrom-Json -AsHashtable
+        if ($SchemaPath -eq 'extension\stdout\discover.json') {
+            # Resolve the standalone schema's references locally, without network requests.
+            $bundle = Get-Content "$PSScriptRoot\..\..\..\schemas\v3\bundled\extension\stdout\discover.json" -Raw |
+                ConvertFrom-Json -AsHashtable
+            $schema['$defs'] = $bundle['$defs']
+        }
+        $schema = $schema | ConvertTo-Json -Depth 50
         foreach ($value in @(
             @{ manifestPath = (Join-Path $testDirectory 'resource.dsc.resource.json'); registry = 'oci-test' }
             @{ manifestContent = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
+            @{
+                resourceMetadata = @{
+                    type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
+                    capabilities = @('get', 'set', 'test'); requireAdapter = $null
+                    author = 'Test publisher'; description = 'Annotation description'
+                }
+                registry = 'oci-test'
+            }
         )) {
             $value | ConvertTo-Json -Depth 10 | Test-Json -Schema $schema | Should -BeTrue
         }
@@ -1188,6 +1281,14 @@ Start-Sleep -Seconds 30
             @{ registry = 'oci-test' }
             @{ manifestPath = 'example'; manifestContent = @{}; registry = 'oci-test' }
             @{ manifestContent = @{}; registry = 42 }
+            @{ resourceMetadata = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
+            @{
+                resourceMetadata = @{
+                    type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
+                    capabilities = @('get'); path = 'untrusted'
+                }
+                registry = 'oci-test'
+            }
         )) {
             $value | ConvertTo-Json -Depth 10 |
                 Test-Json -Schema $schema -ErrorAction SilentlyContinue | Should -BeFalse

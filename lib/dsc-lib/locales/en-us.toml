@@ -337,6 +337,7 @@ importProcessingOutput = "Processing output from extension '%{extension}'"
 deprecationMessage = "Extension '%{extension}' is deprecated: %{message}"
 failedLoadManifest = "Extension '%{extension}' failed to load manifest: %{err}"
 invalidRegistryManifest = "Registry '%{registry}' returned an invalid resource manifest: %{err}"
+metadataRequiresRegistry = "Resource metadata requires a nonempty remote registry name other than 'local'"
 registryManifestPath = "Registry '%{registry}' returned a local manifest path; remote discovery requires manifest content"
 manifestImported = "Manifest imported from extension %{extension}"
 

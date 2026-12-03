@@ -178,7 +178,8 @@ impl CommandDiscovery {
                 locked_get!(RESOURCES, filter.resource_type())
             };
             if let Some(resource) = resources.and_then(|resources|
-                resources.into_iter().find(|resource| resource_matches_filter(resource.as_ref(), filter))) {
+                resources.into_iter().find(|resource| resource_matches_filter(resource.as_ref(), filter)
+                    && (resource.manifest().is_some() || resource.schema_as_map().is_some()))) {
                 return Ok(Some(resource));
             }
         }

@@ -17,6 +17,8 @@ use crate::{
     configure::context::Context,
     dscresources::{
         command_resource::invoke_command,
+        dscresource::{DscResource, ResourceCapability},
+        resource_manifest::Kind,
     },
     extensions::{
         dscextension::{
@@ -26,7 +28,8 @@ use crate::{
         extension_manifest::ExtensionManifest,
         jsonrpc::ExtensionMethod,
     },
-    schemas::dsc_repo::DscRepoSchema
+    schemas::dsc_repo::DscRepoSchema,
+    types::{FullyQualifiedTypeName, ResourceVersion},
 };
 use rust_i18n::t;
 use schemars::JsonSchema;
@@ -79,6 +82,22 @@ pub enum ManifestKind {
     ManifestPath(PathBuf),
     /// The content of the resource manifest.
     ManifestContent(Value),
+    /// Listing metadata for an uninstalled resource in a remote registry.
+    ResourceMetadata(ResourceMetadata),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(inline)]
+pub struct ResourceMetadata {
+    #[serde(rename = "type")]
+    pub type_name: FullyQualifiedTypeName,
+    pub version: ResourceVersion,
+    pub kind: Kind,
+    pub capabilities: Vec<ResourceCapability>,
+    pub require_adapter: Option<FullyQualifiedTypeName>,
+    pub description: Option<String>,
+    pub author: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -174,6 +193,24 @@ impl DscExtension {
                         }
                     };
                     match discover_result.path_or_content {
+                        ManifestKind::ResourceMetadata(metadata) => {
+                            let Some(registry) = discover_result.registry.filter(|registry|
+                                !registry.trim().is_empty() && !registry.eq_ignore_ascii_case("local")) else {
+                                warn!("{}", t!("extensions.dscextension.metadataRequiresRegistry"));
+                                continue;
+                            };
+                            let mut resource = DscResource::new();
+                            resource.type_name = metadata.type_name;
+                            resource.version = metadata.version;
+                            resource.kind = metadata.kind;
+                            resource.capabilities = metadata.capabilities;
+                            resource.require_adapter = metadata.require_adapter;
+                            resource.description = metadata.description;
+                            resource.author = metadata.author;
+                            resource.registry = Some(registry);
+                            resource.implemented_as = None;
+                            resources.push(ImportedManifest::Resource(resource));
+                        }
                         ManifestKind::ManifestContent(manifest_value) => {
                             let imported_manifests = if let Some(registry) = discover_result.registry.as_deref()
                                 && registry != "local" {

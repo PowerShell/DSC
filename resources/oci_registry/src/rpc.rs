@@ -138,7 +138,7 @@ async fn serve_with_settings(
                             };
                             match discovered {
                                 Ok(manifests) => results.extend(manifests.into_iter().map(|manifest|
-                                    json!({"manifestContent": manifest, "registry": name}))),
+                                    json!({"resourceMetadata": manifest, "registry": name}))),
                                 Err(error) => {
                                     writeln!(diagnostics, "{}", json!({
                                         "warn": t!("rpc.operation", registry = name, error = error).to_string()
@@ -259,6 +259,8 @@ mod tests {
                 .map(|result| result["registry"].as_str().unwrap())
                 .collect();
             assert_eq!(names, ["a-healthy", "e-healthy"]);
+            assert_eq!(discovered[0]["resourceMetadata"]["capabilities"], json!(["get", "set", "test"]));
+            assert!(discovered[0].get("manifestContent").is_none());
             assert_eq!(
                 responses
                     .iter()

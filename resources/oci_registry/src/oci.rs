@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use futures_util::TryStreamExt;
 use oci_client::{
     Client, Reference, RegistryOperation,
     client::{ClientConfig, ClientProtocol},
@@ -12,8 +11,7 @@ use reqwest::{
     header::{ACCEPT, LINK, WWW_AUTHENTICATE},
 };
 use rust_i18n::t;
-use serde_json::Value;
-use sha2::{Digest, Sha256};
+use serde_json::{Value, json};
 use std::{collections::BTreeSet, time::Duration};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
@@ -74,21 +72,6 @@ fn http_client() -> Result<reqwest::Client, String> {
 
 fn invalid() -> String {
     t!("oci.document").to_string()
-}
-
-pub fn verify(bytes: &[u8], descriptor: &Value) -> Result<(), String> {
-    let digest = sha256_digest(bytes);
-    if descriptor["digest"] != digest || descriptor["size"].as_u64() != Some(bytes.len() as u64) {
-        return Err(t!("oci.integrity").to_string());
-    }
-    Ok(())
-}
-
-fn sha256_digest(bytes: &[u8]) -> String {
-    format!(
-        "sha256:{}",
-        base16ct::lower::encode_string(Sha256::digest(bytes).as_slice())
-    )
 }
 
 fn descriptor_valid(descriptor: &Value) -> bool {
@@ -345,81 +328,7 @@ async fn manifest(
     limited_bytes(response).await
 }
 
-async fn resource_manifest(
-    client: &Client,
-    http: &reqwest::Client,
-    base: &Url,
-    reference: &Reference,
-    token: Option<&str>,
-    child: &Value,
-    expected: (&str, &str),
-) -> Result<Value, String> {
-    let child_bytes = manifest(http, base, reference, token).await?;
-    verify(&child_bytes, child)?;
-    let document: Value = serde_json::from_slice(&child_bytes).map_err(|_| invalid())?;
-    if document["mediaType"] != IMAGE
-        || identity(&document)? != expected
-        || !descriptor_valid(&document["config"])
-    {
-        return Err(invalid());
-    }
-    let layers = document["layers"]
-        .as_array()
-        .filter(|layers| layers.len() == 2)
-        .ok_or_else(invalid)?;
-    let resource_layer = layers
-        .iter()
-        .find(|layer| layer["mediaType"] == "application/json")
-        .ok_or_else(invalid)?;
-    if !layers
-        .iter()
-        .any(|layer| layer["mediaType"] == "application/zip")
-        || layers.iter().any(|layer| !descriptor_valid(layer))
-    {
-        return Err(invalid());
-    }
-    for layer in layers {
-        if layer["annotations"]["com.microsoft.dsc.resource.id"] != expected.0
-            || layer["annotations"]["com.microsoft.dsc.resource.version"] != expected.1
-            || layer["annotations"]["org.opencontainers.image.title"]
-                .as_str()
-                .is_none_or(str::is_empty)
-        {
-            return Err(invalid());
-        }
-    }
-    if resource_layer["size"]
-        .as_u64()
-        .is_none_or(|size| size > LIMIT as u64)
-    {
-        return Err(t!("oci.limit").to_string());
-    }
-    let digest = resource_layer["digest"].as_str().ok_or_else(invalid)?;
-    let mut bytes = Vec::new();
-    let mut stream = client
-        .pull_blob_stream(reference, digest)
-        .await
-        .map_err(transport_error)?;
-    while let Some(chunk) = stream.try_next().await.map_err(transport_error)? {
-        if bytes.len() + chunk.len() > LIMIT {
-            return Err(t!("oci.limit").to_string());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    verify(&bytes, resource_layer)?;
-    let resource: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if resource["type"] != expected.0
-        || resource["version"] != expected.1
-        || resource.get("resources").is_some()
-        || resource.get("extensions").is_some()
-    {
-        return Err(invalid());
-    }
-    Ok(resource)
-}
-
 async fn discover_tag(
-    client: &Client,
     http: &reqwest::Client,
     base: &Url,
     reference: &Reference,
@@ -436,25 +345,29 @@ async fn discover_tag(
     if reference.tag() != Some(format!("{slug}-{version}").as_str()) {
         return Err(invalid());
     }
-    let Some(child) = select_child(&index, platform)? else {
+    if select_child(&index, platform)?.is_none() {
         return Ok(None);
+    }
+    let annotations = &index["annotations"];
+    let kind = annotations["com.microsoft.dsc.kind"].as_str().ok_or_else(invalid)?;
+    if !matches!(kind, "resource" | "adapter" | "group" | "exporter" | "importer") {
+        return Err(invalid());
+    }
+    let capabilities: Vec<String> = serde_json::from_str(
+        annotations["com.microsoft.dsc.capabilities"].as_str().ok_or_else(invalid)?,
+    ).map_err(|_| invalid())?;
+    let optional = |key: &str| -> Result<Option<&str>, String> {
+        annotations.get(key).map(|value| value.as_str().ok_or_else(invalid)).transpose()
     };
-    let child_ref = Reference::with_digest(
-        reference.registry().to_string(),
-        reference.repository().to_string(),
-        child["digest"].as_str().ok_or_else(invalid)?.to_string(),
-    );
-    resource_manifest(
-        client,
-        http,
-        base,
-        &child_ref,
-        token,
-        child,
-        (name, version),
-    )
-    .await
-    .map(Some)
+    Ok(Some(json!({
+        "type": name,
+        "version": version,
+        "kind": kind,
+        "capabilities": capabilities,
+        "requireAdapter": optional("com.microsoft.dsc.require-adapter")?.filter(|value| !value.is_empty()),
+        "description": optional("org.opencontainers.image.description")?,
+        "author": optional("com.microsoft.dsc.publisher")?,
+    })))
 }
 
 pub async fn discover(
@@ -530,7 +443,6 @@ pub async fn discover(
                     .parse()
                     .map_err(transport_error)?;
                 discover_tag(
-                    &client,
                     &http,
                     &base,
                     &reference,
@@ -564,10 +476,6 @@ pub(crate) mod tests {
         },
         thread,
     };
-
-    fn descriptor(bytes: &[u8], media_type: &str) -> Value {
-        json!({"mediaType": media_type, "digest": sha256_digest(bytes), "size": bytes.len()})
-    }
 
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
@@ -722,40 +630,21 @@ pub(crate) mod tests {
     }
 
     fn version_routes(corrupt: bool, version: &str) -> BTreeMap<String, (String, Vec<u8>)> {
-        let resource = serde_json::to_vec(&json!({
-            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
-            "type":"Test.Oci/Example", "version":version,
-            "get":{"executable":"not-downloaded"},
-            "schema":{"embedded":{"type":"object"}}
-        }))
-        .unwrap();
-        let mut layer = descriptor(&resource, "application/json");
-        layer["annotations"] = json!({
-            "com.microsoft.dsc.resource.id":"Test.Oci/Example",
-            "com.microsoft.dsc.resource.version":version,
-            "org.opencontainers.image.title":"example.dsc.resource.json"
-        });
-        let mut zip = descriptor(b"not-downloaded", "application/zip");
-        zip["annotations"] = json!({
-            "com.microsoft.dsc.resource.id":"Test.Oci/Example",
-            "com.microsoft.dsc.resource.version":version,
-            "org.opencontainers.image.title":"Test.Oci.zip"
-        });
         let annotations = json!({
             "com.microsoft.dsc.resource.id":"Test.Oci/Example",
             "com.microsoft.dsc.version":version,
             "com.microsoft.dsc.kind":"resource",
+            "com.microsoft.dsc.capabilities": if corrupt { "not-json" } else { "[\"get\",\"set\",\"test\"]" },
+            "com.microsoft.dsc.require-adapter":"",
+            "com.microsoft.dsc.publisher":"Test publisher",
+            "org.opencontainers.image.description":"Index annotation description",
             "org.opencontainers.image.created":"2026-11-22T00:00:00Z"
         });
-        let image = serde_json::to_vec(&json!({
-            "schemaVersion":2,"mediaType":IMAGE,"artifactType":ARTIFACT,
-            "config":descriptor(b"{}", "application/vnd.oci.empty.v1+json"),
-            "annotations":annotations,"layers":[layer,zip]
-        }))
-        .unwrap();
         let (os, arch) = host_platform().unwrap();
-        let mut child = descriptor(&image, IMAGE);
-        child["platform"] = json!({"os":os,"architecture":arch});
+        let child = json!({
+            "mediaType": IMAGE, "digest": format!("sha256:{}", "a".repeat(64)), "size": 1472,
+            "platform": {"os": os, "architecture": arch}
+        });
         let index = json!({"schemaVersion":2,"mediaType":INDEX,"artifactType":ARTIFACT,
                         "annotations":annotations,"manifests":[child]});
         let prefix = "/v2/dsc/resource/test.oci";
@@ -801,22 +690,11 @@ pub(crate) mod tests {
                     serde_json::to_vec(&index).unwrap(),
                 ),
             ),
-            (
-                format!("{prefix}/manifests/{}", child["digest"].as_str().unwrap()),
-                (format!("Content-Type: {IMAGE}\r\n"), image),
-            ),
-            (
-                format!("{prefix}/blobs/{}", layer["digest"].as_str().unwrap()),
-                (
-                    "Content-Type: application/json\r\n".into(),
-                    if corrupt { b"{}".to_vec() } else { resource },
-                ),
-            ),
         ])
     }
 
     #[tokio::test]
-    async fn paginated_discovery_downloads_only_resource_manifest_for_both_auth_modes() {
+    async fn paginated_discovery_reads_only_index_annotations_for_both_auth_modes() {
         for token in [None, Some("test-token")] {
             let server = RegistryServer::new(routes(false), token);
             let resources = discover(&server.url, token, |_, _, error| panic!("{error}"))
@@ -824,19 +702,75 @@ pub(crate) mod tests {
                 .unwrap();
             assert_eq!(resources.len(), 1);
             assert_eq!(resources[0]["type"], "Test.Oci/Example");
+            assert_eq!(resources[0]["capabilities"], json!(["get", "set", "test"]));
+            assert_eq!(resources[0]["kind"], "resource");
+            assert_eq!(resources[0]["author"], "Test publisher");
+            assert_eq!(resources[0]["description"], "Index annotation description");
+            assert_eq!(resources[0]["requireAdapter"], Value::Null);
             let requests = server.requests.lock().unwrap();
             assert_eq!(
                 requests
                     .iter()
-                    .filter(|path| path.contains("/blobs/"))
+                    .filter(|path| path.contains("/manifests/"))
                     .count(),
                 1
             );
+            assert!(!requests.iter().any(|path| path.contains("/blobs/") || path.contains("/manifests/sha256:")));
             assert!(
                 requests
                     .iter()
                     .any(|path| path.contains("_catalog?n=100&last=one"))
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn annotation_metadata_preserves_adapter_and_filters_host_platform() {
+        for compatible in [false, true] {
+            let mut routes = routes(false);
+            let path = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+            let mut index: Value = serde_json::from_slice(&routes[path].1).unwrap();
+            index["annotations"]["com.microsoft.dsc.require-adapter"] = json!("Test/Adapter");
+            if !compatible {
+                let os = if std::env::consts::OS == "windows" { "linux" } else { "windows" };
+                index["manifests"][0]["platform"]["os"] = json!(os);
+            }
+            routes.get_mut(path).unwrap().1 = serde_json::to_vec(&index).unwrap();
+            let server = RegistryServer::new(routes, None);
+            let resources = discover(&server.url, None, |_, _, error| panic!("{error}"))
+                .await.unwrap();
+            if compatible {
+                assert_eq!(resources[0]["requireAdapter"], "Test/Adapter");
+                assert!(resources[0].get("manifest").is_none());
+                assert!(resources[0].get("schema").is_none());
+            } else {
+                assert!(resources.is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_missing_or_malformed_listing_annotations() {
+        for (key, value) in [
+            ("com.microsoft.dsc.kind", Value::Null),
+            ("com.microsoft.dsc.capabilities", Value::Null),
+            ("com.microsoft.dsc.capabilities", json!("[42]")),
+            ("com.microsoft.dsc.require-adapter", json!(42)),
+            ("org.opencontainers.image.description", json!(42)),
+        ] {
+            let mut routes = routes(false);
+            let path = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+            let mut index: Value = serde_json::from_slice(&routes[path].1).unwrap();
+            index["annotations"][key] = value;
+            routes.get_mut(path).unwrap().1 = serde_json::to_vec(&index).unwrap();
+            let server = RegistryServer::new(routes, None);
+            let mut warnings = Vec::new();
+            let resources = discover(&server.url, None, |_, _, error| {
+                warnings.push(error.to_string());
+                Ok(())
+            }).await.unwrap();
+            assert!(resources.is_empty(), "{key}");
+            assert_eq!(warnings, [invalid()], "{key}");
         }
     }
 
@@ -929,7 +863,7 @@ pub(crate) mod tests {
             .unwrap()
             .is_empty()
         );
-        assert_eq!(warnings, [t!("oci.transport").to_string()]);
+        assert_eq!(warnings, [invalid()]);
     }
 
     #[tokio::test]
@@ -1035,11 +969,8 @@ pub(crate) mod tests {
                     routes.get_mut(&index_path).unwrap().1 = serde_json::to_vec(&index).unwrap();
                 }
                 "4.0.0" => {
-                    let child_path = format!(
-                        "{prefix}/manifests/{}",
-                        index["manifests"][0]["digest"].as_str().unwrap()
-                    );
-                    routes.get_mut(&child_path).unwrap().1 = b"confidential-body".to_vec();
+                    index["annotations"]["com.microsoft.dsc.kind"] = json!("invalid");
+                    routes.get_mut(&index_path).unwrap().1 = serde_json::to_vec(&index).unwrap();
                 }
                 _ => {}
             }
@@ -1103,7 +1034,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn tag_and_digest_manifest_streams_stop_at_limit_before_eof() {
-        for selector in ["example-1.0.0".to_string(), sha256_digest(b"child")] {
+        for selector in ["example-1.0.0".to_string(), format!("sha256:{}", "a".repeat(64))] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
             let (release, wait) = std::sync::mpsc::channel();
@@ -1162,7 +1093,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rejects_duplicate_platforms_invalid_digests_and_wrong_blob_sizes() {
+    fn rejects_duplicate_platforms_and_invalid_descriptors() {
         let routes = routes(false);
         let mut index: Value =
             serde_json::from_slice(&routes["/v2/dsc/resource/test.oci/manifests/example-1.0.0"].1)
@@ -1170,7 +1101,6 @@ pub(crate) mod tests {
         let child = index["manifests"][0].clone();
         index["manifests"].as_array_mut().unwrap().push(child);
         assert!(select_child(&index, host_platform().unwrap()).is_err());
-        assert!(verify(b"{}", &descriptor(b"other", "application/json")).is_err());
         assert!(!descriptor_valid(&json!({"digest":"sha256:bad","size":1})));
         assert!(registry_url("http://remote.example").is_err());
     }
