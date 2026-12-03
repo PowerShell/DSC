@@ -29,6 +29,7 @@ use std::{
 
 const INCLUDE: &str = "Microsoft.DSC/Include";
 const GROUP: &str = "Microsoft.DSC/Group";
+const ASSERTION: &str = "Microsoft.DSC/Assertion";
 type ResourceIdentity = (FullyQualifiedTypeName, String);
 
 impl Configurator {
@@ -69,35 +70,47 @@ impl Configurator {
     ///
     /// # Errors
     /// Returns an error for runtime expressions, invalid dependencies, or unreadable includes.
-    pub fn resolve(&mut self, base: &Path) -> Result<Configuration, DscError> {
+    pub fn resolve(
+        &mut self,
+        base: &Path,
+        preserve_properties: &[FullyQualifiedTypeName],
+    ) -> Result<Configuration, DscError> {
         if !self.context.static_resolution {
             return Err(DscError::Validation(
                 t!("configure.resolve.staticContextRequired").to_string(),
             ));
         }
-        self.resolve_inner(base, &mut Vec::new())
+        self.resolve_inner(base, &mut Vec::new(), preserve_properties)
     }
 
     fn resolve_inner(
         &mut self,
         base: &Path,
         files: &mut Vec<PathBuf>,
+        preserve_properties: &[FullyQualifiedTypeName],
     ) -> Result<Configuration, DscError> {
         let mut config = self.config.clone();
         let mut resources = Vec::new();
         let mut excluded = HashSet::new();
         for resource in &config.resources {
-            self.expand_resource(resource, base, files, &mut resources, &mut excluded)
-                .map_err(|error| {
-                    DscError::Validation(
-                        t!(
-                            "configure.resolve.resourceError",
-                            name = resource.name,
-                            error = error
-                        )
-                        .to_string(),
+            self.expand_resource(
+                resource,
+                base,
+                files,
+                &mut resources,
+                &mut excluded,
+                preserve_properties,
+            )
+            .map_err(|error| {
+                DscError::Validation(
+                    t!(
+                        "configure.resolve.resourceError",
+                        name = resource.name,
+                        error = error
                     )
-                })?;
+                    .to_string(),
+                )
+            })?;
         }
         let group_type: FullyQualifiedTypeName = GROUP.parse()?;
         let replacements: HashMap<_, _> = resources
@@ -184,6 +197,7 @@ impl Configurator {
         files: &mut Vec<PathBuf>,
         resources: &mut Vec<Resource>,
         excluded: &mut HashSet<ResourceIdentity>,
+        preserve_properties: &[FullyQualifiedTypeName],
     ) -> Result<(), DscError> {
         if let Some(copy) = &resource.copy {
             if copy.mode.is_some() || copy.batch_size.is_some() {
@@ -213,7 +227,14 @@ impl Configurator {
                 self.context.copy.insert(copy.name.clone(), index);
                 let mut instance = resource.clone();
                 instance.copy = None;
-                self.expand_resource(&instance, base, files, resources, excluded)?;
+                self.expand_resource(
+                    &instance,
+                    base,
+                    files,
+                    resources,
+                    excluded,
+                    preserve_properties,
+                )?;
             }
             self.context = saved;
             return Ok(());
@@ -261,11 +282,9 @@ impl Configurator {
         let properties = resource.properties.take();
         resource.properties = if resource.resource_type == INCLUDE {
             let mut descriptor = properties.unwrap_or_default();
-            // Embedded configuration expressions belong to the child, not its parent.
-            for (name, value) in &mut descriptor {
-                if name != "configuration" {
-                    *value = evaluate_value(&mut self.statement_parser, &self.context, value)?;
-                }
+            // Includes are ordinary resources: inline configurations receive a parent pass.
+            for value in descriptor.values_mut() {
+                *value = evaluate_value(&mut self.statement_parser, &self.context, value)?;
             }
             let input = serde_json::to_string(&descriptor)?;
             let include: Include = serde_json::from_str(&input)?;
@@ -295,7 +314,13 @@ impl Configurator {
             } else {
                 child_base = base.to_path_buf();
             }
-            let child = self.resolve_child(&document, parameters.as_ref(), &child_base, files)?;
+            let child = self.resolve_child(
+                &document,
+                parameters.as_ref(),
+                &child_base,
+                files,
+                preserve_properties,
+            )?;
             if path.is_some() {
                 files.pop();
             }
@@ -305,15 +330,17 @@ impl Configurator {
                     .expect("configuration object")
                     .clone(),
             )
-        } else if resource.resource_type == GROUP {
+        } else if resource.resource_type == GROUP || resource.resource_type == ASSERTION {
             let document = serde_json::to_string(&properties.unwrap_or_default())?;
-            let child = self.resolve_child(&document, None, base, files)?;
+            let child = self.resolve_child(&document, None, base, files, preserve_properties)?;
             Some(
                 serde_json::to_value(child)?
                     .as_object()
                     .expect("configuration object")
                     .clone(),
             )
+        } else if preserve_properties.contains(&resource.resource_type) {
+            properties
         } else {
             properties
                 .as_ref()
@@ -324,7 +351,7 @@ impl Configurator {
                         &Value::Object(properties.clone()),
                     )?;
                     Ok::<_, DscError>(
-                        escape_literals(value)
+                        escape_literals(value)?
                             .as_object()
                             .expect("properties object")
                             .clone(),
@@ -347,11 +374,12 @@ impl Configurator {
         parameters: Option<&Value>,
         base: &Path,
         files: &mut Vec<PathBuf>,
+        preserve_properties: &[FullyQualifiedTypeName],
     ) -> Result<Configuration, DscError> {
         let json = parse_input_to_json(document)?;
         let mut child = Self::new_for_resolve(&json, self.context.dsc_version.clone())?;
         child.set_context(parameters)?;
-        child.resolve_inner(base, files)
+        child.resolve_inner(base, files, preserve_properties)
     }
 }
 
@@ -392,17 +420,20 @@ fn escape_string(value: &str) -> String {
     }
 }
 
-fn escape_literals(value: Value) -> Value {
+fn escape_literals(value: Value) -> Result<Value, DscError> {
     match value {
-        Value::String(value) => Value::String(escape_string(&value)),
-        Value::Array(values) => Value::Array(values.into_iter().map(escape_literals).collect()),
-        Value::Object(values) => Value::Object(
-            values
-                .into_iter()
-                .map(|(k, v)| (k, escape_literals(v)))
-                .collect(),
-        ),
-        value => value,
+        Value::String(value) => Ok(Value::String(escape_string(&value))),
+        Value::Array(values) if values.iter().any(Value::is_array) => {
+            // Deployment rejects literal nested arrays but accepts typed expression results.
+            constant_expression(&Value::Array(values)).map(Value::String)
+        }
+        Value::Array(values) => values.into_iter().map(escape_literals).collect(),
+        Value::Object(values) => values
+            .into_iter()
+            .map(|(k, v)| Ok((k, escape_literals(v)?)))
+            .collect::<Result<Map<_, _>, DscError>>()
+            .map(Value::Object),
+        value => Ok(value),
     }
 }
 
@@ -506,7 +537,7 @@ mod tests {
         let mut configurator =
             Configurator::new_for_resolve(&value.to_string(), "3.4.0".parse().unwrap())?;
         configurator.set_context(parameters)?;
-        serde_json::to_value(configurator.resolve(Path::new("."))?).map_err(DscError::from)
+        serde_json::to_value(configurator.resolve(Path::new("."), &[])?).map_err(DscError::from)
     }
 
     #[test]
@@ -525,8 +556,12 @@ mod tests {
         let properties = &result["resources"][0]["properties"];
         assert_eq!(properties["number"], 3);
         assert_eq!(properties["flag"], true);
-        assert_eq!(properties["nested"][0][0], 4);
-        assert_eq!(properties["nested"][0][1]["literal"], "[[envvar('PATH')]");
+        let nested = Statement::new()
+            .unwrap()
+            .parse_and_execute(properties["nested"].as_str().unwrap(), &Context::new())
+            .unwrap();
+        assert_eq!(nested[0][0], 4);
+        assert_eq!(nested[0][1]["literal"], "[envvar('PATH')]");
         assert_eq!(properties["provided"], 7);
         assert_eq!(properties["variable"], json!({"nested":[5]}));
         assert_eq!(result, resolve(&result, None).unwrap());
@@ -543,6 +578,7 @@ mod tests {
             "[tryWhich('dsc')]",
             "[utcNow()]",
             "[systemRoot()]",
+            "[path('a','b')]",
             "[properties()]",
             "[restartRequired()]",
             "[stateChanged('Example:One')]",
@@ -590,9 +626,55 @@ mod tests {
     }
 
     #[test]
+    fn static_resolve_assertion_uses_child_scope() {
+        let mut child = document(json!([{
+            "type":"Unknown/Resource","name":"Child","properties":{"text":"[parameters('text')]"}
+        }]));
+        child["parameters"] = json!({"text":{"type":"string","defaultValue":"child"}});
+        let mut config = document(json!([{
+            "type":ASSERTION,"name":"Assertion","properties":child
+        }]));
+        config["parameters"] = json!({"text":{"type":"string","defaultValue":"parent"}});
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"][0]["type"], ASSERTION);
+        assert_eq!(
+            result["resources"][0]["properties"]["resources"][0]["properties"]["text"],
+            "child"
+        );
+    }
+
+    #[test]
+    fn static_resolve_preserves_custom_properties_inside_groups_and_includes() {
+        let custom = json!({
+            "type":"Unknown/Group","name":"Custom",
+            "properties":{"expression":"[parameters('childOnly')]","runtime":"[envvar('PATH')]"}
+        });
+        let child = document(json!([custom]));
+        let config = document(json!([{
+            "type":GROUP,"name":"Group","properties":document(json!([{
+                "type":INCLUDE,"name":"Include","properties":{"configurationContent":child.to_string()}
+            }]))
+        }]));
+        assert!(resolve(&config, None).is_err());
+        let mut configurator =
+            Configurator::new_for_resolve(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
+        configurator.set_context(None).unwrap();
+        let result = serde_json::to_value(
+            configurator
+                .resolve(Path::new("."), &["unknown/GROUP".parse().unwrap()])
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            result["resources"][0]["properties"]["resources"][0]["properties"]["resources"][0],
+            custom
+        );
+    }
+
+    #[test]
     fn static_resolve_embeds_scoped_includes_and_rewrites_dependencies() {
         let mut child = document(json!([{
-            "type":"Unknown/Resource", "name":"Child", "properties":{"value":"[parameters('text')]"}
+            "type":"Unknown/Resource", "name":"Child", "properties":{"value":"[[parameters('text')]"}
         }]));
         child["parameters"] = json!({"text":{"type":"string"}});
         let mut config = document(json!([

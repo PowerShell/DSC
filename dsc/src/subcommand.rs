@@ -472,13 +472,13 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         ConfigSubCommand::Export { output_format, .. } => {
             config_export(&mut configurator, output_format.as_ref())?;
         },
-        ConfigSubCommand::Resolve { output_format, .. } => {
+        ConfigSubCommand::Resolve { output_format, preserve_properties, .. } => {
             if !*as_include {
                 let base = std::env::var(DSC_CONFIG_ROOT).map_err(|err| {
                     error!("{err}");
                     ExitCode::from(EXIT_DSC_ERROR)
                 })?;
-                let configuration = configurator.resolve(Path::new(&base)).map_err(|err| {
+                let configuration = configurator.resolve(Path::new(&base), preserve_properties).map_err(|err| {
                     error!("{err}");
                     ExitCode::from(EXIT_DSC_ERROR)
                 })?;

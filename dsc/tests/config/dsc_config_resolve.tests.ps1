@@ -53,7 +53,11 @@ resources:
         $include[$configurationKind] = switch ($configurationKind) {
             'configurationFile' { $leafPath }
             'configurationContent' { $leaf | ConvertTo-Json -Depth 30 -Compress }
-            'configuration' { $leaf }
+            'configuration' {
+                $inlineLeaf = $leaf | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+                $inlineLeaf.resources[0].properties.output = "[[parameters('text')]"
+                $inlineLeaf
+            }
         }
         $include[$parameterKind] = switch ($parameterKind) {
             'parametersFile' { $parametersPath }
@@ -119,11 +123,120 @@ resources:
         $result.resources | Should -HaveCount 2
     }
 
-    It 'Rejects runtime functions without emitting a partial configuration' {
+    It 'Preserves inline Include parent evaluation with <parameterKind> child parameters' -ForEach @(
+        @{ parameterKind = 'default'; expected = 'default' }
+        @{ parameterKind = 'inline'; expected = 'supplied' }
+    ) {
+        $child = $leaf | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+        $child.resources[0].properties.output = "[[parameters('text')]"
+        $include = @{ configuration = $child }
+        if ($parameterKind -eq 'inline') {
+            $include.parameters = @{ text = 'supplied' }
+        }
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ text = @{ type = 'string'; defaultValue = 'parent' } }
+            resources = @(@{ name = 'Include'; type = 'Microsoft.DSC/Include'; properties = $include })
+        } | ConvertTo-Json -Depth 40 -Compress
+        $original = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resolved = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $result = dsc config get -i $resolved | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.results[0].result[0].result.actualState.output | Should -BeExactly $expected
+        $result.results[0].result[0].result.actualState.output |
+            Should -BeExactly $original.results[0].result[0].result.actualState.output
+    }
+
+    It 'Resolves Assertion expressions in the child scope with parent parameter <parentValue>' -ForEach @(
+        @{ parentValue = $null }
+        @{ parentValue = 'parent' }
+    ) {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{ name = 'Assertion'; type = 'Microsoft.DSC/Assertion'; properties = $leaf })
+        }
+        if ($null -ne $parentValue) {
+            $config.parameters = @{ text = @{ type = 'string'; defaultValue = $parentValue } }
+        }
+        $resolved = dsc config resolve -i ($config | ConvertTo-Json -Depth 40 -Compress)
+        $LASTEXITCODE | Should -Be 0
+        ($resolved | ConvertFrom-Json).resources[0].properties.resources[0].properties.output |
+            Should -BeExactly 'default'
+        $result = dsc config get -i $resolved | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.hadErrors | Should -BeFalse
+    }
+
+    It 'Preserves custom group scopes without discovering their manifests during resolution' {
+        $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'customgroup')
+        $manifestPath = Join-Path $PSScriptRoot '..' '..' 'group.dsc.resource.json'
+        $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
+        $manifest.type = 'Test/ScopedGroup'
+        $manifest | ConvertTo-Json -Depth 30 | Set-Content -Path (Join-Path $fixture 'group.dsc.resource.json')
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ text = @{ type = 'string'; defaultValue = 'parent' } }
+            resources = @(@{ name = 'Custom'; type = 'Test/ScopedGroup'; properties = $leaf })
+        } | ConvertTo-Json -Depth 40 -Compress
+
+        # Resolve before installing the group fixture so its manifest cannot affect evaluation.
+        $resolved = dsc config resolve --preserve-properties Test/Unused --preserve-properties test/scopedgroup -i $config
+        $LASTEXITCODE | Should -Be 0
+        $properties = ($resolved | ConvertFrom-Json).resources[0].properties
+        $properties.parameters.text.defaultValue | Should -BeExactly 'default'
+        $properties.resources[0].properties.output | Should -BeExactly "[parameters('text')]"
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        try {
+            $bin = Split-Path -Parent (Get-Command dsc).Source
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$bin$([IO.Path]::PathSeparator)$oldResourcePath"
+            $original = dsc config get -i $config | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result = dsc config get -i $resolved | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result[0].result.actualState.output | Should -BeExactly 'default'
+            $result.results[0].result[0].result.actualState.output |
+                Should -BeExactly $original.results[0].result[0].result.actualState.output
+        } finally {
+            $env:DSC_RESOURCE_PATH = $oldResourcePath
+        }
+    }
+
+    It 'Preserves nested array values across resolve and deployment' {
         $config = @{
             '$schema' = $schema
             resources = @(@{
-                name = 'Runtime'; type = 'NotInstalled/Resource'; properties = @{ value = "[envvar('PATH')]" }
+                name = 'Echo'; type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = @{ rows = "[json('[[1,2],[3,4]]')]"; literal = '[[notAnExpression]' } }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $original = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resolved = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $again = dsc config resolve -i $resolved
+        $LASTEXITCODE | Should -Be 0
+        $again | Should -BeExactly $resolved
+        $result = dsc config get -i $resolved | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $actual = $result.results[0].result.actualState.output
+        $actual.rows | Should -HaveCount 2
+        $actual.rows[0][1] | Should -Be 2
+        $actual.rows[1][0] | Should -Be 3
+        $actual.literal | Should -BeExactly '[notAnExpression]'
+        ($actual | ConvertTo-Json -Depth 30 -Compress) |
+            Should -BeExactly ($original.results[0].result.actualState.output | ConvertTo-Json -Depth 30 -Compress)
+    }
+
+    It 'Rejects <expression> without emitting a partial configuration' -ForEach @(
+        @{ expression = "[envvar('PATH')]" }
+        @{ expression = "[path('C:\','test')]" }
+    ) {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Runtime'; type = 'NotInstalled/Resource'; properties = @{ value = $expression }
             })
         } | ConvertTo-Json -Depth 30 -Compress
         $output = dsc config resolve -i $config 2>$errorLog

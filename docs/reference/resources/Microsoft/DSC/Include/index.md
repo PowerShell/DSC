@@ -97,6 +97,8 @@ Use [dsc config resolve](../../../../cli/config/resolve.md) to embed included do
 self-contained configuration without invoking any resources. Resolution replaces each Include with
 a Group, evaluates static expressions in the child's own scope, and orders its resources by their
 dependencies. Nested file paths are resolved relative to the file declaring the Include.
+Inline `configuration` objects still receive a parent evaluation pass, so expressions intended for
+the child must use the same `[[` escaping as during deployment.
 Runtime functions such as `envvar()` and `systemRoot()` aren't available during static resolution.
 
 ## Capabilities

@@ -204,6 +204,8 @@ pub enum ConfigSubCommand {
         file: Option<String>,
         #[clap(short = 'o', long, help = t!("args.outputFormat").to_string())]
         output_format: Option<OutputFormat>,
+        #[clap(long, value_name = "TYPE", help = t!("args.preserveProperties").to_string())]
+        preserve_properties: Vec<FullyQualifiedTypeName>,
     }
 }
 
