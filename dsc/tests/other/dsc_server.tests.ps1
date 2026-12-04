@@ -81,6 +81,7 @@ Describe 'Tests for DSC server' {
             'list_dsc_actions'      = $false
             'list_dsc_functions'    = $false
             'list_dsc_resources'    = $false
+            'parse_expression'      = $false
             'query_dsc_config'      = $false
             'show_dsc_action'       = $false
             'show_dsc_resource'     = $false
@@ -1248,40 +1249,44 @@ resources:
         $response.result.structuredContent.requireSecurityContext | Should -BeExactly 'current'
     }
 
-    It 'Calling expression/parse returns tokens matching proposal wire example' {
+    It 'Calling parse_expression returns tokens matching proposal wire example' {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 28
-            method  = "expression/parse"
+            method  = "tools/call"
             params  = @{
-                expression     = "[reference(resourceId('Microsoft.Windows/Registry', 'reg')).actualState[0]]"
-                includeTokens  = $true
-                includeAst     = $false
-                offsetEncoding = "utf16"
+                name      = "parse_expression"
+                arguments = @{
+                    expression     = "[reference(resourceId('Microsoft.Windows/Registry', 'reg')).actualState[0]]"
+                    includeTokens  = $true
+                    includeAst     = $false
+                    offsetEncoding = "utf16"
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 28
         $response.error | Should -BeNullOrEmpty
-        $response.result.isExpression | Should -BeTrue
-        $response.result.valid | Should -BeTrue
-        $response.result.errors.Count | Should -Be 0
-        $response.result.ast | Should -BeNullOrEmpty
-        $response.result.tokens.Count | Should -Be 16
-        $response.result.tokens[0].kind | Should -BeExactly 'bracket'
-        $response.result.tokens[0].outer | Should -BeTrue
-        $response.result.tokens[5].kind | Should -BeExactly 'string'
-        $response.result.tokens[5].callName | Should -BeExactly 'resourceId'
-        $response.result.tokens[5].argIndex | Should -Be 0
-        $response.result.tokens[5].start | Should -Be 22
-        $response.result.tokens[5].end | Should -Be 50
-        $response.result.tokens[7].argIndex | Should -Be 1
-        $response.result.tokens[11].kind | Should -BeExactly 'property'
-        $response.result.tokens[12].outer | Should -BeFalse
+        $parsed = $response.result.structuredContent.result
+        $parsed.isExpression | Should -BeTrue
+        $parsed.valid | Should -BeTrue
+        $parsed.errors.Count | Should -Be 0
+        $parsed.ast | Should -BeNullOrEmpty
+        $parsed.tokens.Count | Should -Be 16
+        $parsed.tokens[0].kind | Should -BeExactly 'bracket'
+        $parsed.tokens[0].outer | Should -BeTrue
+        $parsed.tokens[5].kind | Should -BeExactly 'string'
+        $parsed.tokens[5].callName | Should -BeExactly 'resourceId'
+        $parsed.tokens[5].argIndex | Should -Be 0
+        $parsed.tokens[5].start | Should -Be 22
+        $parsed.tokens[5].end | Should -Be 50
+        $parsed.tokens[7].argIndex | Should -Be 1
+        $parsed.tokens[11].kind | Should -BeExactly 'property'
+        $parsed.tokens[12].outer | Should -BeFalse
     }
 
-    It 'Calling expression/parse with includeAst handles <encoding> offsets and AST' -TestCases @(
+    It 'Calling parse_expression with includeAst handles <encoding> offsets and AST' -TestCases @(
         @{ encoding = 'utf16'; expectedEnd = 13 }
         @{ encoding = 'utf8'; expectedEnd = 16 }
     ) {
@@ -1290,27 +1295,31 @@ resources:
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 29
-            method  = "expression/parse"
+            method  = "tools/call"
             params  = @{
-                expression     = "[concat('é😀', 'z')]"
-                includeTokens  = $true
-                includeAst     = $true
-                offsetEncoding = $encoding
+                name      = "parse_expression"
+                arguments = @{
+                    expression     = "[concat('é😀', 'z')]"
+                    includeTokens  = $true
+                    includeAst     = $true
+                    offsetEncoding = $encoding
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 29
-        $response.result.isExpression | Should -BeTrue
-        $response.result.valid | Should -BeTrue
-        $response.result.ast.kind | Should -BeExactly 'call'
-        $response.result.ast.name | Should -BeExactly 'concat'
-        $response.result.ast.args[0].kind | Should -BeExactly 'string'
-        $response.result.ast.args[0].start | Should -Be 8
-        $response.result.ast.args[0].end | Should -Be $expectedEnd
+        $parsed = $response.result.structuredContent.result
+        $parsed.isExpression | Should -BeTrue
+        $parsed.valid | Should -BeTrue
+        $parsed.ast.kind | Should -BeExactly 'call'
+        $parsed.ast.name | Should -BeExactly 'concat'
+        $parsed.ast.args[0].kind | Should -BeExactly 'string'
+        $parsed.ast.args[0].start | Should -Be 8
+        $parsed.ast.args[0].end | Should -Be $expectedEnd
     }
 
-    It 'Calling expression/parse treats <label> as non-expression' -TestCases @(
+    It 'Calling parse_expression treats <label> as non-expression' -TestCases @(
         @{ label = 'plain string'; text = 'hello world' }
         @{ label = 'escaped bracket string'; text = '[[notFunction()]' }
     ) {
@@ -1319,157 +1328,96 @@ resources:
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 30
-            method  = "expression/parse"
+            method  = "tools/call"
             params  = @{
-                expression = $text
-                includeAst = $true
+                name      = "parse_expression"
+                arguments = @{
+                    expression = $text
+                    includeAst = $true
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 30
-        $response.result.isExpression | Should -BeFalse
-        $response.result.valid | Should -BeTrue
-        $response.result.tokens.Count | Should -Be 0
-        $response.result.ast | Should -BeNullOrEmpty
-        $response.result.errors.Count | Should -Be 0
+        $parsed = $response.result.structuredContent.result
+        $parsed.isExpression | Should -BeFalse
+        $parsed.valid | Should -BeTrue
+        $parsed.tokens.Count | Should -Be 0
+        $parsed.ast | Should -BeNullOrEmpty
+        $parsed.errors.Count | Should -Be 0
     }
 
-    It 'Calling expression/parse on incomplete expression returns partial output and errors' {
+    It 'Calling parse_expression on incomplete expression returns partial output and errors' {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 31
-            method  = "expression/parse"
+            method  = "tools/call"
             params  = @{
-                expression = "[concat('a', , 'b')]"
-                includeAst = $true
+                name      = "parse_expression"
+                arguments = @{
+                    expression = "[concat('a', , 'b')]"
+                    includeAst = $true
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 31
-        $response.result.isExpression | Should -BeTrue
-        $response.result.valid | Should -BeFalse
-        $response.result.errors.Count | Should -BeGreaterThan 0
-        $response.result.tokens.Count | Should -BeGreaterThan 0
-        $response.result.ast.kind | Should -BeExactly 'call'
+        $parsed = $response.result.structuredContent.result
+        $parsed.isExpression | Should -BeTrue
+        $parsed.valid | Should -BeFalse
+        $parsed.errors.Count | Should -BeGreaterThan 0
+        $parsed.tokens.Count | Should -BeGreaterThan 0
+        $parsed.ast.kind | Should -BeExactly 'call'
     }
 
-    It 'Calling expression/parse with invalid params returns -32602' {
+    It 'Calling parse_expression with invalid params returns error result' {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 32
-            method  = "expression/parse"
+            method  = "tools/call"
             params  = @{
-                unknown = $true
+                name      = "parse_expression"
+                arguments = @{
+                    unknown = $true
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 32
-        $response.error.code | Should -Be -32602
+        $response.result.isError | Should -BeTrue
+        $response.result.content[0].text | Should -Match 'failed to deserialize parameters'
     }
 
-    It 'Calling expression/parseBatch returns ordered results' {
+    It 'Calling parse_expression with a batch array returns ordered results' {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 33
-            method  = "expression/parseBatch"
+            method  = "tools/call"
             params  = @{
-                expressions   = @('plain', "[add(1, 2)]", '[broken(')
-                includeTokens = $false
-                includeAst    = $false
+                name      = "parse_expression"
+                arguments = @{
+                    expression    = @('plain', "[user.myFunc('val')]", '[broken(')
+                    includeTokens = $true
+                    includeAst    = $false
+                }
             }
         }
 
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 33
-        $response.result.results.Count | Should -Be 3
-        $response.result.results[0].isExpression | Should -BeFalse
-        $response.result.results[1].isExpression | Should -BeTrue
-        $response.result.results[1].valid | Should -BeTrue
-        $response.result.results[2].isExpression | Should -BeTrue
-        $response.result.results[2].valid | Should -BeFalse
-    }
-
-    It 'Sending a JSON-RPC 2.0 batch array works' {
-        $batch = @(
-            @{
-                jsonrpc = "2.0"
-                id      = 34
-                method  = "expression/parse"
-                params  = @{ expression = "[add(1, 2)]" }
-            },
-            @{
-                jsonrpc = "2.0"
-                method  = "expression/parse"
-                params  = @{ expression = "ignored notification" }
-            },
-            @{
-                jsonrpc = "2.0"
-                id      = 35
-                method  = "expression/parse"
-                params  = @{ expression = "plain" }
-            }
-        ) | ConvertTo-Json -Compress -Depth 10
-
-        $mcp.StandardInput.WriteLine($batch)
-        $mcp.StandardInput.Flush()
-        while ($mcp.StandardOutput.Peek() -eq -1) {
-            Start-Sleep -Milliseconds 100
-        }
-        $stdout = $mcp.StandardOutput.ReadLine()
-        $responses = $stdout | ConvertFrom-Json -Depth 30
-        $responses.Count | Should -Be 2
-        $responses[0].id | Should -Be 34
-        $responses[0].result.valid | Should -BeTrue
-        $responses[1].id | Should -Be 35
-        $responses[1].result.isExpression | Should -BeFalse
-    }
-
-    Context 'Without MCP initialize handshake' {
-        It 'Serves expression/parse directly and exits cleanly on EOF' {
-            $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-            $startInfo.FileName = 'dsc'
-            $startInfo.Arguments = '--trace-format plaintext server'
-            $startInfo.UseShellExecute = $false
-            $startInfo.RedirectStandardError = $true
-            $startInfo.RedirectStandardOutput = $true
-            $startInfo.RedirectStandardInput = $true
-
-            $server = [System.Diagnostics.Process]::Start($startInfo)
-            try {
-                $req = @{
-                    jsonrpc = '2.0'
-                    id      = 1
-                    method  = 'expression/parse'
-                    params  = @{ expression = "[user.myFunc('val')]" }
-                } | ConvertTo-Json -Compress -Depth 10
-
-                $server.StandardInput.WriteLine($req)
-                $server.StandardInput.Flush()
-                while ($server.StandardOutput.Peek() -eq -1) {
-                    Start-Sleep -Milliseconds 50
-                }
-                $line = $server.StandardOutput.ReadLine()
-                $resp = $line | ConvertFrom-Json -Depth 30
-                $resp.id | Should -Be 1
-                $resp.result.isExpression | Should -BeTrue
-                $resp.result.valid | Should -BeTrue
-                $resp.result.tokens[1].kind | Should -BeExactly 'namespace'
-                $resp.result.tokens[2].kind | Should -BeExactly 'dot'
-                $resp.result.tokens[3].kind | Should -BeExactly 'function'
-                $resp.result.tokens[3].callName | Should -BeExactly 'user.myFunc'
-
-                $server.StandardInput.Close()
-                $server.WaitForExit(5000) | Should -BeTrue
-                $server.ExitCode | Should -Be 0
-            } finally {
-                if (-not $server.HasExited) {
-                    $server.Kill()
-                }
-                $server.Dispose()
-            }
-        }
+        $batch = $response.result.structuredContent.result
+        $batch.results.Count | Should -Be 3
+        $batch.results[0].isExpression | Should -BeFalse
+        $batch.results[1].isExpression | Should -BeTrue
+        $batch.results[1].valid | Should -BeTrue
+        $batch.results[1].tokens[1].kind | Should -BeExactly 'namespace'
+        $batch.results[1].tokens[2].kind | Should -BeExactly 'dot'
+        $batch.results[1].tokens[3].kind | Should -BeExactly 'function'
+        $batch.results[1].tokens[3].callName | Should -BeExactly 'user.myFunc'
+        $batch.results[2].isExpression | Should -BeTrue
+        $batch.results[2].valid | Should -BeFalse
     }
 }

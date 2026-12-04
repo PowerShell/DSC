@@ -1,13 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use std::sync::atomic::Ordering;
-
-use crate::server::{mcp_server::McpServer, transport::StdioJsonRpcTransport};
+use crate::server::mcp_server::McpServer;
 use rmcp::{
     ErrorData as McpError,
     ServiceExt,
-    service::ServerInitializeError,
+    transport::stdio,
 };
 use rust_i18n::t;
 
@@ -24,7 +22,6 @@ pub mod parse_dsc_expression;
 pub mod show_dsc_action;
 pub mod show_dsc_resource;
 pub mod show_dsc_schema;
-pub mod transport;
 pub mod query_config;
 
 /// This function initializes and starts the MCP server, handling any errors that may occur.
@@ -35,25 +32,10 @@ pub mod query_config;
 pub async fn start_server_async() -> Result<(), McpError> {
     // Initialize the MCP server
     let server = McpServer::new();
-    let (transport, saw_custom_request) = StdioJsonRpcTransport::new(tokio::io::stdin(), tokio::io::stdout())
-        .map_err(|err| McpError::internal_error(t!("server.mod.failedToInitialize", error = err.to_string()), None))?;
 
     // Try to create the service with proper error handling
-    let service = match server.serve(transport).await {
-        Ok(service) => service,
-        Err(ServerInitializeError::ConnectionClosed(_))
-            if saw_custom_request.load(Ordering::Acquire) =>
-        {
-            tracing::info!("{}", t!("server.mod.serverStopped"));
-            return Ok(());
-        },
-        Err(err) => {
-            return Err(McpError::internal_error(
-                t!("server.mod.failedToInitialize", error = err.to_string()),
-                None,
-            ));
-        },
-    };
+    let service = server.serve(stdio()).await
+        .map_err(|err|  McpError::internal_error(t!("server.mod.failedToInitialize", error = err.to_string()), None))?;
 
     // Wait for the service to complete with proper error handling
     service.waiting().await

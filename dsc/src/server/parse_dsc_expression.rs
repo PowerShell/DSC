@@ -1,74 +1,152 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use crate::server::mcp_server::McpServer;
 use dsc_lib::parser::inspect::{
     ExpressionParseBatchParams,
+    ExpressionParseBatchResult,
     ExpressionParseParams,
+    ExpressionParseResult,
     ExpressionParser,
+    OffsetEncoding,
 };
-use rmcp::ErrorData as McpError;
+use rmcp::{
+    ErrorData as McpError,
+    Json,
+    handler::server::wrapper::Parameters,
+    tool,
+    tool_router,
+};
 use rust_i18n::t;
-use serde_json::Value;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tokio::task;
 
-pub const METHOD_EXPRESSION_PARSE: &str = "expression/parse";
-pub const METHOD_EXPRESSION_PARSE_BATCH: &str = "expression/parseBatch";
-
-/// Handle a JSON-RPC `expression/parse` request.
-///
-/// # Errors
-///
-/// Returns [`McpError`] (`-32602` invalid params or `-32603` internal error) if deserialization or parsing fails.
-pub fn handle_expression_parse(
-    parser: &mut ExpressionParser,
-    params: Option<Value>,
-) -> Result<Value, McpError> {
-    let params_value = params.ok_or_else(|| {
-        McpError::invalid_params(t!("server.parse_dsc_expression.missingParams").to_string(), None)
-    })?;
-    let parsed_params: ExpressionParseParams = serde_json::from_value(params_value).map_err(|e| {
-        McpError::invalid_params(
-            t!("server.parse_dsc_expression.invalidParams", error = e.to_string()).to_string(),
-            None,
-        )
-    })?;
-
-    let result = parser.parse(&parsed_params).map_err(|e| {
-        McpError::internal_error(
-            t!("server.parse_dsc_expression.parseFailed", error = e.to_string()).to_string(),
-            None,
-        )
-    })?;
-
-    serde_json::to_value(result).map_err(|e| McpError::internal_error(e.to_string(), None))
+fn default_true() -> bool {
+    true
 }
 
-/// Handle a JSON-RPC `expression/parseBatch` request.
-///
-/// # Errors
-///
-/// Returns [`McpError`] (`-32602` invalid params or `-32603` internal error) if deserialization or parsing fails.
-pub fn handle_expression_parse_batch(
-    parser: &mut ExpressionParser,
-    params: Option<Value>,
-) -> Result<Value, McpError> {
-    let params_value = params.ok_or_else(|| {
-        McpError::invalid_params(t!("server.parse_dsc_expression.missingParams").to_string(), None)
-    })?;
-    let parsed_params: ExpressionParseBatchParams = serde_json::from_value(params_value).map_err(|e| {
-        McpError::invalid_params(
-            t!("server.parse_dsc_expression.invalidParams", error = e.to_string()).to_string(),
-            None,
-        )
-    })?;
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ExpressionInput {
+    Single(String),
+    Batch(Vec<String>),
+}
 
-    let result = parser.parse_batch(&parsed_params).map_err(|e| {
-        McpError::internal_error(
-            t!("server.parse_dsc_expression.parseFailed", error = e.to_string()).to_string(),
-            None,
-        )
-    })?;
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ParseExpressionRequest {
+    #[schemars(
+        description = "A DSC expression string or an array of DSC expression strings to parse without evaluating"
+    )]
+    pub expression: ExpressionInput,
+    #[serde(default = "default_true")]
+    #[schemars(
+        description = "Include a flat, sorted token stream for syntax highlighting (default: true)"
+    )]
+    pub include_tokens: bool,
+    #[serde(default)]
+    #[schemars(
+        description = "Include the structured AST for hover, signature help, and completions (default: false)"
+    )]
+    pub include_ast: bool,
+    #[serde(default)]
+    #[schemars(description = "Unit used for start/end offsets: 'utf16' (default) or 'utf8'")]
+    pub offset_encoding: OffsetEncoding,
+}
 
-    serde_json::to_value(result).map_err(|e| McpError::internal_error(e.to_string(), None))
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ParseExpressionResultValue {
+    Single(ExpressionParseResult),
+    Batch(ExpressionParseBatchResult),
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct ParseExpressionResponse {
+    pub result: ParseExpressionResultValue,
+}
+
+#[tool_router(router = parse_expression_router, vis = "pub")]
+impl McpServer {
+    #[tool(
+        description = "Parse a DSC expression or batch of expressions without evaluating them, returning tokens, syntax tree, and parse diagnostics.",
+        annotations(
+            title = "Parse a DSC expression or batch of expressions",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false,
+        )
+    )]
+    pub async fn parse_expression(
+        &self,
+        Parameters(ParseExpressionRequest {
+            expression,
+            include_tokens,
+            include_ast,
+            offset_encoding,
+        }): Parameters<ParseExpressionRequest>,
+    ) -> Result<Json<ParseExpressionResponse>, McpError> {
+        let result = task::spawn_blocking(move || {
+            let mut parser = ExpressionParser::new().map_err(|e| {
+                McpError::internal_error(
+                    t!(
+                        "server.parse_dsc_expression.parserInitializationFailed",
+                        error = e.to_string()
+                    ),
+                    None,
+                )
+            })?;
+
+            let value = match expression {
+                ExpressionInput::Single(expr) => {
+                    let parsed = parser
+                        .parse(&ExpressionParseParams {
+                            expression: expr,
+                            include_tokens,
+                            include_ast,
+                            offset_encoding,
+                        })
+                        .map_err(|e| {
+                            McpError::internal_error(
+                                t!(
+                                    "server.parse_dsc_expression.parseFailed",
+                                    error = e.to_string()
+                                ),
+                                None,
+                            )
+                        })?;
+                    ParseExpressionResultValue::Single(parsed)
+                },
+                ExpressionInput::Batch(expressions) => {
+                    let parsed = parser
+                        .parse_batch(&ExpressionParseBatchParams {
+                            expressions,
+                            include_tokens,
+                            include_ast,
+                            offset_encoding,
+                        })
+                        .map_err(|e| {
+                            McpError::internal_error(
+                                t!(
+                                    "server.parse_dsc_expression.parseFailed",
+                                    error = e.to_string()
+                                ),
+                                None,
+                            )
+                        })?;
+                    ParseExpressionResultValue::Batch(parsed)
+                },
+            };
+
+            Ok(ParseExpressionResponse { result: value })
+        })
+        .await
+        .map_err(|e| McpError::internal_error(e.to_string(), None))??;
+
+        Ok(Json(result))
+    }
 }
 
 #[cfg(test)]
@@ -76,54 +154,45 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn handle_single_parse_valid_and_invalid_params() {
-        let mut parser = ExpressionParser::new().unwrap();
-        let res = handle_expression_parse(
-            &mut parser,
-            Some(json!({
-                "expression": "[add(1, 2)]",
-                "includeTokens": true,
-                "includeAst": true,
-                "offsetEncoding": "utf16"
-            })),
-        )
-        .unwrap();
+    #[tokio::test]
+    async fn parse_single_expression_tool_returns_tokens_and_ast() {
+        let server = McpServer::new();
+        let Json(resp) = server
+            .parse_expression(Parameters(ParseExpressionRequest {
+                expression: ExpressionInput::Single("[add(1, 2)]".to_string()),
+                include_tokens: true,
+                include_ast: true,
+                offset_encoding: OffsetEncoding::Utf16,
+            }))
+            .await
+            .unwrap();
 
-        assert_eq!(res["isExpression"], json!(true));
-        assert_eq!(res["valid"], json!(true));
-        assert!(res["tokens"].is_array());
-        assert_eq!(res["ast"]["kind"], json!("call"));
-
-        let missing = handle_expression_parse(&mut parser, None).unwrap_err();
-        assert_eq!(missing.code.0, -32602);
-
-        let unknown_field = handle_expression_parse(
-            &mut parser,
-            Some(json!({ "expression": "[add(1, 2)]", "extra": true })),
-        )
-        .unwrap_err();
-        assert_eq!(unknown_field.code.0, -32602);
+        let serialized = serde_json::to_value(&resp).unwrap();
+        assert_eq!(serialized["result"]["isExpression"], json!(true));
+        assert_eq!(serialized["result"]["valid"], json!(true));
+        assert!(serialized["result"]["tokens"].is_array());
+        assert_eq!(serialized["result"]["ast"]["kind"], json!("call"));
     }
 
-    #[test]
-    fn handle_batch_parse_preserves_order() {
-        let mut parser = ExpressionParser::new().unwrap();
-        let res = handle_expression_parse_batch(
-            &mut parser,
-            Some(json!({
-                "expressions": [
-                    "plain",
-                    "[concat('a', 'b')]",
-                    "[broken("
-                ],
-                "includeTokens": false,
-                "includeAst": false
-            })),
-        )
-        .unwrap();
+    #[tokio::test]
+    async fn parse_batch_expression_tool_preserves_order() {
+        let server = McpServer::new();
+        let Json(resp) = server
+            .parse_expression(Parameters(ParseExpressionRequest {
+                expression: ExpressionInput::Batch(vec![
+                    "plain".to_string(),
+                    "[concat('a', 'b')]".to_string(),
+                    "[broken(".to_string(),
+                ]),
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            }))
+            .await
+            .unwrap();
 
-        let results = res["results"].as_array().unwrap();
+        let serialized = serde_json::to_value(&resp).unwrap();
+        let results = serialized["result"]["results"].as_array().unwrap();
         assert_eq!(results.len(), 3);
         assert_eq!(results[0]["isExpression"], json!(false));
         assert_eq!(results[1]["isExpression"], json!(true));
