@@ -98,6 +98,12 @@ preservePropertiesOnlyResolve = "preserve_properties is only supported for the '
 parserInitializationFailed = "Failed to initialize parser: %{error}"
 expressionEvaluationFailed = "Failed to evaluate expression '%{expression}': %{error}"
 
+[server.parse_dsc_expression]
+parserInitializationFailed = "Failed to initialize parser: %{error}"
+missingParams = "Missing request parameters"
+invalidParams = "Invalid expression parse parameters: %{error}"
+parseFailed = "Failed to parse expression: %{error}"
+
 [server.invoke_dsc_function]
 parametersNotArray = "Parameters must be an array"
 functionInvocationFailed = "Function '%{function}' invocation failed: %{error}"
