@@ -369,6 +369,7 @@ pub fn parse_expression(
 
     let mut errors = Vec::new();
     collect_cst_errors(&root, bytes, &mapper, &mut errors);
+    validate_numbers_in_cst(&root, bytes, &mapper, &mut errors);
 
     let tokens = if include_tokens {
         let mut collected = Vec::new();
@@ -383,8 +384,6 @@ pub fn parse_expression(
     let ast = if include_ast {
         Some(Some(build_ast_statement(&root, bytes, &mapper, &mut errors)))
     } else {
-        // Still validate number literals for semantic integer overflow even when AST is omitted.
-        validate_numbers_in_cst(&root, bytes, &mapper, &mut errors);
         None
     };
 
@@ -1920,6 +1919,14 @@ mod tests {
         } else {
             panic!("expected Call AST node");
         }
+
+        // Overflow inside an ERROR subtree must produce identical diagnostics regardless of includeAst.
+        let malformed = "[myFunction(99999999999999999999999999.1)]";
+        let without_ast = parse(malformed, false, false, OffsetEncoding::Utf16);
+        let with_ast = parse(malformed, false, true, OffsetEncoding::Utf16);
+        assert!(!without_ast.valid);
+        assert!(without_ast.errors.iter().any(|e| e.code.as_deref() == Some("invalid_number")));
+        assert_eq!(without_ast.errors, with_ast.errors);
     }
 
     #[test]
