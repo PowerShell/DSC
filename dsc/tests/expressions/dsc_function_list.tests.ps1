@@ -38,7 +38,7 @@ Describe 'Tests for function list subcommand' {
         $output = dsc function list $name --output-format table-no-truncate
         $LASTEXITCODE | Should -Be 0
         $table = $output -join "`n"
-        $table | Should -Match '(?m)^Category\s+Function\s+requiresRuntime\s+Syntax\s+Description\s*$'
+        $table | Should -Match '(?m)^Category\s+Function\s+RequiresRuntime\s+Syntax\s+Description\s*$'
         $table | Should -Match "(?m)^\w+\s+$name\s+$requiresRuntime\s+"
     }
 

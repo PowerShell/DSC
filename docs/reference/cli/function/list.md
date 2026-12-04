@@ -23,7 +23,7 @@ The `dsc function list` command returns information about the available DSC func
 it returns all available functions. You can filter the results by specifying a function name or
 pattern.
 
-In table output, the `requiresRuntime` column after `Function` indicates whether a function requires
+In table output, the `RequiresRuntime` column after `Function` indicates whether a function requires
 system or deployment runtime information and can't be evaluated by `dsc config resolve`.
 
 DSC functions are built-in functions that can be used in configuration documents to perform various
@@ -52,7 +52,7 @@ dsc function list
 ```
 
 ```output
-Category       Function         requiresRuntime  Syntax                               Description
+Category       Function         RequiresRuntime  Syntax                               Description
 ----------------------------------------------------------------------------------------------------------
 Array          array            false            array( <string | number | object …  Convert the value to…
 Array          createArray      false            createArray( [value], ... )          Creates an array fro…
@@ -76,7 +76,7 @@ dsc function list resource*
 ```
 
 ```output
-Category  Function    requiresRuntime  Syntax                        Description
+Category  Function    RequiresRuntime  Syntax                        Description
 ---------------------------------------------------------------------------------------------------------
 Resource  resourceId  false            resourceId( <type>, <name> )  Constructs a resource ID from the gi…
 ```
@@ -125,7 +125,7 @@ dsc function list --category lambda
 ```
 
 ```output
-Category       Function         requiresRuntime  Syntax                                     Description
+Category       Function         RequiresRuntime  Syntax                                     Description
 ---------------------------------------------------------------------------------------------------------
 Array, Lambda  filter           false            filter( <array>, <lambda> )                Filters an ar…
 Array, Lambda  map              false            map( <array>, <lambda> )                   Transforms an…
@@ -145,7 +145,7 @@ dsc function list --description *CIDR*
 ```
 
 ```output
-Category  Function    requiresRuntime  Syntax                                          Description
+Category  Function    RequiresRuntime  Syntax                                          Description
 ----------------------------------------------------------------------------------------------------------
 CIDR      cidrHost    false            cidrHost( <cidr>, <hostIndex> )                 Calculates the usab…
 CIDR      cidrSubnet  false            cidrSubnet( <cidr>, <newCidr>, <subnetIndex> )  Splits the specifie…
