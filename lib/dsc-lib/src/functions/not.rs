@@ -14,6 +14,7 @@ pub struct Not {}
 impl Function for Not {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "not".to_string(),
             description: t!("functions.not.description").to_string(),
             syntax: t!("functions.not.syntax").to_string(),

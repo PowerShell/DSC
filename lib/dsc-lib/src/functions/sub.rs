@@ -14,6 +14,7 @@ pub struct Sub {}
 impl Function for Sub {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "sub".to_string(),
             description: t!("functions.sub.description").to_string(),
             syntax: t!("functions.sub.syntax").to_string(),

@@ -16,10 +16,9 @@ pub struct Path {}
 /// Accepts a variable number of arguments, each of which is a string.
 /// Returns a string that is the concatenation of the arguments, separated by the platform's path separator.
 impl Function for Path {
-    fn requires_runtime(&self) -> bool { true }
-
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "path".to_string(),
             description: t!("functions.path.description").to_string(),
             syntax: t!("functions.path.syntax").to_string(),

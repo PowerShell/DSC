@@ -13,10 +13,9 @@ use which::which;
 pub struct TryWhich {}
 
 impl Function for TryWhich {
-    fn requires_runtime(&self) -> bool { true }
-
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "tryWhich".to_string(),
             description: t!("functions.tryWhich.description").to_string(),
             syntax: t!("functions.tryWhich.syntax").to_string(),

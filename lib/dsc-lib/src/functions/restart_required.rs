@@ -21,10 +21,9 @@ pub enum RestartKind {
 }
 
 impl Function for RestartRequired {
-    fn requires_runtime(&self) -> bool { true }
-
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "restartRequired".to_string(),
             description: t!("functions.restartRequired.description").to_string(),
             syntax: t!("functions.restartRequired.syntax").to_string(),

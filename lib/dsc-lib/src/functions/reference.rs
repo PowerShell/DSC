@@ -12,10 +12,9 @@ use tracing::debug;
 pub struct Reference {}
 
 impl Function for Reference {
-    fn requires_runtime(&self) -> bool { true }
-
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "reference".to_string(),
             description: t!("functions.reference.description").to_string(),
             syntax: t!("functions.reference.syntax").to_string(),
@@ -38,7 +37,7 @@ impl Function for Reference {
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.reference.invoked"));
 
-        if context.process_mode == ProcessMode::UserFunction {
+        if context.process_mode.is(ProcessMode::UserFunction) {
             return Err(DscError::Parser(t!("functions.reference.unavailableInUserFunction").to_string()));
         }
 

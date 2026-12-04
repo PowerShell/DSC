@@ -17,7 +17,29 @@ pub enum ProcessMode {
     Normal,
     NoExpressionEvaluation,
     ParametersDefault,
+    /// Retain static restrictions while evaluating the enclosed transient mode.
+    StaticResolution(Box<ProcessMode>),
     UserFunction,
+}
+
+impl ProcessMode {
+    pub(crate) fn is(&self, mode: Self) -> bool {
+        match self {
+            Self::StaticResolution(current) => current.is(mode),
+            _ => self == &mode,
+        }
+    }
+
+    pub(crate) fn is_static_resolution(&self) -> bool {
+        matches!(self, Self::StaticResolution(_))
+    }
+
+    pub(crate) fn set(&mut self, mode: Self) {
+        match self {
+            Self::StaticResolution(current) => current.set(mode),
+            _ => *self = mode,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -44,7 +66,6 @@ pub struct Context {
     pub parameters: HashMap<String, (Value, DataType)>,
     pub process_expressions: bool,
     pub process_mode: ProcessMode,
-    pub(crate) static_resolution: bool,
     pub processing_parameter_defaults: bool,
     pub properties: Option<Map<String, Value>>,
     pub references: Map<String, Value>,
@@ -108,7 +129,6 @@ impl Context {
             parameters: HashMap::new(),
             process_expressions: true,
             process_mode: ProcessMode::Normal,
-            static_resolution: false,
             processing_parameter_defaults: false,
             properties: None,
             references: Map::new(),

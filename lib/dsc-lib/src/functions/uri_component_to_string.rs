@@ -14,6 +14,7 @@ pub struct UriComponentToString {}
 impl Function for UriComponentToString {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "uriComponentToString".to_string(),
             description: t!("functions.uriComponentToString.description").to_string(),
             syntax: t!("functions.uriComponentToString.syntax").to_string(),

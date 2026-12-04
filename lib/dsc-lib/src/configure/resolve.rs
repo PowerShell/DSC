@@ -41,7 +41,8 @@ impl Configurator {
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_resolve(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
         let mut configurator = Self::new_for_include(json, dsc_version)?;
-        configurator.context.static_resolution = true;
+        configurator.context.process_mode =
+            ProcessMode::StaticResolution(Box::new(ProcessMode::Normal));
         Ok(configurator)
     }
 
@@ -87,7 +88,7 @@ impl Configurator {
         base: &Path,
         preserve_properties: &[FullyQualifiedTypeName],
     ) -> Result<Configuration, DscError> {
-        if !self.context.static_resolution {
+        if !self.context.process_mode.is_static_resolution() {
             return Err(DscError::Validation(
                 t!("configure.resolve.staticContextRequired").to_string(),
             ));
@@ -239,7 +240,7 @@ impl Configurator {
                 ));
             }
             let saved = self.context.clone();
-            self.context.process_mode = ProcessMode::Copy;
+            self.context.process_mode.set(ProcessMode::Copy);
             self.context.copy_current_loop_name.clone_from(&copy.name);
             for index in 0..count {
                 self.context.copy.insert(copy.name.clone(), index);
@@ -326,7 +327,7 @@ impl Configurator {
             }
         }
         if preserved
-            && (self.context.process_mode == ProcessMode::Copy
+            && (self.context.process_mode.is(ProcessMode::Copy)
                 || copy_loops.as_ref().is_some_and(|loops| !loops.is_empty()))
         {
             return Err(DscError::NotSupported(
@@ -683,6 +684,38 @@ mod tests {
                 .to_string()
                 .contains("requires runtime information")
         );
+    }
+
+    #[test]
+    fn static_resolve_nested_modes_keep_static_restrictions() {
+        let default = "[map(range(0,2),lambda('x',test.increment(lambdaVariables('x'))))]";
+        let mut config = document(json!([{
+            "type":"Unknown/Resource","name":"[format('Item-{0}',copyIndex())]",
+            "copy":{"name":"items","count":2},
+            "properties":{
+                "values":"[map(parameters('values'),lambda('x',test.increment(lambdaVariables('x'))))]",
+                "zIndex":"[copyIndex()]"
+            }
+        }]));
+        config["parameters"] = json!({"values":{"type":"array","defaultValue":default}});
+        config["functions"] = json!([{"namespace":"test","members":{
+            "increment":{"parameters":[{"name":"value","type":"int"}],
+                "output":{"type":"int","value":"[add(parameters('value'),1)]"}}
+        }}]);
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(
+            result["resources"][1]["properties"]["values"],
+            json!([2, 3])
+        );
+        assert_eq!(result["resources"][1]["properties"]["zIndex"], 1);
+
+        config["functions"][0]["members"]["increment"]["output"]["value"] =
+            json!("[length(envvar('PATH'))]");
+        for value in [json!(default), json!([1, 2])] {
+            config["parameters"]["values"]["defaultValue"] = value;
+            let error = resolve(&config, None).unwrap_err().to_string();
+            assert!(error.contains("requires runtime information"), "{error}");
+        }
     }
 
     #[test]

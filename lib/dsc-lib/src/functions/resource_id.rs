@@ -14,6 +14,7 @@ pub struct ResourceId {}
 impl Function for ResourceId {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "resourceId".to_string(),
             description: t!("functions.resourceId.description").to_string(),
             syntax: t!("functions.resourceId.syntax").to_string(),

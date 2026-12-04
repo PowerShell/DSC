@@ -14,6 +14,7 @@ pub struct Greater {}
 impl Function for Greater {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "greater".to_string(),
             description: t!("functions.greater.description").to_string(),
             syntax: t!("functions.greater.syntax").to_string(),

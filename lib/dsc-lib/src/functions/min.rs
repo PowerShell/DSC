@@ -14,6 +14,7 @@ pub struct Min {}
 impl Function for Min {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "min".to_string(),
             description: t!("functions.min.description").to_string(),
             syntax: t!("functions.min.syntax").to_string(),

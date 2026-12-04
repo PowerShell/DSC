@@ -14,6 +14,7 @@ pub struct Intersection {}
 impl Function for Intersection {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "intersection".to_string(),
             description: t!("functions.intersection.description").to_string(),
             syntax: t!("functions.intersection.syntax").to_string(),

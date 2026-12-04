@@ -14,6 +14,7 @@ pub struct ToLower {}
 impl Function for ToLower {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "toLower".to_string(),
             description: t!("functions.toLower.description").to_string(),
             syntax: t!("functions.toLower.syntax").to_string(),

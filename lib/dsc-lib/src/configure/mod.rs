@@ -1197,12 +1197,12 @@ impl Configurator {
         let config = serde_json::from_str::<Configuration>(self.json.as_str())?;
 
         self.context.extensions = self.discovery.extensions.values().cloned().collect();
-        if self.context.static_resolution {
+        if self.context.process_mode.is_static_resolution() {
             self.set_user_functions(&config)?;
         }
         self.set_parameters(parameters_input, &config)?;
         self.set_variables(&config)?;
-        if !self.context.static_resolution {
+        if !self.context.process_mode.is_static_resolution() {
             self.set_user_functions(&config)?;
         }
         Ok(())
@@ -1285,16 +1285,16 @@ impl Configurator {
                 debug!("{}", t!("configure.mod.processingParameter", name = name));
                 if let Some(default_value) = &parameter.default_value {
                     debug!("{}", t!("configure.mod.setDefaultParameter", name = name));
-                    let mut value = if self.context.static_resolution {
-                        self.context.process_mode = ProcessMode::ParametersDefault;
+                    let mut value = if self.context.process_mode.is_static_resolution() {
+                        self.context.process_mode.set(ProcessMode::ParametersDefault);
                         let value = resolve::evaluate_value(&mut self.statement_parser, &self.context, default_value)?;
-                        self.context.process_mode = ProcessMode::Normal;
+                        self.context.process_mode.set(ProcessMode::Normal);
                         value
                     } else if default_value.is_string() {
                         if let Some(value) = default_value.as_str() {
-                            self.context.process_mode = ProcessMode::ParametersDefault;
+                            self.context.process_mode.set(ProcessMode::ParametersDefault);
                             let result = self.statement_parser.parse_and_execute(value, &self.context)?;
-                            self.context.process_mode = ProcessMode::Normal;
+                            self.context.process_mode.set(ProcessMode::Normal);
                             result
                         } else {
                             return Err(DscError::Parser(t!("configure.mod.defaultStringNotDefined").to_string()));
@@ -1322,7 +1322,7 @@ impl Configurator {
                     self.context.parameters.insert(name.to_string(), (value, parameter.parameter_type.clone()));
                     resolved_in_this_pass.push(name.clone());
                 } else {
-                    if self.context.static_resolution {
+                    if self.context.process_mode.is_static_resolution() {
                         return Err(DscError::Validation(t!("configure.resolve.requiredParameter", name = name).to_string()));
                     }
                     resolved_in_this_pass.push(name.clone());
@@ -1349,7 +1349,7 @@ impl Configurator {
         };
 
         for (name, value) in variables {
-            let new_value = if self.context.static_resolution {
+            let new_value = if self.context.process_mode.is_static_resolution() {
                 resolve::evaluate_value(&mut self.statement_parser, &self.context, value)?
             } else if let Some(string) = value.as_str() {
                 self.statement_parser.parse_and_execute(string, &self.context)?
@@ -1498,7 +1498,7 @@ impl Configurator {
     /// - Expression does not result in a string value
     /// - Statement parser encounters invalid syntax
     fn evaluate_resource_name(&mut self, name: &str) -> Result<String, DscError> {
-        if self.context.process_mode == ProcessMode::Copy {
+        if self.context.process_mode.is(ProcessMode::Copy) {
             return Ok(name.to_string());
         }
 

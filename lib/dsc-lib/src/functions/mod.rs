@@ -136,6 +136,8 @@ impl Display for FunctionArgKind {
 
 pub struct FunctionMetadata {
     pub name: String,
+    /// Whether evaluation requires system or deployment runtime information.
+    pub requires_runtime: bool,
     pub description: String,
     pub syntax: String,
     pub constraints: Option<String>,
@@ -149,11 +151,6 @@ pub struct FunctionMetadata {
 
 /// A function that can be invoked.
 pub trait Function {
-    /// Internal evaluation metadata; runtime functions cannot be used to resolve a document.
-    fn requires_runtime(&self) -> bool {
-        false
-    }
-
     /// Invoke the function.
     ///
     /// # Arguments
@@ -292,7 +289,7 @@ impl FunctionDispatcher {
         };
 
         let metadata = function.get_metadata();
-        if context.static_resolution && function.requires_runtime() {
+        if context.process_mode.is_static_resolution() && metadata.requires_runtime {
             return Err(DscError::Parser(t!("functions.runtimeDuringResolve", name = name).to_string()));
         }
 
@@ -333,7 +330,7 @@ impl FunctionDispatcher {
 
         if accepts_lambda {
             let mut lambda_context = context.clone();
-            lambda_context.process_mode = ProcessMode::Lambda;
+            lambda_context.process_mode.set(ProcessMode::Lambda);
             function.invoke(args, &lambda_context)
         } else {
             function.invoke(args, context)

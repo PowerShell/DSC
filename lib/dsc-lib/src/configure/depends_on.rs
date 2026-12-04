@@ -141,7 +141,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
   if let Some(copy) = &resource.copy {
       debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = copy.count));
       warn!("{}", t!("configure.mod.copyDeprecated", name = &copy.name));
-      context.process_mode = ProcessMode::Copy;
+      context.process_mode.set(ProcessMode::Copy);
       context.copy_current_loop_name.clone_from(&copy.name);
       let mut copy_resources = Vec::<Resource>::new();
       let count: i64 = match &copy.count {
@@ -193,7 +193,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
                       // Restore copy context
                       context.copy_current_loop_name = saved_loop_name;
                       context.copy = saved_copy;
-                      context.process_mode = ProcessMode::Copy;
+                      context.process_mode.set(ProcessMode::Copy);
                   } else {
                       order.push(dependency_resource.clone());
                   }
@@ -225,7 +225,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           new_resource.copy = None;
           copy_resources.push(new_resource);
       }
-      context.process_mode = ProcessMode::Normal;
+      context.process_mode.set(ProcessMode::Normal);
       order.extend(copy_resources);
   } else {
       order.push(resource.clone());
