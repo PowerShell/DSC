@@ -68,8 +68,9 @@ custom resource properties are evaluated in the declaring configuration's scope.
 Preserved properties can contain unevaluated runtime expressions and retain their own parameter
 and variable definitions. Built-in Includes, Groups, and Assertions are always resolved by the
 engine, regardless of this option.
-Preserving properties on an expanded copy-loop instance isn't supported. Resolution fails rather
-than emitting `copyIndex()` expressions without their original loop context.
+Preserving properties on an expanded copy-loop instance or an instance with saved `copyLoops`
+metadata isn't supported. Resolution fails rather than emitting `copyIndex()` expressions without
+their original loop context.
 
 ### Server mode
 
@@ -100,7 +101,12 @@ Resolved output removes parameter, variable, and user-function definitions and e
 loops. Schema-required dependency and output expressions remain as constant expressions containing
 only resolved values, such as `resourceId('Example/Resource','First')` or `json('42')`.
 Output copy loops and resource-level `resources` declarations aren't supported by this operation.
-Metadata isn't interpreted as expressions.
+Saved `Microsoft.DSC.copyLoops` metadata supplies the resource's property-evaluation context and is
+removed after materialization. Other metadata isn't interpreted as expressions.
+
+Secure output declarations retain their `secureString` or `secureObject` types so deployment
+continues to suppress those outputs. Their materialized expressions, like resource properties,
+can still contain sensitive values in the resolved document.
 
 > [!IMPORTANT]
 > A resolved document can contain supplied sensitive parameter values. Protect the output as you

@@ -627,12 +627,7 @@ impl Configurator {
         if let Some(metadata) = &resource.metadata
             && let Some(microsoft) = &metadata.microsoft
             && let Some(copy_loops) = &microsoft.copy_loops {
-                for (loop_name, value) in copy_loops {
-                    if let Some(index) = value.as_i64() {
-                        self.context.copy.insert(loop_name.to_string(), index);
-                        self.context.copy_current_loop_name.clone_from(loop_name);
-                    }
-                }
+                self.context.restore_copy_loops(copy_loops);
         }
 
         let result = if dsc_resource.is_group() {

@@ -294,6 +294,81 @@ resources:
         $errorLog | Should -FileContentMatch 'Property preservation cannot be combined with resource copy loops'
     }
 
+    It 'Consumes saved copy context for resource name <name> without changing deployment' -ForEach @(
+        @{ name = 'Saved' }
+        @{ name = '[[literal]' }
+    ) {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = $name; type = 'Microsoft.DSC.Debug/Echo'
+                metadata = @{ 'Microsoft.DSC' = @{ copyLoops = @{ items = 4 } }; custom = 'retained' }
+                properties = @{ output = "[copyIndex('items',2)]" }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $original = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resolvedJson = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $resolved = $resolvedJson | ConvertFrom-Json
+        $resolved.resources[0].properties.output | Should -Be 6
+        $resolved.resources[0].metadata.custom | Should -BeExactly 'retained'
+        $resolved.resources[0].metadata.'Microsoft.DSC'.PSObject.Properties.Name | Should -Not -Contain 'copyLoops'
+        $actual = dsc config get -i $resolvedJson | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $actual.results[0].name | Should -BeExactly $original.results[0].name
+        $actual.results[0].result.actualState.output | Should -Be $original.results[0].result.actualState.output
+    }
+
+    It 'Uses saved copy context for Include descriptor expressions' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'SavedInclude'; type = 'Microsoft.DSC/Include'
+                metadata = @{ 'Microsoft.DSC' = @{ copyLoops = @{ items = 4 } } }
+                properties = @{
+                    configurationContent = $leaf | ConvertTo-Json -Depth 30 -Compress
+                    parameters = @{ text = '[string(copyIndex())]' }
+                }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $original = dsc config get -i $config | ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0
+        $resolvedJson = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $actual = dsc config get -i $resolvedJson | ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0
+        $actual.results[0].result[0].result.actualState.output | Should -BeExactly '4'
+        $actual.results[0].result[0].result.actualState.output |
+            Should -BeExactly $original.results[0].result[0].result.actualState.output
+    }
+
+    It 'Keeps secure output types so deployment continues suppressing their values' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ text = @{ type = 'secureString'; defaultValue = 'example-only' } }
+            resources = @()
+            outputs = @{
+                text = @{ type = 'secureString'; value = 'example-only' }
+                object = @{ type = 'secureObject'; value = '[json(''{"example":1}'')]' }
+                wrapped = @{ type = 'secureString'; value = "[parameters('text')]" }
+                number = @{ type = 'int'; value = '[add(1,2)]' }
+            }
+        } | ConvertTo-Json -Depth 30 -Compress
+        $original = dsc config get -i $config 2>$errorLog | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resolvedJson = dsc config resolve -i $config
+        $LASTEXITCODE | Should -Be 0
+        $resolved = $resolvedJson | ConvertFrom-Json
+        $resolved.outputs.text.type | Should -BeExactly 'secureString'
+        $resolved.outputs.object.type | Should -BeExactly 'secureObject'
+        $resolved.outputs.wrapped.type | Should -BeExactly 'secureString'
+        $actual = dsc config get -i $resolvedJson 2>$errorLog | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $actual.outputs.PSObject.Properties.Name | Should -BeExactly 'number'
+        $actual.outputs.number | Should -Be $original.outputs.number
+    }
+
     It 'Does not invoke import/discover extensions or resource operations when reading files' {
         $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'noinvoke')
         $marker = Join-Path $fixture 'invoked'

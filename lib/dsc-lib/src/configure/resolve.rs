@@ -5,7 +5,9 @@
 
 use super::{
     Configurator,
-    config_doc::{Configuration, IntOrExpression, Resource, ValueOrCopy},
+    config_doc::{
+        Configuration, DataType, IntOrExpression, MicrosoftDscMetadata, Resource, ValueOrCopy,
+    },
     context::{Context, ProcessMode},
     depends_on::get_type_and_name,
     include::{self, Include, IncludeKind},
@@ -185,7 +187,13 @@ impl Configurator {
                 let value = self
                     .statement_parser
                     .parse_and_execute(expression, &self.context)?;
-                super::validate_parameter_type(name, &value, &output.r#type)?;
+                // Secure outputs are suppressed by deployment, not validated as parameter wrappers.
+                if !matches!(
+                    output.r#type,
+                    DataType::SecureString | DataType::SecureObject
+                ) {
+                    super::validate_parameter_type(name, &value, &output.r#type)?;
+                }
                 let mut output = output.clone();
                 output.condition = None;
                 output.value_or_copy = ValueOrCopy::Value(constant_expression(&value)?);
@@ -237,6 +245,14 @@ impl Configurator {
                 self.context.copy.insert(copy.name.clone(), index);
                 let mut instance = resource.clone();
                 instance.copy = None;
+                if let Some(copy_loops) = instance
+                    .metadata
+                    .as_mut()
+                    .and_then(|metadata| metadata.microsoft.as_mut())
+                    .and_then(|microsoft| microsoft.copy_loops.as_mut())
+                {
+                    copy_loops.insert(copy.name.clone(), Value::from(index));
+                }
                 self.expand_resource(
                     &instance,
                     base,
@@ -289,12 +305,46 @@ impl Configurator {
             return Ok(());
         }
         resource.condition = None;
+        let preserved = preserve_properties.contains(&resource.resource_type)
+            && resource.resource_type != INCLUDE
+            && resource.resource_type != GROUP
+            && resource.resource_type != ASSERTION;
+        // Consumed copy metadata must not mark serialized names as already unrolled.
+        let copy_loops = resource
+            .metadata
+            .as_mut()
+            .and_then(|metadata| metadata.microsoft.as_mut())
+            .and_then(|microsoft| microsoft.copy_loops.take());
+        if copy_loops.is_some()
+            && let Some(metadata) = &mut resource.metadata
+        {
+            if metadata.microsoft.as_ref() == Some(&MicrosoftDscMetadata::default()) {
+                metadata.microsoft = None;
+            }
+            if metadata.microsoft.is_none() && metadata.other.is_empty() {
+                resource.metadata = None;
+            }
+        }
+        if preserved
+            && (self.context.process_mode == ProcessMode::Copy
+                || copy_loops.as_ref().is_some_and(|loops| !loops.is_empty()))
+        {
+            return Err(DscError::NotSupported(
+                t!("configure.resolve.preservedCopy").to_string(),
+            ));
+        }
+        let copy_context = copy_loops.map(|copy_loops| {
+            let mut context = self.context.clone();
+            context.restore_copy_loops(&copy_loops);
+            context
+        });
+        let property_context = copy_context.as_ref().unwrap_or(&self.context);
         let properties = resource.properties.take();
         resource.properties = if resource.resource_type == INCLUDE {
             let mut descriptor = properties.unwrap_or_default();
             // Includes are ordinary resources: inline configurations receive a parent pass.
             for value in descriptor.values_mut() {
-                *value = evaluate_value(&mut self.statement_parser, &self.context, value)?;
+                *value = evaluate_value(&mut self.statement_parser, property_context, value)?;
             }
             let input = serde_json::to_string(&descriptor)?;
             let include: Include = serde_json::from_str(&input)?;
@@ -349,12 +399,7 @@ impl Configurator {
                     .expect("configuration object")
                     .clone(),
             )
-        } else if preserve_properties.contains(&resource.resource_type) {
-            if self.context.process_mode == ProcessMode::Copy {
-                return Err(DscError::NotSupported(
-                    t!("configure.resolve.preservedCopy").to_string(),
-                ));
-            }
+        } else if preserved {
             properties
         } else {
             properties
@@ -362,7 +407,7 @@ impl Configurator {
                 .map(|properties| {
                     let value = evaluate_value(
                         &mut self.statement_parser,
-                        &self.context,
+                        property_context,
                         &Value::Object(properties.clone()),
                     )?;
                     Ok::<_, DscError>(
@@ -732,6 +777,62 @@ mod tests {
     }
 
     #[test]
+    fn static_resolve_consumes_saved_copy_context_without_leaking_it() {
+        let mut config = document(json!([{
+            "type":"Unknown/Resource","name":"[[literal]",
+            "metadata":{"Microsoft.DSC":{"copyLoops":{"items":4}},"custom":"retained"},
+            "properties":{"index":"[copyIndex()]","named":"[copyIndex('items',2)]"}
+        }]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"][0]["properties"]["index"], 4);
+        assert_eq!(result["resources"][0]["properties"]["named"], 6);
+        assert_eq!(result["resources"][0]["metadata"]["custom"], "retained");
+        assert!(
+            result["resources"][0]["metadata"]["Microsoft.DSC"]
+                .get("copyLoops")
+                .is_none()
+        );
+        assert_eq!(result, resolve(&result, None).unwrap());
+
+        config["resources"].as_array_mut().unwrap().push(json!({
+            "type":"Unknown/Resource","name":"Outside",
+            "properties":{"index":"[copyIndex()]"}
+        }));
+        assert!(resolve(&config, None).is_err());
+    }
+
+    #[test]
+    fn static_resolve_active_copy_overrides_saved_iteration() {
+        let config = document(json!([{
+            "type":"Unknown/Resource","name":"[format('Item-{0}',copyIndex())]",
+            "copy":{"name":"items","count":2},
+            "metadata":{"Microsoft.DSC":{"copyLoops":{"items":9}}},
+            "properties":{"index":"[copyIndex()]"}
+        }]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(result["resources"][0]["properties"]["index"], 0);
+        assert_eq!(result["resources"][1]["properties"]["index"], 1);
+        assert_eq!(result, resolve(&result, None).unwrap());
+    }
+
+    #[test]
+    fn static_resolve_rejects_preserving_saved_copy_context() {
+        let config = document(json!([{
+            "type":"Unknown/Group","name":"Saved",
+            "metadata":{"Microsoft.DSC":{"copyLoops":{"items":4}}},
+            "properties":{"index":"[copyIndex()]"}
+        }]));
+        let mut configurator =
+            Configurator::new_for_resolve(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
+        configurator.set_context(None).unwrap();
+        assert!(
+            configurator
+                .resolve(Path::new("."), &["Unknown/Group".parse().unwrap()])
+                .is_err()
+        );
+    }
+
+    #[test]
     fn static_resolve_embeds_scoped_includes_and_rewrites_dependencies() {
         let mut child = document(json!([{
             "type":"Unknown/Resource", "name":"Child", "properties":{"value":"[[parameters('text')]"}
@@ -868,8 +969,12 @@ mod tests {
         config["outputs"] = json!({
             "number":{"type":"int","condition":null,"value":"[add(1,2)]"},
             "text":{"type":"string","condition":null,"value":"[[literal]"},
+            "secureText":{"type":"secureString","value":"example-only"},
+            "secureObject":{"type":"secureObject","value":"[json('{\"example\":1}')]"},
         });
         let result = resolve(&config, None).unwrap();
+        assert_eq!(result["outputs"]["secureText"]["type"], "secureString");
+        assert_eq!(result["outputs"]["secureObject"]["type"], "secureObject");
         assert_eq!(result, resolve(&result, None).unwrap());
         config["outputs"]["number"]["value"] = json!("[envvar('PATH')]");
         assert!(resolve(&config, None).is_err());

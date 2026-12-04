@@ -60,6 +60,15 @@ pub struct Context {
 }
 
 impl Context {
+    pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
+        for (loop_name, value) in copy_loops {
+            if let Some(index) = value.as_i64() {
+                self.copy.insert(loop_name.clone(), index);
+                self.copy_current_loop_name.clone_from(loop_name);
+            }
+        }
+    }
+
     /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
     pub fn restrict_resource_reuse(&mut self, document: Option<bool>, instance: Option<bool>) {
         self.reuse_resources &= document.unwrap_or(true);
