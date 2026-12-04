@@ -476,6 +476,38 @@ if ($Operation -eq 'list') {
         $progress[0].id | Should -Not -BeNullOrEmpty
     }
 
+    It 'keeps resource discovery progress active while calling network extensions for <Operation>' -ForEach @(
+        @{ Operation = 'list' }
+        @{ Operation = 'get' }
+        @{ Operation = 'schema' }
+    ) {
+        New-NetworkDiscoverFixture
+        $settings.requests = @()
+        Set-RpcSettings
+        $arguments = @('Test/SecretDiscovered')
+        if ($Operation -ne 'list') { $arguments = @('-r') + $arguments }
+        dsc --trace-format json --progress-format json resource $Operation @arguments 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $progress = @(Get-Content $TestDrive/error.log | ConvertFrom-Json | Where-Object id)
+        $active = @{}
+        $networkCalls = 0
+        foreach ($record in $progress) {
+            if ($record.completedItems -lt $record.totalItems) {
+                $active[$record.id] = $record.activity
+            } else {
+                $active.Remove($record.id)
+            }
+            if ($record.activity -eq "Calling extension 'Test/ANetworkDiscover' to discover resources" -and
+                $record.completedItems -eq 0) {
+                $networkCalls++
+                $active.Values | Should -Contain 'Searching for resources'
+                @($active.Keys | Where-Object { $_ -ne $record.id }) | Should -Not -BeNullOrEmpty
+            }
+        }
+        $networkCalls | Should -Be 1
+        $active.Count | Should -Be 0
+    }
+
     It 'preserves the registry friendly name from a Discover result' {
         $settings.registry = 'oci-test'
         Set-RpcSettings

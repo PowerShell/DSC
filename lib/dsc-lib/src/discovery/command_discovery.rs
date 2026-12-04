@@ -108,6 +108,13 @@ impl CommandDiscovery {
         network: bool,
         required_resources: Option<&[DiscoveryFilter]>,
     ) -> Result<(), DscError> {
+        let mut discovery_progress = if network {
+            let mut progress = ProgressBar::new(1, self.progress_format)?;
+            progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
+            Some(progress)
+        } else {
+            None
+        };
         let mut progress = ProgressBar::new(1, self.progress_format)?;
         let mut context = Context::new();
         context.extensions = loaded_extensions();
@@ -163,6 +170,9 @@ impl CommandDiscovery {
             locked_extend!(RESOURCES, resources);
         }
         progress.write_increment(1);
+        if let Some(progress) = &mut discovery_progress {
+            progress.write_increment(1);
+        }
         Ok(())
     }
 
