@@ -59,7 +59,7 @@ use syntect::{
     parsing::SyntaxSet,
     util::{as_24_bit_terminal_escaped, LinesWithEndings}
 };
-use tracing::{debug, error, info, warn, trace};
+use tracing::{debug, error, info, warn};
 
 pub const EXIT_SUCCESS: u8 = 0;
 pub const EXIT_INVALID_ARGS: u8 = 1;
@@ -371,7 +371,6 @@ pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
 }
 
 pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
-    trace!("Input: {input:?}, File: {file:?}");
     let value = if let Some(input) = input {
         debug!("{}", t!("util.readingInput"));
 

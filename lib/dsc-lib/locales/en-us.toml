@@ -1,5 +1,14 @@
 _version = 1
 
+[configResource]
+invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
+schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
+invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
+recursion = "Recursive configuration resource invocation detected for '%{resource}'"
+invalidStack = "Invalid inherited configuration resource invocation stack"
+unsupported = "The requested operation or what-if execution is not declared or supported by configuration resource '%{resource}'"
+secureOutput = "A configuration resource output must not contain a secure value"
+
 [dscresources.jsonrpc]
 applicationError = "JSON-RPC resource error"
 protocolError = "Invalid JSON-RPC resource protocol message"
@@ -89,6 +98,7 @@ noParametersDefined = "No parameters defined in configuration"
 processingParameter = "Processing parameter '%{name}'"
 setDefaultParameter = "Set default parameter '%{name}'"
 defaultStringNotDefined = "Default value as string is not defined"
+secureDefaultEvaluationFailed = "Failed to evaluate the default for secure parameter '%{name}'"
 setSecureParameter = "Set secure parameter '%{name}'"
 setParameter = "Set parameter '%{name}' to '%{value}'"
 parameterNotDefined = "Parameter '%{name}' is not defined in configuration"
@@ -243,7 +253,7 @@ processChildId = "Can't get child process id"
 processChildExit = "Process '%{executable}' id %{id} exited with code %{code}"
 processChildTerminated = "Process '%{executable}' id %{id} terminated by signal"
 processTerminated = "Process terminated by signal"
-commandInvoke = "Invoking command '%{executable}' with args %{args}"
+commandInvoke = "Invoking command '%{executable}' with %{args} arguments"
 commandCwd = "Current working directory: %{cwd}"
 noArgs = "No args to process"
 parseAsEnvVars = "Parsing input as environment variables"
@@ -324,7 +334,7 @@ adaptedResourceManifestDeprecatedSchemaUri = "This URI is deprecated for adapted
 [extensions.dscextension]
 discoverNoResults = "No results returned for discovery extension '%{extension}'"
 discoverNotAbsolutePath = "Resource path from extension '%{extension}' is not an absolute path: %{path}"
-extensionReturned = "Extension '%{extension}' returned line: %{line}"
+extensionReturned = "Extension '%{extension}' returned a discovery result"
 retrievingSecretFromExtension = "Retrieving secret '%{name}' from extension '%{extension}'"
 extensionReturnedSecret = "Extension '%{extension}' returned secret"
 extensionReturnedNoSecret = "Extension '%{extension}' did not return a secret"
@@ -943,6 +953,7 @@ unknownArgType = "Unknown argument type '%{kind}'"
 unexpectedLambda = "Lambda expressions cannot be used as function arguments directly. Use the lambda() function to create a lambda expression."
 
 [parser]
+secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"
 parsingStatement = "Parsing statement: %{statement}"
 failedToParse = "Unable to parse: %{statement}"
 failedToParseRoot = "Unable to parse statement root: %{statement}"

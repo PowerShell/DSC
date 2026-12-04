@@ -1,0 +1,10 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: greeting
+    type: Example/Greeting
+    properties:
+      greeting: Hello, DSC!
+outputs:
+  greeting:
+    type: string
+    value: "[reference(resourceId('Example/Greeting', 'greeting')).greeting]"

@@ -57,6 +57,11 @@ pub struct DscResource {
 }
 
 pub fn adapt(resource_type: &str, input: &str, operation: &AdapterOperation, resource_path: &Option<String>, resource_version: &Option<String>) -> Result<String, String> {
+    if matches!(operation, AdapterOperation::Set)
+        && let Some(log_path) = std::env::var_os("DSC_TEST_ADAPTER_PATH_LOG") {
+            let path = serde_json::to_vec(resource_path).map_err(|err| err.to_string())?;
+            std::fs::write(log_path, path).map_err(|err| format!("Failed to record adapter path: {err}"))?;
+    }
     match operation {
         AdapterOperation::List => {
             let resource_one = DscResource {

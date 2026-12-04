@@ -9,12 +9,14 @@ use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
-    dscresource::{get_diff, validate_properties, get_adapter_input_kind},
+    dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
+    config_resource::ConfigResource,
     resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
 };
 use crate::discovery::{Discovery, ResourceKind};
 use crate::parser::Statement;
 use crate::progress::{Failure, ProgressBar, ProgressFormat};
+use crate::schemas::dsc_repo::DscRepoSchema;
 use crate::resources::{
     invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ExportResult, ResourceSetResponse},
     resource_invoke::ResourceInvoke,
@@ -506,6 +508,32 @@ fn get_metadata_from_result(mut context: Option<&mut Context>, properties: &mut 
     Ok(())
 }
 
+fn take_config_resource_outcome(context: &mut Context, execution_information: &mut ExecutionInformation) -> Option<bool> {
+    let outcome = context.config_resource_outcome.lock().unwrap().take()?;
+    if let Some(restarts) = outcome.restart_required {
+        context.restart_required.get_or_insert_with(Vec::new).extend(restarts.clone());
+        execution_information.restart_required = Some(restarts);
+    }
+    Some(outcome.changed)
+}
+
+fn inherit_group_restarts<'a>(
+    context: &mut Context,
+    execution_information: &mut ExecutionInformation,
+    children: impl Iterator<Item = Option<&'a ExecutionInformation>>,
+) {
+    for restart in children.flatten().filter_map(|info| info.restart_required.as_ref()).flatten() {
+        let restarts = context.restart_required.get_or_insert_with(Vec::new);
+        if !restarts.contains(restart) {
+            restarts.push(restart.clone());
+        }
+        let restarts = execution_information.restart_required.get_or_insert_with(Vec::new);
+        if !restarts.contains(restart) {
+            restarts.push(restart.clone());
+        }
+    }
+}
+
 #[cfg(windows)]
 fn read_windows_registry(hive: &str, path: &str) -> Result<HashMap<String, String>, DscError> {
     use registry::Hive;
@@ -582,12 +610,21 @@ impl Configurator {
     /// # Errors
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
-    fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
-        let document: Configuration = serde_json::from_str(json)?;
+    pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
+        let value: Value = serde_json::from_str(json)?;
+        let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if ConfigResource::is_recognized_schema_uri(schema)) {
+            // Running the file as a configuration doesn't require a symmetric resource contract.
+            let mut document = serde_json::from_value::<ConfigResource>(value)?.configuration;
+            document.schema = Configuration::default_schema_id_uri();
+            serde_json::to_string(&document)?
+        } else {
+            json.to_owned()
+        };
+        let document: Configuration = serde_json::from_str(&json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
         let discovery = Discovery::new();
         let mut config = Configurator {
-            json: json.to_owned(),
+            json,
             config: Configuration::new(),
             context,
             discovery: discovery.clone(),
@@ -636,6 +673,9 @@ impl Configurator {
         let result = if dsc_resource.is_group() {
             // if Group resource, we leave it to the resource to handle expressions
             resource.properties.clone()
+        } else if let Some(resource_definition) = dsc_resource.as_dsc_resource()
+            && let Some(config_resource) = resource_definition.as_config_resource()? {
+            config_resource.evaluate_properties(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         } else {
             invoke_property_expressions(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         };
@@ -711,6 +751,8 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 GetResult::Group(ref group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
                     for result in group {
                         results.push(serde_json::to_value(&result.result)?);
@@ -719,6 +761,7 @@ impl Configurator {
                 },
             }
 
+            take_config_resource_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceGetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -804,7 +847,8 @@ impl Configurator {
             };
 
             let desired = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
-            trace!("{}", t!("configure.mod.desired", state = desired));
+            trace!("{}", t!("configure.mod.desired", state =
+                serde_json::from_str::<serde_json::Value>(&desired).map(|value| redact(&value)) : {:?}));
 
             let end_datetime;
             let mut set_result;
@@ -912,14 +956,18 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.after_state, &mut metadata, &mut execution_information)?;
                 },
                 SetResult::Group(group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
-                    for result in group {
+                    for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
                     self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
                 },
             }
 
+            let config_resource_changed = take_config_resource_outcome(&mut self.context, &mut execution_information);
+            execution_information.state_changed = config_resource_changed;
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -928,7 +976,7 @@ impl Configurator {
                 result: set_result.clone(),
             };
             result.results.push(resource_result);
-            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), set_result.is_changed());
+            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), config_resource_changed.unwrap_or_else(|| set_result.is_changed()));
             progress.set_result(&serde_json::to_value(set_result)?);
             progress.write_increment(1);
         }
@@ -987,7 +1035,8 @@ impl Configurator {
 
             let start_datetime = local_now();
             let expected = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
-            trace!("{}", t!("configure.mod.expectedState", state = expected));
+            trace!("{}", t!("configure.mod.expectedState", state =
+                serde_json::from_str::<serde_json::Value>(&expected).map(|value| redact(&value)) : {:?}));
             let mut test_result = match dsc_resource.test(&expected, &self.context) {
                 Ok(result) => result,
                 Err(e) => {
@@ -1010,14 +1059,17 @@ impl Configurator {
                     get_metadata_from_result(Some(&mut self.context), &mut resource_test_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 TestResult::Group(group) => {
+                    inherit_group_restarts(&mut self.context, &mut execution_information,
+                        group.iter().map(|child| child.execution_information.as_ref()));
                     let mut results = Vec::<Value>::new();
-                    for result in group {
+                    for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
                     self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
                 },
             }
 
+            take_config_resource_outcome(&mut self.context, &mut execution_information);
             let resource_result = config_result::ResourceTestResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -1286,15 +1338,35 @@ impl Configurator {
                     let mut value = if default_value.is_string() {
                         if let Some(value) = default_value.as_str() {
                             self.context.process_mode = ProcessMode::ParametersDefault;
-                            let result = self.statement_parser.parse_and_execute(value, &self.context)?;
+                            // Defaults are still plaintext until secure parameter wrapping below.
+                            let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                                tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), ||
+                                    self.statement_parser.parse_and_execute(value, &self.context))
+                                    .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
+                            } else {
+                                self.statement_parser.parse_and_execute(value, &self.context)
+                            };
                             self.context.process_mode = ProcessMode::Normal;
-                            result
+                            result?
                         } else {
                             return Err(DscError::Parser(t!("configure.mod.defaultStringNotDefined").to_string()));
                         }
                     } else {
                         default_value.clone()
                     };
+
+                    let constraint_value = if is_secure_value(&value) {
+                        match parameter.parameter_type {
+                            DataType::SecureString => value.get("secureString").unwrap_or(&value),
+                            DataType::SecureObject => value.get("secureObject").unwrap_or(&value),
+                            _ => &value,
+                        }
+                    } else {
+                        &value
+                    };
+                    check_length(name, constraint_value, parameter)?;
+                    check_allowed_values(name, constraint_value, parameter)?;
+                    check_number_limits(name, constraint_value, parameter)?;
 
                     if parameter.parameter_type == DataType::SecureString && value.is_string() && !is_secure_value(&value){
                         let secure_string = SecureString {
@@ -1308,9 +1380,6 @@ impl Configurator {
                         value = serde_json::to_value(secure_object)?;
                     }
 
-                    check_length(name, &value, parameter)?;
-                    check_allowed_values(name, &value, parameter)?;
-                    check_number_limits(name, &value, parameter)?;
                     validate_parameter_type(name, &value, &parameter.parameter_type)?;
                     self.context.parameters.insert(name.to_string(), (value, parameter.parameter_type.clone()));
                     resolved_in_this_pass.push(name.clone());
@@ -1345,7 +1414,12 @@ impl Configurator {
             else {
                 value.clone()
             };
-            info!("{}", t!("configure.mod.setVariable", name = name, value = new_value));
+            let logged_value = if crate::util::contains_secure_value(&new_value) {
+                Value::String(parameters::SECURE_VALUE_REDACTED.to_string())
+            } else {
+                new_value.clone()
+            };
+            info!("{}", t!("configure.mod.setVariable", name = name, value = logged_value));
             self.context.variables.insert(name.to_string(), new_value);
         }
         Ok(())
@@ -1508,8 +1582,11 @@ pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, pr
     let mut result: Map<String, Value> = Map::new();
     if let Some(properties) = properties {
         for (name, value) in properties {
-            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = value));
+            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = redact(value)));
             match value {
+                Value::Object(_) if is_secure_value(value) => {
+                    result.insert(name.clone(), value.clone());
+                },
                 Value::Object(object) => {
                     let value = invoke_property_expressions(parser, context, Some(object))?;
                     result.insert(name.clone(), serde_json::to_value(value)?);
@@ -1518,6 +1595,9 @@ pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, pr
                     let mut result_array: Vec<Value> = Vec::new();
                     for element in array {
                         match element {
+                            Value::Object(_) if is_secure_value(element) => {
+                                result_array.push(element.clone());
+                            },
                             Value::Object(object) => {
                                 let value = invoke_property_expressions(parser, context, Some(object))?;
                                 result_array.push(serde_json::to_value(value)?);
@@ -1645,6 +1725,7 @@ fn get_failure_from_error(err: &DscError) -> Option<Failure> {
 #[cfg(test)]
 mod tests {
     use crate::dscresources::dscresource::DscResource;
+    use crate::schemas::dsc_repo::DscRepoSchema;
     use super::*;
     use serde_json::json;
 
@@ -1654,6 +1735,55 @@ mod tests {
     #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06.000000010 -08:30), "2026-02-03T04:05:06.000000010-08:30"; "nanoseconds and local offset")]
     fn execution_timestamp(datetime: OffsetDateTime, expected: &str) {
         assert_eq!(format_datetime(datetime), expected);
+    }
+
+    #[test]
+    fn config_resource_secure_default_constraints_match_explicit_inputs() {
+        for (constraints, valid) in [
+            (json!({"minLength": 1, "maxLength": 3}), true),
+            (json!({"allowedValues": ["abc"]}), true),
+            (json!({"minLength": 4}), false),
+            (json!({"maxLength": 2}), false),
+            (json!({"allowedValues": ["different"]}), false),
+        ] {
+            for default in [json!("abc"), json!({"secureString": "abc"})] {
+                for supplied in [false, true] {
+                    let mut parameter = constraints.as_object().unwrap().clone();
+                    parameter.insert("type".to_string(), json!("secureString"));
+                    parameter.insert("defaultValue".to_string(), default.clone());
+                    let configuration = json!({
+                        "$schema": Configuration::default_schema_id_uri(),
+                        "parameters": {"secret": parameter},
+                        "resources": [],
+                    });
+                    let mut configurator = Configurator::new(&configuration.to_string(), ProgressFormat::None).unwrap();
+                    let input = supplied.then(|| json!({"parameters": {"secret": {"value": "abc"}}}));
+                    let result = configurator.set_context(input.as_ref());
+                    assert_eq!(result.is_ok(), valid, "{constraints}, {default}, supplied={supplied}: {result:?}");
+                    if valid {
+                        assert_eq!(configurator.context.parameters["secret"].0, json!({"secureString": "abc"}));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn config_resource_secure_wrappers_are_opaque_property_values() {
+        let properties = json!({
+            "direct": {"secureString": "[parameters('missing')]"},
+            "array": [
+                {"secureString": "[parameters('missing')]"},
+                {"nested": {"secureObject": {"token": "[parameters('missing')]"}}},
+            ],
+            "plain": "[string(5)]",
+        });
+        let mut expected = properties.as_object().unwrap().clone();
+        expected.insert("plain".to_string(), json!("5"));
+        let result = invoke_property_expressions(
+            &mut Statement::new().unwrap(), &Context::new(), properties.as_object(),
+        ).unwrap().unwrap();
+        assert_eq!(result, expected);
     }
 
     #[test]
