@@ -343,7 +343,9 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     };
 
     let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
-    let configuration = if is_resolve {
+    let configuration = if is_resolve && *as_include {
+        Configurator::new_for_include(&json_string, current_dsc_version())
+    } else if is_resolve {
         Configurator::new_for_resolve(&json_string, current_dsc_version())
     } else {
         Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version())

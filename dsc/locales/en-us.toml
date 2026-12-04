@@ -92,6 +92,7 @@ failedConvertJson = "Failed to convert to JSON"
 failedSerialize = "Failed to serialize configuration"
 failedSetParameters = "Failed to set parameters"
 whatIfOnlySet = "what_if is only supported for the 'set' operation"
+preservePropertiesOnlyResolve = "preserve_properties is only supported for the 'resolve' operation"
 
 [server.invoke_dsc_expression]
 parserInitializationFailed = "Failed to initialize parser: %{error}"

@@ -38,6 +38,17 @@ impl Configurator {
     /// # Errors
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_resolve(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
+        let mut configurator = Self::new_for_include(json, dsc_version)?;
+        configurator.context.static_resolution = true;
+        Ok(configurator)
+    }
+
+    /// Prepare a legacy, unresolved Include envelope with runtime-capable expression binding.
+    /// Resources and extensions are not discovered or invoked.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
+    pub fn new_for_include(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
         let value: Value = serde_json::from_str(json)?;
         validate_document(&value)?;
         let config: Configuration = serde_json::from_value(value)?;
@@ -54,7 +65,6 @@ impl Configurator {
             ));
         }
         let mut context = Context::new();
-        context.static_resolution = true;
         context.dsc_version = dsc_version;
         Ok(Self {
             json: json.to_owned(),
@@ -340,6 +350,11 @@ impl Configurator {
                     .clone(),
             )
         } else if preserve_properties.contains(&resource.resource_type) {
+            if self.context.process_mode == ProcessMode::Copy {
+                return Err(DscError::NotSupported(
+                    t!("configure.resolve.preservedCopy").to_string(),
+                ));
+            }
             properties
         } else {
             properties
@@ -668,6 +683,51 @@ mod tests {
         assert_eq!(
             result["resources"][0]["properties"]["resources"][0]["properties"]["resources"][0],
             custom
+        );
+    }
+
+    #[test]
+    fn static_resolve_rejects_preserved_properties_in_copy_loops() {
+        let config = document(json!([{
+            "type":"Unknown/Group","name":"[format('[Item-{0}]',copyIndex())]",
+            "copy":{"name":"items","count":2},
+            "properties":{"index":"[copyIndex()]"}
+        }]));
+        let mut configurator =
+            Configurator::new_for_resolve(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
+        configurator.set_context(None).unwrap();
+        let error = configurator
+            .resolve(Path::new("."), &["Unknown/Group".parse().unwrap()])
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Property preservation cannot be combined")
+        );
+    }
+
+    #[test]
+    fn static_resolve_include_envelope_allows_runtime_binding() {
+        let mut config = document(json!([]));
+        config["parameters"] = json!({"text":{"type":"string","defaultValue":"[envvar('PATH')]"}});
+        config["variables"] = json!({"text":"[envvar('PATH')]"});
+        let mut configurator =
+            Configurator::new_for_include(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
+        configurator.set_context(None).unwrap();
+        assert_eq!(
+            configurator.context.parameters["text"].0,
+            std::env::var("PATH").unwrap()
+        );
+        assert_eq!(
+            configurator.context.variables["text"],
+            std::env::var("PATH").unwrap()
+        );
+        assert!(configurator.resolve(Path::new("."), &[]).is_err());
+        assert!(
+            resolve(&config, None)
+                .unwrap_err()
+                .to_string()
+                .contains("requires runtime information")
         );
     }
 

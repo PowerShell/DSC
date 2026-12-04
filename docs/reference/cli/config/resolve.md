@@ -68,6 +68,17 @@ custom resource properties are evaluated in the declaring configuration's scope.
 Preserved properties can contain unevaluated runtime expressions and retain their own parameter
 and variable definitions. Built-in Includes, Groups, and Assertions are always resolved by the
 engine, regardless of this option.
+Preserving properties on an expanded copy-loop instance isn't supported. Resolution fails rather
+than emitting `copyIndex()` expressions without their original loop context.
+
+### Server mode
+
+The `invoke_dsc_config` server tool supports `"operation": "resolve"` and returns the resolved
+document in `result`. Supply preserved resource types through the optional `preserve_properties`
+array. Configuration parameters use the same `parameters` input as other server operations.
+Relative Include paths use the server process's working directory. Like the CLI command, server
+resolution doesn't discover or invoke resources or extensions. The `what_if` option is only valid
+for `set`, not `resolve`.
 
 ### Expression evaluation
 

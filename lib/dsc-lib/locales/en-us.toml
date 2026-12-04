@@ -1163,6 +1163,7 @@ staticContextRequired = "Configuration resolution requires a context created wit
 resourceError = "Failed to resolve resource '%{name}': %{error}"
 requiredParameter = "Configuration parameter '%{name}' requires a value."
 copyOptions = "Copy mode and batchSize are not supported during configuration resolution."
+preservedCopy = "Property preservation cannot be combined with resource copy loops."
 invalidCopyCount = "Copy count must be a nonnegative integer."
 includeCycle = "Recursive configuration include: %{chain}"
 nestedResources = "The resources field on a resource instance cannot be resolved statically; use a built-in Group."

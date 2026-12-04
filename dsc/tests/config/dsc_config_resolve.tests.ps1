@@ -253,6 +253,24 @@ resources:
         $result.parameters.text | Should -BeExactly 'included'
     }
 
+    It 'Rejects preserved copy-loop properties without emitting an unusable configuration' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(
+                @{ name = 'Valid'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'valid' } }
+                @{
+                    name = "[format('[Item-{0}]',copyIndex())]"; type = 'NotInstalled/Group'
+                    copy = @{ name = 'items'; count = 2 }
+                    properties = @{ index = '[copyIndex()]' }
+                }
+            )
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc config resolve --preserve-properties NotInstalled/Group -i $config 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $errorLog | Should -FileContentMatch 'Property preservation cannot be combined with resource copy loops'
+    }
+
     It 'Does not invoke import/discover extensions or resource operations when reading files' {
         $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'noinvoke')
         $marker = Join-Path $fixture 'invoked'
@@ -281,6 +299,7 @@ exit 1
         $config | ConvertTo-Json -Depth 30 | Set-Content -Path $configPath
         $oldPath = $env:PATH
         $oldResourcePath = $env:DSC_RESOURCE_PATH
+        $oldRuntimeValue = $env:DSC_TEST_INCLUDE_RUNTIME
         try {
             $env:PATH = "$fixture$([IO.Path]::PathSeparator)$oldPath"
             $env:DSC_RESOURCE_PATH = $fixture
@@ -288,11 +307,23 @@ exit 1
             $LASTEXITCODE | Should -Be 0
             $result.resources[0].properties.text | Should -BeExactly 'supplied'
             $marker | Should -Not -Exist
+
+            $env:DSC_TEST_INCLUDE_RUNTIME = 'runtime value'
+            $config.parameters = @{ text = @{ type = 'string'; defaultValue = "[envvar('DSC_TEST_INCLUDE_RUNTIME')]" } }
+            $config.variables = @{ runtime = "[envvar('DSC_TEST_INCLUDE_RUNTIME')]" }
+            $envelope = @{ configuration = $config } | ConvertTo-Json -Depth 30 -Compress
+            $result = dsc config --as-include resolve -i $envelope | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.parameters.text | Should -BeExactly 'runtime value'
+            $result.configuration.variables.runtime | Should -BeExactly "[envvar('DSC_TEST_INCLUDE_RUNTIME')]"
+            $marker | Should -Not -Exist -Because 'legacy runtime binding must not discover or invoke resources'
+
             dsc resource get -r Test/NoInvoke 2>$null
             $marker | Should -Exist -Because 'the fixture must execute when ordinary resource invocation is requested'
         } finally {
             $env:PATH = $oldPath
             $env:DSC_RESOURCE_PATH = $oldResourcePath
+            $env:DSC_TEST_INCLUDE_RUNTIME = $oldRuntimeValue
         }
     }
 
