@@ -656,4 +656,27 @@ Describe 'JSON-RPC resource lifecycle' {
         $subordinate[0].resourceName | Should -BeExactly 'first'
         $records[-1].resourceProgress | Should -BeNullOrEmpty
     }
+
+    It 'emits OSC 9;4 progress for configuration and standalone resource notifications' {
+        $esc = [char]0x1b
+        $bel = [char]0x07
+        $configuration = New-RpcConfiguration -Properties @{ notifications = $true }
+        $configErrPath = Join-Path $TestDrive 'osc94-config.txt'
+        $configResult = dsc --progress-format osc94 config get -i ($configuration | ConvertTo-Json -Depth 20) 2> $configErrPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $configResult.results | Should -HaveCount 2
+        $configErr = Get-Content $configErrPath -Raw
+        $configErr | Should -Match ([regex]::Escape("$esc]9;4;1;25$bel"))
+        $configErr | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
+        $configErr | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
+
+        $resourceErrPath = Join-Path $TestDrive 'osc94-resource.txt'
+        $resourceResult = dsc --progress-format osc94 resource get -r Test/JsonRpc -i '{"notifications":true}' 2> $resourceErrPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resourceResult.actualState.transport | Should -BeExactly 'jsonrpc'
+        $resourceErr = Get-Content $resourceErrPath -Raw
+        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;3$bel"))
+        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
+        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
+    }
 }

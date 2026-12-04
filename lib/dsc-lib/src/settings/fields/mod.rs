@@ -204,6 +204,8 @@ mod forbid_ignore_settings_file;
 pub use forbid_ignore_settings_file::*;
 mod ignore_settings_file;
 pub use ignore_settings_file::*;
+mod progress_format;
+pub use progress_format::*;
 mod resource_path;
 pub use resource_path::*;
 mod tracing;

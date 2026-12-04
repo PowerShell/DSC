@@ -98,6 +98,47 @@ schemas:
           'false':
             en-us: |
               Do not ignore the settings file. If this is set to false, the settings file will not be ignored even if the `--ignore-settings-file` flag is passed.
+      progressFormat:
+        title:
+          en-us: "Progress format"
+        description:
+          en-us: "Settings related to progress reporting"
+        markdownDescription:
+          en-us: |
+            Defines how DSC emits progress updates to `stderr`. The possible values are `default`, `none`, `json`, and `osc94`.
+        variants:
+          default:
+            title:
+              en-us: "Default"
+            description:
+              en-us: "Default progress format"
+            markdownDescription:
+              en-us: |
+                Shows an interactive progress bar and OSC 9;4 terminal progress when `stderr` is a terminal; suppresses progress otherwise.
+          none:
+            title:
+              en-us: "None"
+            description:
+              en-us: "No progress output"
+            markdownDescription:
+              en-us: |
+                Suppresses all progress output.
+          json:
+            title:
+              en-us: "JSON"
+            description:
+              en-us: "JSON progress format"
+            markdownDescription:
+              en-us: |
+                Emits progress updates as compressed JSON objects to `stderr`.
+          osc94:
+            title:
+              en-us: "OSC 9;4"
+            description:
+              en-us: "OSC 9;4 terminal progress format"
+            markdownDescription:
+              en-us: |
+                Emits OSC 9;4 terminal progress escape sequences to `stderr`.
       tracing:
         title:
           en-us: "Tracing"
@@ -263,6 +304,14 @@ schemas:
           markdownDescription:
             en-us: |
               Settings related to the trace format. This represents the values for the settings that control the trace format.
+        progress_format:
+          title:
+            en-us: "Progress format"
+          description:
+            en-us: "Settings related to the progress format"
+          markdownDescription:
+            en-us: |
+              Settings related to the progress format. This represents the values for the settings that control progress output.
         ignore_settings_file:
           title:
             en-us: "Ignore settings file"
@@ -295,6 +344,14 @@ schemas:
           markdownDescription:
             en-us: |
               Settings related to the trace format. This represents the values for the settings that control the trace format.
+        dsc_progress_format:
+          title:
+            en-us: "Progress format"
+          description:
+            en-us: "Settings related to the progress format"
+          markdownDescription:
+            en-us: |
+              Settings related to the progress format. This represents the values for the settings that control progress output via `DSC_PROGRESS_FORMAT`.
         dsc_resource_path:
           title:
             en-us: "Resource path"
@@ -327,6 +384,14 @@ schemas:
         markdownDescription:
           en-us: |
             Settings provided via user preferences. This represents the values for the settings that are specified through user preferences.
+        progress_format:
+          title:
+            en-us: "Progress format"
+          description:
+            en-us: "Settings related to the progress format"
+          markdownDescription:
+            en-us: |
+              Settings related to the progress format. This represents the values for the settings that control progress output.
         tracing:
           title:
             en-us: "Tracing"
@@ -367,6 +432,14 @@ schemas:
           markdownDescription:
             en-us: |
               Settings related to the ignore settings file. This represents the values for the settings that control whether the ignore settings file is used.
+        progress_format:
+          title:
+            en-us: "Progress format"
+          description:
+            en-us: "Settings related to the progress format"
+          markdownDescription:
+            en-us: |
+              Settings related to the progress format. This represents the values for the settings that control progress output.
         tracing:
           title:
             en-us: "Tracing"
@@ -420,6 +493,14 @@ schemas:
           markdownDescription:
             en-us: |
               Settings related to the ignore settings file. This represents the values for the settings that control whether the ignore settings file is used.
+        progress_format:
+          title:
+            en-us: "Progress format"
+          description:
+            en-us: "Settings related to the progress format"
+          markdownDescription:
+            en-us: |
+              Settings related to the progress format. This represents the values for the settings that control progress output.
         tracing:
           title:
             en-us: "Tracing"

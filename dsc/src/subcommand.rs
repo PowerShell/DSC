@@ -642,7 +642,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), file.as_ref())?;
-            resource_command::export(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+            resource_command::export(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Get { resource, required_version: version, input, file: path, all, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -650,7 +650,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             if *all {
-                resource_command::get_all(&mut dsc, resource, version.as_ref(), output_format.as_ref())?;
+                resource_command::get_all(&mut dsc, resource, version.as_ref(), output_format.as_ref(), progress_format)?;
             }
             else {
                 if *output_format == Some(GetOutputFormat::JsonArray) {
@@ -658,7 +658,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                     return Err(ExitCode::from(EXIT_INVALID_ARGS));
                 }
                 let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-                resource_command::get(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+                resource_command::get(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
             }
         },
         ResourceSubCommand::Set { resource, required_version: version, input, file: path, output_format, what_if } => {
@@ -667,7 +667,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::set(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if)?;
+            resource_command::set(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if, progress_format)?;
         },
         ResourceSubCommand::Test { resource, required_version: version, input, file: path, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -675,7 +675,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::test(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+            resource_command::test(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Delete { resource, required_version: version, input, file: path, output_format, what_if } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -683,7 +683,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::delete(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if)?;
+            resource_command::delete(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if, progress_format)?;
         },
     }
     Ok(())

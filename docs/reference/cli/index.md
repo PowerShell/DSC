@@ -152,17 +152,22 @@ ShortSyntax  : -f <TRACE_FORMAT>
 Defines the progress format to use when emitting progress messages on stderr. DSC supports the
 following formats:
 
-- `default` - Shows a progress bar if DSC detects that it's being called interactively. Otherwise,
-  DSC doesn't show any progress.
+- `default` - Shows a progress bar and emits OSC 9;4 terminal progress escape sequences if DSC
+  detects that `stderr` is an interactive terminal (unless `TERM=dumb`). Otherwise, DSC doesn't
+  show any progress.
 - `none` - Doesn't show any progress.
 - `json` - Emits progress as compressed JSON objects with the timestamp, level, message, and line
   number as properties.
+- `osc94` - Emits OSC 9;4 terminal progress escape sequences (`ESC ] 9 ; 4 ; ... BEL`) on stderr.
+
+You can also configure the default progress format with the
+[`DSC_PROGRESS_FORMAT`](#dsc_progress_format) environment variable or the `progressFormat` setting.
 
 ```yaml
 Type         : string
 Mandatory    : false
 DefaultValue : default
-ValidValues  : [default, none, json]
+ValidValues  : [default, none, json, osc94]
 LongSyntax   : --progress-format <PROGRESS_FORMAT>
 ShortSyntax  : -p <PROGRESS_FORMAT>
 ```
@@ -198,6 +203,12 @@ ShortSyntax : -h
 ```
 
 ## Environment Variables
+
+### DSC_PROGRESS_FORMAT
+
+By default, the `dsc` command uses the `default` progress format. If the `DSC_PROGRESS_FORMAT`
+environment variable is defined, `dsc` uses the defined value (`default`, `none`, `json`, or
+`osc94`) unless overridden by `--progress-format` or a policy setting.
 
 ### DSC_RESOURCE_PATH
 

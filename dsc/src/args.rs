@@ -77,6 +77,7 @@ impl From<&Args> for dsc_lib::settings::sources::CommandLineData {
         Self {
             trace_level: value.trace_level.clone().map(|v| v.into()),
             trace_format: value.trace_format.clone().map(|v| v.into()),
+            progress_format: value.progress_format.map(Into::into),
             ignore_settings_file: value.ignore_settings_file.map(|v| v.into()),
         }
     }

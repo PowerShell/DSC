@@ -104,6 +104,11 @@ impl Context {
             || std::env::var_os(crate::dscresources::config_resource::CONFIG_RESOURCE_STACK_ENV).is_some()
     }
 
+    /// Set or clear the progress bar attached to resource invocations.
+    pub fn set_resource_progress(&mut self, progress: Option<crate::progress::ProgressBar>) {
+        self.resource_progress = progress;
+    }
+
     /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
     pub fn restrict_resource_reuse(&mut self, document: Option<bool>, instance: Option<bool>) {
         self.reuse_resources &= document.unwrap_or(true);

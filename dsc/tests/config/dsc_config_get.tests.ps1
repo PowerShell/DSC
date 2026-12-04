@@ -148,6 +148,54 @@ Describe 'dsc config get tests' {
         $InstanceTwoFound | Should -BeTrue
     }
 
+    It 'osc94 progress for config subcommand emits determinate percentages and clears on exit' {
+        $esc = [char]0x1b
+        $bel = [char]0x07
+        $config_yaml = @"
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: Echo 1
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output: hello
+            - name: Echo 2
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output: world
+"@
+        $result = $config_yaml | dsc --progress-format osc94 config get -f - 2> $TestDrive/Osc94Stream.txt | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.results | Should -HaveCount 2
+        $err = Get-Content $TestDrive/Osc94Stream.txt -Raw
+        $err | Should -Match ([regex]::Escape("$esc]9;4;1;0$bel"))
+        $err | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
+        $err | Should -Match ([regex]::Escape("$esc]9;4;1;100$bel"))
+        $err | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
+    }
+
+    It 'osc94 progress emits error state and clears on failed resource' {
+        $esc = [char]0x1b
+        $bel = [char]0x07
+        $config_yaml = @'
+            $schema: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/2024/04/config/document.json
+            resources:
+            - name: Echo 1
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output: hello
+            - name: ErrorTest
+              type: Test/ExitCode
+              properties:
+                exitCode: 8
+'@
+        $null = dsc --progress-format osc94 config get -i $config_yaml 2> $TestDrive/Osc94ErrorStream.txt
+        $LASTEXITCODE | Should -Be 2
+        $err = Get-Content $TestDrive/Osc94ErrorStream.txt -Raw
+        $err | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
+        $err | Should -Match ([regex]::Escape("$esc]9;4;2;50$bel"))
+        $err | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
+    }
+
     It 'contentVersion is ignored' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json

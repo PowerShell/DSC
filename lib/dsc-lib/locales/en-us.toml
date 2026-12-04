@@ -1073,6 +1073,7 @@ warnPolicyIgnoreSetting = "ignoring the policy setting `%{ignore_settings_file}`
 invalidScope = "unable to case-insensitively parse '%{text}' as a valid DSC settings scope - valid scopes are: %{variant_list}, and %{variant_last}"
 invalidTracingLevel = "unable to case-insensitively parse '%{text}' as a valid DSC settings trace level - valid levels are: %{variant_list}, and %{variant_last}"
 invalidTracingFormat = "unable to case-insensitively parse '%{text}' as a valid DSC settings trace format - valid formats are: %{variant_list}, and %{variant_last}"
+invalidProgressFormat = "unable to case-insensitively parse '%{text}' as a valid DSC settings progress format - valid formats are: %{variant_list}, and %{variant_last}"
 dataFileEmpty = "unable to load the %{scope} data file at '%{file_path}' - file contains no text"
 dataFileReadError = "unable to read the %{scope} data file at '%{file_path}' - %{err}"
 dataFileUnparseable = "unable to parse the %{scope} data file at '%{file_path}' - %{err}"
