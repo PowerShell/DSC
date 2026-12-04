@@ -406,7 +406,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         });
     }
 
-    if let Some(path) = mounted_path && !is_resolve {
+    if let Some(path) = mounted_path && (!is_resolve || *as_include) {
         if !Path::new(&path).exists() {
             error!("{}: '{path}'", t!("subcommand.invalidPath"));
             return Err(ExitCode::from(EXIT_INVALID_ARGS));

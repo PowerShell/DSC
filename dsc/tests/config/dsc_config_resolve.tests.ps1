@@ -253,6 +253,29 @@ resources:
         $result.parameters.text | Should -BeExactly 'included'
     }
 
+    It 'Uses the mounted system root when binding the hidden Include envelope' {
+        $mountedRoot = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'mounted-root')
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ root = @{ type = 'string'; defaultValue = '[systemRoot()]' } }
+            resources = @()
+        }
+        $inputJson = @{ configuration = $config } | ConvertTo-Json -Depth 30 -Compress
+        $result = dsc config --system-root $mountedRoot.FullName --as-include resolve -i $inputJson | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.parameters.root | Should -BeExactly $mountedRoot.FullName
+        $result.configuration.parameters.root.defaultValue | Should -BeExactly '[systemRoot()]'
+    }
+
+    It 'Rejects a nonexistent mounted root for the hidden Include envelope' {
+        $inputJson = @{ configuration = $leaf } | ConvertTo-Json -Depth 30 -Compress
+        $missingRoot = Join-Path $TestDrive 'nonexistent-mounted-root'
+        $output = dsc config --system-root $missingRoot --as-include resolve -i $inputJson 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $errorLog | Should -FileContentMatch 'Target path does not exist'
+    }
+
     It 'Rejects preserved copy-loop properties without emitting an unusable configuration' {
         $config = @{
             '$schema' = $schema
