@@ -20,7 +20,7 @@ use crate::{
     progress::ProgressFormat,
     schemas::dsc_repo::{DscRepoSchema, RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix},
     types::{FullyQualifiedTypeName, SemanticVersion},
-    util::{parse_input_to_json, resource_id},
+    util::{is_secure_value, parse_input_to_json, resource_id},
 };
 use rust_i18n::t;
 use serde_json::{Map, Value};
@@ -450,7 +450,10 @@ fn validate_document(value: &Value) -> Result<(), DscError> {
         SchemaForm::Bundled,
         SchemaUriPrefix::AkaDotMs,
     );
-    validate_json("Configuration", &serde_json::to_value(schema)?, value)
+    // Secure defaults have not been wrapped yet, so don't trace the input document.
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        validate_json("Configuration", &serde_json::to_value(schema)?, value)
+    })
 }
 
 pub(super) fn evaluate_value(
@@ -464,6 +467,7 @@ pub(super) fn evaluate_value(
             .iter()
             .map(|v| evaluate_value(parser, context, v))
             .collect(),
+        Value::Object(_) if is_secure_value(value) => Ok(value.clone()),
         Value::Object(values) => values
             .iter()
             .map(|(k, v)| Ok((k.clone(), evaluate_value(parser, context, v)?)))
@@ -489,6 +493,7 @@ fn escape_literals(value: Value) -> Result<Value, DscError> {
             constant_expression(&Value::Array(values)).map(Value::String)
         }
         Value::Array(values) => values.into_iter().map(escape_literals).collect(),
+        Value::Object(_) if is_secure_value(&value) => Ok(value),
         Value::Object(values) => values
             .into_iter()
             .map(|(k, v)| Ok((k, escape_literals(v)?)))
@@ -627,6 +632,29 @@ mod tests {
         assert_eq!(properties["variable"], json!({"nested":[5]}));
         assert_eq!(result, resolve(&result, None).unwrap());
         assert!(result.get("parameters").is_none());
+    }
+
+    #[test]
+    fn static_resolve_preserves_opaque_secure_wrappers() {
+        let config = document(json!([{
+            "type":"Unknown/Resource","name":"Secure",
+            "properties":{
+                "direct":{"secureString":"[parameters('missing')]"},
+                "array":[{"secureObject":{"token":"[envvar('PATH')]"}}],
+                "plain":"[string(5)]"
+            }
+        }]));
+        let result = resolve(&config, None).unwrap();
+        assert_eq!(
+            result["resources"][0]["properties"]["direct"],
+            config["resources"][0]["properties"]["direct"]
+        );
+        assert_eq!(
+            result["resources"][0]["properties"]["array"],
+            config["resources"][0]["properties"]["array"]
+        );
+        assert_eq!(result["resources"][0]["properties"]["plain"], "5");
+        assert_eq!(result, resolve(&result, None).unwrap());
     }
 
     #[test]

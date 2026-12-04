@@ -209,6 +209,123 @@ Describe 'Tests for adapter support' {
         }
     }
 
+    Context 'Full adapter pretests' {
+        BeforeAll {
+            $previousResourcePath = $env:DSC_RESOURCE_PATH
+            $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESOURCE_PATH = $null
+            $dscHome = Split-Path (Get-Command dsc -ErrorAction Stop).Source -Parent
+            $pwshHome = Split-Path (Get-Command pwsh -ErrorAction Stop).Source -Parent
+            $env:DSC_RESTRICTED_PATH = @($TestDrive, $dscHome, $pwshHome) -join [System.IO.Path]::PathSeparator
+            $scriptPath = Join-Path $TestDrive 'pretest-adapter.ps1'
+            @'
+param([string]$Operation, [string]$TestState)
+$ErrorActionPreference = 'Stop'
+if ($Operation -eq 'fail-get') {
+    throw 'adapter get failed'
+}
+$configuration = $input | Out-String | ConvertFrom-Json
+$resource = $configuration.resources[0]
+$properties = @{ value = 'current'; id = 'generated' }
+if ($Operation -eq 'set') {
+    if ($resource.properties.value -eq 'current') {
+        throw 'compliant adapter set should be skipped'
+    }
+    $properties.value = $resource.properties.value
+}
+$state = @{ result = @(@{ name = $resource.name; type = $resource.type; properties = $properties }) }
+if ($Operation -eq 'test') {
+    $state._inDesiredState = $resource.properties.value -eq 'current'
+    if ($TestState -eq 'compliance-only') {
+        $state.result[0].properties = @{ InDesiredState = $state._inDesiredState }
+    }
+}
+$state | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/PretestAdapter'
+                version = '1.0.0'
+                kind = 'adapter'
+                adapter = @{ inputKind = 'full' }
+                get = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'get'); input = 'stdin' }
+                test = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'test', 'full'); input = 'stdin'; return = 'state' }
+                set = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'set'); input = 'stdin'; return = 'state' }
+                schema = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-adapter.dsc.resource.json')
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+                type = 'Test/PretestAdapted'
+                version = '1.0.0'
+                kind = 'resource'
+                requireAdapter = 'Test/PretestAdapter'
+                capabilities = @('get', 'set', 'test')
+                content = @{}
+                schema = @{
+                    type = 'object'
+                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true } }
+                }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-adapted.dsc.adaptedresource.json')
+        }
+
+        AfterAll {
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        }
+
+        It 'preserves observed properties for a <State> set with <TestState> test results' -ForEach @(
+            @{ State = 'compliant'; Value = 'current'; Changed = $false; TestState = 'full' }
+            @{ State = 'noncompliant'; Value = 'updated'; Changed = $true; TestState = 'full' }
+            @{ State = 'compliant'; Value = 'current'; Changed = $false; TestState = 'compliance-only' }
+            @{ State = 'noncompliant'; Value = 'updated'; Changed = $true; TestState = 'compliance-only' }
+        ) {
+            $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.get.args[-1] = 'get'
+            $manifest.test.args[-1] = $TestState
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = $Value } })
+                outputs = @{ changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/PretestAdapted', 'adapted'))]" } }
+            }
+            $errorPath = Join-Path $TestDrive 'pretest-adapter.log'
+            $out = dsc config set -i ($configuration | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            $out.outputs.changed | Should -Be $Changed
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.afterState.value | Should -BeExactly $Value
+            $result.afterState.id | Should -BeExactly 'generated'
+            if ($Changed) {
+                $result.changedProperties | Should -Be @('value')
+            } else {
+                $result.changedProperties | Should -BeNullOrEmpty
+            }
+        }
+
+        It 'propagates get failures after a compliant adapter pretest' {
+            $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.get.args[-1] = 'fail-get'
+            $manifest.test.args[-1] = 'compliance-only'
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'current' } })
+            }
+            $errorPath = Join-Path $TestDrive 'pretest-adapter.log'
+            $out = dsc config set -i ($configuration | ConvertTo-Json -Depth 10) 2> $errorPath
+            $LASTEXITCODE | Should -Not -Be 0
+            $out | Should -BeNullOrEmpty
+            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'adapter get failed'
+        }
+    }
+
     Context 'Adapted resource manifests' {
         It 'Adapted resource are found in individual manifest' {
             $out = dsc resource list 'Adapted/Three' 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
@@ -241,20 +358,23 @@ Describe 'Tests for adapter support' {
         }
 
         It 'Specifying includeQuotes should include quotes for path' {
-            $out = dsc -l trace resource set -r Adapted/Two -i '{"two":"2"}' 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
-            $errorLog = Get-Content $TestDrive/error.log -Raw
-            $LASTEXITCODE | Should -Be 0 -Because $errorLog
-            $out.afterState.two | Should -BeExactly 'value2' -Because $errorLog
-            $expectedMessage = @(
-                "Invoking command '.+dsctest(\.exe)?' with args Some\(`\["
-                '"adapter", "--operation", "set", '
-                '"--input", "\{\\"two\\":\\"2\\"\}", '
-                '"--resource-type", "Adapted/Two", '
-                '"--resource-path", "\\".+adaptedTest\.dsc\.adaptedResource\.json\\"", '
-                '"--resource-version", "2\.0\.0"'
-                '\]\)'
-            ) -join ''
-            "$TestDrive/error.log" | Should -FileContentMatch $expectedMessage -Because $errorLog
+            $previousPathLog = $env:DSC_TEST_ADAPTER_PATH_LOG
+            $pathLog = Join-Path $TestDrive 'adapter-path.json'
+            try {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $pathLog
+                $out = dsc -l trace resource set -r Adapted/Two -i '{"two":"2"}' 2>$TestDrive/error.log |
+                    ConvertFrom-Json -Depth 10
+                $errorLog = Get-Content $TestDrive/error.log -Raw
+                $LASTEXITCODE | Should -Be 0 -Because $errorLog
+                $out.afterState.two | Should -BeExactly 'value2' -Because $errorLog
+                $parent = Split-Path -Path (Get-Command dsc).Source -Parent
+                $expectedPath = Join-Path -Path $parent -ChildPath 'adaptedTest.dsc.adaptedResource.json'
+                $receivedPath = Get-Content -LiteralPath $pathLog -Raw | ConvertFrom-Json
+                $receivedPath | Should -BeExactly "`"$expectedPath`""
+            }
+            finally {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $previousPathLog
+            }
         }
 
         It 'Adapted resource with condition false should not be returned' {

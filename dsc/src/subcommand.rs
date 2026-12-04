@@ -1017,6 +1017,15 @@ pub fn list_resources(
                     }
                     if !found { continue; }
                 }
+            } else if let Some(config_resource) = resource.as_config_resource().map_err(|err| {
+                error!("{err}");
+                ExitCode::from(EXIT_DSC_ERROR)
+            })? {
+                if description.is_some_and(|description| !config_resource.manifest.description.as_ref()
+                    .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase())))
+                    || tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
+                        continue;
+                    }
             } else {
                 // resource does not have a manifest but filtering on description or tags was requested - skip such resource
                 if description.is_some() || tags.is_some() {

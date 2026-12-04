@@ -253,6 +253,23 @@ resources:
         $result.parameters.text | Should -BeExactly 'included'
     }
 
+    It 'Redacts failed secure <parameterType> defaults during static resolution' -ForEach @(
+        @{ parameterType = 'secureString'; defaultValue = "[int('resolve-private-default')]" }
+        @{ parameterType = 'secureObject'; defaultValue = @{ nested = "[int('resolve-private-default')]" } }
+    ) {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ secret = @{ type = $parameterType; defaultValue = $defaultValue } }
+            resources = @()
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $diagnostics = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostics | Should -Match "Failed to evaluate the default for secure parameter 'secret'"
+        $diagnostics | Should -Not -Match 'resolve-private-default'
+    }
+
     It 'Uses the mounted system root when binding the hidden Include envelope' {
         $mountedRoot = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'mounted-root')
         $config = @{

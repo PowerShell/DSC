@@ -212,6 +212,9 @@ pub struct ExecutionInformation {
     /// The security context used for the configuration operation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub security_context: Option<SecurityContextKind>,
+    /// Aggregate child changes, including changes hidden by document outputs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_changed: Option<bool>,
     /// The start time of the configuration operation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_datetime: Option<String>,
@@ -233,6 +236,7 @@ impl ExecutionInformation {
             operation: None,
             restart_required: None,
             copy_loops: None,
+            state_changed: None,
             security_context: None,
             start_datetime: None,
             version: None,

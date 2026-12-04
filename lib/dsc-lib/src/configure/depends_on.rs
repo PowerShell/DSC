@@ -91,7 +91,8 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
         unroll_and_push(&mut order, resource, parser, context, config)?;
     }
 
-    debug!("{}: {order:?}", t!("configure.dependsOn.invocationOrder"));
+    debug!("{}: {:?}", t!("configure.dependsOn.invocationOrder"),
+        order.iter().map(|resource| (&resource.resource_type, &resource.name)).collect::<Vec<_>>());
     Ok(order)
 }
 
