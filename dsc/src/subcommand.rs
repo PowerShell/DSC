@@ -309,7 +309,7 @@ fn cli_parameters(config: &Configuration, existing: Option<&serde_json::Value>, 
         };
         values.insert(name.clone(), value);
     }
-    Ok(serde_json::json!({ "parameters": values }))
+    Ok(serde_json::json!({ "parameters": crate::util::wrap_parameters(values) }))
 }
 
 pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>, &[String]), mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {

@@ -862,6 +862,96 @@ resources:
         $out.results[0].result.actualState.output | Should -BeExactly 'fromStdin-fromInline'
     }
 
+    It 'Merges wrapped and simple array sources with wrapped source <wrappedSource>' -TestCases @(
+        @{ wrappedSource = 'file' }
+        @{ wrappedSource = 'inline' }
+        @{ wrappedSource = 'stdin' }
+    ) {
+        param($wrappedSource)
+        $config_yaml = @"
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            parameters:
+              region:
+                type: string
+              urls:
+                type: array
+            resources:
+            - name: Echo
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output:
+                  region: "[parameters('region')]"
+                  urls: "[parameters('urls')]"
+"@
+        $paramsFile = '{"parameters":{"region":{"value":"fr"}}}'
+        $inlineParams = '{"parameters":{"urls":["https://example.test"]}}'
+
+        $filePath = Join-Path $TestDrive 'mixed.parameters.json'
+        if ($wrappedSource -eq 'stdin') {
+            $out = $paramsFile | dsc config --parameters-file - --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
+        } else {
+            if ($wrappedSource -eq 'inline') {
+                $paramsFile, $inlineParams = $inlineParams, $paramsFile
+            }
+            Set-Content -Path $filePath -Value $paramsFile
+            $out = dsc config --parameters-file $filePath --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
+        }
+
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result.actualState.output.region | Should -BeExactly 'fr'
+        ConvertTo-Json -InputObject $out.results[0].result.actualState.output.urls -Compress | Should -BeExactly '["https://example.test"]'
+    }
+
+    It 'Preserves <format> object values through <inputType>' -TestCases @(
+        @{ format = 'simple'; inputType = 'inline' }
+        @{ format = 'simple'; inputType = 'merged' }
+        @{ format = 'simple'; inputType = 'override' }
+        @{ format = 'wrapped'; inputType = 'inline' }
+        @{ format = 'wrapped'; inputType = 'merged' }
+        @{ format = 'wrapped'; inputType = 'override' }
+        @{ format = 'wrapped'; inputType = 'merged override' }
+    ) {
+        param($format, $inputType)
+
+        $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  settings:
+    type: object
+  region:
+    type: string
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output:
+      settings: "[parameters('settings')]"
+      region: "[parameters('region')]"
+'@
+        $settings = '{"value":"literal","enabled":true}'
+        if ($format -eq 'wrapped') {
+            $parameters = '{"parameters":{"settings":{"value":' + $settings + '},"region":{"value":"fr"}}}'
+        } else {
+            $parameters = '{"parameters":{"settings":' + $settings + ',"region":"fr"}}'
+        }
+        $arguments = @('--parameters', $parameters)
+        if ($inputType -like 'merged*') {
+            $filePath = Join-Path $TestDrive 'objects.parameters.json'
+            Set-Content -Path $filePath -Value $parameters
+            $arguments = @('--parameters-file', $filePath, '--parameters', '{"parameters":{"region":"fr"}}')
+        }
+        if ($inputType -like '*override') {
+            $arguments += @('--parameter', 'region', 'fr')
+        }
+
+        $out = dsc config @arguments get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result.actualState.output.settings.value | Should -BeExactly 'literal'
+        $out.results[0].result.actualState.output.settings.enabled | Should -BeTrue
+        @($out.results[0].result.actualState.output.settings.psobject.Properties).Count | Should -Be 2
+        $out.results[0].result.actualState.output.region | Should -BeExactly 'fr'
+    }
+
     It 'Parameters file in YAML format can be merged with inline JSON parameters' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json

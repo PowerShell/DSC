@@ -100,4 +100,18 @@ mod tests {
             assert_eq!(import_parameters(&complex).unwrap()["items"], value);
         }
     }
+
+    #[test]
+    fn import_simple_object_with_value_property() {
+        let input = json!({
+            "parameters": {
+                "settings": { "value": "literal", "enabled": true },
+                "region": "fr"
+            }
+        });
+
+        let parameters = import_parameters(&input).unwrap();
+        assert_eq!(parameters["settings"], input["parameters"]["settings"]);
+        assert_eq!(parameters["region"], json!("fr"));
+    }
 }
