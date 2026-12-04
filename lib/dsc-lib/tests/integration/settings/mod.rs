@@ -7,6 +7,7 @@ mod jsonrpc;
 mod fields {
     mod ignore_settings_file;
     mod forbid_ignore_settings_file;
+    mod progress_format;
     mod resource_path;
     mod tracing;
 }

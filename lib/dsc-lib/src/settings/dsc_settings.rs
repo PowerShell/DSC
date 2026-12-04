@@ -1209,6 +1209,11 @@ impl DscSettings {
                 resolving.tracing.format = DscSettingsResolvedField::for_command_line(format.clone());
             }
 
+        if let Some(progress_format) = cli_data.progress_format.as_ref()
+            && resolving.progress_format.scope < scope {
+                resolving.progress_format = DscSettingsResolvedField::for_command_line(progress_format.clone());
+            }
+
         if let Some(ignore_settings_file) = cli_data.ignore_settings_file.as_ref() {
             // check if this option is forbidden by policy
             if self.policy_forbids_ignoring_settings_files() && **ignore_settings_file {
@@ -1258,6 +1263,11 @@ impl DscSettings {
         if let Some(format) = env_data.dsc_trace_format.as_ref()
             && resolving.tracing.format.scope < scope {
                 resolving.tracing.format = DscSettingsResolvedField::for_environment(format.clone());
+            }
+
+        if let Some(progress_format) = env_data.dsc_progress_format.as_ref()
+            && resolving.progress_format.scope < scope {
+                resolving.progress_format = DscSettingsResolvedField::for_environment(progress_format.clone());
             }
 
 
@@ -1323,6 +1333,7 @@ impl DscSettings {
 
         resolve_field!(resource_reuse);
         resolve_field!(resource_timeouts => [initialize_timeout_ms, request_timeout_ms, shutdown_timeout_ms]);
+        resolve_field!(progress_format);
         resolve_field!(tracing => [level, format]);
         resolve_field!(resource_path => [append_env_path, directories, restricted]);
     }
@@ -1377,6 +1388,7 @@ impl DscSettings {
         // Resolve remaining fields as normal.
         resolve_field!(resource_reuse);
         resolve_field!(resource_timeouts => [initialize_timeout_ms, request_timeout_ms, shutdown_timeout_ms]);
+        resolve_field!(progress_format);
         resolve_field!(tracing => [level, format]);
         resolve_field!(resource_path => [append_env_path, directories, restricted]);
     }

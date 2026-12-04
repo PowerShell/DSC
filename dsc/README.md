@@ -25,7 +25,7 @@ Options:
   -t, --trace-format <TRACE_FORMAT>
           Trace format to use [possible values: default, plaintext, json]
   -p, --progress-format <PROGRESS_FORMAT>
-          Progress format to use [possible values: default, none, json]
+          Progress format to use [possible values: default, none, json, osc94]
   -h, --help
           Print help (see more with '--help')
   -V, --version

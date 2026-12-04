@@ -161,6 +161,22 @@ pub struct CommandLineData {
     )]
     pub trace_format: Option<TracingFormatField>,
 
+    /// Defines the progress format to use.
+    ///
+    /// Retrieved from the global `--progress-format` command line argument,
+    /// this value maps to the [`progress_format`] setting.
+    ///
+    /// [`progress_format`]: crate::settings::fields::ProgressFormatField
+    #[serde(rename = "--progress-format", skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        title = schema_i18n!("progress_format.title"),
+        description = schema_i18n!("progress_format.description"),
+        extend(
+            "markdownDescription" = schema_i18n!("progress_format.markdownDescription")
+        )
+    )]
+    pub progress_format: Option<ProgressFormatField>,
+
     /// Whether to ignore settings files.
     ///
     /// Retrieved from the global `--ignore-settings-file` command line
@@ -208,6 +224,7 @@ impl CommandLineData {
     pub(crate) fn any_defined(&self) -> bool {
         self.trace_level.is_some() ||
         self.trace_format.is_some() ||
+        self.progress_format.is_some() ||
         self.ignore_settings_file.is_some()
     }
 }

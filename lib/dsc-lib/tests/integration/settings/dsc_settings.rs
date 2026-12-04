@@ -93,11 +93,13 @@ pub(super) mod fixtures {
     /// - `dsc_resource_path`: `["/usr/bin"]`
     /// - `dsc_ignore_settings_file`: `true`
     /// - `dsc_trace_level`: `info`
+    /// - `dsc_progress_format`: `json`
     pub(super) static ENVIRONMENT_DATA: LazyLock<EnvironmentData> = LazyLock::new(|| {
         EnvironmentDataBuilder::new()
             .with_resource_path(vec![PathBuf::from("/usr/bin")])
             .with_ignore_settings_file(true)
             .with_trace_level(TracingLevelField::Info)
+            .with_progress_format(ProgressFormatField::Json)
             .build()
     });
 
@@ -105,6 +107,7 @@ pub(super) mod fixtures {
         CommandLineDataBuilder::new()
             .with_ignore_settings_file(false)
             .with_trace_level(TracingLevelField::Debug)
+            .with_progress_format(ProgressFormatField::Osc94)
             .build()
     });
 }
@@ -222,6 +225,7 @@ mod methods {
                 .build();
             let expected = DscSettingsResolvedBuilder::new()
                 .with_ignore_settings_file(true, DscSettingsScope::Environment)
+                .with_progress_format(ProgressFormatField::Json, DscSettingsScope::Environment)
                 .with_resource_path(
                     ResourcePathResolvedSettingsBuilder::new()
                         .with_directories(
@@ -250,6 +254,7 @@ mod methods {
                 .build();
             let expected = DscSettingsResolvedBuilder::new()
                 .with_ignore_settings_file(false, DscSettingsScope::CommandLine)
+                .with_progress_format(ProgressFormatField::Osc94, DscSettingsScope::CommandLine)
                 .with_resource_path(
                     ResourcePathResolvedSettingsBuilder::new()
                         .with_append_env_path(true, DscSettingsScope::Machine)
@@ -281,6 +286,7 @@ mod methods {
             let expected = DscSettingsResolvedBuilder::new()
                 .with_forbid_ignore_settings_file(true, DscSettingsScope::Policy)
                 .with_ignore_settings_file(false, DscSettingsScope::CommandLine)
+                .with_progress_format(ProgressFormatField::Osc94, DscSettingsScope::CommandLine)
                 .with_resource_path(
                     ResourcePathResolvedSettingsBuilder::new()
                         .with_append_env_path(false, DscSettingsScope::Policy)
