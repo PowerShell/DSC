@@ -17,6 +17,7 @@ pub struct Base64ToString {}
 impl Function for Base64ToString {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "base64ToString".to_string(),
             description: t!("functions.base64ToString.description").to_string(),
             syntax: t!("functions.base64ToString.syntax").to_string(),

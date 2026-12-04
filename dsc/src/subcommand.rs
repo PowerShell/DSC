@@ -319,9 +319,14 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         ConfigSubCommand::Set { input, file, .. } |
         ConfigSubCommand::Test { input, file, .. } |
         ConfigSubCommand::Validate { input, file, .. } |
+        ConfigSubCommand::Resolve { input, file, .. } |
         ConfigSubCommand::Export { input, file, .. } => {
             let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
+            let document = if matches!(subcommand, ConfigSubCommand::Resolve { .. }) {
+                crate::util::get_static_input(input.as_ref(), new_path.as_ref())?
+            } else {
+                get_input(input.as_ref(), new_path.as_ref())?
+            };
             if *as_include {
                 let (new_parameters, config_json) = match get_contents(&document) {
                     Ok((parameters, config_json)) => (parameters, config_json),
@@ -335,21 +340,17 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
                 (None, document)
             }
         },
-        ConfigSubCommand::Resolve { input, file, .. } => {
-            let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
-            let (new_parameters, config_json) = match get_contents(&document) {
-                Ok((parameters, config_json)) => (parameters, config_json),
-                Err(err) => {
-                    error!("{err}");
-                    return Err(ExitCode::from(EXIT_DSC_ERROR));
-                }
-            };
-            (new_parameters, config_json)
-        }
     };
 
-    let mut configurator = match Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version()) {
+    let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
+    let configuration = if is_resolve && *as_include {
+        Configurator::new_for_include(&json_string, current_dsc_version())
+    } else if is_resolve {
+        Configurator::new_for_resolve(&json_string, current_dsc_version())
+    } else {
+        Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version())
+    };
+    let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
             error!("Error: {err}");
@@ -405,7 +406,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         });
     }
 
-    if let Some(path) = mounted_path {
+    if let Some(path) = mounted_path && (!is_resolve || *as_include) {
         if !Path::new(&path).exists() {
             error!("{}: '{path}'", t!("subcommand.invalidPath"));
             return Err(ExitCode::from(EXIT_INVALID_ARGS));
@@ -473,7 +474,22 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         ConfigSubCommand::Export { output_format, .. } => {
             config_export(&mut configurator, output_format.as_ref())?;
         },
-        ConfigSubCommand::Resolve { output_format, .. } => {
+        ConfigSubCommand::Resolve { output_format, preserve_properties, .. } => {
+            if !*as_include {
+                let base = std::env::var(DSC_CONFIG_ROOT).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let configuration = configurator.resolve(Path::new(&base), preserve_properties).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let json = serde_json::to_string(&configuration).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_JSON_ERROR)
+                })?;
+                return write_object(&json, output_format.as_ref(), false);
+            }
             let configuration = match serde_json::from_str(&json_string) {
                 Ok(json) => json,
                 Err(err) => {
@@ -849,6 +865,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
     let mut table = Table::new(&[
         t!("subcommand.tableHeader_functionCategory").to_string().as_ref(),
         t!("subcommand.tableHeader_functionName").to_string().as_ref(),
+        t!("subcommand.tableHeader_requiresRuntime").to_string().as_ref(),
         t!("subcommand.tableHeader_syntax").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
@@ -902,6 +919,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
             table.add_row(vec![
                 function.category.iter().map(std::string::ToString::to_string).collect::<Vec<String>>().join(", "),
                 function.name,
+                function.requires_runtime.to_string(),
                 function.syntax,
                 function.description
             ]);

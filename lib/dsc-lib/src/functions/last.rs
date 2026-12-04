@@ -14,6 +14,7 @@ pub struct Last {}
 impl Function for Last {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "last".to_string(),
             description: t!("functions.last.description").to_string(),
             syntax: t!("functions.last.syntax").to_string(),

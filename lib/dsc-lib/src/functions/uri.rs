@@ -15,6 +15,7 @@ pub struct Uri {}
 impl Function for Uri {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "uri".to_string(),
             description: t!("functions.uri.description").to_string(),
             syntax: t!("functions.uri.syntax").to_string(),

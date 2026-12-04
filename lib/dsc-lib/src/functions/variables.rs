@@ -14,6 +14,7 @@ pub struct Variables {}
 impl Function for Variables {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "variables".to_string(),
             description: t!("functions.variables.description").to_string(),
             syntax: t!("functions.variables.syntax").to_string(),
@@ -35,7 +36,7 @@ impl Function for Variables {
 
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.variables.invoked"));
-        if context.process_mode == ProcessMode::UserFunction {
+        if context.process_mode.is(ProcessMode::UserFunction) {
             return Err(DscError::Parser(t!("functions.variables.unavailableInUserFunction").to_string()));
         }
 

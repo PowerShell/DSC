@@ -13,6 +13,7 @@ pub struct Items {}
 impl Function for Items {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "items".to_string(),
             description: t!("functions.items.description").to_string(),
             syntax: t!("functions.items.syntax").to_string(),

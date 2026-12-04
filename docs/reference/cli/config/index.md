@@ -34,6 +34,12 @@ set of resources. For more information, see [dsc config export][02].
 The `get` command retrieves the current state of the resource instances in a configuration
 document. For more information, see [dsc config get][03].
 
+### resolve
+
+The `resolve` command generates a self-contained configuration, embedding included configurations
+and evaluating static expressions without invoking resources. For more information, see
+[dsc config resolve][09].
+
 ### set
 
 The `set` command enforces the desired state of the resource instances in a configuration document.
@@ -194,7 +200,8 @@ containing the specified configuration document.
 > overrides the existing environment variable's value for an operation.
 
 You can use the [envvar][08] configuration function to reference that folder path for resource
-instances in the configuration.
+instances in the configuration during deployment operations. The `resolve` command rejects
+`envvar()` because it requires runtime system information.
 
 [01]: ../resource/index.md
 [02]: ./export.md
@@ -204,3 +211,4 @@ instances in the configuration.
 [06]: ../../schemas/config/parameter.md
 [07]: ../../schemas/config/functions/parameters.md
 [08]: ../../schemas/config/functions/envvar.md
+[09]: ./resolve.md

@@ -14,6 +14,7 @@ pub struct Stdout {}
 impl Function for Stdout {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "stdout".to_string(),
             description: t!("functions.stdout.description").to_string(),
             syntax: t!("functions.stdout.syntax").to_string(),

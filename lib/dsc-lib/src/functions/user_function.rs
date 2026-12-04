@@ -25,7 +25,7 @@ pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Re
     if let Some(function_definition) = context.user_functions.get(name) {
         validate_parameters(name, function_definition, args)?;
         let mut user_context = context.clone();
-        user_context.process_mode = ProcessMode::UserFunction;
+        user_context.process_mode.set(ProcessMode::UserFunction);
         // can only use its own parameters and not the global ones
         user_context.parameters.clear();
         // cannot call other user functions

@@ -14,6 +14,7 @@ pub struct Null {}
 impl Function for Null {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "null".to_string(),
             description: t!("functions.null.description").to_string(),
             syntax: t!("functions.null.syntax").to_string(),

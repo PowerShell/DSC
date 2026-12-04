@@ -17,7 +17,29 @@ pub enum ProcessMode {
     Normal,
     NoExpressionEvaluation,
     ParametersDefault,
+    /// Retain static restrictions while evaluating the enclosed transient mode.
+    StaticResolution(Box<ProcessMode>),
     UserFunction,
+}
+
+impl ProcessMode {
+    pub(crate) fn is(&self, mode: Self) -> bool {
+        match self {
+            Self::StaticResolution(current) => current.is(mode),
+            _ => self == &mode,
+        }
+    }
+
+    pub(crate) fn is_static_resolution(&self) -> bool {
+        matches!(self, Self::StaticResolution(_))
+    }
+
+    pub(crate) fn set(&mut self, mode: Self) {
+        match self {
+            Self::StaticResolution(current) => current.set(mode),
+            _ => *self = mode,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +90,15 @@ pub struct Context {
 }
 
 impl Context {
+    pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
+        for (loop_name, value) in copy_loops {
+            if let Some(index) = value.as_i64() {
+                self.copy.insert(loop_name.clone(), index);
+                self.copy_current_loop_name.clone_from(loop_name);
+            }
+        }
+    }
+
     pub(crate) fn is_config_resource_scope(&self) -> bool {
         !self.config_resource_stack.is_empty()
             || std::env::var_os(crate::dscresources::config_resource::CONFIG_RESOURCE_STACK_ENV).is_some()

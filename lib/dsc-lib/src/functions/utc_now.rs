@@ -16,6 +16,7 @@ pub struct UtcNow {}
 impl Function for UtcNow {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "utcNow".to_string(),
             description: t!("functions.utcNow.description").to_string(),
             syntax: t!("functions.utcNow.syntax").to_string(),
@@ -34,7 +35,7 @@ impl Function for UtcNow {
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.utcNow.invoked"));
 
-        if context.process_mode != ProcessMode::ParametersDefault {
+        if !context.process_mode.is(ProcessMode::ParametersDefault) {
             return Err(DscError::Parser(t!("functions.utcNow.onlyUsedAsParameterDefault").to_string()));
         }
 

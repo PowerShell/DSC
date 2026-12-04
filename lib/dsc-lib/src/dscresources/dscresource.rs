@@ -200,7 +200,7 @@ impl DscResource {
         let config_json = serde_json::to_string(&configuration)?;
         let mut configurator = Configurator::new(&config_json, crate::progress::ProgressFormat::None)?;
         // don't process expressions again as they would have already been processed before being passed to the adapter
-        configurator.context.process_mode = ProcessMode::NoExpressionEvaluation;
+        configurator.context.process_mode.set(ProcessMode::NoExpressionEvaluation);
         configurator.context.reuse_resources &= context.reuse_resources;
         configurator.context.config_root.clone_from(&context.config_root);
         configurator.context.config_resource_stack.clone_from(&context.config_resource_stack);

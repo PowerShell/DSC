@@ -14,6 +14,7 @@ pub struct Max {}
 impl Function for Max {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "max".to_string(),
             description: t!("functions.max.description").to_string(),
             syntax: t!("functions.max.syntax").to_string(),

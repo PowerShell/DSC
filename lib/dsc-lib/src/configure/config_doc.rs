@@ -593,7 +593,7 @@ pub struct Resource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_information: Option<ExecutionInformation>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex(pattern = r"^\[resourceId\(\s*'[a-zA-Z0-9\.]+/[a-zA-Z0-9]+'\s*,\s*'[a-zA-Z0-9 ]+'\s*\)]$"))]
+    #[schemars(regex(pattern = r"^\[\s*resourceId\([\s\S]*\)\s*\]$"))]
     pub depends_on: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy: Option<Copy>,

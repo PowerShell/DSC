@@ -16,6 +16,7 @@ pub struct Parameters {}
 impl Function for Parameters {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "parameters".to_string(),
             description: t!("functions.parameters.description").to_string(),
             syntax: t!("functions.parameters.syntax").to_string(),
@@ -31,7 +32,7 @@ impl Function for Parameters {
 
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.parameters.invoked"));
-        if context.process_mode == ProcessMode::ParametersDefault {
+        if context.process_mode.is(ProcessMode::ParametersDefault) {
             return Err(DscError::Parser(t!("functions.parameters.unavailableInParameters").to_string()));
         }
 

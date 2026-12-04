@@ -41,6 +41,8 @@ pub mod config_result;
 pub mod constraints;
 pub mod depends_on;
 pub mod parameters;
+pub mod include;
+pub mod resolve;
 mod export_filter;
 pub(crate) mod schema_cache;
 
@@ -662,12 +664,7 @@ impl Configurator {
         if let Some(metadata) = &resource.metadata
             && let Some(microsoft) = &metadata.microsoft
             && let Some(copy_loops) = &microsoft.copy_loops {
-                for (loop_name, value) in copy_loops {
-                    if let Some(index) = value.as_i64() {
-                        self.context.copy.insert(loop_name.to_string(), index);
-                        self.context.copy_current_loop_name.clone_from(loop_name);
-                    }
-                }
+                self.context.restore_copy_loops(copy_loops);
         }
 
         let result = if dsc_resource.is_group() {
@@ -1252,9 +1249,14 @@ impl Configurator {
         let config = serde_json::from_str::<Configuration>(self.json.as_str())?;
 
         self.context.extensions = self.discovery.extensions.values().cloned().collect();
+        if self.context.process_mode.is_static_resolution() {
+            self.set_user_functions(&config)?;
+        }
         self.set_parameters(parameters_input, &config)?;
         self.set_variables(&config)?;
-        self.set_user_functions(&config)?;
+        if !self.context.process_mode.is_static_resolution() {
+            self.set_user_functions(&config)?;
+        }
         Ok(())
     }
 
@@ -1335,25 +1337,25 @@ impl Configurator {
                 debug!("{}", t!("configure.mod.processingParameter", name = name));
                 if let Some(default_value) = &parameter.default_value {
                     debug!("{}", t!("configure.mod.setDefaultParameter", name = name));
-                    let mut value = if default_value.is_string() {
-                        if let Some(value) = default_value.as_str() {
-                            self.context.process_mode = ProcessMode::ParametersDefault;
-                            // Defaults are still plaintext until secure parameter wrapping below.
-                            let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
-                                tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), ||
-                                    self.statement_parser.parse_and_execute(value, &self.context))
-                                    .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
-                            } else {
-                                self.statement_parser.parse_and_execute(value, &self.context)
-                            };
-                            self.context.process_mode = ProcessMode::Normal;
-                            result?
+                    self.context.process_mode.set(ProcessMode::ParametersDefault);
+                    let mut evaluate_default = || {
+                        if self.context.process_mode.is_static_resolution() {
+                            resolve::evaluate_value(&mut self.statement_parser, &self.context, default_value)
+                        } else if let Some(value) = default_value.as_str() {
+                            self.statement_parser.parse_and_execute(value, &self.context)
                         } else {
-                            return Err(DscError::Parser(t!("configure.mod.defaultStringNotDefined").to_string()));
+                            Ok(default_value.clone())
                         }
-                    } else {
-                        default_value.clone()
                     };
+                    // Defaults are still plaintext until secure parameter wrapping below.
+                    let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate_default)
+                            .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
+                    } else {
+                        evaluate_default()
+                    };
+                    self.context.process_mode.set(ProcessMode::Normal);
+                    let mut value = result?;
 
                     let constraint_value = if is_secure_value(&value) {
                         match parameter.parameter_type {
@@ -1384,6 +1386,9 @@ impl Configurator {
                     self.context.parameters.insert(name.to_string(), (value, parameter.parameter_type.clone()));
                     resolved_in_this_pass.push(name.clone());
                 } else {
+                    if self.context.process_mode.is_static_resolution() {
+                        return Err(DscError::Validation(t!("configure.resolve.requiredParameter", name = name).to_string()));
+                    }
                     resolved_in_this_pass.push(name.clone());
                 }
             }
@@ -1408,7 +1413,9 @@ impl Configurator {
         };
 
         for (name, value) in variables {
-            let new_value = if let Some(string) = value.as_str() {
+            let new_value = if self.context.process_mode.is_static_resolution() {
+                resolve::evaluate_value(&mut self.statement_parser, &self.context, value)?
+            } else if let Some(string) = value.as_str() {
                 self.statement_parser.parse_and_execute(string, &self.context)?
             }
             else {
@@ -1560,7 +1567,7 @@ impl Configurator {
     /// - Expression does not result in a string value
     /// - Statement parser encounters invalid syntax
     fn evaluate_resource_name(&mut self, name: &str) -> Result<String, DscError> {
-        if self.context.process_mode == ProcessMode::Copy {
+        if self.context.process_mode.is(ProcessMode::Copy) {
             return Ok(name.to_string());
         }
 

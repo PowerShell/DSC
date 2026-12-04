@@ -14,6 +14,7 @@ pub struct Union {}
 impl Function for Union {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "union".to_string(),
             description: t!("functions.union.description").to_string(),
             syntax: t!("functions.union.syntax").to_string(),
