@@ -129,15 +129,6 @@ pub struct DscSettingsResolved {
         )
     )]
     pub ignore_settings_file: DscSettingsResolvedField<IgnoreSettingsFileField>,
-    /// Indicates how DSC should emit progress updates during command execution.
-    #[schemars(
-        title = schema_i18n!("progress_format.title"),
-        description = schema_i18n!("progress_format.description"),
-        extend(
-            "markdownDescription" = schema_i18n!("progress_format.markdownDescription")
-        )
-    )]
-    pub progress_format: DscSettingsResolvedField<ProgressFormatField>,
     /// Indicates how DSC should emit messages during command execution.
     ///
     /// These settings control which messages DSC emits to stderr and the
@@ -217,7 +208,6 @@ impl Default for DscSettingsResolved {
             resource_timeouts: ResourceTimeoutsResolvedSettings::default(),
             forbid_ignore_settings_file: DscSettingsResolvedField::for_code_default(CODE_DEFAULT_FORBID_IGNORE_SETTINGS_FILE),
             ignore_settings_file: DscSettingsResolvedField::for_code_default(CODE_DEFAULT_IGNORE_SETTINGS_FILE),
-            progress_format: DscSettingsResolvedField::for_code_default(CODE_DEFAULT_PROGRESS_FORMAT),
             tracing: TracingResolvedSettings::default(),
             resource_path: ResourcePathResolvedSettings::default(),
         }

@@ -187,16 +187,6 @@ pub struct EnvironmentData {
         )
     )]
     pub dsc_trace_format: Option<TracingFormatField>,
-    /// `DSC_PROGRESS_FORMAT` - Defines the progress format to use.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        title = schema_i18n!("dsc_progress_format.title"),
-        description = schema_i18n!("dsc_progress_format.description"),
-        extend(
-            "markdownDescription" = schema_i18n!("dsc_progress_format.markdownDescription")
-        )
-    )]
-    pub dsc_progress_format: Option<ProgressFormatField>,
     /// `DSC_RESOURCE_PATH` - Defines a list of paths to use when searching for
     /// DSC resource, extension, and other manifests.
     ///
@@ -311,8 +301,6 @@ impl EnvironmentData {
     pub const DSC_TRACE_LEVEL_ENV_VAR: &str = "DSC_TRACE_LEVEL";
     /// The name of the environment variable for the `DSC_TRACE_FORMAT` setting.
     pub const DSC_TRACE_FORMAT_ENV_VAR: &str = "DSC_TRACE_FORMAT";
-    /// The name of the environment variable for the `DSC_PROGRESS_FORMAT` setting.
-    pub const DSC_PROGRESS_FORMAT_ENV_VAR: &str = "DSC_PROGRESS_FORMAT";
     /// The name of the environment variable for the `DSC_RESOURCE_PATH` setting.
     pub const DSC_RESOURCE_PATH_ENV_VAR: &str = "DSC_RESOURCE_PATH";
     /// The name of the environment variable for the `DSC_RESTRICTED_PATH` setting.
@@ -401,48 +389,6 @@ impl EnvironmentData {
             },
             Err(source) => Err(DscSettingsError::LoadEnvironmentError {
                 env_var: Self::DSC_TRACE_FORMAT_ENV_VAR,
-                source: Box::new(source),
-            }),
-        }
-    }
-
-    /// Retrieves the value of the `DSC_PROGRESS_FORMAT` environment variable
-    /// and parses it into a [`ProgressFormatField`].
-    ///
-    /// # Returns
-    ///
-    /// - [`Some`] [`ProgressFormatField`] if the environment variable is set
-    ///   and valid.
-    /// - [`None`] if the environment variable is not set.
-    ///
-    /// # Errors
-    ///
-    /// If the environment variable is set but contains an invalid value, this
-    /// function returns a [`DscSettingsError::LoadEnvironmentError`] error.
-    pub fn get_env_progress_format() -> Result<Option<ProgressFormatField>, DscSettingsError> {
-        debug!("{}", t!(
-            "settings.sources.environment.debugLoadingVar",
-            env_var = Self::DSC_PROGRESS_FORMAT_ENV_VAR
-        ));
-        let Ok(format) = get_env_var(Self::DSC_PROGRESS_FORMAT_ENV_VAR) else {
-            debug!("{}", t!(
-                "settings.sources.environment.debugUndefinedVar",
-                env_var = Self::DSC_PROGRESS_FORMAT_ENV_VAR
-            ));
-            return Ok(None)
-        };
-
-        match ProgressFormatField::from_str(&format) {
-            Ok(progress_format) => {
-                debug!("{}", t!(
-                    "settings.sources.environment.debugLoadedVar",
-                    env_var = Self::DSC_PROGRESS_FORMAT_ENV_VAR,
-                    value = progress_format.to_string()
-                ));
-                Ok(Some(progress_format))
-            },
-            Err(source) => Err(DscSettingsError::LoadEnvironmentError {
-                env_var: Self::DSC_PROGRESS_FORMAT_ENV_VAR,
                 source: Box::new(source),
             }),
         }
@@ -608,17 +554,6 @@ impl EnvironmentData {
                     None
                 }
             },
-            dsc_progress_format: match Self::get_env_progress_format() {
-                Ok(format) => format,
-                Err(err) => {
-                    warn!("{}", t!(
-                        "settings.sources.environment.warnIgnoreInvalidVar",
-                        env_var = Self::DSC_PROGRESS_FORMAT_ENV_VAR,
-                        err = err
-                    ));
-                    None
-                }
-            },
             dsc_resource_path: Self::get_env_resource_path(),
             dsc_restricted_path: Self::get_env_restricted_path(),
             dsc_ignore_settings_file: match Self::get_env_ignore_settings_file() {
@@ -661,10 +596,6 @@ impl EnvironmentData {
         }
         match Self::get_env_trace_format() {
             Ok(format) => data.dsc_trace_format = format,
-            Err(err) => errors.push(err),
-        }
-        match Self::get_env_progress_format() {
-            Ok(format) => data.dsc_progress_format = format,
             Err(err) => errors.push(err),
         }
         data.dsc_resource_path = Self::get_env_resource_path();
@@ -742,7 +673,6 @@ impl EnvironmentData {
         if self.dsc_resource_reuse.is_some() { return true; }
         self.dsc_trace_format.is_some() ||
         self.dsc_trace_level.is_some() ||
-        self.dsc_progress_format.is_some() ||
         self.dsc_resource_path.is_some() ||
         self.dsc_restricted_path.is_some() ||
         self.dsc_ignore_settings_file.is_some()

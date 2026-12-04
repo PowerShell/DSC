@@ -7,7 +7,6 @@ crate::macros::test_dsc_repo_schema! {
         properties: {
             TRACE_LEVEL_SCHEMA => "--trace-level",
             TRACE_FORMAT_SCHEMA => "--trace-format",
-            PROGRESS_FORMAT_SCHEMA => "--progress-format",
             IGNORE_SETTINGS_FILE_SCHEMA => "--ignore-settings-file"
         }
     },
@@ -22,9 +21,6 @@ crate::macros::test_dsc_repo_schema! {
         trace_format_title => (TRACE_FORMAT_SCHEMA, "title"),
         trace_format_description => (TRACE_FORMAT_SCHEMA, "description"),
         trace_format_markdown_description => (TRACE_FORMAT_SCHEMA, "markdownDescription"),
-        progress_format_title => (PROGRESS_FORMAT_SCHEMA, "title"),
-        progress_format_description => (PROGRESS_FORMAT_SCHEMA, "description"),
-        progress_format_markdown_description => (PROGRESS_FORMAT_SCHEMA, "markdownDescription"),
         ignore_settings_file_title => (IGNORE_SETTINGS_FILE_SCHEMA, "title"),
         ignore_settings_file_description => (IGNORE_SETTINGS_FILE_SCHEMA, "description"),
         ignore_settings_file_markdown_description => (IGNORE_SETTINGS_FILE_SCHEMA, "markdownDescription"),
@@ -55,18 +51,6 @@ crate::macros::test_dsc_repo_schema! {
         with_invalid_trace_format_is_invalid => {
             input_json: json!({
                 "--trace-format": "invalid"
-            }),
-            expected_valid: false,
-        },
-        with_valid_progress_format_is_valid => {
-            input_json: json!({
-                "--progress-format": "osc94"
-            }),
-            expected_valid: true,
-        },
-        with_invalid_progress_format_is_invalid => {
-            input_json: json!({
-                "--progress-format": "invalid"
             }),
             expected_valid: false,
         },

@@ -5,7 +5,7 @@ use std::env::VarError;
 use std::path::PathBuf;
 
 use crate::settings::DscSettingsError;
-use crate::settings::fields::{IgnoreSettingsFileField, ProgressFormatField, TracingFormatField, TracingLevelField};
+use crate::settings::fields::{IgnoreSettingsFileField, TracingFormatField, TracingLevelField};
 use crate::settings::sources::EnvironmentData;
 use crate::tests::stubs::env::*;
 
@@ -146,68 +146,6 @@ mod get_env_trace_format {
                 }
             }
             _ => panic!("Expected LoadEnvironmentError with InvalidTracingFormat source but was {err:?}"),
-        }
-    }
-}
-
-/// Tests for [`EnvironmentData::get_env_progress_format()`] with stubbed
-/// environment variables.
-mod get_env_progress_format {
-    use test_case::test_case;
-    use serial_test::serial;
-
-    use super::*;
-
-    #[serial]
-    #[test]
-    fn when_not_defined() {
-        stubbed_env_context_map! {
-            "DSC_PROGRESS_FORMAT" => Err(std::env::VarError::NotPresent),
-        };
-
-        let result = EnvironmentData::get_env_progress_format();
-        assert!(matches!(result, Ok(None)));
-    }
-
-    #[test_case("default" => ProgressFormatField::Default; "default lower case")]
-    #[test_case("none" => ProgressFormatField::None; "none lower case")]
-    #[test_case("json" => ProgressFormatField::Json; "json lower case")]
-    #[test_case("osc94" => ProgressFormatField::Osc94; "osc94 lower case")]
-    #[test_case("OSC94" => ProgressFormatField::Osc94; "osc94 upper case")]
-    #[serial]
-    fn when_defined_with_valid_value(value: &str) -> ProgressFormatField {
-        stubbed_env_context_map! {
-            "DSC_PROGRESS_FORMAT" => Ok(value.to_string()),
-        };
-
-        EnvironmentData::get_env_progress_format()
-            .expect("DSC_PROGRESS_FORMAT should be defined and parseable")
-            .expect("DSC_PROGRESS_FORMAT should be defined and parseable")
-    }
-
-    #[test_case("invalid"; "invalid value")]
-    #[test_case(" "; "space-only value")]
-    #[serial]
-    fn when_defined_with_invalid_value(value: &str) {
-        stubbed_env_context_map! {
-            "DSC_PROGRESS_FORMAT" => Ok(value.to_string()),
-        };
-
-        let err = EnvironmentData::get_env_progress_format()
-            .expect_err("DSC_PROGRESS_FORMAT should be defined with invalid value");
-
-        match err {
-            DscSettingsError::LoadEnvironmentError{env_var, source} => {
-                assert_eq!(env_var, "DSC_PROGRESS_FORMAT");
-
-                match *source {
-                    DscSettingsError::InvalidProgressFormat{text} => {
-                        assert_eq!(text, value);
-                    },
-                    _ => panic!("Expected InvalidProgressFormat as source but was {source:?}"),
-                }
-            }
-            _ => panic!("Expected LoadEnvironmentError with InvalidProgressFormat source but was {err:?}"),
         }
     }
 }
