@@ -365,6 +365,7 @@ impl FunctionDispatcher {
             FunctionDefinition {
                 category: metadata.category.clone(),
                 name: name.clone(),
+                requires_runtime: metadata.requires_runtime,
                 description: metadata.description,
                 syntax: metadata.syntax,
                 constraints: metadata.constraints.clone(),
@@ -394,6 +395,8 @@ impl Default for FunctionDispatcher {
 pub struct FunctionDefinition {
     pub category: Vec<FunctionCategory>,
     pub name: String,
+    #[serde(skip)]
+    pub requires_runtime: bool,
     pub description: String,
     pub syntax: String,
     pub constraints: Option<String>,
