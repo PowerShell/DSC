@@ -862,6 +862,34 @@ resources:
         $out.results[0].result.actualState.output | Should -BeExactly 'fromStdin-fromInline'
     }
 
+    It 'Merges wrapped file parameters with simple inline array parameters' {
+        $config_yaml = @"
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            parameters:
+              region:
+                type: string
+              urls:
+                type: array
+            resources:
+            - name: Echo
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output:
+                  region: "[parameters('region')]"
+                  urls: "[parameters('urls')]"
+"@
+        $paramsFile = '{"parameters":{"region":{"value":"fr"}}}'
+        $inlineParams = '{"parameters":{"urls":["https://example.test"]}}'
+
+        $file_path = "$TestDrive/test.parameters.json"
+        Set-Content -Path $file_path -Value $paramsFile
+
+        $out = dsc config --parameters-file $file_path --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result.actualState.output.region | Should -BeExactly 'fr'
+        $out.results[0].result.actualState.output.urls | Should -Be @('https://example.test')
+    }
+
     It 'Parameters file in YAML format can be merged with inline JSON parameters' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
