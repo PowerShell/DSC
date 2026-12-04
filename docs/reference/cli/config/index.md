@@ -116,6 +116,12 @@ a parameter is specified in both the parameters file and the inline parameters, 
 inline parameter definition takes precedence over the value from the parameters file. In prior
 versions of DSC, this option is mutually exclusive with the `--parameters` option.
 
+DSC detects the parameter format separately for each source before merging. One source can use
+wrapped entries such as `{"parameters":{"region":{"value":"fr"}}}` while another uses simple values
+such as `{"parameters":{"urls":["https://example.test"]}}`. In a wrapped source, every parameter
+entry must be an object with a `value` property. Wrap an object parameter's entire value when that
+object itself contains a `value` property and could otherwise be interpreted as a wrapper.
+
 For more information about defining parameters in a configuration document, see
 [DSC Configuration document parameter schema][06]. For more information about using parameters in
 configuration document, see the [`parameters()` function reference][07].

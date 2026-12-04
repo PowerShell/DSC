@@ -4,6 +4,7 @@
 use crate::args::{SchemaType, OutputFormat};
 use crate::resolve::Include;
 use dsc_lib::configure::config_result::{ConfigurationExportResult, ResourceGetResult, ResourceSetResult};
+use dsc_lib::configure::parameters::import_parameters;
 use dsc_lib::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest;
 use dsc_lib::settings::DscSettingsResolved;
 use dsc_lib::settings::fields::TracingFormatField;
@@ -578,16 +579,24 @@ pub fn parse_input_to_json_value(input: &str, context: &str) -> Result<serde_jso
 fn params_to_map(params: &str, context: &str) -> Result<serde_json::Map<String, serde_json::Value>, DscError> {
     let value = parse_input_to_json_value(params, context)?;
 
-    let Some(map) = value.as_object().cloned() else {
+    let Some(mut map) = value.as_object().cloned() else {
         return Err(DscError::Parser(t!("util.parametersNotObject").to_string()));
     };
 
+    let values = import_parameters(&value)?;
+    map.insert("parameters".to_string(), serde_json::Value::Object(wrap_parameters(values)));
     Ok(map)
 }
 
+pub(crate) fn wrap_parameters(values: std::collections::HashMap<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+    values.into_iter()
+        .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+        .collect()
+}
+
 /// Merge two parameter sets, with inline parameters taking precedence over file parameters.
-/// Top-level keys (like "parameters") are merged recursively, but parameter values themselves
-/// are replaced (not merged) when specified inline.
+/// Each source's input format is detected before merging and values are wrapped to preserve
+/// literal objects. Parameter values are replaced (not merged) when specified inline.
 ///
 /// # Arguments
 ///

@@ -54,25 +54,29 @@ impl Display for SecureObject {
 }
 
 pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, DscError> {
-    let simple_input = serde_json::from_value::<SimpleInput>(parameters.clone())
-        .map_err(|e| DscError::Parser(t!("configure.parameters.invalidParamsFormat", error = e).to_string()))?;
-
-    let has_complex_input = simple_input.parameters.values().any(|value| {
-        value.as_object().is_some_and(|object| object.contains_key("value"))
-    });
-    if has_complex_input {
-        trace!("{}", t!("configure.parameters.importingParametersFromComplexInput"));
-    } else {
-        trace!("{}", t!("configure.parameters.importingParametersFromInput"));
-    }
-
-    Ok(simple_input.parameters.into_iter().map(|(name, value)| {
-        let value = match value.as_object().and_then(|object| object.get("value")) {
-            Some(value) => value.clone(),
-            None => value,
-        };
-        (name, value)
-    }).collect())
+    let parameters = match serde_json::from_value::<ComplexInput>(parameters.clone()) {
+        Ok(complex_input) if parameters.get("parameters").and_then(Value::as_object)
+            .is_some_and(|values| values.values().all(Value::is_object)) => {
+            trace!("{}", t!("configure.parameters.importingParametersFromComplexInput"));
+            let mut result: HashMap<String, Value> = HashMap::new();
+            for (name, input_object) in complex_input.parameters {
+                result.insert(name, input_object.value);
+            }
+            result
+        },
+        _ => {
+            match serde_json::from_value::<SimpleInput>(parameters.clone()) {
+                Ok(simple_input) => {
+                    trace!("{}", t!("configure.parameters.importingParametersFromInput"));
+                    simple_input.parameters
+                }
+                Err(e) => {
+                    return Err(DscError::Parser(t!("configure.parameters.invalidParamsFormat", error = e).to_string()));
+                }
+            }
+        }
+    };
+    Ok(parameters)
 }
 
 #[cfg(test)]
@@ -98,16 +102,16 @@ mod tests {
     }
 
     #[test]
-    fn import_mixed_simple_and_complex_parameters() {
+    fn import_simple_object_with_value_property() {
         let input = json!({
             "parameters": {
-                "region": { "value": "fr" },
-                "urls": ["https://example.test"]
+                "settings": { "value": "literal", "enabled": true },
+                "region": "fr"
             }
         });
 
         let parameters = import_parameters(&input).unwrap();
+        assert_eq!(parameters["settings"], input["parameters"]["settings"]);
         assert_eq!(parameters["region"], json!("fr"));
-        assert_eq!(parameters["urls"], json!(["https://example.test"]));
     }
 }
