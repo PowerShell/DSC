@@ -109,10 +109,11 @@ fn dsc_main() -> Result<(), ExitCode> {
             global_settings.resolved().tracing.level.value.clone().to_string()
         );
     }
-    let progress_format: ProgressFormat = global_settings.resolved().progress_format.value.clone().into();
     drop(global_settings);
 
     debug!("{}: {}", t!("main.usingDscVersion"), env!("CARGO_PKG_VERSION"));
+
+    let progress_format = args.progress_format.unwrap_or(ProgressFormat::Default);
 
     match args.subcommand {
         SubCommand::Completer { shell } => {

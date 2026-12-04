@@ -161,7 +161,6 @@ impl ResourcePathFileDataBuilder {
 pub struct PolicyFileDataBuilder {
     pub forbid_ignore_settings_file: Option<ForbidIgnoreSettingsFileField>,
     pub ignore_settings_file: Option<IgnoreSettingsFileField>,
-    pub progress_format: Option<ProgressFormatField>,
     pub tracing: Option<TracingFileData>,
     pub resource_path: Option<ResourcePathFileData>,
 }
@@ -176,7 +175,6 @@ impl PolicyFileDataBuilder {
         Self {
             forbid_ignore_settings_file: None,
             ignore_settings_file: None,
-            progress_format: None,
             tracing: None,
             resource_path: None,
         }
@@ -205,10 +203,6 @@ impl PolicyFileDataBuilder {
     /// The updated instance of [`PolicyFileDataBuilder`].
     pub fn with_ignore_settings_file(mut self, ignore: bool) -> Self {
         self.ignore_settings_file = Some(ignore.into());
-        self
-    }
-    pub fn with_progress_format(mut self, format: ProgressFormatField) -> Self {
-        self.progress_format = Some(format);
         self
     }
     /// Adds the specified tracing configuration to the builder.
@@ -246,7 +240,6 @@ impl PolicyFileDataBuilder {
         PolicyFileData {
             forbid_ignore_settings_file: self.forbid_ignore_settings_file,
             ignore_settings_file: self.ignore_settings_file,
-            progress_format: self.progress_format,
             tracing: self.tracing,
             resource_path: self.resource_path,
             ..Default::default()
@@ -256,7 +249,6 @@ impl PolicyFileDataBuilder {
 
 /// Builder for [`PreferenceFileData`]
 pub struct PreferenceFileDataBuilder {
-    pub progress_format: Option<ProgressFormatField>,
     pub tracing: Option<TracingFileData>,
     pub resource_path: Option<ResourcePathFileData>,
 }
@@ -268,15 +260,9 @@ impl PreferenceFileDataBuilder {
     /// An instance of [`PreferenceFileDataBuilder`].
     pub fn new() -> Self {
         Self {
-            progress_format: None,
             tracing: None,
             resource_path: None,
         }
-    }
-
-    pub fn with_progress_format(mut self, format: ProgressFormatField) -> Self {
-        self.progress_format = Some(format);
-        self
     }
 
     /// Adds the specified tracing configuration to the builder.
@@ -314,7 +300,6 @@ impl PreferenceFileDataBuilder {
     /// An instance of [`PreferenceFileData`].
     pub fn build(self) -> PreferenceFileData {
         PreferenceFileData {
-            progress_format: self.progress_format,
             tracing: self.tracing,
             resource_path: self.resource_path,
             ..Default::default()
@@ -326,7 +311,6 @@ impl PreferenceFileDataBuilder {
 pub struct CommandLineDataBuilder {
     pub trace_level: Option<TracingLevelField>,
     pub trace_format: Option<TracingFormatField>,
-    pub progress_format: Option<ProgressFormatField>,
     pub ignore_settings_file: Option<IgnoreSettingsFileField>,
 }
 
@@ -340,7 +324,6 @@ impl CommandLineDataBuilder {
         Self {
             trace_level: None,
             trace_format: None,
-            progress_format: None,
             ignore_settings_file: None,
         }
     }
@@ -373,11 +356,6 @@ impl CommandLineDataBuilder {
         self
     }
 
-    pub fn with_progress_format(mut self, format: ProgressFormatField) -> Self {
-        self.progress_format = Some(format);
-        self
-    }
-
     /// Adds the specified ignore settings file configuration to the builder.
     ///
     /// # Arguments
@@ -401,7 +379,6 @@ impl CommandLineDataBuilder {
         CommandLineData {
             trace_level: self.trace_level,
             trace_format: self.trace_format,
-            progress_format: self.progress_format,
             ignore_settings_file: self.ignore_settings_file,
         }
     }
@@ -411,7 +388,6 @@ impl CommandLineDataBuilder {
 pub struct EnvironmentDataBuilder {
     dsc_trace_level: Option<TracingLevelField>,
     dsc_trace_format: Option<TracingFormatField>,
-    dsc_progress_format: Option<ProgressFormatField>,
     dsc_resource_path: Option<Vec<PathBuf>>,
     dsc_restricted_path: Option<Vec<PathBuf>>,
     dsc_ignore_settings_file: Option<IgnoreSettingsFileField>,
@@ -427,7 +403,6 @@ impl EnvironmentDataBuilder {
         Self {
             dsc_trace_level: None,
             dsc_trace_format: None,
-            dsc_progress_format: None,
             dsc_resource_path: None,
             dsc_restricted_path: None,
             dsc_ignore_settings_file: None,
@@ -458,11 +433,6 @@ impl EnvironmentDataBuilder {
     /// The updated instance of [`EnvironmentDataBuilder`].
     pub fn with_trace_format(mut self, format: TracingFormatField) -> Self {
         self.dsc_trace_format = Some(format);
-        self
-    }
-
-    pub fn with_progress_format(mut self, format: ProgressFormatField) -> Self {
-        self.dsc_progress_format = Some(format);
         self
     }
 
@@ -516,7 +486,6 @@ impl EnvironmentDataBuilder {
         EnvironmentData {
             dsc_trace_level: self.dsc_trace_level,
             dsc_trace_format: self.dsc_trace_format,
-            dsc_progress_format: self.dsc_progress_format,
             dsc_resource_path: self.dsc_resource_path,
             dsc_restricted_path: self.dsc_restricted_path,
             dsc_ignore_settings_file: self.dsc_ignore_settings_file,
@@ -811,7 +780,6 @@ impl TracingResolvedSettingsBuilder {
 pub struct DscSettingsResolvedBuilder {
     pub forbid_ignore_settings_file: Option<DscSettingsResolvedField<ForbidIgnoreSettingsFileField>>,
     pub ignore_settings_file: Option<DscSettingsResolvedField<IgnoreSettingsFileField>>,
-    pub progress_format: Option<DscSettingsResolvedField<ProgressFormatField>>,
     pub tracing: Option<TracingResolvedSettings>,
     pub resource_path: Option<ResourcePathResolvedSettings>,
 }
@@ -826,7 +794,6 @@ impl DscSettingsResolvedBuilder {
         Self {
             forbid_ignore_settings_file: None,
             ignore_settings_file: None,
-            progress_format: None,
             tracing: None,
             resource_path: None,
         }
@@ -859,11 +826,6 @@ impl DscSettingsResolvedBuilder {
     /// The updated instance of [`DscSettingsResolvedBuilder`].
     pub fn with_ignore_settings_file(mut self, value: bool, scope: DscSettingsScope) -> Self {
         self.ignore_settings_file = Some(DscSettingsResolvedField::new(value.into(), scope));
-        self
-    }
-
-    pub fn with_progress_format(mut self, value: ProgressFormatField, scope: DscSettingsScope) -> Self {
-        self.progress_format = Some(DscSettingsResolvedField::new(value, scope));
         self
     }
 
@@ -906,9 +868,6 @@ impl DscSettingsResolvedBuilder {
         }
         if let Some(ignore_settings_file) = self.ignore_settings_file {
             settings.ignore_settings_file = ignore_settings_file;
-        }
-        if let Some(progress_format) = self.progress_format {
-            settings.progress_format = progress_format;
         }
         if let Some(tracing) = self.tracing {
             settings.tracing = tracing;

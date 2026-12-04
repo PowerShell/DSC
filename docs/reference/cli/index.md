@@ -158,16 +158,12 @@ following formats:
 - `none` - Doesn't show any progress.
 - `json` - Emits progress as compressed JSON objects with the timestamp, level, message, and line
   number as properties.
-- `osc94` - Emits OSC 9;4 terminal progress escape sequences (`ESC ] 9 ; 4 ; ... BEL`) on stderr.
-
-You can also configure the default progress format with the
-[`DSC_PROGRESS_FORMAT`](#dsc_progress_format) environment variable or the `progressFormat` setting.
 
 ```yaml
 Type         : string
 Mandatory    : false
 DefaultValue : default
-ValidValues  : [default, none, json, osc94]
+ValidValues  : [default, none, json]
 LongSyntax   : --progress-format <PROGRESS_FORMAT>
 ShortSyntax  : -p <PROGRESS_FORMAT>
 ```
@@ -203,12 +199,6 @@ ShortSyntax : -h
 ```
 
 ## Environment Variables
-
-### DSC_PROGRESS_FORMAT
-
-By default, the `dsc` command uses the `default` progress format. If the `DSC_PROGRESS_FORMAT`
-environment variable is defined, `dsc` uses the defined value (`default`, `none`, `json`, or
-`osc94`) unless overridden by `--progress-format` or a policy setting.
 
 ### DSC_RESOURCE_PATH
 

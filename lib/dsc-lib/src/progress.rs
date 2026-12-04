@@ -25,9 +25,6 @@ pub enum ProgressFormat {
     None,
     /// Show progress as JSON.
     Json,
-    /// Emit OSC 9;4 terminal progress escape sequences to stderr.
-    #[value(name = "osc94")]
-    Osc94,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,88 +61,112 @@ impl Osc94Writer for StderrOsc94Writer {
     }
 }
 
-static ACTIVE_OSC94_OWNER: LazyLock<Arc<AtomicU64>> = LazyLock::new(|| Arc::new(AtomicU64::new(0)));
 static NEXT_OSC94_BAR_ID: AtomicU64 = AtomicU64::new(1);
+static OSC94_HUB: LazyLock<Arc<Mutex<Osc94Hub>>> = LazyLock::new(|| {
+    Arc::new(Mutex::new(Osc94Hub::new(Box::new(StderrOsc94Writer))))
+});
 
 #[derive(Debug)]
-struct Osc94Inner {
+struct Osc94Hub {
+    active_owner: u64,
+    shutting_down: bool,
     last_state: Option<Osc94State>,
     writer: Box<dyn Osc94Writer>,
 }
 
-#[derive(Debug)]
-struct Osc94Controller {
-    is_owner: bool,
-    active_owner: Arc<AtomicU64>,
-    inner: Mutex<Osc94Inner>,
-}
-
-impl Osc94Controller {
-    fn new(initial_state: Osc94State, active_owner: Arc<AtomicU64>, writer: Box<dyn Osc94Writer>) -> Self {
-        let id = NEXT_OSC94_BAR_ID.fetch_add(1, Ordering::Relaxed);
-        let is_owner = active_owner.compare_exchange(0, id, Ordering::SeqCst, Ordering::SeqCst).is_ok();
-        let controller = Self {
-            is_owner,
-            active_owner,
-            inner: Mutex::new(Osc94Inner {
-                last_state: None,
-                writer,
-            }),
-        };
-        if is_owner {
-            controller.emit(initial_state);
+impl Osc94Hub {
+    fn new(writer: Box<dyn Osc94Writer>) -> Self {
+        Self {
+            active_owner: 0,
+            shutting_down: false,
+            last_state: None,
+            writer,
         }
-        controller
     }
 
-    fn emit(&self, state: Osc94State) {
-        if !self.is_owner {
-            return;
-        }
-        let mut inner = self.inner.lock().unwrap();
-        if inner.last_state == Some(state) {
+    fn write_if_changed(&mut self, state: Osc94State) {
+        if self.last_state == Some(state) {
             return;
         }
         let seq = state.format_sequence();
-        inner.writer.write_sequence(&seq);
-        inner.last_state = Some(state);
+        self.writer.write_sequence(&seq);
+        self.last_state = Some(state);
+    }
+
+    fn shutdown(&mut self) {
+        self.shutting_down = true;
+        if self.active_owner != 0 {
+            self.write_if_changed(Osc94State::Remove);
+            self.active_owner = 0;
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Osc94Controller {
+    owner_id: u64,
+    hub: Arc<Mutex<Osc94Hub>>,
+}
+
+impl Osc94Controller {
+    fn new(initial_state: Osc94State, hub: Arc<Mutex<Osc94Hub>>) -> Self {
+        let owner_id = {
+            let mut guard = hub.lock().unwrap();
+            if guard.shutting_down || guard.active_owner != 0 {
+                0
+            } else {
+                let id = NEXT_OSC94_BAR_ID.fetch_add(1, Ordering::Relaxed);
+                guard.active_owner = id;
+                guard.write_if_changed(initial_state);
+                id
+            }
+        };
+        Self { owner_id, hub }
+    }
+
+    fn emit(&self, state: Osc94State) {
+        if self.owner_id == 0 {
+            return;
+        }
+        let mut guard = self.hub.lock().unwrap();
+        if guard.shutting_down || guard.active_owner != self.owner_id {
+            return;
+        }
+        guard.write_if_changed(state);
     }
 }
 
 impl Drop for Osc94Controller {
     fn drop(&mut self) {
-        if !self.is_owner {
+        if self.owner_id == 0 {
             return;
         }
-        if let Ok(mut inner) = self.inner.lock()
-            && inner.last_state != Some(Osc94State::Remove) {
-                inner.writer.write_sequence(&Osc94State::Remove.format_sequence());
-                inner.last_state = Some(Osc94State::Remove);
+        if let Ok(mut guard) = self.hub.lock()
+            && guard.active_owner == self.owner_id
+        {
+            if !guard.shutting_down {
+                guard.write_if_changed(Osc94State::Remove);
+            }
+            guard.active_owner = 0;
         }
-        self.active_owner.store(0, Ordering::SeqCst);
     }
 }
 
-/// Clears any active OSC 9;4 terminal progress indicator on `stderr`.
+/// Clears any active OSC 9;4 terminal progress indicator on `stderr` and
+/// prevents further OSC 9;4 ownership or emission during process shutdown.
 ///
 /// Intended for signal handlers (such as Ctrl-C) that exit the process without
 /// running Rust destructors.
 pub fn clear_terminal_progress_if_active() {
-    if ACTIVE_OSC94_OWNER.swap(0, Ordering::SeqCst) != 0 {
-        let mut stderr = std::io::stderr().lock();
-        let _ = stderr.write_all(Osc94State::Remove.format_sequence().as_bytes());
-        let _ = stderr.flush();
+    if let Ok(mut guard) = OSC94_HUB.lock() {
+        guard.shutdown();
     }
 }
 
 fn should_emit_osc94(format: ProgressFormat) -> bool {
-    match format {
-        ProgressFormat::Osc94 => true,
-        ProgressFormat::Default => {
-            std::io::stderr().is_terminal() && std::env::var("TERM").ok().as_deref() != Some("dumb")
-        },
-        ProgressFormat::None | ProgressFormat::Json => false,
-    }
+    format == ProgressFormat::Default
+        && std::io::stderr().is_terminal()
+        && std::env::var("TERM").ok().as_deref() != Some("dumb")
 }
 
 #[cfg(windows)]
@@ -301,8 +322,7 @@ impl ProgressBar {
             let initial_state = compute_osc94_state(0, total_items, None, false);
             Some(Arc::new(Osc94Controller::new(
                 initial_state,
-                Arc::clone(&ACTIVE_OSC94_OWNER),
-                Box::new(StderrOsc94Writer),
+                Arc::clone(&OSC94_HUB),
             )))
         } else {
             None
@@ -335,6 +355,12 @@ impl ProgressBar {
         })
     }
 
+    /// Return the configured [`ProgressFormat`] for this progress bar.
+    #[must_use]
+    pub fn format(&self) -> ProgressFormat {
+        self.format
+    }
+
     /// Increment the progress bar by the specified amount and write the progress
     ///
     /// # Arguments
@@ -355,7 +381,6 @@ impl ProgressBar {
                 self.console_bar.pb_inc(delta);
                 self.emit_osc94();
             },
-            ProgressFormat::Osc94 => self.emit_osc94(),
             ProgressFormat::None => {},
         }
     }
@@ -368,6 +393,7 @@ impl ProgressBar {
     /// * `resource_type` - The type of the resource being operated on
     ///
     pub fn set_resource(&mut self, name: &str, resource_type: &FullyQualifiedTypeName) {
+        self.progress_value.resource_progress = None;
         self.progress_value.resource_name = Some(name.to_string());
         self.progress_value.resource_type = Some(resource_type.clone());
         self.progress_value.result = None;
@@ -383,6 +409,10 @@ impl ProgressBar {
     ///
     pub fn set_result(&mut self, result: &Value) {
         self.progress_value.failure = None;
+        if self.format != ProgressFormat::Json {
+            self.progress_value.result = None;
+            return;
+        }
         self.progress_value.result = Some(result.clone());
         *self.shared.lock().unwrap() = self.progress_value.clone();
     }
@@ -394,6 +424,19 @@ impl ProgressBar {
         self.progress_value.failure = failure;
         *self.shared.lock().unwrap() = self.progress_value.clone();
         self.emit_osc94();
+    }
+
+    /// Record a failure and immediately emit a progress update (JSON record or OSC 9;4 error state).
+    pub fn write_failure(&mut self, failure: Option<Failure>) {
+        self.progress_value.resource_progress = None;
+        self.progress_value.result = None;
+        self.progress_value.failure = failure;
+        *self.shared.lock().unwrap() = self.progress_value.clone();
+        match self.format {
+            ProgressFormat::Json => self.write_json(),
+            ProgressFormat::Default => self.emit_osc94(),
+            ProgressFormat::None => {},
+        }
     }
 
     /// Set the status of the operation and write the progress
@@ -413,7 +456,6 @@ impl ProgressBar {
                 self.console_bar.pb_set_message(activity);
                 self.emit_osc94();
             },
-            ProgressFormat::Osc94 => self.emit_osc94(),
             ProgressFormat::None => {}
         }
     }
@@ -432,7 +474,6 @@ impl ProgressBar {
                 self.console_bar.pb_set_length(len);
                 self.emit_osc94();
             },
-            ProgressFormat::Osc94 => self.emit_osc94(),
             ProgressFormat::Json | ProgressFormat::None => {}
         }
     }
@@ -460,11 +501,34 @@ impl ProgressBar {
     }
 
     pub(crate) fn write_resource_progress(&self, message: Option<&str>, numbers: Option<ResourceProgress>) {
-        let mut value = self.shared.lock().unwrap().clone();
-        if let Some(message) = message {
-            value.activity = Some(format!("{}: {message}", value.activity.as_deref().unwrap_or_default()));
-        }
-        value.resource_progress = numbers;
+        let value = {
+            let mut shared = self.shared.lock().unwrap();
+            let merged_numbers = match numbers {
+                Some(mut incoming) => {
+                    if let Some(previous) = &shared.resource_progress {
+                        if incoming.completed.is_none() {
+                            incoming.completed = previous.completed;
+                        }
+                        if incoming.total.is_none() {
+                            incoming.total = previous.total;
+                        }
+                    }
+                    shared.resource_progress = Some(incoming.clone());
+                    Some(incoming)
+                },
+                None if message.is_none() => {
+                    shared.resource_progress = None;
+                    None
+                },
+                None => shared.resource_progress.clone(),
+            };
+            let mut snapshot = shared.clone();
+            if let Some(message) = message {
+                snapshot.activity = Some(format!("{}: {message}", snapshot.activity.as_deref().unwrap_or_default()));
+            }
+            snapshot.resource_progress = merged_numbers;
+            snapshot
+        };
         match self.format {
             ProgressFormat::Json => match serde_json::to_string(&value) {
                 Ok(json) => eprintln!("{json}"),
@@ -481,17 +545,6 @@ impl ProgressBar {
                         activity.push(')');
                 }
                 self.console_bar.pb_set_message(&activity);
-                if let Some(osc94) = &self.osc94 {
-                    let state = compute_osc94_state(
-                        value.completed_items,
-                        value.total_items,
-                        value.resource_progress.as_ref(),
-                        value.failure.is_some(),
-                    );
-                    osc94.emit(state);
-                }
-            },
-            ProgressFormat::Osc94 => {
                 if let Some(osc94) = &self.osc94 {
                     let state = compute_osc94_state(
                         value.completed_items,
@@ -528,25 +581,22 @@ mod tests {
         }
     }
 
-    fn test_progress_bar(total_items: u64) -> (ProgressBar, Arc<Mutex<String>>, Arc<AtomicU64>) {
+    fn test_hub() -> (Arc<Mutex<Osc94Hub>>, Arc<Mutex<String>>) {
         let buffer = Arc::new(Mutex::new(String::new()));
-        let active_owner = Arc::new(AtomicU64::new(0));
-        let bar = test_progress_bar_with_owner(total_items, Arc::clone(&buffer), Arc::clone(&active_owner));
-        (bar, buffer, active_owner)
+        let hub = Arc::new(Mutex::new(Osc94Hub::new(Box::new(BufferOsc94Writer(Arc::clone(&buffer))))));
+        (hub, buffer)
     }
 
-    fn test_progress_bar_with_owner(
-        total_items: u64,
-        buffer: Arc<Mutex<String>>,
-        active_owner: Arc<AtomicU64>,
-    ) -> ProgressBar {
+    fn test_progress_bar_with_hub(total_items: u64, hub: Arc<Mutex<Osc94Hub>>) -> ProgressBar {
         let initial_state = compute_osc94_state(0, total_items, None, false);
-        let controller = Arc::new(Osc94Controller::new(
-            initial_state,
-            active_owner,
-            Box::new(BufferOsc94Writer(buffer)),
-        ));
-        ProgressBar::new_with_osc94(total_items, ProgressFormat::Osc94, Some(controller)).unwrap()
+        let controller = Arc::new(Osc94Controller::new(initial_state, hub));
+        ProgressBar::new_with_osc94(total_items, ProgressFormat::Default, Some(controller)).unwrap()
+    }
+
+    fn test_progress_bar(total_items: u64) -> (ProgressBar, Arc<Mutex<String>>, Arc<Mutex<Osc94Hub>>) {
+        let (hub, buffer) = test_hub();
+        let bar = test_progress_bar_with_hub(total_items, Arc::clone(&hub));
+        (bar, buffer, hub)
     }
 
     #[test]
@@ -581,6 +631,34 @@ mod tests {
         assert_eq!(
             *buffer.lock().unwrap(),
             "\x1b]9;4;3\x07\x1b]9;4;1;50\x07\x1b]9;4;3\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
+    fn partial_resource_progress_retains_total_until_request_ends() {
+        let (mut bar, buffer, _) = test_progress_bar(2);
+        bar.write_resource_progress(
+            Some("Step 1"),
+            Some(ResourceProgress {
+                completed: Some(1.0),
+                total: Some(4.0),
+            }),
+        );
+        bar.write_resource_progress(
+            Some("Step 2"),
+            Some(ResourceProgress {
+                completed: Some(2.0),
+                total: None,
+            }),
+        );
+        bar.write_resource_progress(Some("Message only"), None);
+        bar.write_resource_progress(None, None);
+        bar.write_increment(1);
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;1;0\x07\x1b]9;4;1;13\x07\x1b]9;4;1;25\x07\x1b]9;4;1;0\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
         );
     }
 
@@ -621,6 +699,21 @@ mod tests {
     }
 
     #[test]
+    fn write_failure_emits_osc94_error_and_clears_on_drop() {
+        let (mut bar, buffer, _) = test_progress_bar(0);
+        bar.write_failure(Some(Failure {
+            message: "boom".to_string(),
+            exit_code: 2,
+        }));
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;3\x07\x1b]9;4;2;0\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
     fn clones_only_clear_when_last_clone_drops() {
         let (mut bar, buffer, _) = test_progress_bar(2);
         let cloned = bar.clone();
@@ -637,8 +730,8 @@ mod tests {
 
     #[test]
     fn nested_progress_bar_does_not_overwrite_or_clear_outer_bar() {
-        let (mut outer, buffer, active_owner) = test_progress_bar(2);
-        let mut inner = test_progress_bar_with_owner(1, Arc::clone(&buffer), Arc::clone(&active_owner));
+        let (mut outer, buffer, hub) = test_progress_bar(2);
+        let mut inner = test_progress_bar_with_hub(1, Arc::clone(&hub));
         inner.write_activity("Inner");
         inner.write_increment(1);
         drop(inner);
@@ -663,5 +756,36 @@ mod tests {
             *buffer.lock().unwrap(),
             "\x1b]9;4;3\x07\x1b]9;4;1;0\x07\x1b]9;4;1;25\x07\x1b]9;4;0\x07"
         );
+    }
+
+    #[test]
+    fn shutdown_blocks_subsequent_emissions_and_new_owners() {
+        let (mut bar, buffer, hub) = test_progress_bar(2);
+        bar.write_increment(1);
+        hub.lock().unwrap().shutdown();
+
+        bar.write_increment(1);
+        let mut late_bar = test_progress_bar_with_hub(2, Arc::clone(&hub));
+        late_bar.write_increment(1);
+        drop(late_bar);
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;1;0\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
+    fn set_result_skips_storage_when_not_json() {
+        let (mut bar, _, _) = test_progress_bar(1);
+        bar.set_result(&serde_json::json!({"large": "payload"}));
+        assert!(bar.progress_value.result.is_none());
+        assert!(bar.shared.lock().unwrap().result.is_none());
+
+        let mut json_bar = ProgressBar::new(1, ProgressFormat::Json).unwrap();
+        json_bar.set_result(&serde_json::json!({"large": "payload"}));
+        assert!(json_bar.progress_value.result.is_some());
+        assert!(json_bar.shared.lock().unwrap().result.is_some());
     }
 }

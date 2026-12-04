@@ -69,8 +69,6 @@ pub struct DscSettingsCodeDefaults {
     /// [`forbid_ignore_settings_file`]: crate::settings::sources::PolicyFileData::forbid_ignore_settings_file
     /// [`DscSettingsResolved::ignore_settings_file`]: crate::settings::DscSettingsResolved::ignore_settings_file
     pub ignore_settings_file: IgnoreSettingsFileField,
-    /// Defines how DSC should emit progress updates during command execution.
-    pub progress_format: ProgressFormatField,
     /// Defines how DSC should emit trace messages for logging and diagnostics.
     ///
     /// The code default for this container field is defined by
@@ -175,7 +173,6 @@ pub const DSC_SETTINGS_CODE_DEFAULTS: DscSettingsCodeDefaults = DscSettingsCodeD
     },
     forbid_ignore_settings_file: CODE_DEFAULT_FORBID_IGNORE_SETTINGS_FILE,
     ignore_settings_file: CODE_DEFAULT_IGNORE_SETTINGS_FILE,
-    progress_format: CODE_DEFAULT_PROGRESS_FORMAT,
     tracing: CODE_DEFAULT_TRACING,
     resource_path: CODE_DEFAULT_RESOURCE_PATH,
 };

@@ -17,7 +17,6 @@ crate::macros::test_dsc_repo_schema! {
         properties: {
             FORBID_IGNORE_PROPERTY_SCHEMA => "forbidIgnoreSettingsFile",
             IGNORE_PROPERTY_SCHEMA => "ignoreSettingsFile",
-            PROGRESS_FORMAT_PROPERTY_SCHEMA => "progressFormat",
             TRACING_PROPERTY_SCHEMA => "tracing",
             RESOURCE_PATH_PROPERTY_SCHEMA => "resourcePath",
         }
@@ -33,9 +32,6 @@ crate::macros::test_dsc_repo_schema! {
         ignore_settings_file_title => (IGNORE_PROPERTY_SCHEMA, "title"),
         ignore_settings_file_description => (IGNORE_PROPERTY_SCHEMA, "description"),
         ignore_settings_file_markdown_description => (IGNORE_PROPERTY_SCHEMA, "markdownDescription"),
-        progress_format_title => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "title"),
-        progress_format_description => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "description"),
-        progress_format_markdown_description => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "markdownDescription"),
         resource_path_title => (RESOURCE_PATH_PROPERTY_SCHEMA, "title"),
         resource_path_description => (RESOURCE_PATH_PROPERTY_SCHEMA, "description"),
         resource_path_markdown_description => (RESOURCE_PATH_PROPERTY_SCHEMA, "markdownDescription"),

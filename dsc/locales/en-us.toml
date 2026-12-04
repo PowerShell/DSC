@@ -76,6 +76,12 @@ jsonError = "JSON: %{err}"
 routingToDelete = "Routing to delete operation because _exist is false"
 syntheticWhatIf = "Resource does not natively support what-if, engine will generate synthetic what-if"
 invalidPropertiesJson = "Invalid properties JSON: %{err}"
+progressGet = "Get '%{resource}'"
+progressExport = "Export '%{resource}'"
+progressSet = "Set '%{resource}'"
+progressTest = "Test '%{resource}'"
+progressDelete = "Delete '%{resource}'"
+progressSchema = "Schema '%{resource}'"
 
 [server.mod]
 failedToInitialize = "Failed to initialize MCP server: %{error}"

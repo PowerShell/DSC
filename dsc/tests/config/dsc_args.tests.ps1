@@ -325,18 +325,6 @@ resources:
         (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
     }
 
-    It '--progress-format osc94 emits OSC 9;4 sequences on stderr without affecting stdout' {
-        $esc = [char]0x1b
-        $bel = [char]0x07
-        $out = dsc --progress-format osc94 resource list 2> $TestDrive/osc94.txt | Out-String
-        $LASTEXITCODE | Should -Be 0
-        $out | Should -Not -BeNullOrEmpty
-        $out | Should -Not -Match ([regex]::Escape("$esc]9;4;"))
-        $err = Get-Content $TestDrive/osc94.txt -Raw
-        $err | Should -Match ([regex]::Escape("$esc]9;4;1;0$bel"))
-        $err | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
-    }
-
     It 'default progress format does not emit OSC 9;4 when stderr is redirected' {
         $esc = [char]0x1b
         $null = dsc resource list 2> $TestDrive/default_progress.txt
@@ -344,29 +332,6 @@ resources:
         $err = Get-Content $TestDrive/default_progress.txt -Raw
         if ($err) {
             $err | Should -Not -Match ([regex]::Escape("$esc]9;4;"))
-        }
-    }
-
-    It 'DSC_PROGRESS_FORMAT enables osc94 and --progress-format overrides it' {
-        $esc = [char]0x1b
-        $bel = [char]0x07
-        $previous = $env:DSC_PROGRESS_FORMAT
-        try {
-            $env:DSC_PROGRESS_FORMAT = 'osc94'
-            $null = dsc resource list 2> $TestDrive/env_osc94.txt
-            $LASTEXITCODE | Should -Be 0
-            $err = Get-Content $TestDrive/env_osc94.txt -Raw
-            $err | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
-
-            $null = dsc --progress-format none resource list 2> $TestDrive/cli_override.txt
-            $LASTEXITCODE | Should -Be 0
-            (Get-Content $TestDrive/cli_override.txt -Raw) | Should -BeNullOrEmpty
-        } finally {
-            if ($null -eq $previous) {
-                Remove-Item Env:DSC_PROGRESS_FORMAT -ErrorAction SilentlyContinue
-            } else {
-                $env:DSC_PROGRESS_FORMAT = $previous
-            }
         }
     }
 }

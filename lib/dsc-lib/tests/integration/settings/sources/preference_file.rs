@@ -15,7 +15,6 @@ crate::macros::test_dsc_repo_schema!{
     define_statics: {
         dsc_lib::settings::sources::PreferenceFileData,
         properties: {
-            PROGRESS_FORMAT_PROPERTY_SCHEMA => "progressFormat",
             TRACING_PROPERTY_SCHEMA => "tracing",
             RESOURCE_PATH_PROPERTY_SCHEMA => "resourcePath",
         }
@@ -25,9 +24,6 @@ crate::macros::test_dsc_repo_schema!{
         title => "title",
         description => "description",
         markdown_description => "markdownDescription",
-        progress_format_title => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "title"),
-        progress_format_description => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "description"),
-        progress_format_markdown_description => (PROGRESS_FORMAT_PROPERTY_SCHEMA, "markdownDescription"),
         tracing_title => (TRACING_PROPERTY_SCHEMA, "title"),
         tracing_description => (TRACING_PROPERTY_SCHEMA, "description"),
         tracing_markdown_description => (TRACING_PROPERTY_SCHEMA, "markdownDescription"),

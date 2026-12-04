@@ -404,7 +404,10 @@ impl RpcProcess {
                         if completed.is_some() { previous_completed = completed; }
                         if total.is_some() { previous_total = total; }
                         if let Some(progress) = context.and_then(|context| context.resource_progress.as_ref()) {
-                            let numbers = (completed.is_some() || total.is_some()).then_some(ResourceProgress { completed, total });
+                            let numbers = (completed.is_some() || total.is_some()).then_some(ResourceProgress {
+                                completed: completed.or(previous_completed),
+                                total: total.or(previous_total),
+                            });
                             progress.write_resource_progress(Some(message), numbers);
                         }
                     },

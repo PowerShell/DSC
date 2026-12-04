@@ -108,16 +108,6 @@ pub struct PolicyFileData {
         ),
     )]
     pub ignore_settings_file: Option<IgnoreSettingsFileField>,
-    /// Defines how DSC should emit progress updates during command execution.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(
-        title = schema_i18n!("progress_format.title"),
-        description = schema_i18n!("progress_format.description"),
-        extend(
-            "markdownDescription" = schema_i18n!("progress_format.markdownDescription")
-        ),
-    )]
-    pub progress_format: Option<ProgressFormatField>,
     /// Defines settings that affect how DSC emits trace messages.
     ///
     /// You can control the level of the messages DSC emits and the format that
@@ -224,7 +214,6 @@ impl PolicyFileData {
         if self.resource_reuse.is_some() || self.resource_timeouts.is_some() { return true; }
         self.forbid_ignore_settings_file.is_some() ||
         self.ignore_settings_file.is_some() ||
-        self.progress_format.is_some() ||
         self.resource_path.is_some() ||
         self.tracing.is_some()
     }

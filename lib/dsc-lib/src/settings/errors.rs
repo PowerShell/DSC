@@ -178,19 +178,6 @@ pub enum DscSettingsError {
         text: String,
     },
 
-    /// Indicates that an invalid string representation of [`ProgressFormatField`]
-    /// was provided.
-    #[error("{t}", t = t!(
-        "settings.errors.invalidProgressFormat",
-        text = text,
-        variant_list = ProgressFormatField::VARIANT_LIST,
-        variant_last = ProgressFormatField::VARIANT_LAST,
-    ))]
-    InvalidProgressFormat{
-        /// The text that failed to parse as a [`ProgressFormatField`] variant.
-        text: String,
-    },
-
     /// Indicates that a settings preference or policy file contained no text
     /// and couldn't be parsed into settings.
     #[error("{t}", t = t!("settings.errors.dataFileEmpty", file_path = file_path, scope = scope))]

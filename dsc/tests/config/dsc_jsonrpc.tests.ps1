@@ -657,26 +657,24 @@ Describe 'JSON-RPC resource lifecycle' {
         $records[-1].resourceProgress | Should -BeNullOrEmpty
     }
 
-    It 'emits OSC 9;4 progress for configuration and standalone resource notifications' {
-        $esc = [char]0x1b
-        $bel = [char]0x07
-        $configuration = New-RpcConfiguration -Properties @{ notifications = $true }
-        $configErrPath = Join-Path $TestDrive 'osc94-config.txt'
-        $configResult = dsc --progress-format osc94 config get -i ($configuration | ConvertTo-Json -Depth 20) 2> $configErrPath | ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0
-        $configResult.results | Should -HaveCount 2
-        $configErr = Get-Content $configErrPath -Raw
-        $configErr | Should -Match ([regex]::Escape("$esc]9;4;1;25$bel"))
-        $configErr | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
-        $configErr | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
-
-        $resourceErrPath = Join-Path $TestDrive 'osc94-resource.txt'
-        $resourceResult = dsc --progress-format osc94 resource get -r Test/JsonRpc -i '{"notifications":true}' 2> $resourceErrPath | ConvertFrom-Json
+    It 'emits JSON progress and failure records for standalone resource commands' {
+        $resourceErrPath = Join-Path $TestDrive 'resource-progress.jsonl'
+        $resourceResult = dsc --progress-format json resource get -r Test/JsonRpc -i '{"notifications":true}' 2> $resourceErrPath | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $resourceResult.actualState.transport | Should -BeExactly 'jsonrpc'
-        $resourceErr = Get-Content $resourceErrPath -Raw
-        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;3$bel"))
-        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;1;50$bel"))
-        $resourceErr | Should -Match ([regex]::Escape("$esc]9;4;0$bel"))
+        $records = @(Get-Content $resourceErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $subordinate = @($records | Where-Object resourceProgress)
+        $subordinate.Count | Should -BeGreaterThan 0
+        $subordinate[0].resourceProgress.completed | Should -Be 0.5
+        $subordinate[0].resourceProgress.total | Should -Be 1.0
+        $records[-1].result.actualState.transport | Should -BeExactly 'jsonrpc'
+
+        $failureErrPath = Join-Path $TestDrive 'resource-failure.jsonl'
+        $null = dsc --progress-format json resource get -r Test/JsonRpc -i '{"fault":"error"}' 2> $failureErrPath
+        $LASTEXITCODE | Should -Not -Be 0
+        $failureRecords = @(Get-Content $failureErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $failed = @($failureRecords | Where-Object failure)
+        $failed | Should -HaveCount 1
+        $failed[0].failure.message | Should -Match 'Requested test error'
     }
 }
