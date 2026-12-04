@@ -134,12 +134,27 @@ entries with the same package name, and deduplicates file paths.
 Only implementation files enter the ZIP. They can include executables, scripts, and required
 support files; nested relative paths are preserved. Executable filenames use the target platform's
 native suffix, regardless of how they are written in shared metadata. Manifest sources are processed separately
-and are not required merely to assemble the ZIP. Official production package definitions MUST
+and placed beside the ZIP. Official production package definitions MUST
 exclude test resources.
 
 For publication, all declared implementation files and manifest sources MUST be available for
 every requested platform. Producers validate the complete publication input before uploading.
-Artifact-directory organization and build tools are implementation choices.
+The prototype emits `resource-packages/<package-name>/<package-name>.zip` with the package's
+individual manifests in the same folder. Standalone manifests retain their filenames and bytes;
+source directory prefixes are removed. A source JSON bundle is decomposed into individual
+resource and adapted-resource manifests, preserving the original bundle in the distribution.
+Generated filenames use the full resource type with `/` replaced by `.`, with the appropriate
+`.dsc.resource.json` or `.dsc.adaptedResource.json` suffix. Duplicate output filenames fail
+packaging rather than overwriting another manifest.
+
+Prepared package folders can be moved to a publishing environment without the source tree,
+build metadata, or implementation binaries outside their ZIPs. A publisher accepts either a
+root containing package subfolders or a single package folder. Each package folder MUST contain
+exactly one implementation ZIP and at least one individual resource manifest. The ZIP stem
+identifies the package repository; no resource-to-package inference from type names is required.
+An explicit platform applies to every prepared package in that invocation because ZIP filenames
+do not encode the target platform. Publication does not rebuild or modify the implementation ZIP.
+The complete set is validated before authentication or upload.
 
 Each publication input MUST describe one resource, in JSON or YAML; bundles are rejected.
 Build preparation can generate individual resource files from source bundles, preserving the
@@ -207,9 +222,22 @@ Both the platform manifest and its resource index carry these annotations:
 
 - `com.microsoft.dsc.resource.id`: full resource type.
 - `com.microsoft.dsc.version`: resource version.
-- `com.microsoft.dsc.kind`: lowercase resource kind, defaulting to `resource`.
+- `com.microsoft.dsc.kind`: lowercase resource kind. Command manifests without an explicit
+  kind use `adapter` when they declare an adapter, otherwise `resource`. Adapted resources use `resource`.
+- `com.microsoft.dsc.capabilities`: a string containing a JSON array of capability names.
+  Names use DSC's camelCase spelling: `get`, `set`, `setWhatIf`, `setHandlesExist`, `test`,
+  `delete`, `deleteWhatIf`, `export`, and `resolve`. An empty array is encoded as `[]`.
+- `com.microsoft.dsc.require-adapter`: full required adapter type for adapted resources,
+  or an empty string when no adapter is required.
+- `org.opencontainers.image.description`: resource description, or an empty string when absent.
 - `org.opencontainers.image.created`: UTC creation time in RFC 3339 format.
 - `com.microsoft.dsc.publisher`: the resource's author, when present.
+
+These annotations contain every field needed for the resource-list table: type, kind, version,
+capabilities, required adapter, and description. Command capabilities are derived from declared
+operations, including `handlesExist`, `supportsWhatIf`, structured `whatIfArg` arguments, and
+the standalone `whatIf` operation. Synthetic operation fallbacks are not advertised as declared
+capabilities. Adapted manifests supply their capabilities explicitly.
 
 File layer annotations additionally carry `com.microsoft.dsc.resource.id` and
 `com.microsoft.dsc.resource.version`. The distinct version annotation names are part of the
@@ -225,7 +253,10 @@ An OCI image index groups the platform artifacts for one full resource type and 
 media type `application/vnd.oci.image.index.v1+json`, schema version `2`, the DSC artifact type,
 and the resource annotations described above.
 
-Each child descriptor records media type, digest, byte size, and platform. This profile requires
+Each child descriptor records media type, digest, byte size, platform, and the resource's
+annotations for that platform. Descriptor annotations override index-level defaults, including
+empty strings and empty capability arrays. Resource type and version MUST agree with the index.
+This preserves platform-specific table metadata without fetching child manifests. This profile requires
 at least one child and an unambiguous descriptor for each published platform.
 
 The following example is schematic; the child digest and size do not describe an actual upload:
@@ -239,6 +270,9 @@ The following example is schematic; the child digest and size do not describe an
     "com.microsoft.dsc.resource.id": "Microsoft.Windows/RegistryList",
     "com.microsoft.dsc.version": "1.0.0",
     "com.microsoft.dsc.kind": "resource",
+    "com.microsoft.dsc.capabilities": "[\"get\",\"export\"]",
+    "com.microsoft.dsc.require-adapter": "",
+    "org.opencontainers.image.description": "Lists registry keys",
     "com.microsoft.dsc.publisher": "Microsoft Corporation",
     "org.opencontainers.image.created": "2026-11-21T23:00:00Z"
   },
@@ -250,6 +284,14 @@ The following example is schematic; the child digest and size do not describe an
       "platform": {
         "os": "windows",
         "architecture": "amd64"
+      },
+      "annotations": {
+        "com.microsoft.dsc.resource.id": "Microsoft.Windows/RegistryList",
+        "com.microsoft.dsc.version": "1.0.0",
+        "com.microsoft.dsc.kind": "resource",
+        "com.microsoft.dsc.capabilities": "[\"get\",\"export\"]",
+        "com.microsoft.dsc.require-adapter": "",
+        "org.opencontainers.image.description": "Lists registry keys"
       }
     }
   ]
@@ -313,10 +355,16 @@ enumeration is not universally available through the OCI Distribution Specificat
 without a usable repository listing requires another package mapping source; failure to list
 repositories MUST NOT be represented as an empty search result.
 
-A discovery record includes full resource type, version, platform, child descriptor digest,
+A discovery record includes full resource type, kind, version, capabilities, required adapter,
+description, platform, child descriptor digest,
 media type and size, annotations, resource index reference, and a digest-pinned child reference.
 The package name is derived from the repository or the later ZIP title, not from the requested
 resource type alone.
+
+Table fields come from index annotations overlaid with the selected platform descriptor's
+annotations, not from resource manifest blobs. Older indexes lacking these fields remain
+discoverable; missing metadata is unknown, not an inferred capability set. A present capabilities
+annotation MUST contain a JSON array of strings; malformed values fail discovery.
 
 Omitted search filters return all matching versions or platforms, including prereleases.
 Discovery reads OCI metadata only; it does not fetch the child file layers. A valid completed

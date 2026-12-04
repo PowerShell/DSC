@@ -104,8 +104,9 @@ using module ./helpers.build.psm1
     .PARAMETER CreateResourcePackages
     Creates one ZIP per resource package defined in data.build.json for All and the target
     platform. Uses existing build artifacts without compiling, like PackageType. Packages are
-    written to the resource-packages directory under the selected architecture's debug or
-    release output directory. Supports Architecture current.
+    written to resource-packages/<package-name> under the selected architecture's release
+    output directory, alongside their manifests. Bundles are split into individual manifests.
+    Supports Architecture current.
 #>
 [CmdletBinding()]
 param(
@@ -469,7 +470,7 @@ process {
     if ($CreateResourcePackages) {
         $progressParams.Activity = 'Packaging resources'
         Write-BuildProgress @progressParams
-        Build-DscResourcePackage -BuildData $BuildData -Architecture $Architecture -Release:$Release @VerboseParam
+        Build-DscResourcePackage -BuildData $BuildData -Architecture $Architecture -Release @VerboseParam
     }
 
     if (-not [string]::IsNullOrEmpty($PackageType)) {

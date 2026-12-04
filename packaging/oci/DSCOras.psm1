@@ -113,6 +113,41 @@ function Enter-DscResourceCacheLock {
     }
 }
 
+function Get-DscResourceCapability {
+    [OutputType([string])]
+    param([System.Collections.IDictionary]$Resource)
+
+    if ($Resource.requireAdapter) {
+        return $Resource.capabilities | Sort-Object -Unique
+    }
+
+    $capabilities = [System.Collections.Generic.List[string]]::new()
+    foreach ($operation in @('get', 'set', 'test', 'delete', 'export', 'resolve')) {
+        if ($null -ne $Resource[$operation]) {
+            $capabilities.Add($operation)
+        }
+    }
+    foreach ($operation in @('set', 'delete')) {
+        $method = $Resource[$operation]
+        if ($null -eq $method) {
+            continue
+        }
+        $whatIfArgs = @($method.args | Where-Object {
+            $_ -is [System.Collections.IDictionary] -and $_.Contains('whatIfArg')
+        })
+        if ($method.supportsWhatIf -eq $true -or $whatIfArgs.Count -gt 0) {
+            $capabilities.Add("${operation}WhatIf")
+        }
+    }
+    if ($Resource.set.handlesExist -eq $true) {
+        $capabilities.Add('setHandlesExist')
+    }
+    if ($null -ne $Resource.whatIf) {
+        $capabilities.Add('setWhatIf')
+    }
+    return $capabilities | Sort-Object -Unique
+}
+
 function Publish-Artifact {
     <#
     .SYNOPSIS
@@ -122,7 +157,8 @@ function Publish-Artifact {
     Combines All and OS-specific ResourcePackageFiles definitions. Each resource gets
     resourceName-version tags, platform-specific child artifacts, and an OCI index.
     ZIPs contain only zipContents; each manifest input must describe one resource.
-    The build generates individual OCI manifests from distribution bundles.
+    Alternatively, publishes a prepared resource-packages directory without build metadata
+    or rebuilding. Each package subfolder contains one ZIP and its individual manifests.
     YAML manifests require the ConvertFrom-Yaml command.
     ORAS and Azure CLI must be installed. Sign in with az login before publishing;
     the module obtains an ACR access token and authenticates ORAS through stdin.
@@ -130,100 +166,167 @@ function Publish-Artifact {
     .PARAMETER PackageName
     Resource package name from data.build.json.
 
-    .PARAMETER OS
-    Target operating system. Defaults to the host operating system.
-
     .PARAMETER Platforms
     OCI platforms to publish, using artifacts built for the corresponding Rust targets.
-    When omitted, uses the host platform and bin/debug or bin/release artifacts.
+    When omitted, uses the host platform and bin/release artifacts.
 
-    .PARAMETER Release
-    Publishes release rather than debug artifacts.
+    .PARAMETER Path
+    Prepared resource-packages directory, or one package subdirectory containing its ZIP
+    and resource manifests. Does not rebuild packages or read data.build.json.
+
+    .PARAMETER Platform
+    OCI platform for all prepared packages at Path. Required because ZIPs do not identify
+    their target platform.
 
     .EXAMPLE
     Publish-Artifact -PackageName Microsoft.Windows.Registry
 
     .EXAMPLE
     Publish-Artifact -PackageName Microsoft.OpenSSH.SSHD `
-        -OS Windows -Platforms windows-amd64, windows-arm64 -Release
+        -Platforms windows-amd64, windows-arm64
+
+    .EXAMPLE
+    Publish-Artifact -Path .\bin\release\resource-packages -Platform windows-arm64
 
     .OUTPUTS
     None.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Build')]
     param (
-        [Parameter(Mandatory)]
+        [Parameter(Mandatory, ParameterSetName = 'Build')]
         [ValidateNotNullOrEmpty()]
         [string]$PackageName,
-        [ValidateSet('Windows', 'Linux', 'macOS')]
-        [string]$OS = ($IsWindows ? 'Windows' : ($IsMacOS ? 'macOS' : 'Linux')),
+        [Parameter(ParameterSetName = 'Build')]
         [ValidateSet(
             'linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64',
             'windows-amd64', 'windows-arm64'
         )]
         [string[]]$Platforms,
-        [switch]$Release
+        [Parameter(Mandatory, ParameterSetName = 'Path')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Path,
+        [Parameter(Mandatory, ParameterSetName = 'Path')]
+        [ValidateSet(
+            'linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64',
+            'windows-amd64', 'windows-arm64'
+        )]
+        [string]$Platform
     )
 
-    Import-Module (Join-Path $PSScriptRoot '..' '..' 'helpers.build.psm1')
-    $buildData = Import-DscBuildData
-    $definitions = @(
-        $buildData.ResourcePackageFiles.All[$PackageName]
-        $buildData.ResourcePackageFiles.$OS[$PackageName]
-    ) | Where-Object { $null -ne $_ }
-    if (@($definitions).Count -eq 0) {
-        throw "Package not found: $PackageName for OS $OS"
-    }
-    $manifests = @($definitions.manifests | Sort-Object -Unique)
-    if ($manifests.Count -eq 0) {
-        throw "No manifests defined for package '$PackageName'."
-    }
-    foreach ($section in @('All', 'Linux', 'macOS', 'Windows')) {
-        $definition = $buildData.ResourcePackageFiles.$section[$PackageName]
-        $buildData.ResourcePackageFiles.$section = @{}
-        if ($null -ne $definition) {
-            $buildData.ResourcePackageFiles.$section[$PackageName] = $definition
+    $packageInputs = [System.Collections.Generic.List[hashtable]]::new()
+    if ($PSCmdlet.ParameterSetName -eq 'Path') {
+        $root = Get-Item -LiteralPath $Path -ErrorAction Stop
+        if (-not $root.PSIsContainer) {
+            throw "Expected a resource package directory: '$Path'."
+        }
+        $directories = if (@(Get-ChildItem -LiteralPath $root.FullName -File -Filter '*.zip').Count -gt 0) {
+            @($root)
+        } else {
+            @(Get-ChildItem -LiteralPath $root.FullName -Directory | Sort-Object Name)
+        }
+        foreach ($directory in $directories) {
+            $zips = @(Get-ChildItem -LiteralPath $directory.FullName -File -Filter '*.zip')
+            if ($zips.Count -ne 1) {
+                throw "Expected exactly one resource ZIP in '$($directory.FullName)'."
+            }
+            $packageInputs.Add(@{
+                PackageName = $zips[0].BaseName
+                Platform = $Platform
+                Directory = $directory.FullName
+                ZipPath = $zips[0].FullName
+            })
+        }
+        if ($packageInputs.Count -eq 0) {
+            throw "No resource packages found in '$Path'."
+        }
+    } else {
+        Import-Module (Join-Path $PSScriptRoot '..' '..' 'helpers.build.psm1')
+        $useCurrent = -not $PSBoundParameters.ContainsKey('Platforms')
+        if ($useCurrent) {
+            $Platforms = @(Get-DscHostPlatform)
+        }
+        if ($Platforms.Count -eq 0) {
+            throw 'At least one platform must be specified.'
+        }
+        $OS = switch ($Platforms[0].Split('-')[0]) {
+            'linux' { 'Linux' }
+            'darwin' { 'macOS' }
+            'windows' { 'Windows' }
+        }
+        $buildData = Import-DscBuildData
+        $definitions = @(
+            $buildData.ResourcePackageFiles.All[$PackageName]
+            $buildData.ResourcePackageFiles.$OS[$PackageName]
+        ) | Where-Object { $null -ne $_ }
+        if (@($definitions).Count -eq 0) {
+            throw "Package not found: $PackageName for OS $OS"
+        }
+        if (@($definitions.manifests).Count -eq 0) {
+            throw "No manifests defined for package '$PackageName'."
+        }
+        foreach ($section in @('All', 'Linux', 'macOS', 'Windows')) {
+            $definition = $buildData.ResourcePackageFiles.$section[$PackageName]
+            $buildData.ResourcePackageFiles.$section = @{}
+            if ($null -ne $definition) {
+                $buildData.ResourcePackageFiles.$section[$PackageName] = $definition
+            }
+        }
+
+        $targets = @{
+            'linux-amd64' = 'x86_64-unknown-linux-gnu'
+            'linux-arm64' = 'aarch64-unknown-linux-gnu'
+            'darwin-amd64' = 'x86_64-apple-darwin'
+            'darwin-arm64' = 'aarch64-apple-darwin'
+            'windows-amd64' = 'x86_64-pc-windows-msvc'
+            'windows-arm64' = 'aarch64-pc-windows-msvc'
+        }
+        $platformOS = @{ linux = 'Linux'; darwin = 'macOS'; windows = 'Windows' }
+        foreach ($targetPlatform in $Platforms) {
+            if ($platformOS[$targetPlatform.Split('-')[0]] -ne $OS) {
+                throw "Platform '$targetPlatform' does not match OS '$OS'."
+            }
+        }
+        foreach ($targetPlatform in ($Platforms | Select-Object -Unique)) {
+            $target = $useCurrent ? 'current' : $targets[$targetPlatform]
+            $artifactDirectory = Get-ArtifactDirectoryPath -Architecture $target -Release
+            Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $target
+            $directory = Join-Path $artifactDirectory.Bin 'resource-packages' $PackageName
+            $packageInputs.Add(@{
+                PackageName = $PackageName
+                Platform = $targetPlatform
+                Directory = $directory
+                ZipPath = Join-Path $directory "$PackageName.zip"
+            })
         }
     }
 
-    $targets = @{
-        'linux-amd64' = 'x86_64-unknown-linux-gnu'
-        'linux-arm64' = 'aarch64-unknown-linux-gnu'
-        'darwin-amd64' = 'x86_64-apple-darwin'
-        'darwin-arm64' = 'aarch64-apple-darwin'
-        'windows-amd64' = 'x86_64-pc-windows-msvc'
-        'windows-arm64' = 'aarch64-pc-windows-msvc'
-    }
-    $platformOS = @{ linux = 'Linux'; darwin = 'macOS'; windows = 'Windows' }
-    $useCurrent = -not $PSBoundParameters.ContainsKey('Platforms')
-    if ($useCurrent) {
-        $Platforms = @(Get-DscHostPlatform)
-    }
-    if ($Platforms.Count -eq 0) {
-        throw 'At least one platform must be specified.'
-    }
-    foreach ($platform in $Platforms) {
-        $targetOS = $platformOS[$platform.Split('-')[0]]
-        if ($targetOS -ne $OS) {
-            throw "Platform '$platform' does not match OS '$OS'."
-        }
-    }
-
-    $repository = "$script:RegistryServer/dsc/resource/" + $PackageName.ToLowerInvariant()
     $artifactType = $script:ArtifactType
     $created = [DateTime]::UtcNow.ToString('o')
     $prepared = [System.Collections.Generic.List[hashtable]]::new()
     $publications = @{}
-    $indexDirectory = $null
-
+    $packagePlatforms = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $resourcePlatforms = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     # Prepare every platform before publishing so missing artifacts cannot produce a partial index.
-    foreach ($platform in ($Platforms | Select-Object -Unique)) {
-        $target = $useCurrent ? 'current' : $targets[$platform]
-        $artifactDirectory = Get-ArtifactDirectoryPath -Architecture $target -Release:$Release
+    foreach ($inputPackage in $packageInputs) {
+        $PackageName = $inputPackage.PackageName
+        if ($PackageName -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') {
+            throw "Invalid resource package name: '$PackageName'."
+        }
+        $repository = "$script:RegistryServer/dsc/resource/" + $PackageName.ToLowerInvariant()
+        $platform = $inputPackage.Platform
+        if (-not $packagePlatforms.Add("$repository/$platform")) {
+            throw "Duplicate resource package '$PackageName' for platform '$platform'."
+        }
+        $manifests = @(Get-ChildItem -LiteralPath $inputPackage.Directory -File -ErrorAction Stop |
+            Where-Object { $_.Name -match '\.dsc\.(adaptedResource|resource|manifests)\.(json|ya?ml)$' } |
+            Sort-Object Name)
+        if ($manifests.Count -eq 0) {
+            throw "No resource manifests found in '$($inputPackage.Directory)'."
+        }
         $platformResources = @{}
         foreach ($manifest in $manifests) {
-            $source = Get-Item -LiteralPath (Join-Path $artifactDirectory.Bin $manifest)
-            $content = Get-Content -LiteralPath $source.FullName -Raw
+            $source = $manifest
+            $content = Get-Content -LiteralPath $source.FullName -Raw -ErrorAction Stop
             if ($source.Extension -in @('.yaml', '.yml')) {
                 $null = Get-Command ConvertFrom-Yaml -ErrorAction Stop
                 $document = $content | ConvertFrom-Yaml
@@ -254,21 +357,40 @@ function Publish-Artifact {
                 if ($platformResources.ContainsKey($tag)) {
                     throw "Duplicate resource tag '$tag' for platform '$platform'."
                 }
-                if ($publications.ContainsKey($tag) -and $publications[$tag].ResourceType -ne $resource.type) {
+                if (-not $resourcePlatforms.Add("$($resource.type.ToLowerInvariant())/$($resource.version)/$platform")) {
+                    throw "Duplicate resource '$($resource.type)' version '$($resource.version)' for platform '$platform'."
+                }
+                $publicationKey = "$repository`:$tag"
+                if ($publications.ContainsKey($publicationKey) -and $publications[$publicationKey].ResourceType -ne $resource.type) {
                     throw "Different resource types produce the same OCI tag '$tag'."
+                }
+                $kind = 'resource'
+                if (-not $resource.requireAdapter) {
+                    if ($resource.kind) {
+                        $kind = $resource.kind.ToLowerInvariant()
+                    } elseif ($null -ne $resource.adapter) {
+                        $kind = 'adapter'
+                    }
                 }
                 $annotations = @{
                     'org.opencontainers.image.created' = $created
-                    'com.microsoft.dsc.kind' = ($resource.kind ? $resource.kind.ToLowerInvariant() : 'resource')
+                    'org.opencontainers.image.description' = [string]$resource.description
+                    'com.microsoft.dsc.kind' = $kind
                     'com.microsoft.dsc.resource.id' = $resource.type
                     'com.microsoft.dsc.version' = $resource.version
+                    'com.microsoft.dsc.capabilities' = ConvertTo-Json -InputObject @(Get-DscResourceCapability -Resource $resource) -Compress
+                    'com.microsoft.dsc.require-adapter' = [string]$resource.requireAdapter
                 }
                 if ($resource.author) {
                     $annotations['com.microsoft.dsc.publisher'] = $resource.author
                 }
-                if (-not $publications.ContainsKey($tag)) {
-                    $publications[$tag] = @{
+                if (-not $publications.ContainsKey($publicationKey)) {
+                    $publications[$publicationKey] = @{
                         ResourceType = $resource.type
+                        Tag = $tag
+                        Repository = $repository
+                        PackageName = $PackageName
+                        Directory = $inputPackage.Directory
                         Annotations = $annotations
                         Children = [System.Collections.Generic.List[hashtable]]::new()
                     }
@@ -279,15 +401,15 @@ function Publish-Artifact {
                     Resource = $resource
                     ManifestName = $resource.requireAdapter ? "$slug.dsc.adaptedResource.json" : "$slug.dsc.resource.json"
                     Annotations = $annotations
-                    ArtifactDirectory = $artifactDirectory
+                    PublicationKey = $publicationKey
+                    PackageName = $PackageName
+                    Repository = $repository
+                    Directory = $inputPackage.Directory
+                    ZipPath = $inputPackage.ZipPath
                 }
             }
         }
-        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $target
-        $packagesRoot = Join-Path $artifactDirectory.Bin 'resource-packages'
-        $indexDirectory ??= $packagesRoot
         foreach ($entry in $platformResources.Values) {
-            $entry.ZipPath = Join-Path $packagesRoot "$PackageName.zip"
             $prepared.Add($entry)
         }
     }
@@ -298,9 +420,11 @@ function Publish-Artifact {
     $null = New-Item -ItemType Directory -Path $stagingDirectory
     try {
         foreach ($entry in $prepared) {
+            $PackageName = $entry.PackageName
+            $repository = $entry.Repository
             $childTag = "$($entry.Tag)-$($entry.Platform)"
-            $directory = Join-Path $stagingDirectory $childTag
-            $null = New-Item -ItemType Directory -Path $directory
+            $directory = Join-Path $stagingDirectory $PackageName $childTag
+            $null = New-Item -ItemType Directory -Path $directory -Force
             $entry.Resource | ConvertTo-Json -Depth 100 |
                 Set-Content -LiteralPath (Join-Path $directory $entry.ManifestName) -Encoding utf8NoBOM
             Copy-Item -LiteralPath $entry.ZipPath -Destination $directory
@@ -320,7 +444,7 @@ function Publish-Artifact {
                     'push', "${repository}:$childTag",
                     '--artifact-type', $artifactType,
                     '--annotation-file', 'annotations.json',
-                    '--export-manifest', (Join-Path $entry.ArtifactDirectory.Bin 'resource-packages' "$childTag.oci.json"),
+                    '--export-manifest', (Join-Path $entry.Directory "$childTag.oci.json"),
                     "$($entry.ManifestName):application/json",
                     "$PackageName.zip`:application/zip"
                 ) | Out-Host
@@ -334,15 +458,16 @@ function Publish-Artifact {
                 Pop-Location
             }
             $targetOS, $architecture = $entry.Platform.Split('-')
-            $publications[$entry.Tag].Children.Add(@{
+            $publications[$entry.PublicationKey].Children.Add(@{
                 mediaType = $descriptor.mediaType
                 digest = $descriptor.digest
                 size = $descriptor.size
                 platform = @{ os = $targetOS; architecture = $architecture }
+                annotations = $entry.Annotations
             })
         }
-        foreach ($tag in ($publications.Keys | Sort-Object)) {
-            $publication = $publications[$tag]
+        foreach ($publicationKey in ($publications.Keys | Sort-Object)) {
+            $publication = $publications[$publicationKey]
             $index = @{
                 schemaVersion = 2
                 mediaType = 'application/vnd.oci.image.index.v1+json'
@@ -350,9 +475,9 @@ function Publish-Artifact {
                 manifests = @($publication.Children.ToArray())
                 annotations = $publication.Annotations
             }
-            $indexPath = Join-Path $indexDirectory "$PackageName`_$tag.index.json"
+            $indexPath = Join-Path $publication.Directory "$($publication.PackageName)_$($publication.Tag).index.json"
             $index | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $indexPath -Encoding utf8NoBOM
-            Invoke-OrasCommand -Arguments @('manifest', 'push', "${repository}:$tag", $indexPath) | Out-Host
+            Invoke-OrasCommand -Arguments @('manifest', 'push', "$($publication.Repository):$($publication.Tag)", $indexPath) | Out-Host
         }
     } finally {
         Remove-Item -LiteralPath $stagingDirectory -Recurse -Force
@@ -367,7 +492,8 @@ function Find-Artifact {
     .DESCRIPTION
     Searches resource-package repositories and matches resource IDs in OCI indexes,
     including resources that share a package. Returns one metadata object per available
-    version and platform without downloading manifests or implementation ZIPs.
+    version and platform, including resource-list table fields from index and platform
+    descriptor annotations, without downloading resource manifests or implementation ZIPs.
 
     .PARAMETER ResourceType
     Full DSC resource type, such as Microsoft.Windows/RegistryList.
@@ -386,7 +512,8 @@ function Find-Artifact {
 
     .OUTPUTS
     DSCOras.Artifact metadata objects containing resource type, version, platform,
-    digest-pinned reference, index reference, descriptor details, and annotations.
+    kind, capabilities, required adapter, description, digest-pinned reference,
+    index reference, descriptor details, and annotations.
     #>
     [CmdletBinding()]
     [OutputType('DSCOras.Artifact')]
@@ -451,17 +578,41 @@ function Find-Artifact {
                 if ($Platform -and $availablePlatform -ne $Platform) {
                     continue
                 }
+                $annotations = @{}
+                foreach ($source in @($index.annotations, $descriptor.annotations)) {
+                    if ($null -ne $source) {
+                        foreach ($key in $source.Keys) {
+                            $annotations[$key] = $source[$key]
+                        }
+                    }
+                }
+                if ($annotations.'com.microsoft.dsc.resource.id' -ne $ResourceType -or
+                    $annotations.'com.microsoft.dsc.version' -cne $resourceVersion) {
+                    throw "Platform annotations do not match resource identity in '$indexReference'."
+                }
+                $capabilities = $null
+                if ($annotations.ContainsKey('com.microsoft.dsc.capabilities')) {
+                    $capabilities = ConvertFrom-Json -InputObject $annotations.'com.microsoft.dsc.capabilities' -NoEnumerate -ErrorAction Stop
+                    if ($capabilities -isnot [array] -or
+                        @($capabilities | Where-Object { $_ -isnot [string] }).Count -gt 0) {
+                        throw "Invalid capabilities annotation in '$indexReference'."
+                    }
+                }
                 [pscustomobject]@{
                     PSTypeName = 'DSCOras.Artifact'
                     ResourceType = $index.annotations.'com.microsoft.dsc.resource.id'
                     Version = $resourceVersion
+                    Kind = $annotations.'com.microsoft.dsc.kind'
+                    Capabilities = $capabilities
+                    RequireAdapter = $annotations.'com.microsoft.dsc.require-adapter'
+                    Description = $annotations.'org.opencontainers.image.description'
                     Platform = $availablePlatform
                     Reference = "$repository@$($descriptor.digest)"
                     IndexReference = $indexReference
                     Digest = $descriptor.digest
                     MediaType = $descriptor.mediaType
                     Size = $descriptor.size
-                    Annotations = $index.annotations
+                    Annotations = $annotations
                 }
             }
         }

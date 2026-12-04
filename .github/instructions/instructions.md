@@ -302,13 +302,17 @@ After building the resources, create individual resource ZIPs from the existing 
 ./build.ps1 -CreateResourcePackages -Architecture x86_64-pc-windows-msvc -Release
 ```
 
-Like `-PackageType`, `-CreateResourcePackages` skips compilation. Use the same architecture and
-release setting as the preceding build. Packages are written to `resource-packages/` under the
-selected build output directory (for example, `bin/debug/resource-packages/` for `current`).
+Like `-PackageType`, `-CreateResourcePackages` skips compilation. Build release artifacts for the
+same architecture first. Packages are written to `resource-packages/<package-name>/` under the
+release output directory (for example, `bin/release/resource-packages/` for `current`).
+Each package folder contains its ZIP and the corresponding individual resource manifests.
 
 `ResourcePackageFiles` in `data.build.json` lists each package's files relative to the build output.
 Each package has `zipContents` and `manifests` arrays. Only `zipContents` files are included in ZIPs;
-files listed in `manifests` are not required to create the ZIP and are not included.
+files listed in `manifests` are required and copied beside the ZIP, not inside it.
+JSON manifest bundles are decomposed into individual resource and adapted-resource manifests;
+actions and extensions are excluded. Standalone JSON and YAML manifests are copied unchanged,
+with source directory prefixes removed. Source files and distribution bundles are preserved.
 The `All` section is combined with the target's `Linux`, `macOS`, or `Windows` section. Entries with
 the same package name are merged into one ZIP, and nested file paths are preserved. Extensionless
 executable names receive `.exe` for Windows targets; configured `.exe` suffixes are removed for Unix targets.
@@ -326,19 +330,31 @@ To publish a resource package to the OCI registry, install Azure CLI and ORAS, s
 ```powershell
 Import-Module .\packaging\oci\DSCOras.psm1
 Publish-Artifact -PackageName Microsoft.Windows.Registry
-Publish-Artifact -PackageName Microsoft.Windows.Registry -OS Windows -Platforms windows-amd64, windows-arm64 -Release
+Publish-Artifact -PackageName Microsoft.Windows.Registry -Platforms windows-amd64, windows-arm64
+
+# Publish previously prepared packages without build metadata or rebuilding.
+Publish-Artifact -Path .\bin\release\resource-packages -Platform windows-arm64
+# Or publish just one package.
+Publish-Artifact -Path .\bin\release\resource-packages\Microsoft.Windows.Registry -Platform windows-arm64
 ```
 
-The default uses current host artifacts. Explicit platforms use their architecture-specific
-build directories. The module obtains an ACR token with `az acr login --expose-token` and passes it
+The default uses current host release artifacts. Explicit platforms use their architecture-specific
+release build directories. The module obtains an ACR token with `az acr login --expose-token` and passes it
 to `oras login --password-stdin`. Each resource is published with a separate JSON manifest, a shared implementation
 ZIP, and a `resourceName-version` OCI index. Normal builds preserve distribution bundles and also
 generate individual JSON files under `bin/<target>/<configuration>/resource-manifests` (or
 `bin/<configuration>/resource-manifests` for the current target). `ResourcePackageFiles.manifests`
-selects these individual files, keeping File Content separate from Windows-only ACL publication.
+selects these individual files or source JSON bundles. Resource packaging copies or decomposes
+them into the package folder, keeping File Content separate from Windows-only ACL publication.
 Adapted resources retain the `.dsc.adaptedResource.json` suffix through generation, publication,
 and acquisition so DSC selects the adapted-resource loader instead of the command-resource loader.
-Publication rejects bundled inputs and invalid semantic versions before authenticating or uploading.
+The `Path` parameter set requires an explicit `Platform` for all packages in that directory.
+Each package subfolder must contain exactly one ZIP, whose filename determines the package
+repository, and its individual manifests. The module does not import build helpers or read
+`data.build.json` in this parameter set. Both parameter sets publish each manifest separately
+with its package's shared ZIP, retaining discovery annotations and platform indexes.
+Prepared publication inputs must already be decomposed. Invalid semantic versions, duplicate
+resource identities, and incomplete packages fail before authenticating or uploading.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
 
 Use `Find-Artifact` to discover a resource by its full type, including resources in shared packages:
@@ -351,6 +367,12 @@ Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 -Platf
 Discovery uses existing ORAS registry credentials and returns metadata for each matching version
 and platform, including digest-pinned references. It does not download resource files. Omit `Version`
 or `Platform` to return all available matches. Registry failures terminate discovery.
+Resource-list table fields (`ResourceType`, `Kind`, `Version`, `Capabilities`, `RequireAdapter`,
+and `Description`) come from OCI annotations, with platform descriptor annotations overriding
+index defaults. Capabilities are encoded as a JSON array inside the string-valued
+`com.microsoft.dsc.capabilities` annotation; `com.microsoft.dsc.require-adapter` identifies the
+required adapter and `org.opencontainers.image.description` carries the description.
+Discovery does not fetch child manifests or file layers to obtain these fields.
 
 Use `Get-Artifact` to download and expand a resource package:
 
@@ -492,7 +514,7 @@ The build script automatically installs these. If issues persist:
 | `-Test` | Switch | Run tests after building |
 | `-GetPackageVersion` | Switch | Output current package version |
 | `-PackageType` | String | Create package (msix, msix-private, msixbundle, tgz, zip) |
-| `-CreateResourcePackages` | Switch | Create individual resource ZIPs from existing build artifacts for the target platform |
+| `-CreateResourcePackages` | Switch | Create resource package folders with implementation ZIPs and individual manifests from existing release artifacts |
 | `-Project` | String[] | Build specific projects only |
 | `-ExcludeRustTests` | Switch | Skip Rust tests (use with -Test) |
 | `-ExcludePesterTests` | Switch | Skip Pester tests (use with -Test) |

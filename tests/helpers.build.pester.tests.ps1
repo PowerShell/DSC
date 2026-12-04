@@ -107,6 +107,11 @@ Describe 'Build-DscResourcePackage' {
                     $null = New-Item -Path (Split-Path -Parent $path) -ItemType Directory -Force
                     Set-Content -LiteralPath $path -Value $file
                 }
+                foreach ($file in $package.manifests) {
+                    $path = Join-Path $bin $file
+                    $null = New-Item -Path (Split-Path -Parent $path) -ItemType Directory -Force
+                    Set-Content -LiteralPath $path -Value '{"type":"Microsoft.Test/Resource","version":"1.0.0"}'
+                }
             }
         }
         $artifactDirectory = @{ Bin = $bin }
@@ -190,14 +195,14 @@ Describe 'Build-DscResourcePackage' {
     ) {
         Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
 
-        @(Get-ChildItem -Path $outputDirectory -Filter '*.zip') | Should -HaveCount $Count
-        $entries = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.System.Process.zip'))
+        @(Get-ChildItem -Path $outputDirectory -Filter '*.zip' -Recurse) | Should -HaveCount $Count
+        $entries = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.System.Process' 'Microsoft.System.Process.zip'))
         $entries | Should -HaveCount 1
         $entries | Should -Contain ($fixturePlatform -eq 'Windows' ? 'process.exe' : 'process')
-        Test-Path (Join-Path $outputDirectory 'DSC.PackageManagement.Apt.zip') | Should -Be $Apt
-        Test-Path (Join-Path $outputDirectory 'Microsoft.Windows.DISM.zip') |
+        Test-Path (Join-Path $outputDirectory 'DSC.PackageManagement.Apt' 'DSC.PackageManagement.Apt.zip') | Should -Be $Apt
+        Test-Path (Join-Path $outputDirectory 'Microsoft.Windows.DISM' 'Microsoft.Windows.DISM.zip') |
             Should -Be ($TargetArchitecture -match 'windows')
-        Join-Path $outputDirectory 'Microsoft.Adapter.WindowsPowerShell.zip' | Should -Not -Exist
+        Join-Path $outputDirectory 'Microsoft.Adapter.WindowsPowerShell' | Should -Not -Exist
     }
 
     It 'Merges zipContents, deduplicates shared files, and excludes existing manifests' -ForEach @(
@@ -210,14 +215,14 @@ Describe 'Build-DscResourcePackage' {
 
         Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture x86_64-pc-windows-msvc
 
-        $sshd = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.OpenSSH.SSHD.zip'))
+        $sshd = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.OpenSSH.SSHD' 'Microsoft.OpenSSH.SSHD.zip'))
         $sshd | Should -HaveCount 2
         $sshd | Should -Contain 'sshdconfig.exe'
         $sshd | Should -Contain 'nested/extra.ps1'
-        $dism = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.Windows.DISM.zip'))
+        $dism = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.Windows.DISM' 'Microsoft.Windows.DISM.zip'))
         $dism | Should -HaveCount 1
         $dism | Should -Contain 'dism_dsc.exe'
-        $wmi = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.Windows.WMI.zip'))
+        $wmi = @(Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.Windows.WMI' 'Microsoft.Windows.WMI.zip'))
         $wmi | Should -HaveCount 3
         $wmi | Should -Contain 'wmi.resource.ps1'
         $wmi | Should -Contain 'wmiAdapter.psd1'
@@ -229,11 +234,87 @@ Describe 'Build-DscResourcePackage' {
 
         Build-DscResourcePackage -BuildData $buildData
 
-        Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.System.Process.zip') |
+        Get-ZipEntryName (Join-Path $outputDirectory 'Microsoft.System.Process' 'Microsoft.System.Process.zip') |
             Should -Contain ($fixturePlatform -eq 'Windows' ? 'process.exe' : 'process')
         Should -Invoke Get-ArtifactDirectoryPath -ModuleName helpers.build -Exactly 1 -ParameterFilter {
             $Architecture -eq 'current' -and -not $Release
         }
+    }
+
+    It 'Copies standalone manifests and decomposes bundles beside the implementation ZIP' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
+    ) {
+        $buildData.ResourcePackageFiles.All = @{
+            'Microsoft.System.Process' = @{
+                zipContents = @('process')
+                manifests = @('bundle.dsc.manifests.json', 'nested\standalone.dsc.adaptedResource.yaml')
+            }
+        }
+        $buildData.ResourcePackageFiles.Linux = @{}
+        $bundle = @{
+            resources = @(
+                @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                    type = 'Microsoft.System/Process'; version = '1.0.0'; author = 'Existing author'
+                    get = @{ executable = 'process' }
+                }
+                @{ type = 'Microsoft.System/Obsolete'; version = '1.0.0' }
+            )
+            adaptedResources = @(
+                @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+                    type = 'Microsoft.System/Adapted'; version = '2.0.0'; requireAdapter = 'Microsoft.System/Adapter'
+                }
+            )
+            actions = @(@{ type = 'Microsoft.System/Action'; version = '1.0.0' })
+            extensions = @(@{ type = 'Microsoft.System/Extension'; version = '1.0.0' })
+        }
+        $bundle | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $bin 'bundle.dsc.manifests.json')
+        $null = New-Item -ItemType Directory -Path (Join-Path $bin 'nested')
+        $yaml = "type: Microsoft.System/Standalone`nversion: 1.0.0`nrequireAdapter: Microsoft.System/Adapter"
+        $yamlPath = Join-Path $bin 'nested\standalone.dsc.adaptedResource.yaml'
+        Set-Content -LiteralPath $yamlPath -Value $yaml
+
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+
+        $packageDirectory = Join-Path $outputDirectory 'Microsoft.System.Process'
+        @(Get-ChildItem -LiteralPath $packageDirectory -File) | Should -HaveCount 5
+        $processManifest = Join-Path $packageDirectory 'Microsoft.System.Process.dsc.resource.json'
+        $resource = Get-Content -LiteralPath $processManifest -Raw | ConvertFrom-Json
+        $resource.author | Should -Be 'Existing author'
+        $resource.get.executable | Should -Be 'process'
+        $resource.'$schema' | Should -Be 'https://aka.ms/dsc/schemas/v3/resource/manifest.json'
+        $adapted = Get-Content -LiteralPath (Join-Path $packageDirectory 'Microsoft.System.Adapted.dsc.adaptedResource.json') -Raw |
+            ConvertFrom-Json
+        $adapted.requireAdapter | Should -Be 'Microsoft.System/Adapter'
+        $adapted.'$schema' | Should -Be 'https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json'
+        (Get-FileHash -LiteralPath (Join-Path $packageDirectory 'standalone.dsc.adaptedResource.yaml')).Hash |
+            Should -Be (Get-FileHash -LiteralPath $yamlPath).Hash
+        Get-ZipEntryName (Join-Path $packageDirectory 'Microsoft.System.Process.zip') | Should -Be 'process'
+        Join-Path $packageDirectory 'bundle.dsc.manifests.json' | Should -Not -Exist
+        Join-Path $bin 'bundle.dsc.manifests.json' | Should -Exist
+
+        $bundle.resources = @($bundle.resources[0])
+        $bundle | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $bin 'bundle.dsc.manifests.json')
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+
+        Join-Path $packageDirectory 'Microsoft.System.Obsolete.dsc.resource.json' | Should -Not -Exist
+        $processManifest | Should -Exist
+    }
+
+    It 'Fails on missing manifests without replacing an existing package' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
+    ) {
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+        $zipPath = Join-Path $outputDirectory 'Microsoft.System.Process' 'Microsoft.System.Process.zip'
+        $originalHash = (Get-FileHash -LiteralPath $zipPath).Hash
+        Set-Content -LiteralPath (Join-Path $bin 'process') -Value 'changed binary'
+        $buildData.ResourcePackageFiles.All['Microsoft.System.Process'].manifests += 'missing.dsc.resource.json'
+
+        { Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture } |
+            Should -Throw '*missing.dsc.resource.json*'
+
+        (Get-FileHash -LiteralPath $zipPath).Hash | Should -Be $originalHash
     }
 
     It 'Fails rather than producing a partial package when a file is missing' -ForEach @(
@@ -244,7 +325,23 @@ Describe 'Build-DscResourcePackage' {
         {
             Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture x86_64-unknown-linux-gnu
         } | Should -Throw '*process*'
-        Join-Path $outputDirectory 'Microsoft.System.Process.zip' | Should -Not -Exist
+        Join-Path $outputDirectory 'Microsoft.System.Process' 'Microsoft.System.Process.zip' | Should -Not -Exist
+    }
+
+    It 'Rejects manifest filename collisions when flattening source directories' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
+    ) {
+        $source = $buildData.ResourcePackageFiles.All['Microsoft.System.Process'].manifests[0]
+        $duplicateName = Split-Path -Leaf $source
+        $null = New-Item -ItemType Directory -Path (Join-Path $bin 'duplicate')
+        $duplicate = Join-Path 'duplicate' $duplicateName
+        Copy-Item -LiteralPath (Join-Path $bin $source) -Destination (Join-Path $bin $duplicate)
+        $buildData.ResourcePackageFiles.All['Microsoft.System.Process'].manifests += $duplicate
+
+        { Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture } |
+            Should -Throw '*Duplicate resource manifest*'
+
+        Join-Path $outputDirectory 'Microsoft.System.Process' 'Microsoft.System.Process.zip' | Should -Not -Exist
     }
 
     It 'Creates release packages through the build switch without invoking compilation' -ForEach @(
@@ -272,8 +369,9 @@ Describe 'Build-DscResourcePackage' {
 
         $exitCode | Should -Be 0 -Because ($output -join "`n")
         $packages = Join-Path $target 'resource-packages'
-        @(Get-ChildItem -Path $packages -Filter '*.zip') | Should -HaveCount 6
-        Get-ZipEntryName (Join-Path $packages 'Microsoft.System.Process.zip') | Should -Contain 'process'
+        @(Get-ChildItem -Path $packages -Filter '*.zip' -Recurse) | Should -HaveCount 6
+        Get-ZipEntryName (Join-Path $packages 'Microsoft.System.Process' 'Microsoft.System.Process.zip') | Should -Contain 'process'
+        Join-Path $packages 'Microsoft.System.Process' 'Microsoft.System.Process.dsc.resource.json' | Should -Exist
         $output -join "`n" | Should -Not -Match 'Compiling Rust|Configuring Rust environment'
     }
 

@@ -3510,6 +3510,8 @@ function Build-DscResourcePackage {
         Packages only the zipContents files listed in ResourcePackageFiles, excluding manifests.
         Files from All and the target platform are combined by package name, preserving relative paths inside each ZIP.
         Executable names are normalized to .exe on Windows and extensionless on Unix targets.
+        Each package has a subdirectory containing its ZIP and the corresponding manifests.
+        Manifest bundles are decomposed into individual resource and adapted-resource manifests.
 
         .PARAMETER BuildData
         Build data containing the resource package definitions. Defaults to data.build.json.
@@ -3572,9 +3574,10 @@ function Build-DscResourcePackage {
         foreach ($section in @('All', $platform)) {
             foreach ($package in $BuildData.ResourcePackageFiles.$section.GetEnumerator()) {
                 if (-not $packages.ContainsKey($package.Key)) {
-                    $packages[$package.Key] = @()
+                    $packages[$package.Key] = @{ zipContents = @(); manifests = @() }
                 }
-                $packages[$package.Key] = @($packages[$package.Key]) + $package.Value.zipContents
+                $packages[$package.Key].zipContents += $package.Value.zipContents
+                $packages[$package.Key].manifests += $package.Value.manifests
             }
         }
 
@@ -3584,19 +3587,46 @@ function Build-DscResourcePackage {
             $stagingDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
             $null = New-Item -Path $stagingDirectory -ItemType Directory -ErrorAction Stop
             try {
-                foreach ($file in ($packages[$packageName] | Sort-Object -Unique)) {
+                $contentDirectory = Join-Path $stagingDirectory 'contents'
+                $manifestDirectory = Join-Path $stagingDirectory 'manifests'
+                $null = New-Item -Path $contentDirectory, $manifestDirectory -ItemType Directory -ErrorAction Stop
+                foreach ($file in ($packages[$packageName].zipContents | Sort-Object -Unique)) {
                     if ($platform -eq 'Windows' -and -not [System.IO.Path]::HasExtension($file)) {
                         $file = "$file.exe"
                     } elseif ($platform -ne 'Windows' -and [System.IO.Path]::GetExtension($file) -eq '.exe') {
                         $file = $file.Substring(0, $file.Length - 4)
                     }
                     $source = Join-Path $ArtifactDirectory.Bin $file
-                    $destination = Join-Path $stagingDirectory $file
+                    $destination = Join-Path $contentDirectory $file
                     $null = New-Item -Path (Split-Path -Parent $destination) -ItemType Directory -Force -ErrorAction Stop
                     Copy-Item -LiteralPath $source -Destination $destination -ErrorAction Stop
                 }
-                $zipFile = Join-Path $outputDirectory "$packageName.zip"
-                Compress-Archive -Path (Join-Path $stagingDirectory '*') -DestinationPath $zipFile -Force -ErrorAction Stop
+                foreach ($file in ($packages[$packageName].manifests | Sort-Object -Unique)) {
+                    $source = Get-Item -LiteralPath (Join-Path $ArtifactDirectory.Bin $file) -ErrorAction Stop
+                    $sourceDirectory = Join-Path $stagingDirectory ([guid]::NewGuid().ToString())
+                    $null = New-Item -Path $sourceDirectory -ItemType Directory -ErrorAction Stop
+                    if ($source.Name -like '*.dsc.manifests.json') {
+                        Export-DscResourceManifest -Path $source.FullName -Destination $sourceDirectory
+                    } else {
+                        Copy-Item -LiteralPath $source.FullName -Destination $sourceDirectory -ErrorAction Stop
+                    }
+                    foreach ($manifest in (Get-ChildItem -LiteralPath $sourceDirectory -File)) {
+                        $destination = Join-Path $manifestDirectory $manifest.Name
+                        if (Test-Path -LiteralPath $destination) {
+                            throw "Duplicate resource manifest '$($manifest.Name)' in package '$packageName'."
+                        }
+                        Copy-Item -LiteralPath $manifest.FullName -Destination $destination -ErrorAction Stop
+                    }
+                }
+                $packageDirectory = Join-Path $outputDirectory $packageName
+                $null = New-Item -Path $packageDirectory -ItemType Directory -Force -ErrorAction Stop
+                $zipFile = Join-Path $packageDirectory "$packageName.zip"
+                Compress-Archive -Path (Join-Path $contentDirectory '*') -DestinationPath $zipFile -Force -ErrorAction Stop
+                Get-ChildItem -LiteralPath $packageDirectory -File |
+                    Where-Object { $_.Name -match '\.dsc\.(adaptedResource|resource)\.(json|ya?ml)$' } |
+                    Remove-Item -Force -ErrorAction Stop
+                Get-ChildItem -LiteralPath $manifestDirectory -File |
+                    Copy-Item -Destination $packageDirectory -ErrorAction Stop
                 Write-Host -ForegroundColor Green "Resource package is created at $zipFile"
             } finally {
                 Remove-Item -LiteralPath $stagingDirectory -Recurse -Force -ErrorAction Stop

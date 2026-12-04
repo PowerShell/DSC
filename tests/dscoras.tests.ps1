@@ -60,9 +60,9 @@ Describe 'Publish-Artifact' {
         }
         $bins = foreach ($target in @('current', 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')) {
             $bin = if ($target -eq 'current') {
-                Join-Path $fixtureRoot 'bin' 'debug'
+                Join-Path $fixtureRoot 'bin' 'release'
             } else {
-                Join-Path $fixtureRoot 'bin' $target 'debug'
+                Join-Path $fixtureRoot 'bin' $target 'release'
             }
             $null = New-Item -ItemType Directory -Path (Join-Path $bin 'nested') -Force
             $null = New-Item -ItemType Directory -Path (Join-Path $bin 'resource-packages')
@@ -126,7 +126,7 @@ Describe 'Publish-Artifact' {
     }
 
     It 'Authenticates ORAS once using an ACR access token on stdin' {
-        Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-amd64, windows-arm64 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null
 
         Should -Invoke az -ModuleName DSCOras -Exactly 1 -ParameterFilter {
             ($Arguments -join ' ') -eq 'acr login --name orasdscartifacts --expose-token --query accessToken --output tsv --only-show-errors'
@@ -144,7 +144,7 @@ Describe 'Publish-Artifact' {
     It 'Stops before publishing when Azure CLI cannot obtain a token' {
         Mock az -ModuleName DSCOras { $global:LASTEXITCODE = 7 }
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
             Should -Throw '*az acr login failed with exit code 7*'
 
         Should -Invoke oras -ModuleName DSCOras -Exactly 0
@@ -156,7 +156,7 @@ Describe 'Publish-Artifact' {
             ' '
         }
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
             Should -Throw '*empty access token*'
 
         Should -Invoke oras -ModuleName DSCOras -Exactly 0
@@ -165,7 +165,7 @@ Describe 'Publish-Artifact' {
     It 'Stops before publishing when ORAS authentication fails' {
         Mock oras -ModuleName DSCOras { $global:LASTEXITCODE = 8 } -ParameterFilter { $Arguments[0] -eq 'login' }
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
             Should -Throw '*oras login failed with exit code 8*'
 
         $pushes | Should -HaveCount 0
@@ -173,7 +173,7 @@ Describe 'Publish-Artifact' {
     }
 
     It 'Publishes individual resources and multi-platform indexes with a shared implementation ZIP' {
-        Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-amd64, windows-arm64 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null
 
         $pushes | Should -HaveCount 6
         $indexes | Should -HaveCount 3
@@ -203,13 +203,91 @@ Describe 'Publish-Artifact' {
         $data | ConvertTo-Json -Depth 20 |
             Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
 
-        Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
 
         $pushes | Should -HaveCount 2
         $indexes | Should -HaveCount 2
         foreach ($push in $pushes) {
             $push.Entries | Should -Be @('shared.exe')
         }
+    }
+
+    It 'Derives table capabilities from <CapabilitySource>' -ForEach @(
+        @{
+            CapabilitySource = 'flags and delete arguments'
+            SetMethod = @{ handlesExist = $true; supportsWhatIf = $true }
+            DeleteMethod = @{ args = @(@{ whatIfArg = '--what-if' }) }
+            StandaloneWhatIf = $null
+            ExpectedCapabilities = @('delete', 'deleteWhatIf', 'export', 'get', 'resolve', 'set', 'setHandlesExist', 'setWhatIf', 'test')
+        }
+        @{
+            CapabilitySource = 'set arguments and delete flags'
+            SetMethod = @{ handlesExist = $true; args = @(@{ whatIfArg = '--what-if' }) }
+            DeleteMethod = @{ supportsWhatIf = $true }
+            StandaloneWhatIf = $null
+            ExpectedCapabilities = @('delete', 'deleteWhatIf', 'export', 'get', 'resolve', 'set', 'setHandlesExist', 'setWhatIf', 'test')
+        }
+        @{
+            CapabilitySource = 'a standalone what-if operation, not ordinary arguments or false flags'
+            SetMethod = @{ handlesExist = $false; supportsWhatIf = $false; args = @('--what-if') }
+            DeleteMethod = @{ supportsWhatIf = $false; args = @('--what-if') }
+            StandaloneWhatIf = @{ executable = 'shared.exe' }
+            ExpectedCapabilities = @('delete', 'export', 'get', 'resolve', 'set', 'setWhatIf', 'test')
+        }
+    ) {
+        $resource = @{
+            type = 'Microsoft.Test/One'; version = '1.0.0'
+            description = "Resource description with `"quotes`"`nand a second line."
+            get = @{ executable = 'shared.exe' }
+            set = $SetMethod
+            test = @{ executable = 'shared.exe' }
+            delete = $DeleteMethod
+            export = @{ executable = 'shared.exe' }
+            resolve = @{ executable = 'shared.exe' }
+            whatIf = $StandaloneWhatIf
+        }
+        $resource | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $bins[2] 'one.dsc.resource.json')
+
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
+
+        $push = $pushes | Where-Object { $_.Resource.type -eq $resource.type }
+        $publication = $indexes | Where-Object { $_.Index.annotations.'com.microsoft.dsc.resource.id' -eq $resource.type }
+        foreach ($annotations in @(
+            $push.Annotations.'$manifest'
+            $publication.Index.annotations
+            $publication.Index.manifests[0].annotations
+        )) {
+            $annotations.'com.microsoft.dsc.capabilities' | Should -BeOfType [string]
+            @($annotations.'com.microsoft.dsc.capabilities' | ConvertFrom-Json) | Should -Be $ExpectedCapabilities
+            $annotations.'org.opencontainers.image.description' | Should -BeExactly $resource.description
+            $annotations.'com.microsoft.dsc.require-adapter' | Should -BeExactly ''
+        }
+    }
+
+    It 'Preserves platform-specific metadata and infers adapter kind without advertising synthetic export' {
+        $resource = @{
+            type = 'Microsoft.Test/Two'; version = '2.0.0'
+            adapter = @{ list = @{ executable = 'shared.exe' } }
+            get = @{ executable = 'shared.exe' }
+            description = 'An adapter on amd64'
+        }
+        $resource | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $bins[1] 'two.dsc.resource.json')
+        $resource.description = ''
+        $resource.get = $null
+        $resource | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $bins[2] 'two.dsc.resource.json')
+
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null
+
+        $publication = $indexes | Where-Object { $_.Index.annotations.'com.microsoft.dsc.resource.id' -eq $resource.type }
+        $amd64, $arm64 = $publication.Index.manifests.annotations
+        $amd64.'com.microsoft.dsc.kind' | Should -Be 'adapter'
+        $amd64.'com.microsoft.dsc.capabilities' | Should -BeExactly '["get"]'
+        $amd64.'org.opencontainers.image.description' | Should -Be 'An adapter on amd64'
+        $arm64.'com.microsoft.dsc.capabilities' | Should -BeExactly '[]'
+        $arm64.'org.opencontainers.image.description' | Should -BeExactly ''
     }
 
     It 'Labels current artifacts with the actual host platform' {
@@ -226,23 +304,27 @@ Describe 'Publish-Artifact' {
         }
     }
 
-    It 'Rejects a platform that does not match the selected OS before publishing' {
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms linux-amd64 6>$null } |
+    It 'Rejects platforms from different operating systems before publishing' {
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64, linux-amd64 6>$null } |
             Should -Throw "*does not match OS 'Windows'*"
 
         Should -Invoke oras -ModuleName DSCOras -Exactly 0
     }
 
-    It 'Rejects bundle inputs before authenticating or uploading' {
+    It 'Decomposes bundle inputs before publishing' {
         $data.ResourcePackageFiles.All['Microsoft.Test.Bundle'].manifests = @('bundle.dsc.manifests.json')
+        $data.ResourcePackageFiles.Windows['Microsoft.Test.Bundle'].manifests = @('windows.dsc.resource.json')
         $data | ConvertTo-Json -Depth 20 |
             Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null } |
-            Should -Throw '*individual resource manifest*'
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
 
-        Should -Invoke az -ModuleName DSCOras -Exactly 0
-        Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        $pushes | Should -HaveCount 3
+        $pushes.Resource.type | Should -Not -Contain 'Microsoft.Test/NotAResource'
+        $directory = Join-Path $bins[2] 'resource-packages' 'Microsoft.Test.Bundle'
+        Join-Path $directory 'Microsoft.Test.One.dsc.resource.json' | Should -Exist
+        Join-Path $directory 'Microsoft.Test.Two.dsc.resource.json' | Should -Exist
+        Join-Path $directory 'bundle.dsc.manifests.json' | Should -Not -Exist
     }
 
     It 'Rejects an invalid semantic version during preflight' -ForEach @(
@@ -253,7 +335,7 @@ Describe 'Publish-Artifact' {
         $bundle.resources[0] | ConvertTo-Json -Depth 10 |
             Set-Content -LiteralPath (Join-Path $bins[2] 'one.dsc.resource.json')
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-amd64, windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null } |
             Should -Throw '*Invalid semantic version*'
 
         Should -Invoke az -ModuleName DSCOras -Exactly 0
@@ -264,12 +346,12 @@ Describe 'Publish-Artifact' {
         @{ UnixOS = 'Linux'; UnixPlatform = 'linux-amd64'; UnixTarget = 'x86_64-unknown-linux-gnu' },
         @{ UnixOS = 'macOS'; UnixPlatform = 'darwin-arm64'; UnixTarget = 'aarch64-apple-darwin' }
     ) {
-        $bin = Join-Path $fixtureRoot 'bin' $UnixTarget 'debug'
+        $bin = Join-Path $fixtureRoot 'bin' $UnixTarget 'release'
         $null = New-Item -ItemType Directory -Path $bin -Force
         Copy-Item -LiteralPath (Join-Path $bins[0] 'shared') -Destination $bin
         Copy-Item -LiteralPath (Join-Path $bins[0] 'one.dsc.resource.json'),(Join-Path $bins[0] 'two.dsc.resource.json') -Destination $bin
 
-        Publish-Artifact -PackageName Microsoft.Test.Bundle -OS $UnixOS -Platforms $UnixPlatform 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms $UnixPlatform 6>$null
 
         $pushes | Should -HaveCount 2
         foreach ($push in $pushes) {
@@ -283,23 +365,34 @@ Describe 'Publish-Artifact' {
             Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
         Set-Content -LiteralPath (Join-Path $bins[2] 'adapted.dsc.adaptedResource.yaml') -Value 'type: Microsoft.Test/Adapted'
         Mock ConvertFrom-Yaml -ModuleName DSCOras {
-            @{ type = 'Microsoft.Test/Adapted'; version = '1.0.0'; requireAdapter = 'Microsoft.Test/Two' }
+            @{
+                type = 'Microsoft.Test/Adapted'; version = '1.0.0'; requireAdapter = 'Microsoft.Test/Two'
+                capabilities = @('get', 'set', 'export')
+                description = 'An adapted resource'
+            }
         }
 
-        Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
 
         $pushes | Should -HaveCount 4
         $adapted = $pushes | Where-Object { $_.Resource.type -eq 'Microsoft.Test/Adapted' }
         $adapted.Resource.requireAdapter | Should -Be 'Microsoft.Test/Two'
         $adapted.Annotations.Keys | Should -Contain 'adapted.dsc.adaptedResource.json'
         $adapted.Annotations.Keys | Should -Not -Contain 'adapted.dsc.resource.json'
+        $publication = $indexes | Where-Object { $_.Index.annotations.'com.microsoft.dsc.resource.id' -eq 'Microsoft.Test/Adapted' }
+        foreach ($annotations in @($adapted.Annotations.'$manifest', $publication.Index.annotations)) {
+            $annotations.'com.microsoft.dsc.kind' | Should -Be 'resource'
+            @($annotations.'com.microsoft.dsc.capabilities' | ConvertFrom-Json) | Should -Be @('export', 'get', 'set')
+            $annotations.'com.microsoft.dsc.require-adapter' | Should -Be 'Microsoft.Test/Two'
+            $annotations.'org.opencontainers.image.description' | Should -Be 'An adapted resource'
+        }
         Should -Invoke ConvertFrom-Yaml -ModuleName DSCOras -Exactly 1
     }
 
     It 'Fails before publishing when another platform has missing artifacts' {
         Remove-Item -LiteralPath (Join-Path $bins[2] 'shared.exe')
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-amd64, windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null } |
             Should -Throw '*shared.exe*'
 
         Should -Invoke oras -ModuleName DSCOras -Exactly 0
@@ -312,12 +405,138 @@ Describe 'Publish-Artifact' {
             $global:LASTEXITCODE = 9
         } -ParameterFilter { $Arguments[0] -eq 'push' }
 
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -OS Windows -Platforms windows-arm64 6>$null } |
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
             Should -Throw '*exit code 9*'
 
         (Get-Location).Path | Should -Be $originalDirectory
         $failedDirectories[0] | Should -Not -Exist
         $indexes | Should -HaveCount 0
+    }
+
+    Context 'Prepared package directories' {
+        BeforeEach {
+            Build-DscResourcePackage -BuildData $data -ArtifactDirectory @{ Bin = $bins[2] } `
+                -Architecture aarch64-pc-windows-msvc 6>$null
+            $preparedRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+            $null = New-Item -ItemType Directory -Path $preparedRoot
+            Copy-Item -LiteralPath (Join-Path $bins[2] 'resource-packages' 'Microsoft.Test.Bundle') `
+                -Destination $preparedRoot -Recurse
+            $preparedPackage = Join-Path $preparedRoot 'Microsoft.Test.Bundle'
+            Remove-Item -LiteralPath (Join-Path $fixtureRoot 'data.build.json'), (Join-Path $fixtureRoot 'helpers.build.psm1')
+            Mock Import-DscBuildData -ModuleName DSCOras { throw 'Prepared packages must not require build metadata.' }
+            Mock Get-ArtifactDirectoryPath -ModuleName DSCOras { throw 'Prepared packages must not resolve build paths.' }
+        }
+
+        It 'Publishes every package with its own ZIP and keeps identical resource slugs in separate repositories' {
+            $secondPackage = Join-Path $preparedRoot 'Microsoft.Test.Second'
+            $null = New-Item -ItemType Directory -Path $secondPackage
+            Copy-Item -LiteralPath (Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip') `
+                -Destination (Join-Path $secondPackage 'Microsoft.Test.Second.zip')
+            @{ type = 'Microsoft.Second/One'; version = '1.0.0'; get = @{ executable = 'shared.exe' } } |
+                ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $secondPackage 'one.dsc.resource.json')
+
+            Publish-Artifact -Path $preparedRoot -Platform windows-arm64 6>$null
+
+            $pushes | Should -HaveCount 4
+            $indexes | Should -HaveCount 4
+            $indexes.Reference | Should -Contain 'orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'
+            $indexes.Reference | Should -Contain 'orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.second:one-1.0.0'
+            foreach ($push in $pushes) {
+                $zipName = $push.Reference -like '*/microsoft.test.second:*' ? 'Microsoft.Test.Second.zip' : 'Microsoft.Test.Bundle.zip'
+                $push.Annotations.Keys | Should -Contain $zipName
+                $push.Entries | Should -Not -Contain 'one.dsc.resource.json'
+            }
+            $logins | Should -HaveCount 1
+            Should -Invoke Import-DscBuildData -ModuleName DSCOras -Exactly 0
+            Should -Invoke Get-ArtifactDirectoryPath -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Publishes a single package folder and ignores exported OCI documents on subsequent runs' {
+            Set-Content -LiteralPath (Join-Path $preparedPackage 'old.index.json') -Value '{}'
+            Set-Content -LiteralPath (Join-Path $preparedPackage 'old.oci.json') -Value '{}'
+
+            Publish-Artifact -Path $preparedPackage -Platform linux-arm64 6>$null
+            Publish-Artifact -Path $preparedPackage -Platform linux-arm64 6>$null
+
+            $pushes | Should -HaveCount 6
+            $indexes | Should -HaveCount 6
+            foreach ($publication in $indexes) {
+                $publication.Index.manifests[0].platform.os | Should -Be 'linux'
+                $publication.Index.manifests[0].platform.architecture | Should -Be 'arm64'
+            }
+        }
+
+        It 'Rejects a package with <InvalidPackage> before authentication or upload' -ForEach @(
+            @{ InvalidPackage = 'multiple ZIPs'; InvalidKind = 'MultipleZips'; ExpectedError = '*exactly one resource ZIP*' }
+            @{ InvalidPackage = 'no ZIP'; InvalidKind = 'NoZip'; ExpectedError = '*exactly one resource ZIP*' }
+            @{ InvalidPackage = 'no manifests'; InvalidKind = 'NoManifest'; ExpectedError = '*No resource manifests*' }
+            @{ InvalidPackage = 'an unsplit bundle'; InvalidKind = 'Bundle'; ExpectedError = '*individual resource manifest*' }
+            @{ InvalidPackage = 'invalid version'; InvalidKind = 'Version'; ExpectedError = '*Invalid semantic version*' }
+        ) {
+            switch ($InvalidKind) {
+                MultipleZips {
+                    Copy-Item -LiteralPath (Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip') `
+                        -Destination (Join-Path $preparedPackage 'other.zip')
+                }
+                NoZip { Remove-Item -LiteralPath (Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip') }
+                NoManifest { Get-ChildItem -LiteralPath $preparedPackage -Filter '*.json' | Remove-Item }
+                Bundle {
+                    Copy-Item -LiteralPath (Join-Path $bins[2] 'bundle.dsc.manifests.json') -Destination $preparedPackage
+                }
+                Version {
+                    @{ type = 'Microsoft.Test/One'; version = 'invalid' } | ConvertTo-Json |
+                        Set-Content -LiteralPath (Join-Path $preparedPackage 'one.dsc.resource.json')
+                }
+            }
+
+            { Publish-Artifact -Path $preparedRoot -Platform windows-arm64 6>$null } | Should -Throw $ExpectedError
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Validates all packages before authenticating even if an earlier package is valid' {
+            $invalidDirectory = Join-Path $preparedRoot 'zz-invalid'
+            $null = New-Item -ItemType Directory -Path $invalidDirectory
+            Copy-Item -LiteralPath (Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip') `
+                -Destination (Join-Path $invalidDirectory 'Microsoft.Test.Invalid.zip')
+
+            { Publish-Artifact -Path $preparedRoot -Platform windows-arm64 6>$null } |
+                Should -Throw '*No resource manifests*'
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects an empty package root explicitly' {
+            $emptyDirectory = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+            $null = New-Item -ItemType Directory -Path $emptyDirectory
+
+            { Publish-Artifact -Path $emptyDirectory -Platform windows-arm64 } |
+                Should -Throw '*No resource packages found*'
+        }
+
+        It 'Rejects duplicate package repositories before uploading' {
+            Copy-Item -LiteralPath $preparedPackage -Destination (Join-Path $preparedRoot 'duplicate') -Recurse
+
+            { Publish-Artifact -Path $preparedRoot -Platform windows-arm64 6>$null } |
+                Should -Throw '*Duplicate resource package*'
+
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects resource identities advertised by multiple packages before uploading' {
+            $secondPackage = Join-Path $preparedRoot 'Microsoft.Test.Second'
+            $null = New-Item -ItemType Directory -Path $secondPackage
+            Copy-Item -LiteralPath (Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip') `
+                -Destination (Join-Path $secondPackage 'Microsoft.Test.Second.zip')
+            Copy-Item -LiteralPath (Join-Path $preparedPackage 'one.dsc.resource.json') -Destination $secondPackage
+
+            { Publish-Artifact -Path $preparedRoot -Platform windows-arm64 6>$null } |
+                Should -Throw "*Duplicate resource 'Microsoft.Test/One'*"
+
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
     }
 }
 
@@ -348,6 +567,10 @@ Describe 'Find-Artifact' {
                     'com.microsoft.dsc.resource.id' = 'Microsoft.Windows/RegistryList'
                     'com.microsoft.dsc.version' = $version
                     'com.microsoft.dsc.publisher' = 'Microsoft Corporation'
+                    'com.microsoft.dsc.kind' = 'resource'
+                    'com.microsoft.dsc.capabilities' = '["get","export"]'
+                    'com.microsoft.dsc.require-adapter' = ''
+                    'org.opencontainers.image.description' = 'Lists registry keys'
                 }
                 manifests = @($descriptors)
             }
@@ -418,6 +641,10 @@ Describe 'Find-Artifact' {
             $result.MediaType | Should -Be 'application/vnd.oci.image.manifest.v1+json'
             $result.Size | Should -Be 123
             $result.PSObject.TypeNames[0] | Should -Be 'DSCOras.Artifact'
+            $result.Kind | Should -Be 'resource'
+            $result.Capabilities | Should -Be @('get', 'export')
+            $result.RequireAdapter | Should -BeExactly ''
+            $result.Description | Should -Be 'Lists registry keys'
         }
         Should -Invoke Connect-DscRegistry -ModuleName DSCOras -Exactly 0
         Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 0 -ParameterFilter {
@@ -432,6 +659,60 @@ Describe 'Find-Artifact' {
         $results[0].Version | Should -Be '1.0.0'
         $results[0].Platform | Should -Be 'windows-arm64'
         $results[0].IndexReference | Should -Be "$repository`:registrylist-1.0.0"
+    }
+
+    It 'Uses platform annotations to override index defaults without fetching child manifests' {
+        $documents["$repository`:registrylist-1.0.0"].manifests[1].annotations = @{
+            'com.microsoft.dsc.capabilities' = '[]'
+            'com.microsoft.dsc.require-adapter' = 'Microsoft.Test/Adapter'
+            'org.opencontainers.image.description' = ''
+        }
+
+        $results = @(Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0)
+
+        $results[0].Capabilities | Should -Be @('get', 'export')
+        $results[0].Description | Should -Be 'Lists registry keys'
+        ($results[1].Capabilities -is [array]) | Should -BeTrue
+        $results[1].Capabilities | Should -HaveCount 0
+        $results[1].RequireAdapter | Should -Be 'Microsoft.Test/Adapter'
+        $results[1].Description | Should -BeExactly ''
+        $results[1].Annotations.'com.microsoft.dsc.capabilities' | Should -BeExactly '[]'
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 0 -ParameterFilter {
+            $Arguments[0] -in @('pull', 'blob') -or
+            ($Arguments[0] -eq 'manifest' -and $Arguments[2] -like '*@sha256:*')
+        }
+    }
+
+    It 'Keeps legacy indexes discoverable without inventing missing table metadata' {
+        $annotations = $documents["$repository`:registrylist-1.0.0"].annotations
+        foreach ($key in @('com.microsoft.dsc.capabilities', 'com.microsoft.dsc.require-adapter', 'org.opencontainers.image.description')) {
+            $annotations.Remove($key)
+        }
+
+        $result = Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 -Platform windows-arm64
+
+        $result.Capabilities | Should -BeNullOrEmpty
+        $result.Description | Should -BeNullOrEmpty
+        $result.RequireAdapter | Should -BeNullOrEmpty
+    }
+
+    It 'Rejects malformed capability metadata <MalformedCapabilities>' -ForEach @(
+        @{ MalformedCapabilities = '"get"' }
+        @{ MalformedCapabilities = '[true]' }
+    ) {
+        $documents["$repository`:registrylist-1.0.0"].annotations.'com.microsoft.dsc.capabilities' = $MalformedCapabilities
+
+        { Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 } |
+            Should -Throw '*Invalid capabilities annotation*'
+    }
+
+    It 'Rejects platform annotations that contradict the index resource identity' {
+        $documents["$repository`:registrylist-1.0.0"].manifests[0].annotations = @{
+            'com.microsoft.dsc.resource.id' = 'Microsoft.Other/RegistryList'
+        }
+
+        { Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 } |
+            Should -Throw '*Platform annotations do not match resource identity*'
     }
 
     It 'Filters a platform across all versions' {
