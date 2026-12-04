@@ -108,13 +108,35 @@ pub enum ResourceCapability {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(from = "Option<String>", into = "Option<String>")]
 #[schemars(inline)]
 pub enum ImplementedAs {
     /// A command line executable
     Command,
+    /// A configuration-backed resource
+    Configuration,
     /// A custom resource
     Custom(String),
+}
+
+impl From<Option<String>> for ImplementedAs {
+    fn from(value: Option<String>) -> Self {
+        match value {
+            None => Self::Command,
+            Some(value) if value == "configResource" => Self::Configuration,
+            Some(value) => Self::Custom(value),
+        }
+    }
+}
+
+impl From<ImplementedAs> for Option<String> {
+    fn from(value: ImplementedAs) -> Self {
+        match value {
+            ImplementedAs::Command => None,
+            ImplementedAs::Configuration => Some("configResource".to_string()),
+            ImplementedAs::Custom(value) => Some(value),
+        }
+    }
 }
 
 impl DscResource {
@@ -125,7 +147,7 @@ impl DscResource {
     /// Returns `DscError::MissingManifest` if the selected implementation has no definition.
     pub fn as_config_resource(&self) -> Result<Option<&super::config_resource::ConfigResource>, DscError> {
         match &self.implemented_as {
-            Some(ImplementedAs::Custom(implementation)) if implementation == "configResource" => {
+            Some(ImplementedAs::Configuration) => {
                 self.config_resource.as_deref().map(Some)
                     .ok_or_else(|| DscError::MissingManifest(self.type_name.to_string()))
             },

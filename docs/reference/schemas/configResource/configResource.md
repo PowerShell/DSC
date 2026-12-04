@@ -68,7 +68,8 @@ Existing parameter types, constraints, default values, and secure-value handling
 parameters and their defaults, DSC validates their declared types and constraints.
 Secure parameter constraints apply to the unwrapped value for both defaults and explicitly supplied
 inputs; DSC retains the secure wrapper for storage and forwarding.
-Unknown parameter names and validation failures are errors, before any child operation runs.
+Unknown parameter names, missing required parameters, and validation failures are errors before any
+child operation runs, including direct resource get, set, and test calls.
 
 Configuration validation checks known input values without executing the configuration resource.
 Checks for unresolved consumer expressions and expression-based defaults are deferred until
@@ -87,8 +88,11 @@ configuration rules. Public outputs must not contain secure transport values. Co
 can be omitted; if all conditions are false, the public state is an empty object.
 
 Secure values can be forwarded intact to resources without exposing their contents in DSC trace logs.
+When consumer properties target secure parameters, DSC suppresses their expression-evaluation
+payload diagnostics and wraps the evaluated inputs before subsequent payload logging.
 Secure parameter defaults, including expression-based defaults, are evaluated without payload
-diagnostics before DSC wraps their values.
+diagnostics before DSC wraps their values. Inline-discovery traces omit response payloads, which
+can also contain secure defaults.
 Literal `secureString` and `secureObject` transport wrappers in resource properties are opaque:
 DSC doesn't evaluate expressions inside them, including wrappers nested in objects or arrays.
 Within configuration resources and their nested groups, applying expression functions to secure values or

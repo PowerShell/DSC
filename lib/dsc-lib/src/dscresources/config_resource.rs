@@ -11,12 +11,13 @@ use serde_json::{Map, Value, json};
 use crate::{
     DscError,
     configure::{
-        Configurator, validate_parameter_type,
+        Configurator, invoke_property_expressions, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
     progress::ProgressFormat,
+    parser::Statement,
     resources::invoke_result::{
         GetResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse,
         SetResult, TestResult, get_in_desired_state,
@@ -103,7 +104,7 @@ impl ConfigResource {
         resource.description.clone_from(&self.manifest.description);
         resource.author.clone_from(&self.manifest.author);
         resource.kind = Kind::ConfigResource;
-        resource.implemented_as = Some(ImplementedAs::Custom("configResource".to_string()));
+        resource.implemented_as = Some(ImplementedAs::Configuration);
         resource.path = path.map(Path::to_path_buf);
         resource.directory = path.and_then(Path::parent).map(Path::to_path_buf);
         resource.capabilities = self.manifest.operations.iter().map(|op| match op {
@@ -174,11 +175,7 @@ impl ConfigResource {
                 if let Some(string) = value.as_str().and_then(|value| value.strip_prefix("[[")) {
                     *value = Value::String(format!("[{string}"));
                 }
-                let key = match parameter.parameter_type {
-                    DataType::SecureString => Some("secureString"),
-                    DataType::SecureObject => Some("secureObject"),
-                    _ => None,
-                };
+                let key = secure_parameter_key(&parameter.parameter_type);
                 if is_secure_value(value) && let Some(inner) = key.and_then(|key| value.get(key)) {
                     *value = inner.clone();
                 }
@@ -190,6 +187,30 @@ impl ConfigResource {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn evaluate_properties(&self, parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
+        let parameters = self.configuration.parameters.as_ref();
+        let sensitive = properties.is_some_and(|properties| properties.keys().any(|name|
+            parameters.and_then(|parameters| parameters.get(name))
+                .is_some_and(|parameter| secure_parameter_key(&parameter.parameter_type).is_some())));
+        let mut evaluate = || invoke_property_expressions(parser, context, properties);
+        let mut result = if sensitive {
+            tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
+                .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = self.manifest.type_name).to_string()))?
+        } else {
+            evaluate()?
+        };
+        if let Some(properties) = &mut result {
+            for (name, value) in properties {
+                if let Some(key) = parameters.and_then(|parameters| parameters.get(name))
+                    .and_then(|parameter| secure_parameter_key(&parameter.parameter_type))
+                    && !is_secure_value(value) {
+                    *value = json!({key: value.take()});
+                }
+            }
+        }
+        Ok(result)
     }
 
     pub(crate) fn prepare(&self, resource: &DscResource, input: &str, parent: &Context) -> Result<Configurator, DscError> {
@@ -221,11 +242,7 @@ impl ConfigResource {
         if let Some(parameters) = &configuration.parameters {
             for (name, value) in &mut input {
                 if let Some(parameter) = parameters.get(name) {
-                    let key = match parameter.parameter_type {
-                        DataType::SecureString => Some("secureString"),
-                        DataType::SecureObject => Some("secureObject"),
-                        _ => None,
-                    };
+                    let key = secure_parameter_key(&parameter.parameter_type);
                     if let Some(inner) = key.filter(|_| crate::util::is_secure_value(value)).and_then(|key| value.get(key)) {
                         *value = inner.clone();
                     }
@@ -239,6 +256,10 @@ impl ConfigResource {
         });
         configurator.set_context(parameters.as_ref())
             .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()))?;
+        if configuration.parameters.as_ref().is_some_and(|parameters|
+            parameters.keys().any(|name| !configurator.context.parameters.contains_key(name))) {
+            return Err(DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()));
+        }
         Ok(configurator)
     }
 
@@ -358,6 +379,14 @@ fn test_view(result: &TestResult) -> Result<Value, DscError> {
     }
 }
 
+fn secure_parameter_key(parameter_type: &DataType) -> Option<&'static str> {
+    match parameter_type {
+        DataType::SecureString => Some("secureString"),
+        DataType::SecureObject => Some("secureObject"),
+        _ => None,
+    }
+}
+
 fn output_diff(before: &Value, after: &Value) -> Vec<String> {
     let keys: HashSet<_> = before.as_object().into_iter().chain(after.as_object()).flat_map(Map::keys).collect();
     let mut changed: Vec<_> = keys.into_iter().filter(|key| before.get(*key) != after.get(*key)).cloned().collect();
@@ -402,6 +431,37 @@ mod tests {
     }
 
     #[test]
+    fn config_resource_implementation_preserves_wire_format() {
+        for (implementation, wire) in [
+            (ImplementedAs::Command, json!(null)),
+            (ImplementedAs::Configuration, json!("configResource")),
+            (ImplementedAs::Custom("ClassBased".to_string()), json!("ClassBased")),
+        ] {
+            assert_eq!(serde_json::to_value(&implementation).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<ImplementedAs>(wire).unwrap(), implementation);
+        }
+        let resource = resource(definition()).unwrap();
+        let restored: DscResource = serde_json::from_value(serde_json::to_value(&resource).unwrap()).unwrap();
+        assert_eq!(restored.implemented_as, Some(ImplementedAs::Configuration));
+        assert!(restored.get("", &Context::new()).is_ok());
+    }
+
+    #[test]
+    fn config_resource_preparation_requires_all_parameter_bindings() {
+        let mut definition = definition();
+        definition["parameters"]["text"].as_object_mut().unwrap().remove("defaultValue");
+        let resource = resource(definition).unwrap();
+        let config_resource = resource.as_config_resource().unwrap().unwrap();
+        for input in ["", "{}"] {
+            assert!(matches!(
+                config_resource.prepare(&resource, input, &Context::new()),
+                Err(DscError::Validation(_))
+            ));
+        }
+        assert!(config_resource.prepare(&resource, r#"{"text":"supplied"}"#, &Context::new()).is_ok());
+    }
+
+    #[test]
     fn config_resource_dispatch_uses_implementation_metadata() {
         for implementation in [
             Some(ImplementedAs::Command),
@@ -442,7 +502,7 @@ mod tests {
         let input = json!({"port": 42});
         assert!(validate_properties(&resource, &input, &context).is_ok());
 
-        resource.implemented_as = Some(ImplementedAs::Custom("configResource".to_string()));
+        resource.implemented_as = Some(ImplementedAs::Configuration);
         resource.config_resource = None;
         assert!(matches!(
             validate_properties(&resource, &input, &context),

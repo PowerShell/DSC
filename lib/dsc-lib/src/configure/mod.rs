@@ -654,6 +654,9 @@ impl Configurator {
         let result = if dsc_resource.is_group() {
             // if Group resource, we leave it to the resource to handle expressions
             resource.properties.clone()
+        } else if let Some(resource_definition) = dsc_resource.as_dsc_resource()
+            && let Some(config_resource) = resource_definition.as_config_resource()? {
+            config_resource.evaluate_properties(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         } else {
             invoke_property_expressions(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         };

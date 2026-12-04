@@ -713,6 +713,78 @@ $properties = @{
         }
     }
 
+    It 'rejects omitted required inputs before invoking children during <Operation> with input <InputJson>' -ForEach @(
+        @{ Operation = 'get'; InputJson = '{}' }
+        @{ Operation = 'set'; InputJson = '{}' }
+        @{ Operation = 'test'; InputJson = '{}' }
+        @{ Operation = 'get'; InputJson = '{"publicValue":"supplied"}' }
+        @{ Operation = 'set'; InputJson = '{"publicValue":"supplied"}' }
+        @{ Operation = 'test'; InputJson = '{"publicValue":"supplied"}' }
+    ) {
+        $definition.parameters.required = @{ type = 'string' }
+        $definition.outputs.required = @{ type = 'string'; value = "[parameters('required')]" }
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'missing-input.log'
+        $null = dsc resource $Operation -r Test/ConfigResource -i $InputJson 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Invalid parameters for configuration resource'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE | Should -BeFalse
+    }
+
+    It 'omits secure defaults from inline discovery traces' {
+        $secret = 'inline_discovery_private_default'
+        $definition.manifest.type = 'Test/InlineConfigResource'
+        $definition.parameters.secret = @{ type = 'secureString'; defaultValue = $secret }
+        $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
+        $responsePath = Join-Path $TestDrive 'inline-response.json'
+        @{ manifestContent = $definition } | ConvertTo-Json -Depth 30 -Compress |
+            Set-Content -LiteralPath $responsePath
+        $scriptPath = Join-Path $TestDrive 'inline-discover.ps1'
+        @'
+param([string]$ResponsePath)
+Get-Content -LiteralPath $ResponsePath
+'@ | Set-Content -LiteralPath $scriptPath
+        $extensionPath = Join-Path $TestDrive 'inline-config.dsc.extension.json'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+            type = 'Test/InlineConfigDiscover'
+            version = '1.0.0'
+            discover = @{
+                executable = 'pwsh'
+                args = @('-NoProfile', '-File', $scriptPath, $responsePath)
+            }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $extensionPath
+        try {
+            $env:DSC_RESTRICTED_PATH = @($TestDrive, (Split-Path (Get-Command pwsh).Source -Parent)) -join [IO.Path]::PathSeparator
+            $errorFile = Join-Path $TestDrive 'inline-discovery.log'
+            $result = dsc -l trace resource list Test/InlineConfigResource 2> $errorFile | ConvertFrom-Json
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $LASTEXITCODE | Should -Be 0 -Because $errors
+            $result.type | Should -BeExactly 'Test/InlineConfigResource' -Because $errors
+            $result.implementedAs | Should -BeExactly 'configResource'
+            $errors.Contains($secret) | Should -BeFalse
+        } finally {
+            Remove-Item -LiteralPath $extensionPath
+        }
+    }
+
+    It 'sanitizes failed secure consumer expressions before invoking children' {
+        $secret = 'failed_consumer_private_secret'
+        $definition.parameters.secret = @{ type = 'secureString' }
+        $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
+        Save-ConfigResourceDefinition $definition
+        $consumer = New-ConfigResourceConsumer
+        $consumer.resources[0].properties.secret = "[concat('$secret', , 'invalid')]"
+        $errorFile = Join-Path $TestDrive 'failed-secure-consumer.log'
+        $null = dsc -l trace config get -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        $errors.Contains($secret) | Should -BeFalse
+        $errors | Should -Match 'Invalid parameters for configuration resource'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+    }
+
     It 'does not trace an omitted secure parameter with a <DefaultKind> default during <Operation>' -ForEach @(
         @{ DefaultKind = 'literal'; Operation = 'get' }
         @{ DefaultKind = 'envvar'; Operation = 'get' }
@@ -760,13 +832,25 @@ $properties = @{
         $errors | Should -Match "Failed to evaluate the default for secure parameter 'secret'"
     }
 
-    It 'forwards <Source> secure values during <Operation> without tracing plaintext' -ForEach @(
-        @{ Source = 'parameter'; Operation = 'get' }
-        @{ Source = 'parameter'; Operation = 'set' }
-        @{ Source = 'parameter'; Operation = 'test' }
-        @{ Source = 'literal'; Operation = 'get' }
-        @{ Source = 'literal'; Operation = 'set' }
-        @{ Source = 'literal'; Operation = 'test' }
+    It 'forwards <Source> <ParameterType> values during <Operation> without tracing plaintext' -ForEach @(
+        @{ Source = 'parameter'; ParameterType = 'secureString'; Operation = 'get' }
+        @{ Source = 'parameter'; ParameterType = 'secureString'; Operation = 'set' }
+        @{ Source = 'parameter'; ParameterType = 'secureString'; Operation = 'test' }
+        @{ Source = 'literal'; ParameterType = 'secureString'; Operation = 'get' }
+        @{ Source = 'literal'; ParameterType = 'secureString'; Operation = 'set' }
+        @{ Source = 'literal'; ParameterType = 'secureString'; Operation = 'test' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureString'; Operation = 'get' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureString'; Operation = 'set' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureString'; Operation = 'test' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureString'; Operation = 'get' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureString'; Operation = 'set' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureString'; Operation = 'test' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureObject'; Operation = 'get' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureObject'; Operation = 'set' }
+        @{ Source = 'consumer-literal'; ParameterType = 'secureObject'; Operation = 'test' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureObject'; Operation = 'get' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureObject'; Operation = 'set' }
+        @{ Source = 'consumer-expression'; ParameterType = 'secureObject'; Operation = 'test' }
     ) {
         $secret = 'private_document_secret'
         $capturePath = Join-Path $TestDrive "$([guid]::NewGuid()).secure.json"
@@ -789,21 +873,35 @@ Set-Content -LiteralPath $CapturePath -Value $payload
             schema = @{ embedded = @{ type = 'object'; properties = @{ value = @{} } } }
         } | ConvertTo-Json -Depth 10 |
             Set-Content -LiteralPath (Join-Path $TestDrive 'secure-child.dsc.resource.json')
-        $definition.parameters.secret = @{ type = 'secureString' }
-        $definition.outputs.secret = @{ type = 'secureString'; value = "[parameters('secret')]" }
-        $value = if ($Source -eq 'parameter') { "[parameters('secret')]" } else { @{ secureString = $secret } }
+        $definition.parameters.secret = @{ type = $ParameterType }
+        $definition.outputs.secret = @{ type = $ParameterType; value = "[parameters('secret')]" }
+        $value = if ($Source -eq 'literal') { @{ secureString = $secret } } else { "[parameters('secret')]" }
         $definition.resources = @(@{ name = 'secure'; type = 'Test/SecureConfigResourceChild'; properties = @{ value = $value } })
         $definition.outputs.publicValue.value = 'public'
         Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure-forwarding.log'
-        $result = dsc -l trace resource $Operation -r Test/ConfigResource -i '{"secret":"private_document_secret"}' 2> $errorFile
+        if ($Source -like 'consumer-*') {
+            $consumer = New-ConfigResourceConsumer
+            $inputValue = if ($Source -eq 'consumer-expression') { "[concat('private_', 'document_secret')]" } else { $secret }
+            if ($ParameterType -eq 'secureObject') {
+                $inputValue = @{ token = $inputValue }
+            }
+            $consumer.resources[0].properties.secret = $inputValue
+            $result = dsc -l trace config $Operation -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile
+        } else {
+            $result = dsc -l trace resource $Operation -r Test/ConfigResource -i '{"secret":"private_document_secret"}' 2> $errorFile
+        }
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
         $result | Should -Not -Match $secret
         $errors = Get-Content -LiteralPath $errorFile -Raw
         $errors.Contains($secret) | Should -BeFalse
         $forwarded = (Get-Content -LiteralPath $capturePath -Raw | ConvertFrom-Json).value
-        $forwarded.secureString | Should -BeExactly $secret
-        @($forwarded.PSObject.Properties.Name) | Should -Be @('secureString')
+        if ($ParameterType -eq 'secureObject') {
+            $forwarded.secureObject.token | Should -BeExactly $secret
+        } else {
+            $forwarded.secureString | Should -BeExactly $secret
+        }
+        @($forwarded.PSObject.Properties.Name) | Should -Be @($ParameterType)
     }
 
     It 'rejects secure transformations without logging plaintext for <Expression> through group <ThroughGroup>' -ForEach @(

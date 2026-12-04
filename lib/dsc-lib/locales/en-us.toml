@@ -333,7 +333,7 @@ adaptedResourceManifestDeprecatedSchemaUri = "This URI is deprecated for adapted
 [extensions.dscextension]
 discoverNoResults = "No results returned for discovery extension '%{extension}'"
 discoverNotAbsolutePath = "Resource path from extension '%{extension}' is not an absolute path: %{path}"
-extensionReturned = "Extension '%{extension}' returned line: %{line}"
+extensionReturned = "Extension '%{extension}' returned a discovery result"
 retrievingSecretFromExtension = "Retrieving secret '%{name}' from extension '%{extension}'"
 extensionReturnedSecret = "Extension '%{extension}' returned secret"
 extensionReturnedNoSecret = "Extension '%{extension}' did not return a secret"
