@@ -414,7 +414,7 @@ impl ResourceDiscovery for CommandDiscovery {
                                                 trace!("{}", t!("discovery.commandDiscovery.resourceFound", resource = resource.type_name, version = resource.version));
                                                 insert_resource(&mut resources, Box::new(resource.clone()));
                                             }
-                                            if resource.config_resource.is_some() {
+                                            if resource.as_config_resource()?.is_some() {
                                                 insert_resource(&mut resources, Box::new(resource.clone()));
                                             }
                                             if let Some(_adapter) = &resource.require_adapter {

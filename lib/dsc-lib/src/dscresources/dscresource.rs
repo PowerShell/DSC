@@ -118,6 +118,21 @@ pub enum ImplementedAs {
 }
 
 impl DscResource {
+    /// Return the configuration definition when `implemented_as` selects configuration execution.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DscError::MissingManifest` if the selected implementation has no definition.
+    pub fn as_config_resource(&self) -> Result<Option<&super::config_resource::ConfigResource>, DscError> {
+        match &self.implemented_as {
+            Some(ImplementedAs::Custom(implementation)) if implementation == "configResource" => {
+                self.config_resource.as_deref().map(Some)
+                    .ok_or_else(|| DscError::MissingManifest(self.type_name.to_string()))
+            },
+            _ => Ok(None),
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -330,7 +345,7 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.get(self, filter, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeGet", resource = self.type_name));
@@ -355,7 +370,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.set(self, desired, skip_test, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeSet", resource = self.type_name));
@@ -380,7 +395,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.test(self, expected, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeTest", resource = self.type_name));
@@ -447,7 +462,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeDelete", resource = self.type_name));
@@ -472,7 +487,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             config_resource.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
         }
@@ -495,7 +510,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
         let target_resource = context.target_resource.as_ref().unwrap_or(self);
@@ -528,7 +543,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeExport", resource = self.type_name));
@@ -546,7 +561,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
-        if let Some(config_resource) = &self.config_resource {
+        if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
         debug!("{}", t!("dscresources.dscresource.invokeResolve", resource = self.type_name));
@@ -866,7 +881,8 @@ fn is_schema_write_only(schema: Option<&Value>, property_name: &str) -> bool {
 ///
 /// * `DscError` - Error if the schema is invalid
 pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, context: &Context) -> Result<(), DscError> {
-    if resource.as_dsc_resource().is_some_and(|resource| resource.config_resource.is_some()) {
+    if let Some(dsc_resource) = resource.as_dsc_resource()
+        && dsc_resource.as_config_resource()?.is_some() {
         let input = if properties.is_null() { String::new() } else { properties.to_string() };
         resource.validate(&input, context)?;
         return Ok(());

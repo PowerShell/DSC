@@ -368,6 +368,7 @@ fn output_diff(before: &Value, after: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dscresources::dscresource::validate_properties;
     use crate::resources::resource_invoke::ResourceInvoke;
 
     fn definition() -> Value {
@@ -384,6 +385,69 @@ mod tests {
 
     fn resource(value: Value) -> Result<DscResource, DscError> {
         serde_json::from_value::<ConfigResource>(value)?.load(None)
+    }
+
+    fn invoke_operations(resource: &DscResource) -> [(&'static str, Result<(), DscError>); 8] {
+        let context = Context::new();
+        [
+            ("get", resource.get("", &context).map(|_| ())),
+            ("set", resource.set("", false, &context).map(|_| ())),
+            ("test", resource.test("", &context).map(|_| ())),
+            ("delete", resource.delete("", &context).map(|_| ())),
+            ("validate", resource.validate("", &context).map(|_| ())),
+            ("schema", resource.schema(&context).map(|_| ())),
+            ("export", resource.export("", &context).map(|_| ())),
+            ("resolve", resource.resolve("", &context).map(|_| ())),
+        ]
+    }
+
+    #[test]
+    fn config_resource_dispatch_uses_implementation_metadata() {
+        for implementation in [
+            Some(ImplementedAs::Command),
+            Some(ImplementedAs::Custom("other".to_string())),
+            None,
+        ] {
+            let mut resource = resource(definition()).unwrap();
+            resource.implemented_as = implementation;
+            for (operation, result) in invoke_operations(&resource) {
+                let error = result.unwrap_err();
+                if resource.implemented_as == Some(ImplementedAs::Command) || matches!(operation, "export" | "resolve") {
+                    assert!(matches!(error, DscError::MissingManifest(_)), "{operation}: {error}");
+                } else {
+                    assert!(matches!(error, DscError::NotImplemented(_)), "{operation}: {error}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn config_resource_dispatch_rejects_missing_definition() {
+        let mut resource = resource(definition()).unwrap();
+        resource.config_resource = None;
+        for (operation, result) in invoke_operations(&resource) {
+            let error = result.unwrap_err();
+            assert!(matches!(error, DscError::MissingManifest(_)), "{operation}: {error}");
+        }
+    }
+
+    #[test]
+    fn config_resource_property_validation_uses_implementation_metadata() {
+        let mut resource = resource(definition()).unwrap();
+        resource.implemented_as = Some(ImplementedAs::Command);
+        resource.schema = Some(json!({
+            "type": "object", "properties": {"port": {"type": "integer"}}, "additionalProperties": false
+        }).as_object().unwrap().clone());
+        let context = Context::new();
+        let input = json!({"port": 42});
+        assert!(validate_properties(&resource, &input, &context).is_ok());
+
+        resource.implemented_as = Some(ImplementedAs::Custom("configResource".to_string()));
+        resource.config_resource = None;
+        assert!(matches!(
+            validate_properties(&resource, &input, &context),
+            Err(DscError::MissingManifest(_))
+        ));
     }
 
     #[test]
