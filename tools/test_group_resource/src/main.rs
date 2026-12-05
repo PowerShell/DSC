@@ -43,6 +43,7 @@ fn main() {
                     ..Default::default()
                 }),
                 adapted_manifest: None,
+                config_resource: None,
             };
             let resource2 = DscResource {
                 type_name: "Test/TestResource2".parse().unwrap(),
@@ -73,6 +74,7 @@ fn main() {
                     ..Default::default()
                 }),
                 adapted_manifest: None,
+                config_resource: None,
             };
             println!("{}", serde_json::to_string(&resource1).unwrap());
             println!("{}", serde_json::to_string(&resource2).unwrap());
@@ -95,6 +97,7 @@ fn main() {
                 adapted_content: None,
                 manifest: None,
                 adapted_manifest: None,
+                config_resource: None,
                 schema: None,
             };
             println!("{}", serde_json::to_string(&resource1).unwrap());

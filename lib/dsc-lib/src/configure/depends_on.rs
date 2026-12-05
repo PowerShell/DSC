@@ -30,7 +30,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
     let mut order: Vec<Resource> = Vec::new();
     for resource in &config.resources {
         // validate that the resource isn't specified more than once in the config
-        if config.resources.iter().filter(|r| r.name == resource.name && r.resource_type == resource.resource_type).count() > 1 {
+        if config.resources.iter().filter(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type).count() > 1 {
             return Err(DscError::Validation(t!("configure.dependsOn.duplicateResource", name = resource.name, type_name = resource.resource_type).to_string()));
         }
 
@@ -46,11 +46,11 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                     };
                     let (resource_type, resource_name) = get_type_and_name(string_result)?;
 
-                    if order.iter().any(|r| r.name == resource_name && r.resource_type == resource_type) {
+                    if order.iter().any(|r| dependency_name(r) == resource_name && r.resource_type == resource_type) {
                         continue;
                     }
 
-                    let Some(dependency_resource) = config.resources.iter().find(|r| r.name.eq(&resource_name)) else {
+                    let Some(dependency_resource) = config.resources.iter().find(|r| dependency_name(r) == resource_name) else {
                         return Err(DscError::Validation(t!("configure.dependsOn.dependencyNotFound", dependency_name = resource_name, resource_name = resource.name).to_string()));
                     };
 
@@ -63,7 +63,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                 }
             }
 
-        if order.iter().any(|r| r.name == resource.name && r.resource_type == resource.resource_type) {
+        if order.iter().any(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type) {
             // if dependencies were already in the order, then this might be a circular dependency
             // Skip this check for copy loop resources as their expanded names are different
             if dependency_already_in_order && resource.copy.is_none() {
@@ -71,14 +71,14 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                   continue;
                 };
                 // check if the order has resource before its dependencies
-                let resource_index = order.iter().position(|r| r.name == resource.name && r.resource_type == resource.resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.resourceNotInOrder").to_string()))?;
+                let resource_index = order.iter().position(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.resourceNotInOrder").to_string()))?;
                 for dependency in depends_on {
                   let statement = parser.parse_and_execute(dependency, context)?;
                   let Some(string_result) = statement.as_str() else {
                       return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = dependency).to_string()));
                   };
                   let (resource_type, resource_name) = get_type_and_name(string_result)?;
-                  let dependency_index = order.iter().position(|r| r.name == resource_name && r.resource_type == resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.dependencyNotInOrder").to_string()))?;
+                  let dependency_index = order.iter().position(|r| dependency_name(r) == resource_name && r.resource_type == resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.dependencyNotInOrder").to_string()))?;
                   if resource_index < dependency_index {
                       return Err(DscError::Validation(t!("configure.dependsOn.circularDependency", resource_name = resource.name).to_string()));
                   }
@@ -91,7 +91,8 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
         unroll_and_push(&mut order, resource, parser, context, config)?;
     }
 
-    debug!("{}: {order:?}", t!("configure.dependsOn.invocationOrder"));
+    debug!("{}: {:?}", t!("configure.dependsOn.invocationOrder"),
+        order.iter().map(|resource| (&resource.resource_type, &resource.name)).collect::<Vec<_>>());
     Ok(order)
 }
 
@@ -141,7 +142,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
   if let Some(copy) = &resource.copy {
       debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = copy.count));
       warn!("{}", t!("configure.mod.copyDeprecated", name = &copy.name));
-      context.process_mode = ProcessMode::Copy;
+      context.process_mode.set(ProcessMode::Copy);
       context.copy_current_loop_name.clone_from(&copy.name);
       let mut copy_resources = Vec::<Resource>::new();
       let count: i64 = match &copy.count {
@@ -166,12 +167,12 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
                   let (resource_type, resource_name) = get_type_and_name(string_result)?;
 
                   // Check if the dependency is already in the order (expanded)
-                  if order.iter().any(|r| r.name == resource_name && r.resource_type == resource_type) {
+                  if order.iter().any(|r| dependency_name(r) == resource_name && r.resource_type == resource_type) {
                       continue;
                   }
 
                   // Check if the dependency is also in copy_resources we're building
-                  if copy_resources.iter().any(|r| r.name == resource_name && r.resource_type == resource_type) {
+                  if copy_resources.iter().any(|r| dependency_name(r) == resource_name && r.resource_type == resource_type) {
                       continue;
                   }
 
@@ -193,7 +194,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
                       // Restore copy context
                       context.copy_current_loop_name = saved_loop_name;
                       context.copy = saved_copy;
-                      context.process_mode = ProcessMode::Copy;
+                      context.process_mode.set(ProcessMode::Copy);
                   } else {
                       order.push(dependency_resource.clone());
                   }
@@ -225,7 +226,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           new_resource.copy = None;
           copy_resources.push(new_resource);
       }
-      context.process_mode = ProcessMode::Normal;
+      context.process_mode.set(ProcessMode::Normal);
       order.extend(copy_resources);
   } else {
       order.push(resource.clone());
@@ -233,7 +234,20 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
   Ok(())
 }
 
-fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeName, String), DscError> {
+fn dependency_name(resource: &Resource) -> &str {
+    // Unrolled copy names are already materialized, unlike serialized document names.
+    let materialized = resource.metadata.as_ref()
+        .and_then(|metadata| metadata.microsoft.as_ref())
+        .and_then(|microsoft| microsoft.copy_loops.as_ref())
+        .is_some_and(|copy_loops| !copy_loops.is_empty());
+    if !materialized && resource.name.starts_with("[[") {
+        &resource.name[1..]
+    } else {
+        &resource.name
+    }
+}
+
+pub(super) fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeName, String), DscError> {
     let parts: Vec<&str> = statement.split(':').collect();
     if parts.len() != 2 {
         return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = statement).to_string()));
@@ -247,8 +261,53 @@ fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeName, String)
 #[cfg(test)]
 mod tests {
     use crate::parser;
+    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn test_escaped_literal_dependency_names() {
+        for name in ["[literal]", "[add(1,2)]", "[[literal]"] {
+            let escaped = format!("[{name}");
+            let config: Configuration = serde_json::from_value(json!({
+                "$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+                "resources":[
+                    {"type":"Test/Null","name":"Dependent",
+                        "dependsOn":[format!("[resourceId('Test/Null','{name}')]")]},
+                    {"type":"Test/Null","name":escaped},
+                    {"type":"Test/Null","name":"Another",
+                        "dependsOn":[format!("[resourceId('Test/Null','{name}')]")]}
+                ]
+            })).unwrap();
+            let mut parser = parser::Statement::new().unwrap();
+            let order = get_resource_invocation_order(&config, &mut parser, &mut Context::new()).unwrap();
+            assert_eq!(order.len(), 3);
+            assert_eq!(order[0].name, escaped);
+            assert_eq!(order[1].name, "Dependent");
+            assert_eq!(order[2].name, "Another");
+        }
+    }
+
+    #[test]
+    fn test_unrolled_copy_names_are_not_unescaped() {
+        let config: Configuration = serde_json::from_value(json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+            "resources":[
+                {"type":"Test/Null","name":"[format('[[literal{0}]',copyIndex())]",
+                    "copy":{"name":"copies","count":2}},
+                {"type":"Test/Null","name":"[[literal0]"},
+                {"type":"Test/Null","name":"Dependent",
+                    "dependsOn":["[resourceId('Test/Null','[[literal0]')]"]}
+            ]
+        })).unwrap();
+        let mut parser = parser::Statement::new().unwrap();
+        let order = get_resource_invocation_order(&config, &mut parser, &mut Context::new()).unwrap();
+        assert_eq!(order.len(), 4);
+        assert_eq!(order[0].name, "[[literal0]");
+        assert_eq!(order[1].name, "[[literal1]");
+        assert_eq!(order[2].name, "[[literal0]");
+        assert_eq!(order[3].name, "Dependent");
+    }
 
     #[test]
     fn test_simple_order() {

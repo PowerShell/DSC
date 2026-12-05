@@ -10,7 +10,7 @@ doctest = false
 # external dependencies
 base32 = { workspace = true }
 base64 = { workspace = true }
-chrono = { workspace = true, features = ["alloc"] }
+time = { workspace = true, features = ["formatting", "local-offset", "macros", "parsing"] }
 clap = { workspace = true }
 const-str = { workspace = true }
 indicatif = { workspace = true }

@@ -16,6 +16,7 @@ pub struct DataUri {}
 impl Function for DataUri {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "dataUri".to_string(),
             description: t!("functions.dataUri.description").to_string(),
             syntax: t!("functions.dataUri.syntax").to_string(),

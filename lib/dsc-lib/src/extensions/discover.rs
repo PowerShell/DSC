@@ -8,6 +8,7 @@ use crate::{
         DSC_EXTENSION_EXTENSIONS,
         DSC_MANIFEST_LIST_EXTENSIONS,
         DSC_RESOURCE_EXTENSIONS,
+        DSC_CONFIG_RESOURCE_EXTENSIONS,
         ImportedManifest,
         load_manifest,
         load_manifest_content,
@@ -184,7 +185,7 @@ impl DscExtension {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
                 for line in stdout.lines() {
-                    trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name, line = line));
+                    trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
                         Ok(result) => result,
                         Err(err) => {
@@ -315,5 +316,6 @@ fn recognized_extensions() -> Vec<String> {
         .chain(DSC_EXTENSION_EXTENSIONS.iter())
         .chain(DSC_MANIFEST_LIST_EXTENSIONS.iter())
         .chain(DSC_RESOURCE_EXTENSIONS.iter())
+        .chain(DSC_CONFIG_RESOURCE_EXTENSIONS.iter())
         .map(|extension| (*extension).to_string()).collect()
 }

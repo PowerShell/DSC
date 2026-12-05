@@ -95,6 +95,8 @@ pub enum SubCommand {
         subcommand: ConfigSubCommand,
         #[clap(short, long, help = t!("args.parameters").to_string())]
         parameters: Option<String>,
+        #[clap(long = "parameter", value_names = ["NAME", "VALUE"], num_args = 2, action = clap::ArgAction::Append, allow_hyphen_values = true, help = t!("args.parameter").to_string())]
+        parameter: Vec<String>,
         #[clap(short = 'f', long, help = t!("args.parametersFile").to_string())]
         parameters_file: Option<String>,
         #[clap(short = 'r', long, help = t!("args.systemRoot").to_string())]
@@ -194,7 +196,7 @@ pub enum ConfigSubCommand {
         #[clap(short = 'o', long, help = t!("args.outputFormat").to_string())]
         output_format: Option<OutputFormat>,
     },
-    #[clap(name = "resolve", about = t!("args.resolveAbout").to_string(), hide = true)]
+    #[clap(name = "resolve", about = t!("args.resolveAbout").to_string())]
     Resolve {
         #[clap(short = 'i', long, help = t!("args.input").to_string(), conflicts_with = "file")]
         input: Option<String>,
@@ -202,6 +204,8 @@ pub enum ConfigSubCommand {
         file: Option<String>,
         #[clap(short = 'o', long, help = t!("args.outputFormat").to_string())]
         output_format: Option<OutputFormat>,
+        #[clap(long, value_name = "TYPE", help = t!("args.preserveProperties").to_string())]
+        preserve_properties: Vec<FullyQualifiedTypeName>,
     }
 }
 

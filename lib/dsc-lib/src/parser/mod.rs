@@ -46,7 +46,7 @@ impl Statement {
     /// This function will return an error if the statement fails to parse or execute.
     pub fn parse_and_execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("parser.parsingStatement", statement = statement));
-        if context.process_mode == ProcessMode::NoExpressionEvaluation {
+        if context.process_mode.is(ProcessMode::NoExpressionEvaluation) {
             debug!("{}", t!("parser.skippingExpressionProcessing"));
             return Ok(Value::String(statement.to_string()));
         }
@@ -114,6 +114,29 @@ mod tests {
         let mut parser = Statement::new().unwrap();
         let result = parser.parse_and_execute("this is a string", &Context::new()).unwrap();
         assert_eq!(result, "this is a string");
+    }
+
+    #[test]
+    fn secure_values_cannot_be_converted_or_unwrapped_in_expressions() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
+        let secret = serde_json::json!({"secureString": "private"});
+        context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
+        context.variables.insert("secret".to_string(), secret.clone());
+        assert_eq!(parser.parse_and_execute("[parameters('secret')]", &context).unwrap(), secret);
+        for expression in [
+            "[string(parameters('secret'))]",
+            "[format('{0}', parameters('secret'))]",
+            "[parameters('secret').secureString]",
+            "[variables('secret')['secureString']]",
+            "[createArray(parameters('secret'))]",
+            "[createObject('public', 'value')[parameters('secret')]]",
+        ] {
+            let error = parser.parse_and_execute(expression, &context).unwrap_err().to_string();
+            assert!(!error.contains("private"));
+            assert!(error.contains("Secure values must be passed intact"));
+        }
     }
 
     #[test]

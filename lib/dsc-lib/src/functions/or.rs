@@ -14,6 +14,7 @@ pub struct Or {}
 impl Function for Or {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "or".to_string(),
             description: t!("functions.or.description").to_string(),
             syntax: t!("functions.or.syntax").to_string(),

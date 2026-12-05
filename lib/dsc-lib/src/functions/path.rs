@@ -18,6 +18,7 @@ pub struct Path {}
 impl Function for Path {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "path".to_string(),
             description: t!("functions.path.description").to_string(),
             syntax: t!("functions.path.syntax").to_string(),

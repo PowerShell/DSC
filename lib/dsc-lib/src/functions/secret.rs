@@ -15,6 +15,7 @@ pub struct Secret {}
 impl Function for Secret {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "secret".to_string(),
             description: t!("functions.secret.description").to_string(),
             syntax: t!("functions.secret.syntax").to_string(),

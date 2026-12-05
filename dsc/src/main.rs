@@ -121,8 +121,13 @@ fn dsc_main() -> Result<(), ExitCode> {
             let mut cmd = Args::command();
             generate(shell, &mut cmd, "dsc", &mut io::stdout());
         },
-        SubCommand::Config { subcommand, parameters, parameters_file, system_root, as_group, as_assert, as_include } => {
-            let Ok(params) = get_input(None, parameters_file.as_ref()) else {
+        SubCommand::Config { subcommand, parameters, parameter, parameters_file, system_root, as_group, as_assert, as_include } => {
+            let params = if matches!(subcommand, args::ConfigSubCommand::Resolve { .. }) {
+                util::get_static_input(None, parameters_file.as_ref())
+            } else {
+                get_input(None, parameters_file.as_ref())
+            };
+            let Ok(params) = params else {
                 return Err(ExitCode::from(util::EXIT_INVALID_INPUT));
             };
             let file_params = if params.is_empty() {
@@ -147,7 +152,7 @@ fn dsc_main() -> Result<(), ExitCode> {
                 (None, None) => None,
             };
 
-            subcommand::config(&subcommand, &merged_parameters, system_root.as_ref(), &as_group, &as_assert, &as_include, progress_format)?;
+            subcommand::config(&subcommand, (&merged_parameters, &parameter), system_root.as_ref(), &as_group, &as_assert, &as_include, progress_format)?;
         },
         SubCommand::Action { subcommand } => {
             subcommand::action(&subcommand, progress_format)?;
@@ -278,4 +283,3 @@ fn check_store() -> Result<(), ExitCode> {
 
     Ok(())
 }
-

@@ -14,6 +14,7 @@ pub struct CreateObject {}
 impl Function for CreateObject {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "createObject".to_string(),
             description: t!("functions.createObject.description").to_string(),
             syntax: t!("functions.createObject.syntax").to_string(),

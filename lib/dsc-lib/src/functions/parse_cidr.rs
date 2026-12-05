@@ -16,6 +16,7 @@ pub struct ParseCidr {}
 impl Function for ParseCidr {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "parseCidr".to_string(),
             description: t!("functions.parseCidr.description").to_string(),
             syntax: t!("functions.parseCidr.syntax").to_string(),

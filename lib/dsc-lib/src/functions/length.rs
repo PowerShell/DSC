@@ -14,6 +14,7 @@ pub struct Length {}
 impl Function for Length {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "length".to_string(),
             description: t!("functions.length.description").to_string(),
             syntax: t!("functions.length.syntax").to_string(),

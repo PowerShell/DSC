@@ -1,5 +1,14 @@
 _version = 1
 
+[configResource]
+invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
+schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
+invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
+recursion = "Recursive configuration resource invocation detected for '%{resource}'"
+invalidStack = "Invalid inherited configuration resource invocation stack"
+unsupported = "The requested operation or what-if execution is not declared or supported by configuration resource '%{resource}'"
+secureOutput = "A configuration resource output must not contain a secure value"
+
 [dscresources.jsonrpc]
 applicationError = "JSON-RPC resource error"
 protocolError = "Invalid JSON-RPC resource protocol message"
@@ -69,6 +78,7 @@ invocationOrder = "Resource invocation order"
 filteredInstances = "Export filter reduced %{original} instances to %{retained}"
 
 [configure.mod]
+localTimeUnavailable = "Unable to determine local time; using UTC: %{error}"
 nestedArraysNotSupported = "Nested arrays not supported"
 arrayElementCouldNotTransformAsString = "Array element could not be transformed as string"
 valueCouldNotBeTransformedAsString = "Property value '%{value}' could not be transformed as string"
@@ -87,7 +97,7 @@ noParameters = "No parameters defined in configuration and no parameters input"
 noParametersDefined = "No parameters defined in configuration"
 processingParameter = "Processing parameter '%{name}'"
 setDefaultParameter = "Set default parameter '%{name}'"
-defaultStringNotDefined = "Default value as string is not defined"
+secureDefaultEvaluationFailed = "Failed to evaluate the default for secure parameter '%{name}'"
 setSecureParameter = "Set secure parameter '%{name}'"
 setParameter = "Set parameter '%{name}' to '%{value}'"
 parameterNotDefined = "Parameter '%{name}' is not defined in configuration"
@@ -243,7 +253,7 @@ processChildId = "Can't get child process id"
 processChildExit = "Process '%{executable}' id %{id} exited with code %{code}"
 processChildTerminated = "Process '%{executable}' id %{id} terminated by signal"
 processTerminated = "Process terminated by signal"
-commandInvoke = "Invoking command '%{executable}' with args %{args}"
+commandInvoke = "Invoking command '%{executable}' with %{args} arguments"
 commandCwd = "Current working directory: %{cwd}"
 noArgs = "No args to process"
 parseAsEnvVars = "Parsing input as environment variables"
@@ -325,7 +335,7 @@ adaptedResourceManifestDeprecatedSchemaUri = "This URI is deprecated for adapted
 [extensions.dscextension]
 discoverNoResults = "No results returned for discovery extension '%{extension}'"
 discoverNotAbsolutePath = "Resource path from extension '%{extension}' is not an absolute path: %{path}"
-extensionReturned = "Extension '%{extension}' returned line: %{line}"
+extensionReturned = "Extension '%{extension}' returned a discovery result"
 retrievingSecretFromExtension = "Retrieving secret '%{name}' from extension '%{extension}'"
 extensionReturnedSecret = "Extension '%{extension}' returned secret"
 extensionReturnedNoSecret = "Extension '%{extension}' did not return a secret"
@@ -353,6 +363,7 @@ multipleVaultArgs = "The 'secret' command defines the vault input argument %{cou
 invalidArg = "Argument %{position} of the 'secret' command isn't valid. Each argument must be a string, an object with only the 'nameArg' property, or an object with only the 'vaultArg' property. Invalid argument: %{arg}"
 
 [functions]
+runtimeDuringResolve = "Function '%{name}' requires runtime information and cannot be used during configuration resolution."
 invalidArgType = "Invalid argument type"
 invalidArguments = "Invalid argument(s)"
 typeMismatch = "Arguments must be of the same type (both numbers or both strings)"
@@ -947,6 +958,7 @@ unknownArgType = "Unknown argument type '%{kind}'"
 unexpectedLambda = "Lambda expressions cannot be used as function arguments directly. Use the lambda() function to create a lambda expression."
 
 [parser]
+secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"
 parsingStatement = "Parsing statement: %{statement}"
 failedToParse = "Unable to parse: %{statement}"
 failedToParseRoot = "Unable to parse statement root: %{statement}"
@@ -1145,3 +1157,28 @@ invalidRegex = "wildcard type name '%{name}' could not be converted into a valid
 invalidTypeName = "invalid wildcard type name '%{text}': %{err}"
 missingNameSegment = "missing name segment when no wildcard in the pattern can match a name segment"
 noWildcard = "wildcard type name '%{text}' doesn't contain any wildcard characters (`*`)"
+
+[resolve]
+processingInclude = "Processing Include input"
+invalidInclude = "Failed to deserialize Include input"
+failedToReadFile = "Failed to read file '%{path}': %{error}"
+failedToOpenFile = "Failed to open included file '%{path}': %{error}"
+invalidFileContent = "Invalid UTF-8 sequence in included file '%{path}': %{error}"
+invalidFile = "Failed to read the configuration file as YAML or JSON '%{path}': %{error}"
+invalidContent = "Invalid content provided, expected JSON or YAML: %{error}"
+resolvingParameters = "Resolving parameters from file"
+failedParseParametersFile = "Failed to parse parameters file '%{path}'or content to JSON: %{error}"
+couldNotReadParametersFile = "Could not read parameters file '%{path}': %{error}"
+invalidParametersContent = "Invalid parameters content provided, expected JSON or YAML: %{error}"
+invalidPath = "Include path '%{path}' must not contain '..'"
+noParameters = "No parameters specified"
+
+[configure.resolve]
+staticContextRequired = "Configuration resolution requires a context created with new_for_resolve."
+resourceError = "Failed to resolve resource '%{name}': %{error}"
+requiredParameter = "Configuration parameter '%{name}' requires a value."
+copyOptions = "Copy mode and batchSize are not supported during configuration resolution."
+preservedCopy = "Property preservation cannot be combined with resource copy loops."
+invalidCopyCount = "Copy count must be a nonnegative integer."
+includeCycle = "Recursive configuration include: %{chain}"
+nestedResources = "The resources field on a resource instance cannot be resolved statically; use a built-in Group."

@@ -14,6 +14,7 @@ pub struct TryGet {}
 impl Function for TryGet {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "tryGet".to_string(),
             description: t!("functions.tryGet.description").to_string(),
             syntax: t!("functions.tryGet.syntax").to_string(),

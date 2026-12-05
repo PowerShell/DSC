@@ -13,6 +13,7 @@ use dsc_lib::{
         Configurator,
     },
     progress::ProgressFormat,
+    types::FullyQualifiedTypeName,
 };
 use rmcp::{handler::server::wrapper::Parameters, tool, tool_router, ErrorData as McpError, Json};
 use rust_i18n::t;
@@ -27,6 +28,7 @@ pub enum ConfigOperation {
     Set,
     Test,
     Export,
+    Resolve,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -36,6 +38,7 @@ pub enum ConfigOperationResult {
     SetResult(Box<ConfigurationSetResult>),
     TestResult(Box<ConfigurationTestResult>),
     ExportResult(Box<ConfigurationExportResult>),
+    ResolveResult(Box<Configuration>),
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -58,14 +61,19 @@ pub struct InvokeDscConfigRequest {
     )]
     #[serde(default)]
     pub what_if: Option<bool>,
+    #[schemars(
+        description = "For 'resolve' only, resource types whose properties are preserved without expression evaluation. Built-in Includes, Groups, and Assertions are always resolved."
+    )]
+    #[serde(default)]
+    pub preserve_properties: Vec<FullyQualifiedTypeName>,
 }
 
 #[tool_router(router = invoke_dsc_config_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Invoke a DSC configuration operation (Get, Set, Test, Export) with optional parameters. Set 'what_if' to true to preview a Set without applying changes.",
+        description = "Invoke a DSC configuration operation (Get, Set, Test, Export, Resolve) with optional parameters. Resolve materializes a configuration without resource or extension invocation. Set 'what_if' to true to preview a Set without applying changes.",
         annotations(
-            title = "Invoke a DSC configuration operation (Get, Set, Test, Export) with optional parameters and what-if support",
+            title = "Invoke a DSC configuration operation (Get, Set, Test, Export, Resolve) with optional parameters and what-if support",
             read_only_hint = false,
             destructive_hint = true,
             idempotent_hint = true,
@@ -79,9 +87,22 @@ impl McpServer {
             configuration,
             parameters,
             what_if,
+            preserve_properties,
         }): Parameters<InvokeDscConfigRequest>,
     ) -> Result<Json<InvokeDscConfigResponse>, McpError> {
         let result = task::spawn_blocking(move || {
+            if what_if.unwrap_or(false) && !matches!(operation, ConfigOperation::Set) {
+                return Err(McpError::invalid_params(
+                    t!("server.invoke_dsc_config.whatIfOnlySet"),
+                    None,
+                ));
+            }
+            if !preserve_properties.is_empty() && !matches!(operation, ConfigOperation::Resolve) {
+                return Err(McpError::invalid_params(
+                    t!("server.invoke_dsc_config.preservePropertiesOnlyResolve"),
+                    None,
+                ));
+            }
             let config_value = match parse_input_to_json_value(&configuration, "Configuration") {
                 Ok(value) => value,
                 Err(e) => {
@@ -108,18 +129,17 @@ impl McpServer {
                 }
             };
 
-            let mut configurator = match Configurator::new_with_dsc_version(&config_json, ProgressFormat::None, current_dsc_version()) {
+            let configuration = if matches!(operation, ConfigOperation::Resolve) {
+                Configurator::new_for_resolve(&config_json, current_dsc_version())
+            } else {
+                Configurator::new_with_dsc_version(&config_json, ProgressFormat::None, current_dsc_version())
+            };
+            let mut configurator = match configuration {
                 Ok(configurator) => configurator,
                 Err(e) => return Err(McpError::internal_error(e.to_string(), None)),
             };
 
             if what_if.unwrap_or(false) {
-                if !matches!(operation, ConfigOperation::Set) {
-                    return Err(McpError::invalid_params(
-                        t!("server.invoke_dsc_config.whatIfOnlySet"),
-                        None,
-                    ));
-                }
                 configurator.context.execution_type = ExecutionKind::WhatIf;
             }
 
@@ -198,11 +218,89 @@ impl McpServer {
                     };
                     Ok(ConfigOperationResult::ExportResult(Box::new(result)))
                 }
+                ConfigOperation::Resolve => {
+                    let base = std::env::current_dir()
+                        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+                    let result = configurator.resolve(&base, &preserve_properties)
+                        .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+                    Ok(ConfigOperationResult::ResolveResult(Box::new(result)))
+                }
             }
         })
         .await
         .map_err(|e| McpError::internal_error(e.to_string(), None))??;
 
         Ok(Json(InvokeDscConfigResponse { result }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    async fn invoke(arguments: Value) -> Result<Json<InvokeDscConfigResponse>, McpError> {
+        McpServer::new()
+            .invoke_dsc_config(Parameters(serde_json::from_value(arguments).unwrap()))
+            .await
+    }
+
+    #[tokio::test]
+    async fn static_resolve_server_materializes_without_installed_resources() {
+        let schema = "https://aka.ms/dsc/schemas/v3/bundled/config/document.json";
+        let child = json!({
+            "$schema":schema,
+            "parameters":{"text":{"type":"string","defaultValue":"child"}},
+            "resources":[{"type":"NotInstalled/Resource","name":"Child",
+                "properties":{"text":"[parameters('text')]"}}]
+        });
+        let config = json!({
+            "$schema":schema,
+            "parameters":{"count":{"type":"int","defaultValue":1}},
+            "resources":[
+                {"type":"NotInstalled/Resource","name":"Number",
+                    "properties":{"value":"[add(parameters('count'),1)]"}},
+                {"type":"Microsoft.DSC/Include","name":"Include",
+                    "properties":{"configurationContent":child.to_string()}},
+                {"type":"NotInstalled/Group","name":"Custom",
+                    "properties":{"expression":"[parameters('owned')]"}}
+            ]
+        });
+        let response = invoke(json!({
+            "operation":"resolve","configuration":config.to_string(),
+            "parameters":"count: 3","preserve_properties":["notinstalled/GROUP"]
+        })).await.unwrap();
+        let result = serde_json::to_value(response.0).unwrap();
+        let resources = &result["result"]["resources"];
+        assert_eq!(resources[0]["properties"]["value"], 4);
+        assert_eq!(resources[1]["type"], "Microsoft.DSC/Group");
+        assert_eq!(resources[1]["properties"]["resources"][0]["properties"]["text"], "child");
+        assert_eq!(resources[2]["properties"]["expression"], "[parameters('owned')]");
+    }
+
+    #[tokio::test]
+    async fn static_resolve_server_rejects_runtime_expressions() {
+        let config = json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+            "resources":[{"type":"NotInstalled/Resource","name":"Runtime",
+                "properties":{"value":"[envvar('PATH')]"}}]
+        });
+        let error = invoke(json!({
+            "operation":"resolve","configuration":config.to_string()
+        })).await.err().expect("runtime expressions must fail");
+        assert!(error.message.contains("requires runtime information"));
+    }
+
+    #[tokio::test]
+    async fn static_resolve_server_rejects_incompatible_options() {
+        for (arguments, option) in [
+            (json!({"operation":"resolve","configuration":"invalid","what_if":true}), "what_if"),
+            (json!({"operation":"get","configuration":"invalid",
+                "preserve_properties":["NotInstalled/Group"]}), "preserve_properties")
+        ] {
+            let error = invoke(arguments).await.err().expect("incompatible options must fail");
+            assert!(error.message.contains(option));
+            assert_eq!(serde_json::to_value(error).unwrap()["code"], -32602);
+        }
     }
 }

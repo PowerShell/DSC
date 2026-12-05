@@ -14,6 +14,7 @@ pub struct Less {}
 impl Function for Less {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "less".to_string(),
             description: t!("functions.less.description").to_string(),
             syntax: t!("functions.less.syntax").to_string(),
