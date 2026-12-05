@@ -1,6 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod path_security;
+pub use path_security::{create_admin_directory, has_admin_permissions, protect_admin_path};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityContext {
     Admin,

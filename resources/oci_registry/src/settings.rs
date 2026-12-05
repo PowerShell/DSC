@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use dsc_lib_security_context::{SecurityContext, get_security_context};
+use dsc_lib_security_context::{SecurityContext, get_security_context, has_admin_permissions, protect_admin_path};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -158,15 +158,23 @@ pub fn merge(paths: &[PathBuf]) -> Result<BTreeMap<String, Registry>, String> {
 }
 
 pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
+    let machine = settings_path(Scope::AllUsers, false)?;
+    let policy = settings_path(Scope::AllUsers, true)?;
+    validate_machine_source(&machine, false)?;
+    validate_machine_source(&policy, false)?;
     merge(&[
-        settings_path(Scope::AllUsers, false)?,
+        machine,
         settings_path(Scope::CurrentUser, false)?,
-        settings_path(Scope::AllUsers, true)?,
+        policy,
     ])
 }
 
 pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
-    let settings = read(&settings_path(input.scope, input.policy)?)?;
+    let path = settings_path(input.scope, input.policy)?;
+    if input.scope == Scope::AllUsers {
+        validate_machine_source(&path, false)?;
+    }
+    let settings = read(&path)?;
     Ok(RegistryList {
         name: None,
         registries: Some(settings.registries),
@@ -185,6 +193,9 @@ pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
     settings.entries()?;
     if input.scope == Scope::AllUsers && get_security_context() != SecurityContext::Admin {
         return Err(t!("settings.elevated").to_string());
+    }
+    if input.scope == Scope::AllUsers {
+        validate_machine_source(&path, true)?;
     }
     let current = get(input)?;
     if current.registries.as_ref() == Some(&settings.registries) {
@@ -208,13 +219,50 @@ pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String>
     Ok((state, differences))
 }
 
+fn validate_machine_source(path: &Path, writing: bool) -> Result<(), String> {
+    if !writing {
+        match fs::metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(t!("settings.path", path = path.display(), error = error).to_string()),
+            Ok(_) => {},
+        }
+    }
+    let mut resolved = None;
+    for ancestor in path.ancestors() {
+        match fs::canonicalize(ancestor) {
+            Ok(canonical) => {
+                let suffix = path.strip_prefix(ancestor).expect("ancestor is a prefix");
+                resolved = Some(if suffix.as_os_str().is_empty() { canonical } else { canonical.join(suffix) });
+                break;
+            }
+            Err(error) if writing && error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(t!("settings.path", path = ancestor.display(), error = error).to_string()),
+        }
+    }
+    let resolved = resolved.ok_or_else(|| t!("settings.insecurePath", path = path.display()).to_string())?;
+    for source in [path, resolved.as_path()] {
+    for (index, ancestor) in source.ancestors().enumerate() {
+        match fs::metadata(ancestor) {
+            Err(error) if writing && error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(t!("settings.path", path = ancestor.display(), error = error).to_string()),
+            Ok(_) => {},
+        }
+        if !has_admin_permissions(ancestor, index > 1) {
+            return Err(t!("settings.insecurePath", path = ancestor.display()).to_string());
+        }
+    }
+    }
+    Ok(())
+}
+
 fn create_settings_directory(path: &Path, scope: Scope) -> std::io::Result<()> {
-    #[cfg(unix)]
     if scope == Scope::AllUsers {
-        use std::os::unix::fs::PermissionsExt;
-        match fs::create_dir(path) {
-            Ok(()) => return fs::set_permissions(path, fs::Permissions::from_mode(0o755)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => return Ok(()),
+        match dsc_lib_security_context::create_admin_directory(path) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {
+                return if has_admin_permissions(path, false) { Ok(()) }
+                    else { Err(std::io::ErrorKind::PermissionDenied.into()) };
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let parent = path.parent().ok_or(error)?;
                 create_settings_directory(parent, scope)?;
@@ -223,14 +271,10 @@ fn create_settings_directory(path: &Path, scope: Scope) -> std::io::Result<()> {
             Err(error) => return Err(error),
         }
     }
-    #[cfg(not(unix))]
-    let _ = scope;
     fs::create_dir_all(path)
 }
 
 fn write(path: &Path, settings: &Settings, scope: Scope) -> Result<(), String> {
-    #[cfg(not(unix))]
-    let _ = scope;
     let write_file = || -> Result<(), Box<dyn std::error::Error>> {
         let parent = path
             .parent()
@@ -239,16 +283,14 @@ fn write(path: &Path, settings: &Settings, scope: Scope) -> Result<(), String> {
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer_pretty(&mut file, settings)?;
         file.write_all(b"\n")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.as_file().set_permissions(fs::Permissions::from_mode(
-                if scope == Scope::AllUsers {
-                    0o644
-                } else {
-                    0o600
-                },
-            ))?;
+        if scope == Scope::AllUsers {
+            protect_admin_path(file.path(), false)?;
+        } else {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.as_file().set_permissions(fs::Permissions::from_mode(0o600))?;
+            }
         }
         file.as_file().sync_all()?;
         file.persist(path)?;
@@ -313,8 +355,8 @@ mod tests {
     fn machine_settings_remain_readable_but_not_writable_by_other_users() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SETTINGS_FILE);
         for (scope, expected) in [(Scope::CurrentUser, 0o600), (Scope::AllUsers, 0o644)] {
+            let path = dir.path().join(format!("{scope:?}")).join(SETTINGS_FILE);
             write(&path, &Settings::default(), scope).unwrap();
             assert_eq!(
                 fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -348,10 +390,57 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
         assert_eq!(fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777, 0o700);
         fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
-        write(&path, &Settings::default(), Scope::AllUsers).unwrap();
+        let result = write(&path, &Settings::default(), Scope::AllUsers);
+        if get_security_context() == SecurityContext::Admin { result.unwrap(); }
+        else { assert!(result.is_err()); }
         assert_eq!(fs::metadata(&parent).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
+    #[test]
+    fn rejects_untrusted_machine_settings_before_reading_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "{invalid-machine-settings").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+        }
+        assert!(validate_machine_source(&path, false).unwrap_err().contains("must be owned and writable only"));
+        fs::remove_file(&path).unwrap();
+        assert!(validate_machine_source(&path, false).is_ok());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn new_machine_paths_have_protected_administrator_permissions() {
+        if get_security_context() != SecurityContext::Admin { return; }
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("machine");
+        let path = parent.join(SETTINGS_FILE);
+        write(&path, &Settings::default(), Scope::AllUsers).unwrap();
+        assert!(has_admin_permissions(&parent, false));
+        assert!(has_admin_permissions(&path, false));
+        write(&path, &Settings::default(), Scope::AllUsers).unwrap();
+        assert!(has_admin_permissions(&path, false));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trusted_machine_sources_reject_replaceable_symlink_targets() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        if get_security_context() != SecurityContext::Admin { return; }
+        let trusted = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let file = target.path().join(SETTINGS_FILE);
+        write(&file, &Settings::default(), Scope::CurrentUser).unwrap();
+        assert!(validate_machine_source(&file, false).is_ok());
+        let link = trusted.path().join(SETTINGS_FILE);
+        symlink(&file, &link).unwrap();
+        assert!(validate_machine_source(&link, false).is_ok());
+        fs::set_permissions(target.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(validate_machine_source(&link, false).is_err());
+    }
     #[test]
     fn file_replacement_empty_and_malformed_settings() {
         let dir = tempfile::tempdir().unwrap();

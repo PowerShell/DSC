@@ -1063,6 +1063,7 @@ version = "0.1.0"
 dependencies = [
  "is_elevated",
  "nix 0.32.0",
+ "windows 0.101.0",
 ]
 
 [[package]]

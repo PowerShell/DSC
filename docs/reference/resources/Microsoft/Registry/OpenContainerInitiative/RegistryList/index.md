@@ -50,6 +50,8 @@ JSON, invalid entries, and inaccessible files are errors. Set replaces the selec
 atomically, and an empty `registries` array clears it.
 Set requires a non-null `registries` array even when the selected file is already compliant.
 It validates its input before comparing the complete list and avoids rewriting an unchanged file.
+Configuration what-if uses the explicit test operation without writing settings. Actual set still
+requires and validates the complete `registries` array.
 
 Test compares the entire selected registry list, including array order and optional
 authentication fields. Removing `authentication` or `secretVault` from the desired list is a
@@ -74,6 +76,12 @@ filesystem permissions.
 On Unix, newly created all-users settings directories permit traversal and reading by other
 users, while settings files remain writable only by their owner. Existing directory permissions
 are preserved.
+Before reading machine preferences or policy, DSC validates administrator-controlled ownership
+and write permissions on the file and its directory chain, including redirected `ProgramData`
+paths. Insecure machine sources are errors and are rejected before credentials are requested.
+New Windows all-users directories and files use protected ACLs granting write access only to
+Administrators and SYSTEM, with read access for users. Unix machine paths must be root-owned
+and must not permit group or other writes.
 
 The Discover extension enumerates every distinct friendly name across all three files.
 For an identical, case-sensitive friendly name, precedence is:

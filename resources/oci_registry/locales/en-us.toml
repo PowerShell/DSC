@@ -16,6 +16,7 @@ path = "Cannot read or write settings file %{path}: %{error}"
 invalidFile = "Invalid registry settings file %{path}: %{error}"
 elevated = "Writing allUsers preferences or policy requires administrator privileges"
 required = "The registries property is required for set"
+insecurePath = "Machine registry settings path %{path} must be owned and writable only by administrators or the system"
 
 [rpc]
 invalid = "Invalid JSON-RPC message or lifecycle operation"

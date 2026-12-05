@@ -42,6 +42,7 @@ pub const DSC_CONFIG_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.configresource.json
 
 static ADAPTERS: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
+static FILESYSTEM_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static NETWORK_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static DISCOVERED_NETWORK_EXTENSIONS: LazyLock<RwLock<HashSet<FullyQualifiedTypeName>>> = LazyLock::new(|| RwLock::new(HashSet::new()));
 static NETWORK_DISCOVERY: Mutex<()> = Mutex::new(());
@@ -108,7 +109,7 @@ impl CommandDiscovery {
 
     fn discover_extensions(
         &mut self,
-        filter: &TypeNameFilter,
+        _filter: &TypeNameFilter,
         network: bool,
         required_resources: Option<&[DiscoveryFilter]>,
         matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
@@ -132,7 +133,7 @@ impl CommandDiscovery {
         let mut progress = ProgressBar::new(1, self.progress_format)?;
         let mut context = Context::new();
         context.extensions = loaded_extensions();
-        let mut resources = if network { locked_clone!(NETWORK_RESOURCES) } else { locked_clone!(RESOURCES) };
+        let mut resources = if network { locked_clone!(NETWORK_RESOURCES) } else { locked_clone!(FILESYSTEM_RESOURCES) };
         let mut discovered_network_extensions = Vec::new();
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
@@ -167,16 +168,12 @@ impl CommandDiscovery {
             for manifest in discovered_resources {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
-                        if network || filter.is_match(&resource.type_name) {
-                            trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
-                            insert_resource(&mut resources, Box::new(resource));
-                        }
+                        trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
+                        insert_resource(&mut resources, Box::new(resource));
                     },
                     ImportedManifest::Action(action) => {
-                        if network || filter.is_match(&action.type_name) {
-                            trace!("{}", t!("discovery.commandDiscovery.actionFound", action = action.type_name, version = action.version));
-                            insert_resource(&mut resources, Box::new(action));
-                        }
+                        trace!("{}", t!("discovery.commandDiscovery.actionFound", action = action.type_name, version = action.version));
+                        insert_resource(&mut resources, Box::new(action));
                     },
                     ImportedManifest::Extension(_) => {},
                 }
@@ -191,7 +188,7 @@ impl CommandDiscovery {
             self.network_resources = locked_clone!(NETWORK_RESOURCES);
             NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
         } else {
-            locked_extend!(RESOURCES, resources);
+            *RESOURCES.write().unwrap() = resources;
         }
         progress.write_increment(1);
         if let Some(progress) = &mut discovery_progress {
@@ -494,6 +491,7 @@ impl ResourceDiscovery for CommandDiscovery {
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment && local_discovery_complete.is_some() {
             locked_clear!(ADAPTERS);
             locked_clear!(RESOURCES);
+            locked_clear!(FILESYSTEM_RESOURCES);
         }
 
         // if kind is Resource or Action, we need to discover extensions first
@@ -525,8 +523,8 @@ impl ResourceDiscovery for CommandDiscovery {
 
         for path in CommandDiscovery::get_resource_paths()? {
             if path.exists() && path.is_dir() {
-                for entry in path.read_dir().unwrap() {
-                    let entry = entry.unwrap();
+                for entry in path.read_dir()? {
+                    let entry = entry?;
                     let path = entry.path();
                     if path.is_file() {
                         let Some(os_file_name) = path.file_name() else {
@@ -609,7 +607,7 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Resource | DiscoveryKind::Action => {
                 locked_extend!(ADAPTERS, adapters);
-                locked_extend!(RESOURCES, resources);
+                locked_extend!(FILESYSTEM_RESOURCES, resources);
                 self.discover_extensions(filter, false, None, resource_matches_filter)?;
             },
         }

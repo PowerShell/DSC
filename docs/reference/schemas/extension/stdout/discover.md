@@ -138,6 +138,10 @@ been published before using the local resource cache.
 Only an unfiltered local scan marks that cache complete. New network discovery operations
 refresh their results, while overlapping callers share completed results and retain their own
 snapshots. Registry additions and removals are therefore reflected without restarting DSC.
+Rescanning non-network extensions replaces their earlier results, preserving filesystem
+precedence and candidates from distinct providers without accumulating duplicate records.
+Directory enumeration errors are reported without poisoning discovery synchronization; a later
+request can retry after directory access is repaired.
 
 ```yaml
 Type:     [string, 'null']

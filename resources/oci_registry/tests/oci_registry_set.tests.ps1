@@ -42,6 +42,30 @@ Describe 'OCI RegistryList set' {
         $output = '{}' | dsc resource get -r $resource -f - 2>$TestDrive\error.log
         ($output | ConvertFrom-Json).actualState.registries | Should -HaveCount 0
     }
+    It 'previews RegistryList changes without writing settings' {
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'Registries'; type = $resource
+                properties = @{ registries = @(@{ public = @{ location = 'example.com' } }) }
+            })
+        } | ConvertTo-Json -Depth 10
+        $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
+        $settingsPath = Join-Path (Join-Path $root $folder) 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
+        foreach ($existing in @($false, $true)) {
+            if ($existing) {
+                '{"registries":[]}' | dsc resource set -r $resource -f - 2>$TestDrive/error.log
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+                $before = Get-Content -LiteralPath $settingsPath -Raw
+            }
+            $preview = $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+            $preview.hadErrors | Should -BeFalse
+            $preview.results[0].result.changedProperties | Should -Contain 'registries'
+            if ($existing) { Get-Content -LiteralPath $settingsPath -Raw | Should -BeExactly $before }
+            else { $settingsPath | Should -Not -Exist }
+        }
+    }
     It 'detects and applies removal of <Property> from the complete registry list' -ForEach @(
         @{ Property = 'authentication' }
         @{ Property = 'secretVault' }
