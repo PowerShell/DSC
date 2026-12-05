@@ -9,6 +9,11 @@ description: >-
 
 type: object
 properties:
+  registry:
+    title: Resource registry
+    description: The registry friendly name, or local for a resource on the filesystem.
+    type: [string, 'null']
+    default: local
   type:
     # Even though I used the defined type here, I noticed that the Test*
     # resources don't follow that pattern - their type name is just a name,
@@ -27,25 +32,26 @@ properties:
     description: >-
       A short synopsis of the DSC resource's purpose.
     # Should this include a maximum length or a pattern that forbids newlines?
-    type: string
+    type: [string, 'null']
   path:
     # This value seems to mean something different for the Test* resources
     title: Path
     description: >-
       Indicates the path to the DSC resource on the file system.
-    type: string
+    type: [string, 'null']
   directory:
     # This value seems to mean something different for the Test* resources
     title: Directory
     description: >-
       Indicates the path to the folder containing the DSC resource on the file
       system.
-    type: string
+    type: [string, 'null']
   implementedAs:
     title: Implemented as
     description: >-
       Indicates how the DSC resource was implemented.
     oneOf:
+      - type: 'null'
       - title: Standard implementation
         description: >-
           Indicates that the DSC resource is implemented as one of the standard
@@ -83,7 +89,7 @@ properties:
     title: Properties
     description: >-
       Defines the DSC resource's property names.
-    type: array
+    type: [array, 'null']
     items:
       type: string
       pattern: ^\w+$
@@ -96,4 +102,6 @@ properties:
       - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
       - type: 'null'
   manifest:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+      - type: 'null'

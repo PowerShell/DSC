@@ -634,11 +634,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
             list_resources(&mut dsc, resource_name, adapter_name.as_ref(), description.as_ref(), tags.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Schema { resource, required_version: version, output_format } => {
-            if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
-                error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
-                return Err(ExitCode::from(EXIT_DSC_ERROR));
-            }
-            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref())?;
+            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Export { resource, required_version: version, input, file, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -968,6 +964,7 @@ pub fn list_resources(
         t!("subcommand.tableHeader_version").to_string().as_ref(),
         t!("subcommand.tableHeader_capabilities").to_string().as_ref(),
         t!("subcommand.tableHeader_adapter").to_string().as_ref(),
+        t!("subcommand.tableHeader_registry").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
     if format == Some(&ListOutputFormat::TableNoTruncate) || (format.is_none() && io::stdout().is_terminal()) {
@@ -997,13 +994,12 @@ pub fn list_resources(
                 }
             }
 
-            // if description, tags, or write_table is specified, pull resource manifest if it exists
-            if let Some(ref manifest) = resource.manifest {
-                // if description is specified, skip if resource description does not contain it
-                if description.is_some() && (manifest.description.is_none() | !manifest.description.clone().unwrap_or_default().to_lowercase().contains(&description.unwrap_or(&String::new()).to_lowercase())) {
-                    continue;
-                }
+            if description.is_some_and(|description| !resource.description.as_ref()
+                .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase()))) {
+                continue;
+            }
 
+            if let Some(ref manifest) = resource.manifest {
                 // if tags is specified, skip if resource tags do not contain the tags
                 if let Some(tags) = tags {
                     if manifest.tags.is_empty() { continue; }
@@ -1023,16 +1019,11 @@ pub fn list_resources(
                 error!("{err}");
                 ExitCode::from(EXIT_DSC_ERROR)
             })? {
-                if description.is_some_and(|description| !config_resource.manifest.description.as_ref()
-                    .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase())))
-                    || tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
-                        continue;
-                    }
-            } else {
-                // resource does not have a manifest but filtering on description or tags was requested - skip such resource
-                if description.is_some() || tags.is_some() {
+                if tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
                     continue;
                 }
+            } else if tags.is_some() {
+                continue;
             }
 
             if write_table {
@@ -1042,6 +1033,7 @@ pub fn list_resources(
                     resource.version.to_string(),
                     capabilities,
                     resource.require_adapter.unwrap_or_default().to_string(),
+                    resource.registry.unwrap_or_default(),
                     resource.description.unwrap_or_default()
                 ]);
             }

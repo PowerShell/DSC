@@ -1,0 +1,267 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+use std::path::Path;
+
+/// Checks ownership and permissions for administrator-controlled settings paths.
+/// Ancestors may allow creating children, but not replacing existing children.
+#[must_use]
+#[cfg(unix)]
+pub fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else { return false };
+    unix_permissions(&metadata, ancestor)
+}
+
+#[cfg(unix)]
+fn unix_permissions(metadata: &std::fs::Metadata, ancestor: bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.uid() == 0
+        && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
+}
+
+/// Checks administrator ownership and write permissions on an already-open file.
+#[must_use]
+#[cfg(unix)]
+pub fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+    file.metadata().is_ok_and(|metadata| unix_permissions(&metadata, false))
+}
+
+#[cfg(windows)]
+mod windows_security {
+    use std::{path::Path, ptr};
+    use windows::{
+        core::{PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{HANDLE, HLOCAL, LocalFree},
+            Security::{
+                ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce,
+                IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+                WinBuiltinAdministratorsSid, WinLocalSystemSid,
+                Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, GetSecurityInfo, SE_FILE_OBJECT},
+            },
+        },
+    };
+
+    pub(super) struct Descriptor(pub PSECURITY_DESCRIPTOR);
+    impl Drop for Descriptor {
+        fn drop(&mut self) {
+            unsafe { let _ = LocalFree(Some(HLOCAL(self.0.0))); }
+        }
+    }
+
+    fn trusted_sid(sid: PSID) -> bool {
+        if sid.0.is_null() { return false; }
+        if unsafe { IsWellKnownSid(sid, WinLocalSystemSid).as_bool()
+            || IsWellKnownSid(sid, WinBuiltinAdministratorsSid).as_bool() } {
+            return true;
+        }
+        let mut text = PWSTR::null();
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) }.is_err() { return false; }
+        // TrustedInstaller owns some Windows system-directory ancestors.
+        let trusted = unsafe { text.to_string() }.is_ok_and(|sid|
+            sid == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+        unsafe { let _ = LocalFree(Some(HLOCAL(text.0.cast()))); }
+        trusted
+    }
+
+    pub(super) fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+        let mut owner = PSID(ptr::null_mut());
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let result = unsafe { GetNamedSecurityInfoW(
+            PCWSTR(wide.as_ptr()), SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner), None, Some(&mut dacl), None, &mut descriptor.0,
+        ) };
+        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, ancestor)
+    }
+
+    pub(super) fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+        let mut owner = PSID(ptr::null_mut());
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let result = unsafe { GetSecurityInfo(
+            HANDLE(file.as_raw_handle()), SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner), None, Some(&mut dacl), None, Some(&mut descriptor.0),
+        ) };
+        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, false)
+    }
+
+    fn descriptor_has_admin_permissions(owner: PSID, dacl: *mut ACL, ancestor: bool) -> bool {
+        if dacl.is_null() || !trusted_sid(owner) { return false; }
+        const DELETE_CHILD: u32 = 0x0040;
+        const WRITE_CONTENT: u32 = 0x0116;
+        const CHANGE_SECURITY_OR_DELETE: u32 = 0x000d_0000;
+        const GENERIC_WRITE_OR_ALL: u32 = 0x5000_0000;
+        let write_mask = CHANGE_SECURITY_OR_DELETE | DELETE_CHILD | GENERIC_WRITE_OR_ALL
+            | if ancestor { 0 } else { WRITE_CONTENT };
+        for index in 0..unsafe { (*dacl).AceCount } {
+            let mut ace_ptr = ptr::null_mut();
+            if unsafe { GetAce(dacl, u32::from(index), &mut ace_ptr) }.is_err() { return false; }
+            let header = unsafe { &*ace_ptr.cast::<windows::Win32::Security::ACE_HEADER>() };
+            if header.AceFlags & 0x08 != 0 || matches!(header.AceType, 1 | 6 | 10 | 12) { continue; }
+            let minimum_size = match header.AceType {
+                0 | 9 => std::mem::size_of::<ACCESS_ALLOWED_ACE>(),
+                // Object ACEs include flags before their optional GUIDs and SID.
+                5 | 11 => 16,
+                _ => return false,
+            };
+            if usize::from(header.AceSize) < minimum_size {
+                return false;
+            }
+            let ace = unsafe { &*ace_ptr.cast::<ACCESS_ALLOWED_ACE>() };
+            if ace.Mask & write_mask == 0 { continue; }
+            if header.AceType != 0 || !trusted_sid(PSID((&raw const ace.SidStart).cast_mut().cast())) {
+                return false;
+            }
+        }
+        true
+    }
+
+    use std::os::windows::ffi::OsStrExt;
+
+    pub(super) fn admin_descriptor(directory: bool) -> std::io::Result<Descriptor> {
+        use windows::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+        let sddl = if directory {
+            "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+        } else { "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)" };
+        let sddl: Vec<_> = sddl.encode_utf16().chain(Some(0)).collect();
+        let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()), 1, &mut descriptor.0, None,
+        ) }.map_err(std::io::Error::other)?;
+        Ok(descriptor)
+    }
+
+    #[test]
+    fn accepts_supported_read_only_aces_but_rejects_writes_and_unknown_aces() {
+        use windows::Win32::Security::{
+            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+        };
+        for (syntax, ace_type) in [("A", 0), ("OA", 5), ("A", 9), ("OA", 11), ("A", 255)] {
+        for access in ["FR", "0x100"] {
+            let sddl: Vec<_> = format!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)({syntax};;{access};;;BU)")
+                .encode_utf16().chain(Some(0)).collect();
+            let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+            let mut owner = PSID(ptr::null_mut());
+            let mut dacl = ptr::null_mut();
+            let mut present = false.into();
+            let mut defaulted = false.into();
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    PCWSTR(sddl.as_ptr()), 1, &mut descriptor.0, None,
+                ).unwrap();
+                GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted).unwrap();
+                GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted).unwrap();
+                let mut user_ace = ptr::null_mut();
+                GetAce(dacl, 2, &mut user_ace).unwrap();
+                (*user_ace.cast::<windows::Win32::Security::ACE_HEADER>()).AceType = ace_type;
+            }
+            assert_eq!(descriptor_has_admin_permissions(owner, dacl, false),
+                access == "FR" && ace_type != 255, "{ace_type}: {access}");
+        }
+        }
+    }
+}
+
+/// Checks ownership and permissions for administrator-controlled settings paths.
+#[must_use]
+#[cfg(windows)]
+pub fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
+    windows_security::has_admin_permissions(path, ancestor)
+}
+
+/// Checks administrator ownership and write permissions on an already-open file.
+#[must_use]
+#[cfg(windows)]
+pub fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+    windows_security::has_admin_file_permissions(file)
+}
+
+/// Protects a newly created machine settings file or directory.
+///
+/// # Errors
+/// Returns an error if its permissions cannot be updated.
+pub fn protect_admin_path(path: &Path, directory: bool) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(if directory { 0o755 } else { 0o644 }))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::{core::PCWSTR, Win32::Security::{
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SetFileSecurityW,
+        }};
+        let descriptor = windows_security::admin_descriptor(directory)?;
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe { SetFileSecurityW(PCWSTR(wide.as_ptr()),
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, descriptor.0) }
+            .ok()
+            .map_err(std::io::Error::other)
+    }
+}
+
+/// Creates a machine settings directory with administrator-only write access.
+///
+/// # Errors
+/// Returns filesystem errors, including an error when the directory already exists.
+pub fn create_admin_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        create_unix_admin_directory(path)?;
+        protect_admin_path(path, true)
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::{core::PCWSTR, Win32::{Security::SECURITY_ATTRIBUTES, Storage::FileSystem::CreateDirectoryW}};
+        let descriptor = windows_security::admin_descriptor(true)?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0.0,
+            bInheritHandle: false.into(),
+        };
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe { CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes)) }
+            .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
+    }
+}
+
+#[cfg(unix)]
+fn create_unix_admin_directory(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o755).create(path)
+}
+
+#[test]
+#[cfg(unix)]
+fn machine_directory_creation_never_grants_untrusted_write_access() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "DSC_TEST_ATOMIC_MACHINE_DIRECTORY_UMASK";
+    let Some(mask) = std::env::var_os(CHILD) else {
+        for mask in ["000", "077"] {
+            let status = std::process::Command::new("sh")
+                .args(["-c", "umask \"$1\"; shift; exec \"$@\"", "sh", mask])
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", "path_security::machine_directory_creation_never_grants_untrusted_write_access", "--nocapture"])
+                .env(CHILD, mask).status().unwrap();
+            assert!(status.success());
+        }
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("dsc-machine-directory-{}-{}", std::process::id(), mask.to_string_lossy()));
+    create_unix_admin_directory(&path).unwrap();
+    let initial = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    protect_admin_path(&path, true).unwrap();
+    let final_mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    std::fs::remove_dir(&path).unwrap();
+    assert_eq!(initial, if mask == "000" { 0o755 } else { 0o700 });
+    assert_eq!(final_mode, 0o755);
+}

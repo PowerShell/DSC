@@ -8,7 +8,7 @@ use crate::{
         schema_cache::get_resource_schema
     },
     discovery::{discovery_trait::DiscoveryFilter, ResourceKind},
-    dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, resource_manifest::{AdapterInputKind, Kind}},
+    dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, resource_manifest::{AdapterInputKind, Kind, SchemaKind}},
     resources::{invoke_result::{GetResult, SetResult, TestResult, DeleteResultKind, ValidateResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke},
     },
@@ -61,6 +61,9 @@ pub struct DscResource {
     pub implemented_as: Option<ImplementedAs>,
     /// The author of the resource.
     pub author: Option<String>,
+    /// The registry friendly name, or `local` for a resource on the filesystem.
+    #[serde(default = "local_registry")]
+    pub registry: Option<String>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -119,6 +122,10 @@ pub enum ImplementedAs {
     Custom(String),
 }
 
+fn local_registry() -> Option<String> {
+    Some("local".to_string())
+}
+
 impl From<Option<String>> for ImplementedAs {
     fn from(value: Option<String>) -> Self {
         match value {
@@ -168,6 +175,7 @@ impl DscResource {
             directory: None,
             implemented_as: Some(ImplementedAs::Command),
             author: None,
+            registry: local_registry(),
             properties: None,
             require_adapter: None,
             schema: None,
@@ -176,6 +184,18 @@ impl DscResource {
             adapted_content: None,
             config_resource: None,
         }
+    }
+
+    fn ensure_available(&self) -> Result<(), DscError> {
+        if let Some(registry) = self.registry.as_deref()
+            && registry != "local" && self.path.is_none() {
+            return Err(DscError::Operation(t!(
+                "dscresources.dscresource.registryResourceNotInstalled",
+                resource = self.type_name,
+                registry = registry
+            ).to_string()));
+        }
+        Ok(())
     }
 
     fn create_config_for_adapter(self, adapter: &FullyQualifiedTypeName, input: &str, context: &Context) -> Result<Configurator, DscError> {
@@ -367,6 +387,7 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.get(self, filter, context);
         }
@@ -392,6 +413,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.set(self, desired, skip_test, context);
         }
@@ -417,6 +439,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.test(self, expected, context);
         }
@@ -484,6 +507,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -509,6 +533,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             config_resource.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
@@ -532,6 +557,17 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
+        if let Err(error) = self.ensure_available() {
+            if let Some(SchemaKind::Embedded(schema)) = self.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref()) {
+                return Ok(serde_json::to_string(schema)?);
+            }
+            if let Some(manifest) = &self.adapted_manifest {
+                let schema = manifest.schema.get("embedded")
+                    .cloned().unwrap_or_else(|| Value::Object(manifest.schema.clone()));
+                return Ok(serde_json::to_string(&schema)?);
+            }
+            return Err(error);
+        }
         if let Some(config_resource) = self.as_config_resource()? {
             return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
@@ -565,6 +601,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -583,6 +620,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
+        self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }

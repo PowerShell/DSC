@@ -183,7 +183,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     validate_security_context(context.target_resource.as_ref(), &set.require_security_context, &command_resource.type_name, &Operation::Set)?;
     verify_json_from_manifest(resource, desired, context)?;
 
-    // if resource doesn't implement a pre-test, we execute test first to see if a set is needed
+    // If the resource doesn't implement a pre-test, execute test first to see if a set is needed.
     if !skip_test && set.pre_test != Some(true) {
         info!("{}", t!("dscresources.commandResource.noPretest", resource = &command_resource.type_name));
         let test_result = invoke_test(resource, desired, context)?;
