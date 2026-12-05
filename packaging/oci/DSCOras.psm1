@@ -256,9 +256,7 @@ function Enter-DscResourceCacheLock {
     param([string]$Path)
 
     $identity = [System.IO.Path]::GetFullPath($Path)
-    if ($IsWindows -or $IsMacOS) {
-        $identity = $identity.ToUpperInvariant()
-    }
+    $identity = $identity.ToUpperInvariant()
     $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($identity))
     $prefix = 'Global\dsc-resource-cache-'
     $mutex = [System.Threading.Mutex]::new($false, $prefix + [Convert]::ToHexString($hash))
