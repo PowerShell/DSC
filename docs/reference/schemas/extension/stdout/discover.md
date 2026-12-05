@@ -133,11 +133,15 @@ adapter. Remote `manifestPath` results, action manifests, and manifest lists are
 Invalid records produce warnings and are skipped without discarding other discovery results.
 Warnings identify the extension or registry without echoing invalid remote content.
 OCI discovery redacts configured credentials reflected in repository or tag names in warnings.
+It rejects otherwise valid metadata containing a resolved registry credential before publishing
+resource-list or MCP results.
 Overlapping discovery requests wait until filesystem and non-network extension results have
 been published before using the local resource cache.
 Only an unfiltered local scan marks that cache complete. New network discovery operations
 refresh their results, while overlapping callers share completed results and retain their own
 snapshots. Registry additions and removals are therefore reflected without restarting DSC.
+Installed adapter candidates are kept per discovery instance, so overlapping during-deployment
+lookups cannot clear another caller's adapter results.
 Rescanning non-network extensions replaces their earlier results, preserving filesystem
 precedence and candidates from distinct providers without accumulating duplicate records.
 Directory enumeration errors are reported without poisoning discovery synchronization; a later

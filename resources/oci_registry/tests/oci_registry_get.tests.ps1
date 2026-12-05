@@ -38,6 +38,36 @@ Describe 'OCI RegistryList get' {
         '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
     }
+    It 'checks the same machine permissions for set and preview with absent policy <Policy>' -ForEach @(
+        @{ Policy = $false }
+        @{ Policy = $true }
+    ) -Skip:(-not $canIsolateMachineSettings) {
+        $folder = Join-Path $env:ProgramData dsc
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $suffix = if ($Policy) { 'policy' } else { 'settings' }
+        $settingsPath = Join-Path $folder "Microsoft.Registry.OpenContainerInitaitive.$suffix.json"
+        $properties = @{ scope = 'allUsers'; policy = $Policy; registries = @() }
+        $inputJson = $properties | ConvertTo-Json
+        oci_registry set --input $inputJson 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 3
+        $setError = Get-Content -LiteralPath $TestDrive/error.log -Raw
+        $setError | Should -Match 'requires administrator privileges|must be owned and writable only by administrators'
+        oci_registry set --input $inputJson --what-if 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 3
+        Get-Content -LiteralPath $TestDrive/error.log -Raw | Should -BeExactly $setError
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'Registries'; type = 'Microsoft.Registry.OpenContainerInitiative/RegistryList'
+                properties = $properties
+            })
+        } | ConvertTo-Json -Depth 10
+        $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $TestDrive/error.log -Raw |
+            Should -Match 'requires administrator privileges|must be owned and writable only by administrators'
+        $settingsPath | Should -Not -Exist
+    }
     It 'rejects untrusted redirected allUsers files before parsing with policy <Policy>' -ForEach @(
         @{ Policy = $false }
         @{ Policy = $true }

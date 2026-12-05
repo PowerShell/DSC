@@ -219,6 +219,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_valid_annotations_that_reflect_credentials_before_publishing() {
+        let token = "reflected$credential";
+        for annotation in ["org.opencontainers.image.description", "com.microsoft.dsc.publisher"] {
+            let mut registry_routes = routes(false);
+            let body = &mut registry_routes.get_mut("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap().1;
+            let mut index: Value = serde_json::from_slice(body).unwrap();
+            index["annotations"][annotation] = json!(format!("Reflected value: {token}"));
+            *body = serde_json::to_vec(&index).unwrap();
+            let reflected = RegistryServer::new(registry_routes, Some(token));
+            let healthy = RegistryServer::new(routes(false), None);
+            let registries = BTreeMap::from([
+                ("authenticated".into(), Registry {
+                    location: reflected.url.clone(),
+                    authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+                }),
+                ("healthy".into(), Registry { location: healthy.url.clone(), authentication: None }),
+            ]);
+            let requests = [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}),
+                json!({"jsonrpc":"2.0","id":"oci-secret-1","result":{"secureString":token}}),
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ];
+            let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            let mut diagnostics = Vec::new();
+            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let response: Value = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|response| response["id"] == 2).unwrap();
+            let resources = response["result"].as_array().unwrap();
+            assert_eq!(resources.len(), 1);
+            assert_eq!(resources[0]["registry"], "healthy");
+            assert_eq!(resources[0]["resourceMetadata"]["description"], "Index annotation description");
+            let diagnostics = String::from_utf8(diagnostics).unwrap();
+            assert!(diagnostics.contains("authenticated"));
+            assert!(diagnostics.contains("Registry metadata contains a resolved credential"));
+            assert!(!diagnostics.contains(token));
+            assert!(!output.contains(token));
+        }
+    }
+
+    #[tokio::test]
     async fn retains_healthy_registries_before_and_after_catalog_metadata_and_secret_failures() {
         for secret_service in [false, true] {
             let healthy = RegistryServer::new(routes(false), None);

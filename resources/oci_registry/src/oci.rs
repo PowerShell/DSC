@@ -453,13 +453,28 @@ pub async fn discover(
             }
             .await;
             match result {
-                Ok(Some(resource)) => resources.push(resource),
+                Ok(Some(resource)) => {
+                    if token.is_some_and(|token| !token.is_empty() && contains_credential(&resource, token)) {
+                        warn(&repository, &tag, &t!("oci.credentialMetadata"))?;
+                    } else {
+                        resources.push(resource);
+                    }
+                },
                 Ok(None) => {}
                 Err(error) => warn(&repository, &tag, &error)?,
             }
         }
     }
     Ok(resources)
+}
+
+fn contains_credential(value: &Value, token: &str) -> bool {
+    match value {
+        Value::String(text) => text.contains(token),
+        Value::Array(values) => values.iter().any(|value| contains_credential(value, token)),
+        Value::Object(values) => values.values().any(|value| contains_credential(value, token)),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

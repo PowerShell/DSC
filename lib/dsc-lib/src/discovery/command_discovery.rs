@@ -49,7 +49,6 @@ static NETWORK_DISCOVERY: Mutex<()> = Mutex::new(());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
 static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
-static ADAPTED_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 
 /// Snapshot providers without starting discovery again during a reverse request.
 pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
@@ -82,6 +81,7 @@ pub struct CommandDiscovery {
     discovery_mode: ResourceDiscoveryMode,
     extensions_discovered: bool,
     network_resources: DiscoveryCache,
+    adapted_resources: DiscoveryCache,
 }
 
 /// Cache for resolved resource paths.
@@ -101,6 +101,7 @@ impl CommandDiscovery {
             discovery_mode: ResourceDiscoveryMode::PreDeployment,
             extensions_discovered: false,
             network_resources: DiscoveryCache::new(),
+            adapted_resources: DiscoveryCache::new(),
         }
     }
 
@@ -222,7 +223,7 @@ impl CommandDiscovery {
         for adapter in adapters.keys().filter(|adapter|
             filter.require_adapter().is_none_or(|required| required == *adapter)) {
             self.discover_adapted_resources(&TypeNameFilter::default(), &adapter.clone().into())?;
-            if let Some(resource) = locked_get!(ADAPTED_RESOURCES, filter.resource_type())
+            if let Some(resource) = self.adapted_resources.get(filter.resource_type()).cloned()
                 .and_then(|resources| resources.into_iter().find(|resource|
                     resource_matches_schema_filter(resource.as_ref(), filter))) {
                 return Ok(Some(resource));
@@ -246,7 +247,7 @@ impl CommandDiscovery {
             adapters.sort_by_key(|adapter| !resources.iter().any(|resource|
                 resource.as_dsc_resource().and_then(|resource| resource.require_adapter.as_ref()) == Some(adapter)));
             for adapter in adapters {
-                if resource_candidates(filter)
+                if resource_candidates(filter, &self.adapted_resources)
                     .and_then(|resources| resources.into_iter().find(|resource|
                         filter.require_version().is_none_or(|version| version.matches(&resource.version()))
                             && matches_adapter_requirement(resource.as_ref(), filter)))
@@ -259,7 +260,7 @@ impl CommandDiscovery {
             }
         }
         if !searched.is_empty() {
-            add_resources_to_lookup_table(&locked_clone!(ADAPTED_RESOURCES));
+            add_resources_to_lookup_table(&self.adapted_resources);
         }
         Ok(())
     }
@@ -707,7 +708,7 @@ impl ResourceDiscovery for CommandDiscovery {
             return Err(DscError::AdapterNotFound(adapter_filter.to_string()));
         }
 
-        let mut cached = ADAPTED_RESOURCES.write().unwrap();
+        let cached = &mut self.adapted_resources;
         for (resource_name, listed) in adapted_resources {
             let versions = cached.entry(resource_name).or_default();
             versions.retain(|previous| !listed.iter().any(|resource|
@@ -768,7 +769,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
 
                     // add/update found adapted resources to the lookup_table
-                    let adapted_resources = locked_clone!(ADAPTED_RESOURCES);
+                    let adapted_resources = self.adapted_resources.clone();
                     add_resources_to_lookup_table(&adapted_resources);
 
                     for (adapted_name, adapted_vec) in &adapted_resources {
@@ -819,7 +820,7 @@ impl ResourceDiscovery for CommandDiscovery {
     fn find(&mut self, required_resource_types: &[DiscoveryFilter]) -> Result<DiscoveryCache, DscError> {
         debug!("{}", t!("discovery.commandDiscovery.searchingForResources", resources = required_resource_types : {:?}));
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
-            locked_clear!(ADAPTED_RESOURCES);
+            self.adapted_resources.clear();
         }
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         self.discover_registry_resource_adapters(required_resource_types)?;
@@ -830,7 +831,7 @@ impl ResourceDiscovery for CommandDiscovery {
         }
 
         for filter in required_resource_types {
-            if let Some(resource) = resource_candidates(filter) {
+            if let Some(resource) = resource_candidates(filter, &self.adapted_resources) {
                 filter_resources(&mut found_resources, &mut required_resources, &resource, filter);
             }
             if required_resources.values().all(|&v| v) {
@@ -895,10 +896,10 @@ impl ResourceDiscovery for CommandDiscovery {
 
         for adapter_name in &adapters {
             self.discover_adapted_resources(&TypeNameFilter::default(), &adapter_name.clone().into())?;
-            add_resources_to_lookup_table(&locked_clone!(ADAPTED_RESOURCES));
+            add_resources_to_lookup_table(&self.adapted_resources);
             for filter in &adapter_filter_candidates {
-                if let Some(adapted_resources) = locked_get!(ADAPTED_RESOURCES, filter.resource_type()) {
-                    filter_resources(&mut found_resources, &mut required_resources, &adapted_resources, filter);
+                if let Some(adapted_resources) = self.adapted_resources.get(filter.resource_type()) {
+                    filter_resources(&mut found_resources, &mut required_resources, adapted_resources, filter);
                 }
                 if adapter_filter_candidates.iter().all(|f| required_resources.get(*f).copied().unwrap_or(false)) {
                     break;
@@ -962,11 +963,11 @@ fn resource_matches_schema_filter(resource: &dyn ResourceInvoke, filter: &Discov
                 || resource.adapted_manifest.is_some())
 }
 
-fn resource_candidates(filter: &DiscoveryFilter) -> Option<Vec<Box<dyn ResourceInvoke>>> {
+fn resource_candidates(filter: &DiscoveryFilter, adapted_resources: &DiscoveryCache) -> Option<Vec<Box<dyn ResourceInvoke>>> {
     let mut resources = locked_get!(RESOURCES, filter.resource_type())?;
     if resources.iter().any(|resource| is_remote_adapted_resource(resource.as_ref())) {
-        if let Some(adapted) = locked_get!(ADAPTED_RESOURCES, filter.resource_type()) {
-            resources.extend(adapted);
+        if let Some(adapted) = adapted_resources.get(filter.resource_type()) {
+            resources.extend(adapted.iter().cloned());
         }
         resources.sort_by(|left, right|
             right.version().cmp(&left.version()).then_with(||

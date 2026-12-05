@@ -8,6 +8,111 @@ use dsc_lib::{
 };
 
 #[test]
+fn overlapping_deployment_lookups_retain_installed_adapter_candidates() {
+    use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use std::{path::PathBuf, time::{Duration, Instant}};
+    const CHILD: &str = "DSC_TEST_ADAPTER_OVERLAP_ROOT";
+    if std::env::var_os(CHILD).is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let pwsh = which::which("pwsh").unwrap();
+        let listed = dir.path().join("listed.json");
+        std::fs::write(&listed, serde_json::json!({
+            "type": "Test/AdaptedA", "version": "1.0.0", "kind": "resource",
+            "capabilities": ["get"], "requireAdapter": "Test/AdapterA",
+            "path": dir.path().join("A.dsc.resource.json"), "description": "installed"
+        }).to_string()).unwrap();
+        let metadata = dir.path().join("metadata.json");
+        std::fs::write(&metadata, ["A", "B"].map(|name| serde_json::json!({
+            "resourceMetadata": {
+                "type": format!("Test/Adapted{name}"), "version": "1.0.0", "kind": "resource",
+                "capabilities": ["get"], "requireAdapter": format!("Test/Adapter{name}")
+            },
+            "registry": "test-registry"
+        }).to_string()).join("\n")).unwrap();
+        let read_command = |path: &std::path::Path| serde_json::json!({
+            "executable": pwsh,
+            "args": ["-NoProfile", "-NonInteractive", "-Command",
+                format!("Get-Content -LiteralPath '{}'", path.to_string_lossy().replace('\'', "''"))]
+        });
+        let gate = dir.path().join("gate.ps1");
+        std::fs::write(&gate, r#"
+param([string]$Root)
+Set-Content -LiteralPath (Join-Path $Root 'adapter-ready') -Value ready
+$deadline = (Get-Date).AddSeconds(30)
+while (-not (Test-Path -LiteralPath (Join-Path $Root 'adapter-release'))) {
+    if ((Get-Date) -gt $deadline) { throw 'Adapter test gate timed out' }
+    Start-Sleep -Milliseconds 20
+}
+"#).unwrap();
+        for (name, list) in [
+            ("A", read_command(&listed)),
+            ("B", serde_json::json!({
+                "executable": pwsh,
+                "args": ["-NoProfile", "-NonInteractive", "-File", gate, "-Root", dir.path()]
+            })),
+        ] {
+            std::fs::write(dir.path().join(format!("{name}.dsc.resource.json")), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type": format!("Test/Adapter{name}"), "version": "1.0.0", "kind": "adapter",
+                "get": { "executable": "unused" },
+                "adapter": { "config": "full", "list": list },
+                "schema": { "embedded": { "type": "object" } }
+            }).to_string()).unwrap();
+        }
+        std::fs::write(dir.path().join("registry.dsc.extension.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+            "type": "Test/Registry", "version": "1.0.0", "discover": read_command(&metadata)
+        }).to_string()).unwrap();
+        std::fs::write(dir.path().join("unrelated.dsc.resource.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/Unrelated", "version": "1.0.0", "get": { "executable": "unused" },
+            "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "discovery::overlapping_deployment_lookups_retain_installed_adapter_candidates", "--nocapture"])
+            .env(CHILD, dir.path())
+            .env("DSC_RESTRICTED_PATH", std::env::join_paths([dir.path(), pwsh.parent().unwrap()]).unwrap())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
+    dsc_lib::settings::global::get_or_init().load();
+    let path = PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let first = std::thread::spawn(|| {
+        let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+        discovery.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+        let a = "Test/AdaptedA".parse().unwrap();
+        let b = "Test/AdaptedB".parse().unwrap();
+        let adapter_a = "Test/AdapterA".parse().unwrap();
+        let adapter_b = "Test/AdapterB".parse().unwrap();
+        discovery.find(&[
+            DiscoveryFilter::new(&a, None, Some(adapter_a)),
+            DiscoveryFilter::new(&b, None, Some(adapter_b)),
+        ])
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !path.join("adapter-ready").exists() && !first.is_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let ready = path.join("adapter-ready").exists();
+    let mut second = CommandDiscovery::new(ProgressFormat::None);
+    second.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+    let unrelated = "Test/Unrelated".parse().unwrap();
+    let second_result = second.find(&[DiscoveryFilter::new(&unrelated, None, None)]);
+    std::fs::write(path.join("adapter-release"), "release").unwrap();
+    let first_result = first.join().unwrap();
+    assert!(ready, "first lookup did not reach the adapter gate");
+    assert!(second_result.unwrap().contains_key(&unrelated));
+    let found = first_result.unwrap();
+    let a = "Test/AdaptedA".parse().unwrap();
+    let installed = found[&a][0].as_dsc_resource().unwrap();
+    assert_eq!(installed.description.as_deref(), Some("installed"));
+    assert!(installed.path.is_some());
+    assert_eq!(installed.registry.as_deref(), Some("local"));
+}
+
+#[test]
 fn filtered_empty_scan_does_not_hide_installed_resources() {
     const CHILD: &str = "DSC_TEST_FILTERED_DISCOVERY_CHILD";
     if std::env::var_os(CHILD).is_none() {

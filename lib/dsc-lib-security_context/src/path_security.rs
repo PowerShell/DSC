@@ -102,13 +102,19 @@ mod windows_security {
             let mut ace_ptr = ptr::null_mut();
             if unsafe { GetAce(dacl, u32::from(index), &mut ace_ptr) }.is_err() { return false; }
             let header = unsafe { &*ace_ptr.cast::<windows::Win32::Security::ACE_HEADER>() };
-            if header.AceFlags & 0x08 != 0 || matches!(header.AceType, 1 | 6 | 10) { continue; }
-            if header.AceType != 0 || usize::from(header.AceSize) < std::mem::size_of::<ACCESS_ALLOWED_ACE>() {
+            if header.AceFlags & 0x08 != 0 || matches!(header.AceType, 1 | 6 | 10 | 12) { continue; }
+            let minimum_size = match header.AceType {
+                0 | 9 => std::mem::size_of::<ACCESS_ALLOWED_ACE>(),
+                // Object ACEs include flags before their optional GUIDs and SID.
+                5 | 11 => 16,
+                _ => return false,
+            };
+            if usize::from(header.AceSize) < minimum_size {
                 return false;
             }
             let ace = unsafe { &*ace_ptr.cast::<ACCESS_ALLOWED_ACE>() };
             if ace.Mask & write_mask == 0 { continue; }
-            if !trusted_sid(PSID((&raw const ace.SidStart).cast_mut().cast())) {
+            if header.AceType != 0 || !trusted_sid(PSID((&raw const ace.SidStart).cast_mut().cast())) {
                 return false;
             }
         }
@@ -131,13 +137,14 @@ mod windows_security {
     }
 
     #[test]
-    fn accepts_user_read_attributes_but_rejects_write_attributes() {
+    fn accepts_supported_read_only_aces_but_rejects_writes_and_unknown_aces() {
         use windows::Win32::Security::{
             Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
             GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
         };
-        for (access, expected) in [("FR", true), ("0x100", false)] {
-            let sddl: Vec<_> = format!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;{access};;;BU)")
+        for (syntax, ace_type) in [("A", 0), ("OA", 5), ("A", 9), ("OA", 11), ("A", 255)] {
+        for access in ["FR", "0x100"] {
+            let sddl: Vec<_> = format!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)({syntax};;{access};;;BU)")
                 .encode_utf16().chain(Some(0)).collect();
             let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
             let mut owner = PSID(ptr::null_mut());
@@ -150,8 +157,13 @@ mod windows_security {
                 ).unwrap();
                 GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted).unwrap();
                 GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted).unwrap();
+                let mut user_ace = ptr::null_mut();
+                GetAce(dacl, 2, &mut user_ace).unwrap();
+                (*user_ace.cast::<windows::Win32::Security::ACE_HEADER>()).AceType = ace_type;
             }
-            assert_eq!(descriptor_has_admin_permissions(owner, dacl, false), expected, "{access}");
+            assert_eq!(descriptor_has_admin_permissions(owner, dacl, false),
+                access == "FR" && ace_type != 255, "{ace_type}: {access}");
+        }
         }
     }
 }
@@ -202,9 +214,10 @@ pub fn protect_admin_path(path: &Path, directory: bool) -> std::io::Result<()> {
 pub fn create_admin_directory(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        std::fs::create_dir(path)?;
+        create_unix_admin_directory(path)?;
         protect_admin_path(path, true)
     }
+
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -219,4 +232,36 @@ pub fn create_admin_directory(path: &Path) -> std::io::Result<()> {
         unsafe { CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes)) }
             .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
     }
+}
+
+#[cfg(unix)]
+fn create_unix_admin_directory(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o755).create(path)
+}
+
+#[test]
+#[cfg(unix)]
+fn machine_directory_creation_never_grants_untrusted_write_access() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "DSC_TEST_ATOMIC_MACHINE_DIRECTORY_UMASK";
+    let Some(mask) = std::env::var_os(CHILD) else {
+        for mask in ["000", "077"] {
+            let status = std::process::Command::new("sh")
+                .args(["-c", "umask \"$1\"; shift; exec \"$@\"", "sh", mask])
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", "path_security::machine_directory_creation_never_grants_untrusted_write_access", "--nocapture"])
+                .env(CHILD, mask).status().unwrap();
+            assert!(status.success());
+        }
+        return;
+    };
+    let path = std::env::temp_dir().join(format!("dsc-machine-directory-{}-{}", std::process::id(), mask.to_string_lossy()));
+    create_unix_admin_directory(&path).unwrap();
+    let initial = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    protect_admin_path(&path, true).unwrap();
+    let final_mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    std::fs::remove_dir(&path).unwrap();
+    assert_eq!(initial, if mask == "000" { 0o755 } else { 0o700 });
+    assert_eq!(final_mode, 0o755);
 }

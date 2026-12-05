@@ -51,7 +51,8 @@ atomically, and an empty `registries` array clears it.
 Set requires a non-null `registries` array even when the selected file is already compliant.
 It validates its input before comparing the complete list and avoids rewriting an unchanged file.
 Configuration what-if uses the resource's native preview, validating the same complete
-`registries` array and scope selectors as set. It returns the proposed list and changed properties
+`registries` array, scope selectors, administrator privileges, and machine-path permissions as set.
+It returns the proposed list and changed properties
 without writing settings.
 
 Test compares the entire selected registry list, including array order and optional
@@ -85,6 +86,8 @@ Insecure machine sources are errors and are rejected before credentials are requ
 New Windows all-users directories and files use protected ACLs granting write access only to
 Administrators and SYSTEM, with read access for users. Unix machine paths must be root-owned
 and must not permit group or other writes.
+Unix directories are created without group or other write access, including with a permissive
+umask, before their final traversal permissions are applied.
 
 The Discover extension enumerates every distinct friendly name across all three files.
 For an identical, case-sensitive friendly name, precedence is:
@@ -122,8 +125,10 @@ need their implementations installed before invocation or schema lookup.
 
 Index downloads enforce an 8 MiB limit while streaming, including responses without a declared
 size. Malformed metadata and oversized
-documents produce sanitized warnings identifying the registry, repository, and tag. Discovery
-continues with later tags and preserves valid resources already collected from that registry.
+documents produce sanitized warnings identifying the registry, repository, and tag.
+Metadata containing the resolved registry credential is rejected before publishing resource-list
+or MCP results. Discovery continues with later tags and preserves valid resources already
+collected from that registry.
 Catalog pagination failures retain repositories already enumerated; repository and tag pagination
 failures do not discard collected tags or prevent other repositories from being processed.
 

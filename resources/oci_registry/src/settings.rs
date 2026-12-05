@@ -193,7 +193,7 @@ pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
     })
 }
 
-pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
+fn validate_set_input(input: &RegistryList) -> Result<(PathBuf, Settings), String> {
     let path = settings_path(input.scope, input.policy)?;
     let settings = Settings {
         registries: input
@@ -208,6 +208,11 @@ pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
     if input.scope == Scope::AllUsers {
         validate_machine_source(&path)?;
     }
+    Ok((path, settings))
+}
+
+pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
+    let (path, settings) = validate_set_input(input)?;
     let current = get(input)?;
     if current.registries.as_ref() == Some(&settings.registries) {
         return Ok(current);
@@ -231,10 +236,7 @@ pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String>
 }
 
 pub fn preview(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
-    let settings = Settings {
-        registries: input.registries.clone().ok_or_else(|| t!("settings.required").to_string())?,
-    };
-    settings.entries()?;
+    let (_, settings) = validate_set_input(input)?;
     let (state, differences) = test(input)?;
     Ok((RegistryList { registries: Some(settings.registries), ..state }, differences))
 }
@@ -362,6 +364,20 @@ mod tests {
             }}]}))
             .is_err()
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn non_admin_preview_enforces_set_privileges() {
+        if get_security_context() == SecurityContext::Admin { return; }
+        for policy in [false, true] {
+            let input = RegistryList {
+                scope: Scope::AllUsers, policy, registries: Some(Vec::new()), ..RegistryList::default()
+            };
+            let expected = t!("settings.elevated").to_string();
+            assert_eq!(preview(&input).unwrap_err(), expected);
+            assert_eq!(set(&input).unwrap_err(), expected);
+        }
     }
 
     #[test]
