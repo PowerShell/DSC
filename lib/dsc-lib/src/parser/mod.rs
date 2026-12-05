@@ -13,6 +13,7 @@ use crate::functions::FunctionDispatcher;
 
 pub mod expressions;
 pub mod functions;
+pub mod inspect;
 
 pub struct Statement {
     parser: Parser,
