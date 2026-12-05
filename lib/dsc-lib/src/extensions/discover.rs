@@ -188,8 +188,8 @@ impl DscExtension {
                     trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
                         Ok(result) => result,
-                        Err(err) => {
-                            warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));
+                        Err(_) => {
+                            warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = t!("discovery.commandDiscovery.invalidManifestContent")));
                             continue;
                         }
                     };
@@ -217,8 +217,8 @@ impl DscExtension {
                                 && registry != "local" {
                                 match load_registry_resource_manifest(&manifest_value) {
                                     Ok(resource) => vec![ImportedManifest::Resource(resource)],
-                                    Err(err) => {
-                                        warn!("{}", t!("extensions.dscextension.invalidRegistryManifest", registry = registry, err = err));
+                                    Err(_) => {
+                                        warn!("{}", t!("extensions.dscextension.invalidRegistryManifest", registry = registry, err = t!("discovery.commandDiscovery.invalidManifestContent")));
                                         continue;
                                     }
                                 }

@@ -1165,6 +1165,49 @@ if ($Operation -eq 'list') {
         Get-Content -LiteralPath $TestDrive\error.log -Raw | Should -Match "Registry 'oci-test' returned an invalid resource manifest"
     }
 
+    It 'does not echo reflected credentials from invalid registry <Payload> records' -ForEach @(
+        @{ Payload = 'metadata' }
+        @{ Payload = 'manifest' }
+    ) {
+        New-NetworkDiscoverFixture
+        $reflectedSecret = $stringSecret.secureString
+        $invalid = if ($Payload -eq 'metadata') {
+            @{
+                resourceMetadata = @{
+                    type = 'Test/Invalid'; version = '0.1.0'; kind = 'resource'
+                    capabilities = @($reflectedSecret)
+                }
+                registry = 'oci-test'
+            }
+        } else {
+            $manifest = New-LocalDiscoveryManifest -Type Test/Invalid
+            $manifest.kind = $reflectedSecret
+            @{ manifestContent = $manifest; registry = 'oci-test' }
+        }
+        $settings.results = @(
+            @{ manifestContent = (New-LocalDiscoveryManifest -Type Test/HealthyBefore); registry = 'oci-test' }
+            $invalid
+            @{ manifestContent = (New-LocalDiscoveryManifest -Type Test/HealthyAfter); registry = 'oci-test' }
+        )
+        Set-RpcSettings
+        $output = @(dsc -l trace resource list 'Test/Healthy*' 2>$TestDrive/error.log)
+        $diagnostics = Get-Content -LiteralPath $TestDrive/error.log -Raw
+        $LASTEXITCODE | Should -Be 0 -Because $diagnostics
+        $resources = @($output | ConvertFrom-Json)
+        $resources | Should -HaveCount 2
+        $resources.type | Should -Contain 'Test/HealthyBefore'
+        $resources.type | Should -Contain 'Test/HealthyAfter'
+        $diagnostics | Should -Not -Match ([regex]::Escape($reflectedSecret))
+        if ($Payload -eq 'metadata') {
+            $diagnostics | Should -Match "Extension 'Test/ANetworkDiscover' failed to load manifest: Manifest content did not match any known manifest types"
+        } else {
+            $diagnostics | Should -Match "Registry 'oci-test' returned an invalid resource manifest: Manifest content did not match any known manifest types"
+        }
+        @((Get-ExtensionRpcEvent) | Where-Object {
+            $_.role -eq 'secret' -and $_.event -eq 'dsc_invoke'
+        }) | Should -HaveCount 2
+    }
+
     It 'lists remote adapted metadata with <Payload> and reads its <SchemaShape> schema without trusting local paths' -ForEach @(
         @{ Payload = 'content'; SchemaShape = 'embedded' }
         @{ Payload = 'existing-path'; SchemaShape = 'direct' }

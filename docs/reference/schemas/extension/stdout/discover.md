@@ -131,6 +131,7 @@ Adapted metadata preserves its capabilities, required adapter, content, and sche
 paths never establish local installation. Embedded schemas can be read without invoking an
 adapter. Remote `manifestPath` results, action manifests, and manifest lists are not supported.
 Invalid records produce warnings and are skipped without discarding other discovery results.
+Warnings identify the extension or registry without echoing invalid remote content.
 
 ```yaml
 Type:     [string, 'null']
