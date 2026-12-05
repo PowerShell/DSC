@@ -1779,7 +1779,11 @@ Describe 'Get-Artifact' {
             $ChildPath -ceq '1.0.0-rc'
         }
         if ($RemoveMetadata) {
-            Remove-Item -LiteralPath $metadataPath
+            if ($IsWindows) {
+                [System.IO.File]::SetAttributes($metadataPath, [System.IO.FileAttributes]::Hidden)
+            }
+            Remove-Item -LiteralPath $metadataPath -Force -ErrorAction Stop
+            $metadataPath | Should -Not -Exist
         }
 
         { Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version '1.0.0-rc' } |
