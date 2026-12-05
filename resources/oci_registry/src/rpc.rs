@@ -129,6 +129,8 @@ async fn serve_with_settings(
                                         } else {
                                             format!("{repository}:{tag}")
                                         };
+                                        let reference = token.as_deref().filter(|token| !token.is_empty())
+                                            .map_or_else(|| reference.clone(), |token| reference.replace(token, "[redacted]"));
                                         writeln!(diagnostics, "{}", json!({
                                             "warn": t!("oci.entry", registry = name, reference = reference, error = error).to_string()
                                         })).map_err(|error| error.to_string())
@@ -171,6 +173,50 @@ mod tests {
     use super::*;
     use crate::oci::tests::{RegistryServer, routes};
     use std::io::Cursor;
+
+    #[tokio::test]
+    async fn redacts_credentials_reflected_in_catalog_and_tag_warnings() {
+        let token = "reflected$credential";
+        for catalog in [true, false] {
+            let mut registry_routes = routes(false);
+            if catalog {
+                registry_routes.get_mut("/v2/_catalog?n=100").unwrap().1 =
+                    serde_json::to_vec(&json!({"repositories":[
+                        "dsc/resource/test.oci", format!("dsc/resource/{token}")
+                    ]})).unwrap();
+            } else {
+                registry_routes.get_mut("/v2/dsc/resource/test.oci/tags/list?n=100").unwrap().1 =
+                    serde_json::to_vec(&json!({
+                        "name":"dsc/resource/test.oci", "tags":[token, "example-1.0.0"]
+                    })).unwrap();
+            }
+            let server = RegistryServer::new(registry_routes, Some(token));
+            let registries = BTreeMap::from([("authenticated".into(), Registry {
+                location: server.url.clone(),
+                authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+            })]);
+            let requests = [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}),
+                json!({"jsonrpc":"2.0","id":"oci-secret-1","result":{"secureString":token}}),
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ];
+            let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            let mut diagnostics = Vec::new();
+            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let response: Value = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|response| response["id"] == 2).unwrap();
+            assert_eq!(response["result"].as_array().unwrap().len(), 1);
+            let diagnostics = String::from_utf8(diagnostics).unwrap();
+            assert!(diagnostics.contains("[redacted]"));
+            assert!(diagnostics.contains("authenticated"));
+            assert!(!diagnostics.contains(token));
+            assert!(!output.contains(token));
+        }
+    }
 
     #[tokio::test]
     async fn retains_healthy_registries_before_and_after_catalog_metadata_and_secret_failures() {

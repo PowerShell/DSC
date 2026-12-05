@@ -371,10 +371,16 @@ if ($Operation -eq 'list') {
             Should -BeTrue
     }
 
-    It 'publishes network discovery results before overlapping MCP callers return' {
+    It 'publishes <Discovery> discovery results before overlapping MCP <Tool> callers return' -ForEach @(
+        @{ Discovery = 'network'; Network = $true; Tool = 'list_dsc_resources' }
+        @{ Discovery = 'local'; Network = $false; Tool = 'list_dsc_resources' }
+        @{ Discovery = 'local'; Network = $false; Tool = 'show_dsc_resource' }
+    ) {
         New-NetworkDiscoverFixture
         Remove-Item -LiteralPath (Join-Path $testDirectory network.dsc.extension.json)
-        New-CommandDiscoverFixture -Type 'Test/GatedNetwork' -Manifest (New-LocalDiscoveryManifest) -Network $true -WaitForRelease
+        New-LocalDiscoveryManifest -Type Test/Filesystem | ConvertTo-Json -Depth 20 |
+            Set-Content (Join-Path $testDirectory filesystem.dsc.resource.json)
+        New-CommandDiscoverFixture -Type 'Test/GatedNetwork' -Manifest (New-LocalDiscoveryManifest) -Network $Network -WaitForRelease
         $prefix = Join-Path $testDirectory Test-GatedNetwork
         $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Command dsc).Source)
         $start.ArgumentList.Add('server')
@@ -403,7 +409,11 @@ if ($Operation -eq 'list') {
                 Start-Sleep -Milliseconds 20
             }
             "$prefix.called" | Should -Exist
-            $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_dsc_resources","arguments":{}}}')
+            $request = @{
+                jsonrpc = '2.0'; id = 3; method = 'tools/call'
+                params = @{ name = $Tool; arguments = $(if ($Tool -eq 'show_dsc_resource') { @{ type = 'Test/SecretDiscovered' } } else { @{} }) }
+            }
+            $process.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 10 -Compress))
             $read = $process.StandardOutput.ReadLineAsync()
             $read.Wait(1000) | Should -BeFalse
             Set-Content -LiteralPath "$prefix.release" -Value released
@@ -417,7 +427,12 @@ if ($Operation -eq 'list') {
             ($responses.id | Sort-Object | ConvertTo-Json -Compress) | Should -BeExactly '[2,3]'
             foreach ($response in $responses) {
                 $response.error | Should -BeNullOrEmpty
-                $response.result.structuredContent.resources.type | Should -Contain 'Test/SecretDiscovered'
+                $response.result.isError | Should -Not -BeTrue
+                if ($response.id -eq 3 -and $Tool -eq 'show_dsc_resource') {
+                    $response.result.structuredContent.type | Should -BeExactly 'Test/SecretDiscovered'
+                } else {
+                    $response.result.structuredContent.resources.type | Should -Contain 'Test/SecretDiscovered'
+                }
             }
             @(Get-Content -LiteralPath "$prefix.called") | Should -HaveCount 1
         } finally {

@@ -45,6 +45,7 @@ static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::ne
 static NETWORK_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static DISCOVERED_NETWORK_EXTENSIONS: LazyLock<RwLock<HashSet<FullyQualifiedTypeName>>> = LazyLock::new(|| RwLock::new(HashSet::new()));
 static NETWORK_DISCOVERY: Mutex<()> = Mutex::new(());
+static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
 static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
 static ADAPTED_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 
@@ -77,7 +78,6 @@ pub enum ImportedManifest {
 pub struct CommandDiscovery {
     progress_format: ProgressFormat,
     discovery_mode: ResourceDiscoveryMode,
-    resources_discovered: bool,
     extensions_discovered: bool,
 }
 
@@ -96,7 +96,6 @@ impl CommandDiscovery {
         CommandDiscovery {
             progress_format,
             discovery_mode: ResourceDiscoveryMode::PreDeployment,
-            resources_discovered: false,
             extensions_discovered: false,
         }
     }
@@ -470,9 +469,17 @@ impl Default for CommandDiscovery {
 impl ResourceDiscovery for CommandDiscovery {
     #[allow(clippy::too_many_lines)]
     fn discover(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
-        if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && !locked_is_empty!(RESOURCES) {
+        // Hold completion state until filesystem and non-network extension results are published.
+        let mut local_discovery_complete = matches!(kind, DiscoveryKind::Resource | DiscoveryKind::Action)
+            .then(|| LOCAL_DISCOVERY_COMPLETE.lock().unwrap());
+        if self.discovery_mode == ResourceDiscoveryMode::PreDeployment
+            && local_discovery_complete.as_deref() == Some(&true) {
             return Ok(());
-        } else if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
+        }
+        if let Some(complete) = local_discovery_complete.as_deref_mut() {
+            *complete = false;
+        }
+        if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment && local_discovery_complete.is_some() {
             locked_clear!(ADAPTERS);
             locked_clear!(RESOURCES);
         }
@@ -490,7 +497,6 @@ impl ResourceDiscovery for CommandDiscovery {
             DiscoveryKind::Action => {
                 progress.write_activity(t!("discovery.commandDiscovery.actionSearching").to_string().as_str());
                 // resources and actions share a single cache and are discovered together
-                self.resources_discovered = true;
             }
             DiscoveryKind::Extension => {
                 progress.write_activity(t!("discovery.commandDiscovery.extensionSearching").to_string().as_str());
@@ -498,7 +504,6 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Resource => {
                 progress.write_activity(t!("discovery.commandDiscovery.progressSearching").to_string().as_str());
-                self.resources_discovered = true;
             },
         }
 
@@ -598,6 +603,9 @@ impl ResourceDiscovery for CommandDiscovery {
         }
 
         progress.write_increment(1);
+        if let Some(complete) = local_discovery_complete.as_deref_mut() {
+            *complete = true;
+        }
         Ok(())
     }
 
@@ -606,9 +614,7 @@ impl ResourceDiscovery for CommandDiscovery {
         name_filter: &TypeNameFilter,
         adapter_filter: &TypeNameFilter
     ) -> Result<(), DscError> {
-        if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment || (locked_is_empty!(RESOURCES) && locked_is_empty!(ADAPTERS)) {
-            self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
-        }
+        self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
 
         if locked_is_empty!(ADAPTERS) {
             return Ok(());
@@ -813,9 +819,7 @@ impl ResourceDiscovery for CommandDiscovery {
             locked_clear!(NETWORK_RESOURCES);
             locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
         }
-        if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment || !self.resources_discovered {
-            self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
-        }
+        self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         self.discover_registry_resource_adapters(required_resource_types)?;
         let mut found_resources = DiscoveryCache::new();
         let mut required_resources = HashMap::<DiscoveryFilter, bool>::new();

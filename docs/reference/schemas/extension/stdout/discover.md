@@ -132,6 +132,9 @@ paths never establish local installation. Embedded schemas can be read without i
 adapter. Remote `manifestPath` results, action manifests, and manifest lists are not supported.
 Invalid records produce warnings and are skipped without discarding other discovery results.
 Warnings identify the extension or registry without echoing invalid remote content.
+OCI discovery redacts configured credentials reflected in repository or tag names in warnings.
+Overlapping discovery requests wait until filesystem and non-network extension results have
+been published before using the local resource cache.
 
 ```yaml
 Type:     [string, 'null']
