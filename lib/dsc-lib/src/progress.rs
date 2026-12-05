@@ -246,6 +246,34 @@ pub struct Failure {
     pub exit_code: i32,
 }
 
+impl Failure {
+    /// Construct failure metadata from a [`DscError`], preserving resource exit
+    /// codes when available and falling back to `fallback_exit_code` otherwise.
+    #[must_use]
+    pub fn from_error(err: &DscError, fallback_exit_code: i32) -> Self {
+        match err {
+            DscError::JsonRpc { code, message, .. } => Self {
+                message: message.clone(),
+                exit_code: *code,
+            },
+            DscError::Command(_, exit_code, reason)
+            | DscError::CommandExit(_, exit_code, reason)
+            | DscError::CommandExitFromManifest(_, exit_code, reason) => Self {
+                message: if reason.trim().is_empty() {
+                    err.to_string()
+                } else {
+                    reason.trim_end().to_string()
+                },
+                exit_code: *exit_code,
+            },
+            _ => Self {
+                message: err.to_string(),
+                exit_code: fallback_exit_code,
+            },
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
@@ -787,5 +815,42 @@ mod tests {
         json_bar.set_result(&serde_json::json!({"large": "payload"}));
         assert!(json_bar.progress_value.result.is_some());
         assert!(json_bar.shared.lock().unwrap().result.is_some());
+    }
+
+    #[test]
+    fn failure_from_error_preserves_exit_codes_and_falls_back() {
+        let cmd = DscError::Command("tool".to_string(), 7, "boom\n".to_string());
+        let cmd_failure = Failure::from_error(&cmd, 2);
+        assert_eq!(cmd_failure.exit_code, 7);
+        assert_eq!(cmd_failure.message, "boom");
+
+        let cmd_empty = DscError::Command("tool".to_string(), 9, "   ".to_string());
+        let cmd_empty_failure = Failure::from_error(&cmd_empty, 2);
+        assert_eq!(cmd_empty_failure.exit_code, 9);
+        assert!(!cmd_empty_failure.message.is_empty());
+
+        let rpc = DscError::JsonRpc {
+            resource: "Test/Rpc".to_string(),
+            code: -32001,
+            message: "rpc err".to_string(),
+            data: None,
+        };
+        let rpc_failure = Failure::from_error(&rpc, 2);
+        assert_eq!(rpc_failure.exit_code, -32001);
+        assert_eq!(rpc_failure.message, "rpc err");
+
+        let op = DscError::Operation("timed out".to_string());
+        let op_failure = Failure::from_error(&op, 2);
+        assert_eq!(op_failure.exit_code, 2);
+        assert!(op_failure.message.contains("timed out"));
+
+        let (mut bar, buffer, _) = test_progress_bar(1);
+        bar.set_failure(Some(op_failure));
+        bar.write_increment(1);
+        drop(bar);
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;1;0\x07\x1b]9;4;2;0\x07\x1b]9;4;2;100\x07\x1b]9;4;0\x07"
+        );
     }
 }

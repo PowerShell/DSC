@@ -676,5 +676,19 @@ Describe 'JSON-RPC resource lifecycle' {
         $failed = @($failureRecords | Where-Object failure)
         $failed | Should -HaveCount 1
         $failed[0].failure.message | Should -Match 'Requested test error'
+
+        $timeoutConfig = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'slow'; type = 'Test/JsonRpc'; properties = @{ delayMS = 10000 } }
+            )
+        }
+        $timeoutErrPath = Join-Path $TestDrive 'config-timeout-failure.jsonl'
+        $null = dsc --progress-format json config get -i ($timeoutConfig | ConvertTo-Json -Depth 10) 2> $timeoutErrPath
+        $LASTEXITCODE | Should -Not -Be 0
+        $timeoutRecords = @(Get-Content $timeoutErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $timeoutFailed = @($timeoutRecords | Where-Object failure)
+        $timeoutFailed | Should -HaveCount 1
+        $timeoutFailed[0].failure.message | Should -Match 'timed out'
     }
 }

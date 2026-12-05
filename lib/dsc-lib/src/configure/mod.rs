@@ -1716,25 +1716,7 @@ pub fn validate_parameter_type(name: &str, value: &Value, parameter_type: &DataT
 }
 
 fn get_failure_from_error(err: &DscError) -> Option<Failure> {
-    match err {
-        DscError::JsonRpc { code, message, .. } => Some(Failure {
-            message: message.clone(),
-            exit_code: *code,
-        }),
-        DscError::CommandExit(_resource, exit_code, reason) => {
-            Some(Failure {
-                message: reason.to_string(),
-                exit_code: *exit_code,
-            })
-        },
-        DscError::CommandExitFromManifest(_resource, exit_code, reason) => {
-            Some(Failure {
-                message: reason.to_string(),
-                exit_code: *exit_code,
-            })
-        },
-        _ => None,
-    }
+    Some(Failure::from_error(err, 2))
 }
 
 #[cfg(test)]
