@@ -4,7 +4,7 @@
 use args::{Args, SubCommand};
 use clap::{CommandFactory, Parser};
 use clap_complete::generate;
-use dsc_lib::{progress::ProgressFormat, settings::{DscSettings, DscSettingsScope, global as global_settings, sources::EnvironmentData}};
+use dsc_lib::{progress::{ProgressFormat, clear_terminal_progress_if_active}, settings::{DscSettings, DscSettingsScope, global as global_settings, sources::EnvironmentData}};
 use server::start_server;
 use rust_i18n::{i18n, t};
 use std::{env::set_var, io, process::ExitCode};
@@ -113,7 +113,7 @@ fn dsc_main() -> Result<(), ExitCode> {
 
     debug!("{}: {}", t!("main.usingDscVersion"), env!("CARGO_PKG_VERSION"));
 
-    let progress_format = args.progress_format.unwrap_or( ProgressFormat::Default );
+    let progress_format = args.progress_format.unwrap_or(ProgressFormat::Default);
 
     match args.subcommand {
         SubCommand::Completer { shell } => {
@@ -152,7 +152,12 @@ fn dsc_main() -> Result<(), ExitCode> {
                 (None, None) => None,
             };
 
-            subcommand::config(&subcommand, (&merged_parameters, &parameter), system_root.as_ref(), &as_group, &as_assert, &as_include, progress_format)?;
+            let config_progress_format = if as_group || as_include || as_assert {
+                ProgressFormat::None
+            } else {
+                progress_format
+            };
+            subcommand::config(&subcommand, (&merged_parameters, &parameter), system_root.as_ref(), &as_group, &as_assert, &as_include, config_progress_format)?;
         },
         SubCommand::Action { subcommand } => {
             subcommand::action(&subcommand, progress_format)?;
@@ -191,6 +196,7 @@ fn dsc_main() -> Result<(), ExitCode> {
 
 fn ctrlc_handler() {
     use std::process::exit;
+    clear_terminal_progress_if_active();
     warn!("{}", t!("main.ctrlCReceived"));
 
     // get process tree for current process and terminate all processes

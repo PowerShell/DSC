@@ -767,7 +767,9 @@ impl Configurator {
                 result: get_result.clone(),
             };
             result.results.push(resource_result);
-            progress.set_result(&serde_json::to_value(get_result)?);
+            if progress.format() == ProgressFormat::Json {
+                progress.set_result(&serde_json::to_value(get_result)?);
+            }
             progress.write_increment(1);
         }
 
@@ -974,7 +976,9 @@ impl Configurator {
             };
             result.results.push(resource_result);
             self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), config_resource_changed.unwrap_or_else(|| set_result.is_changed()));
-            progress.set_result(&serde_json::to_value(set_result)?);
+            if progress.format() == ProgressFormat::Json {
+                progress.set_result(&serde_json::to_value(set_result)?);
+            }
             progress.write_increment(1);
         }
 
@@ -1075,7 +1079,9 @@ impl Configurator {
                 result: test_result.clone(),
             };
             result.results.push(resource_result);
-            progress.set_result( &serde_json::to_value(test_result)?);
+            if progress.format() == ProgressFormat::Json {
+                progress.set_result(&serde_json::to_value(test_result)?);
+            }
             progress.write_increment(1);
         }
 
@@ -1148,7 +1154,9 @@ impl Configurator {
                 },
             };
             self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&export_result.actual_state)?);
-            progress.set_result(&serde_json::to_value(export_result)?);
+            if progress.format() == ProgressFormat::Json {
+                progress.set_result(&serde_json::to_value(export_result)?);
+            }
             progress.write_increment(1);
         }
 
@@ -1708,25 +1716,7 @@ pub fn validate_parameter_type(name: &str, value: &Value, parameter_type: &DataT
 }
 
 fn get_failure_from_error(err: &DscError) -> Option<Failure> {
-    match err {
-        DscError::JsonRpc { code, message, .. } => Some(Failure {
-            message: message.clone(),
-            exit_code: *code,
-        }),
-        DscError::CommandExit(_resource, exit_code, reason) => {
-            Some(Failure {
-                message: reason.to_string(),
-                exit_code: *exit_code,
-            })
-        },
-        DscError::CommandExitFromManifest(_resource, exit_code, reason) => {
-            Some(Failure {
-                message: reason.to_string(),
-                exit_code: *exit_code,
-            })
-        },
-        _ => None,
-    }
+    Some(Failure::from_error(err, 2))
 }
 
 #[cfg(test)]

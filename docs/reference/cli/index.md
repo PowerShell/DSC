@@ -152,8 +152,9 @@ ShortSyntax  : -f <TRACE_FORMAT>
 Defines the progress format to use when emitting progress messages on stderr. DSC supports the
 following formats:
 
-- `default` - Shows a progress bar if DSC detects that it's being called interactively. Otherwise,
-  DSC doesn't show any progress.
+- `default` - Shows a progress bar and emits OSC 9;4 terminal progress escape sequences if DSC
+  detects that `stderr` is an interactive terminal (unless `TERM=dumb`). Otherwise, DSC doesn't
+  show any progress.
 - `none` - Doesn't show any progress.
 - `json` - Emits progress as compressed JSON objects with the timestamp, level, message, and line
   number as properties.

@@ -656,4 +656,39 @@ Describe 'JSON-RPC resource lifecycle' {
         $subordinate[0].resourceName | Should -BeExactly 'first'
         $records[-1].resourceProgress | Should -BeNullOrEmpty
     }
+
+    It 'emits JSON progress and failure records for standalone resource commands' {
+        $resourceErrPath = Join-Path $TestDrive 'resource-progress.jsonl'
+        $resourceResult = dsc --progress-format json resource get -r Test/JsonRpc -i '{"notifications":true}' 2> $resourceErrPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $resourceResult.actualState.transport | Should -BeExactly 'jsonrpc'
+        $records = @(Get-Content $resourceErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $subordinate = @($records | Where-Object resourceProgress)
+        $subordinate.Count | Should -BeGreaterThan 0
+        $subordinate[0].resourceProgress.completed | Should -Be 0.5
+        $subordinate[0].resourceProgress.total | Should -Be 1.0
+        $records[-1].result.actualState.transport | Should -BeExactly 'jsonrpc'
+
+        $failureErrPath = Join-Path $TestDrive 'resource-failure.jsonl'
+        $null = dsc --progress-format json resource get -r Test/JsonRpc -i '{"fault":"error"}' 2> $failureErrPath
+        $LASTEXITCODE | Should -Not -Be 0
+        $failureRecords = @(Get-Content $failureErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $failed = @($failureRecords | Where-Object failure)
+        $failed | Should -HaveCount 1
+        $failed[0].failure.message | Should -Match 'Requested test error'
+
+        $timeoutConfig = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'slow'; type = 'Test/JsonRpc'; properties = @{ delayMS = 10000 } }
+            )
+        }
+        $timeoutErrPath = Join-Path $TestDrive 'config-timeout-failure.jsonl'
+        $null = dsc --progress-format json config get -i ($timeoutConfig | ConvertTo-Json -Depth 10) 2> $timeoutErrPath
+        $LASTEXITCODE | Should -Not -Be 0
+        $timeoutRecords = @(Get-Content $timeoutErrPath | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $timeoutFailed = @($timeoutRecords | Where-Object failure)
+        $timeoutFailed | Should -HaveCount 1
+        $timeoutFailed[0].failure.message | Should -Match 'timed out'
+    }
 }
