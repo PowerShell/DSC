@@ -1,6 +1,86 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+Describe 'DSC artifact archive limits' {
+    BeforeAll {
+        function Set-ZipDeclaredLengths {
+            param([string]$Path, [uint32[]]$Lengths)
+
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            $offset = [BitConverter]::ToUInt32($bytes, $bytes.Length - 6)
+            foreach ($length in $Lengths) {
+                [BitConverter]::ToUInt32($bytes, $offset) | Should -Be 0x02014b50
+                [BitConverter]::GetBytes($length).CopyTo($bytes, $offset + 24)
+                $offset += 46 + [BitConverter]::ToUInt16($bytes, $offset + 28) +
+                    [BitConverter]::ToUInt16($bytes, $offset + 30) +
+                    [BitConverter]::ToUInt16($bytes, $offset + 32)
+            }
+            [System.IO.File]::WriteAllBytes($Path, $bytes)
+        }
+    }
+
+    BeforeEach {
+        Import-Module (Join-Path $PSScriptRoot '..' 'packaging' 'oci' 'DSCOras.psm1') -Force
+        $zipPath = Join-Path $TestDrive ([guid]::NewGuid().ToString() + '.zip')
+        $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in @(@{ Name = 'a.bin'; Size = 4 }, @{ Name = 'b.bin'; Size = 6 })) {
+                $stream = $archive.CreateEntry($file.Name).Open()
+                try {
+                    $stream.Write([byte[]]::new($file.Size), 0, $file.Size)
+                } finally {
+                    $stream.Dispose()
+                }
+            }
+        } finally {
+            $archive.Dispose()
+        }
+    }
+
+    AfterEach {
+        Remove-Module DSCOras -Force
+    }
+
+    It 'Accepts archives exactly at all expansion limits' {
+        & (Get-Module DSCOras) {
+            $script:MaximumArchiveEntryCount = 2
+            $script:MaximumArchiveEntryExpandedSize = 6
+            $script:MaximumArchiveExpandedSize = 10
+        }
+        $archive = & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath
+        try {
+            $archive.Entries.Count | Should -Be 2
+        } finally {
+            $archive.Dispose()
+        }
+    }
+
+    It 'Rejects a falsely declared entry length of <DeclaredLength> while streaming' -ForEach @(
+        @{ DeclaredLength = 1 }
+        @{ DeclaredLength = 9 }
+    ) {
+        Set-ZipDeclaredLengths -Path $zipPath -Lengths $DeclaredLength, 6
+
+        { & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath } |
+            Should -Throw
+
+        [System.IO.File]::Delete($zipPath)
+        $zipPath | Should -Not -Exist
+    }
+
+    It 'Checks every declared entry size before reading any compressed data' {
+        Set-ZipDeclaredLengths -Path $zipPath -Lengths 4, (256MB + 1)
+        $bytes = [System.IO.File]::ReadAllBytes($zipPath)
+        [BitConverter]::ToUInt16($bytes, 8) | Should -Be 8
+        $offset = 30 + [BitConverter]::ToUInt16($bytes, 26) + [BitConverter]::ToUInt16($bytes, 28)
+        $bytes[$offset] = 7
+        [System.IO.File]::WriteAllBytes($zipPath, $bytes)
+
+        { & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath } |
+            Should -Throw '*b.bin*expanded size limit*268435456*'
+    }
+}
+
 Describe 'Publish-Artifact' {
     BeforeEach {
         $fixtureRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -708,6 +788,23 @@ Describe 'Publish-Artifact' {
             }
 
             { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } | Should -Throw
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects archives exceeding <ArchiveLimit> before authentication' -ForEach @(
+            @{ ArchiveLimit = 'MaximumArchiveEntryCount' }
+            @{ ArchiveLimit = 'MaximumArchiveEntryExpandedSize' }
+            @{ ArchiveLimit = 'MaximumArchiveExpandedSize' }
+        ) {
+            & (Get-Module DSCOras) {
+                param($limit)
+                Set-Variable -Scope Script -Name $limit -Value 1
+            } $ArchiveLimit
+
+            { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } |
+                Should -Throw '*Implementation ZIP*limit*'
 
             Should -Invoke az -ModuleName DSCOras -Exactly 0
             Should -Invoke oras -ModuleName DSCOras -Exactly 0
@@ -1728,6 +1825,39 @@ Describe 'Get-Artifact' {
         (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
         $original.ManifestPath | Should -Exist
         Join-Path $original.Path $UnexpectedManifest | Should -Not -Exist
+        @(Get-ChildItem -LiteralPath $cacheRoot -Force) | Should -HaveCount 1
+    }
+
+    It 'Rejects archives exceeding <ArchiveLimit> without replacing the cache' -ForEach @(
+        @{ ArchiveLimit = 'MaximumArchiveEntryCount' }
+        @{ ArchiveLimit = 'MaximumArchiveEntryExpandedSize' }
+        @{ ArchiveLimit = 'MaximumArchiveExpandedSize' }
+    ) {
+        $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+        $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+        $originalHash = (Get-FileHash -LiteralPath $metadataPath).Hash
+        $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $null = $archive.CreateEntry('extra.txt')
+        } finally {
+            $archive.Dispose()
+        }
+        $newDigest = 'sha256:' + (Get-FileHash -LiteralPath $zipPath).Hash.ToLowerInvariant()
+        $blobs[$newDigest] = $zipPath
+        $layer = $documents["$repository@sha256:registrylist-2.10.0-windows-amd64"].layers[0]
+        $layer.digest = $newDigest
+        $layer.size = (Get-Item -LiteralPath $zipPath).Length
+        & (Get-Module DSCOras) {
+            param($limit)
+            Set-Variable -Scope Script -Name $limit -Value 1
+        } $ArchiveLimit
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*Implementation ZIP*limit*'
+
+        (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
+        $original.ManifestPath | Should -Exist
+        Join-Path $original.Path 'extra.txt' | Should -Not -Exist
         @(Get-ChildItem -LiteralPath $cacheRoot -Force) | Should -HaveCount 1
     }
 

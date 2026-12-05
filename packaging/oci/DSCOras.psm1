@@ -8,19 +8,61 @@ $script:RegistryServer = "$script:RegistryName.azurecr.io"
 $script:ArtifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
 $script:ResourceManifestNamePattern = '^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.dsc\.(resource|adaptedResource)\.json$'
 $script:ImplementationManifestPattern = '\.dsc\.(resource|adaptedResource|configResource|manifests|action|extension)\.(json|ya?ml)$'
+$script:MaximumArchiveEntryCount = 4096
+$script:MaximumArchiveEntryExpandedSize = 256MB
+$script:MaximumArchiveExpandedSize = 1GB
 
 function Open-DscArtifactArchive {
     param([string]$Path)
 
     $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
     try {
+        if ($archive.Entries.Count -gt $script:MaximumArchiveEntryCount) {
+            throw "Implementation ZIP exceeds the entry count limit of $script:MaximumArchiveEntryCount."
+        }
+        [long]$declaredSize = 0
         foreach ($entry in $archive.Entries) {
             if ($entry.FullName -match $script:ImplementationManifestPattern) {
                 throw "Implementation ZIP contains a DSC manifest: '$($entry.FullName)'."
             }
+            if ($entry.Length -gt $script:MaximumArchiveEntryExpandedSize) {
+                throw "Implementation ZIP entry '$($entry.FullName)' exceeds the expanded size limit of $script:MaximumArchiveEntryExpandedSize bytes."
+            }
+            if ($entry.Length -gt ($script:MaximumArchiveExpandedSize - $declaredSize)) {
+                throw "Implementation ZIP exceeds the total expanded size limit of $script:MaximumArchiveExpandedSize bytes."
+            }
+            $declaredSize += $entry.Length
+        }
+        $buffer = [byte[]]::new(81920)
+        [long]$totalSize = 0
+        foreach ($entry in $archive.Entries) {
             $stream = $entry.Open()
             try {
-                $stream.CopyTo([System.IO.Stream]::Null)
+                [long]$entrySize = 0
+                while ($true) {
+                    $remainingSize = [Math]::Min(
+                        $script:MaximumArchiveEntryExpandedSize - $entrySize,
+                        $script:MaximumArchiveExpandedSize - $totalSize
+                    )
+                    $remainingSize = [Math]::Min($remainingSize, $entry.Length - $entrySize)
+                    $readSize = [int][Math]::Min($buffer.Length, $remainingSize + 1)
+                    $read = $stream.Read($buffer, 0, $readSize)
+                    if ($read -eq 0) {
+                        break
+                    }
+                    $entrySize += $read
+                    $totalSize += $read
+                    if ($entrySize -gt $script:MaximumArchiveEntryExpandedSize -or
+                        $totalSize -gt $script:MaximumArchiveExpandedSize) {
+                        throw "Implementation ZIP exceeds an expanded size limit while reading '$($entry.FullName)'."
+                    }
+                    if ($entrySize -gt $entry.Length) {
+                        throw "Implementation ZIP entry '$($entry.FullName)' expanded size does not match its declared length."
+                    }
+                }
+                if ($entrySize -ne $entry.Length) {
+                    throw "Implementation ZIP entry '$($entry.FullName)' expanded size does not match its declared length."
+                }
             } finally {
                 $stream.Dispose()
             }
@@ -954,7 +996,7 @@ function Get-Artifact {
                 $unixFileModes = @{}
                 $archive = Open-DscArtifactArchive -Path $zipPath
                 try {
-                    [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $preparedDirectory)
+                    [System.IO.Compression.ZipFileExtensions]::ExtractToDirectory($archive, $preparedDirectory)
                     if ($restoreUnixModes) {
                         foreach ($entry in $archive.Entries) {
                             $attributes = ($entry.ExternalAttributes -shr 16) -band 0xffff

@@ -380,6 +380,9 @@ Prepared publication inputs must already be decomposed. Invalid semantic version
 resource identities, unsupported generated manifest filenames, and incomplete packages fail before
 authenticating or uploading. Preflight opens each ZIP, reads its entries, and rejects DSC manifest files
 using the same restrictions as acquisition.
+Both operations limit archives to 4,096 entries, 256 MiB expanded per entry, and 1 GiB expanded
+in total. All declared sizes are checked before decompressing any entry. Bounded streaming
+also verifies actual sizes and rejects lengths that disagree with ZIP metadata before extraction.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
 After authentication and before any upload, publication reads the repository catalog, tags, and
 matching indexes across resource-package repositories. An existing target tag must be a DSC resource

@@ -456,6 +456,11 @@ Implementation ZIPs MUST NOT contain DSC resource, adapted-resource, config-reso
 action, or extension manifest files, in JSON or YAML, at any depth. Consumers validate this before extraction and reject
 cached implementation file lists containing such manifests before reuse. Resource manifests enter
 the cache only through independently validated resource layers.
+Implementation ZIPs are limited to 4,096 entries, 256 MiB expanded per entry, and 1 GiB expanded
+in total. Producers and consumers MUST inspect every declared entry size and the total before
+decompressing any entry, and MUST bound actual bytes read rather than trusting ZIP metadata.
+Actual entry lengths MUST match their declarations. Consumers MUST validate the entire archive
+before extracting it; failures MUST preserve existing cache contents.
 
 Local metadata is stored as `.dsc-cache.json` in the version directory with these fields:
 
