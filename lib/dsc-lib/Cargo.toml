@@ -55,6 +55,7 @@ registry = { workspace = true }
 windows = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 serde_yaml = { workspace = true }
 # Helps review complex comparisons, like schemas
 pretty_assertions = { workspace = true }

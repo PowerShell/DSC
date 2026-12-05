@@ -71,6 +71,9 @@ All-users files reside in `%ProgramData%\dsc` on Windows,
 Policy is supported only with `scope: allUsers`. Writing either all-users file requires
 administrator privileges. Machine policy files must remain protected by administrator-controlled
 filesystem permissions.
+On Unix, newly created all-users settings directories permit traversal and reading by other
+users, while settings files remain writable only by their owner. Existing directory permissions
+are preserved.
 
 The Discover extension enumerates every distinct friendly name across all three files.
 For an identical, case-sensitive friendly name, precedence is:

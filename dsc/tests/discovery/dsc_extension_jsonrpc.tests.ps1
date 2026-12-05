@@ -435,6 +435,27 @@ if ($Operation -eq 'list') {
                 }
             }
             @(Get-Content -LiteralPath "$prefix.called") | Should -HaveCount 1
+            if ($Network) {
+                foreach ($available in @($false, $true, $false)) {
+                    $result = if ($available) {
+                        @{ manifestContent = (New-LocalDiscoveryManifest -Type Test/NewlyRegistered); registry = 'new-registry' } |
+                            ConvertTo-Json -Depth 20 -Compress
+                    } else { '' }
+                    Set-Content -LiteralPath "$prefix.results.json" -Value $result
+                    $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_dsc_resources","arguments":{}}}')
+                    $read = $process.StandardOutput.ReadLineAsync()
+                    $read.Wait(10000) | Should -BeTrue
+                    $response = $read.Result | ConvertFrom-Json -Depth 30
+                    $response.id | Should -Be 4
+                    $response.error | Should -BeNullOrEmpty
+                    $response.result.isError | Should -Not -BeTrue
+                    $types = @($response.result.structuredContent.resources.type)
+                    $types | Should -Not -Contain 'Test/SecretDiscovered'
+                    if ($available) { $types | Should -Contain 'Test/NewlyRegistered' }
+                    else { $types | Should -Not -Contain 'Test/NewlyRegistered' }
+                }
+                @(Get-Content -LiteralPath "$prefix.called") | Should -HaveCount 4
+            }
         } finally {
             Set-Content -LiteralPath "$prefix.release" -Value released
             $process.StandardInput.Close()

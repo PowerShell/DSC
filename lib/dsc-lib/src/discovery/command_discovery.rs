@@ -25,7 +25,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::{HashMap, HashSet}, sync::{LazyLock, Mutex, RwLock}};
+use std::{collections::{HashMap, HashSet}, sync::{LazyLock, Mutex, RwLock, atomic::{AtomicU64, Ordering}}};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{create_dir_all, read, read_to_string, write};
@@ -45,6 +45,7 @@ static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::ne
 static NETWORK_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static DISCOVERED_NETWORK_EXTENSIONS: LazyLock<RwLock<HashSet<FullyQualifiedTypeName>>> = LazyLock::new(|| RwLock::new(HashSet::new()));
 static NETWORK_DISCOVERY: Mutex<()> = Mutex::new(());
+static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
 static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
 static ADAPTED_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
@@ -79,6 +80,7 @@ pub struct CommandDiscovery {
     progress_format: ProgressFormat,
     discovery_mode: ResourceDiscoveryMode,
     extensions_discovered: bool,
+    network_resources: DiscoveryCache,
 }
 
 /// Cache for resolved resource paths.
@@ -97,6 +99,7 @@ impl CommandDiscovery {
             progress_format,
             discovery_mode: ResourceDiscoveryMode::PreDeployment,
             extensions_discovered: false,
+            network_resources: DiscoveryCache::new(),
         }
     }
 
@@ -111,7 +114,14 @@ impl CommandDiscovery {
         matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
     ) -> Result<(), DscError> {
         // Overlapping MCP requests must wait until network results have been published.
+        let generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
         let _network_discovery = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
+        if network && (generation == NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire)
+            || self.discovery_mode == ResourceDiscoveryMode::DuringDeployment) {
+            // A new operation refreshes network results; overlapping callers reuse the publication.
+            locked_clear!(NETWORK_RESOURCES);
+            locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
+        }
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
@@ -178,6 +188,8 @@ impl CommandDiscovery {
         if network {
             locked_extend!(NETWORK_RESOURCES, resources);
             DISCOVERED_NETWORK_EXTENSIONS.write().unwrap().extend(discovered_network_extensions);
+            self.network_resources = locked_clone!(NETWORK_RESOURCES);
+            NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
         } else {
             locked_extend!(RESOURCES, resources);
         }
@@ -195,7 +207,7 @@ impl CommandDiscovery {
                 self.discover_extensions(&TypeNameFilter::default(), true, Some(std::slice::from_ref(filter)), resource_matches_schema_filter)?;
             }
             let resources = if network {
-                locked_get!(NETWORK_RESOURCES, filter.resource_type())
+                self.network_resources.get(filter.resource_type()).cloned()
             } else {
                 locked_get!(RESOURCES, filter.resource_type())
             };
@@ -604,7 +616,7 @@ impl ResourceDiscovery for CommandDiscovery {
 
         progress.write_increment(1);
         if let Some(complete) = local_discovery_complete.as_deref_mut() {
-            *complete = true;
+            *complete = *filter == TypeNameFilter::default();
         }
         Ok(())
     }
@@ -716,17 +728,12 @@ impl ResourceDiscovery for CommandDiscovery {
         type_name_filter: &TypeNameFilter,
         adapter_name_filter: Option<&TypeNameFilter>
     ) -> Result<DiscoveryManifestCache, DscError> {
-        if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment && *kind != DiscoveryKind::Extension {
-            let _network_discovery = NETWORK_DISCOVERY.lock().unwrap();
-            locked_clear!(NETWORK_RESOURCES);
-            locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
-        }
         let mut resources = DiscoveryManifestCache::new();
         match *kind {
             DiscoveryKind::Action => {
                 self.discover(kind, type_name_filter)?;
                 self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
-                for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(locked_clone!(NETWORK_RESOURCES)) {
+                for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
                     let mut imported_manifests = Vec::new();
                     for action in &actions_vec {
                         if let Some(action) = action.as_action()
@@ -752,7 +759,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
                     self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
                     let remote_resources: Vec<_> = locked_clone!(RESOURCES).into_values()
-                        .chain(locked_clone!(NETWORK_RESOURCES).into_values()).flatten()
+                        .chain(self.network_resources.clone().into_values()).flatten()
                         .filter(|resource| is_remote_adapted_resource(resource.as_ref()))
                         .filter_map(|resource| resource.as_dsc_resource().cloned())
                         .filter(|resource| type_name_filter.is_match(&resource.type_name)
@@ -784,7 +791,7 @@ impl ResourceDiscovery for CommandDiscovery {
                 } else {
                     self.discover(kind, type_name_filter)?;
                     self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
-                    for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(locked_clone!(NETWORK_RESOURCES)) {
+                    for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
                         let mut imported_manifests = Vec::new();
                         for r in &resources_vec {
                             if let Some(resource) = r.as_dsc_resource()
@@ -815,9 +822,6 @@ impl ResourceDiscovery for CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.searchingForResources", resources = required_resource_types : {:?}));
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
             locked_clear!(ADAPTED_RESOURCES);
-            let _network_discovery = NETWORK_DISCOVERY.lock().unwrap();
-            locked_clear!(NETWORK_RESOURCES);
-            locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
         }
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         self.discover_registry_resource_adapters(required_resource_types)?;
@@ -913,8 +917,8 @@ impl ResourceDiscovery for CommandDiscovery {
         if !missing_resources.is_empty() {
             self.discover_extensions(&TypeNameFilter::default(), true, Some(&missing_resources), resource_matches_filter)?;
             for filter in &missing_resources {
-                if let Some(resources) = locked_get!(NETWORK_RESOURCES, filter.resource_type()) {
-                    filter_resources(&mut found_resources, &mut required_resources, &resources, filter);
+                if let Some(resources) = self.network_resources.get(filter.resource_type()) {
+                    filter_resources(&mut found_resources, &mut required_resources, resources, filter);
                 }
                 if !required_resources.get(filter).copied().unwrap_or(false)
                     && let Some(adapter) = filter.require_adapter()

@@ -135,6 +135,9 @@ Warnings identify the extension or registry without echoing invalid remote conte
 OCI discovery redacts configured credentials reflected in repository or tag names in warnings.
 Overlapping discovery requests wait until filesystem and non-network extension results have
 been published before using the local resource cache.
+Only an unfiltered local scan marks that cache complete. New network discovery operations
+refresh their results, while overlapping callers share completed results and retain their own
+snapshots. Registry additions and removals are therefore reflected without restarting DSC.
 
 ```yaml
 Type:     [string, 'null']

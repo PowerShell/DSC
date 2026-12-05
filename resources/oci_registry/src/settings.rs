@@ -208,6 +208,26 @@ pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String>
     Ok((state, differences))
 }
 
+fn create_settings_directory(path: &Path, scope: Scope) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if scope == Scope::AllUsers {
+        use std::os::unix::fs::PermissionsExt;
+        match fs::create_dir(path) {
+            Ok(()) => return fs::set_permissions(path, fs::Permissions::from_mode(0o755)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path.parent().ok_or(error)?;
+                create_settings_directory(parent, scope)?;
+                return create_settings_directory(path, scope);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = scope;
+    fs::create_dir_all(path)
+}
+
 fn write(path: &Path, settings: &Settings, scope: Scope) -> Result<(), String> {
     #[cfg(not(unix))]
     let _ = scope;
@@ -215,7 +235,7 @@ fn write(path: &Path, settings: &Settings, scope: Scope) -> Result<(), String> {
         let parent = path
             .parent()
             .ok_or_else(|| std::io::Error::other(t!("settings.invalid").to_string()))?;
-        fs::create_dir_all(parent)?;
+        create_settings_directory(parent, scope)?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer_pretty(&mut file, settings)?;
         file.write_all(b"\n")?;
@@ -301,6 +321,35 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn machine_settings_directories_are_traversable_under_restrictive_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        const CHILD: &str = "DSC_TEST_MACHINE_DIRECTORY_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new("sh")
+                .args(["-c", "umask 077; exec \"$@\"", "sh"])
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", "settings::tests::machine_settings_directories_are_traversable_under_restrictive_umask", "--nocapture"])
+                .env(CHILD, "1")
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("new").join("dsc");
+        let path = parent.join(SETTINGS_FILE);
+        write(&path, &Settings::default(), Scope::AllUsers).unwrap();
+        for created in [parent.clone(), parent.parent().unwrap().to_path_buf()] {
+            assert_eq!(fs::metadata(created).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777, 0o700);
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        write(&path, &Settings::default(), Scope::AllUsers).unwrap();
+        assert_eq!(fs::metadata(&parent).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
     #[test]
