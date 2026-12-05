@@ -422,6 +422,11 @@ The consumer fetches the platform OCI manifest by the selected digest and verifi
 version, artifact type, and file descriptors. It downloads only the required resource manifest
 and ZIP blobs by digest. SHA-256 hashes and byte sizes MUST match their descriptors. The downloaded
 DSC resource manifest's full type and version MUST match the selected artifact.
+Resource manifest layers are limited to 1 MiB and compressed ZIP layers to 256 MiB. Producers
+MUST check those limits before publication. Consumers MUST reject oversized descriptors before
+cache access or blob transfer and MUST enforce the declared byte size while streaming each blob
+to disk, terminating transfers before excess bytes are written. Post-download hash and size checks
+remain mandatory; they do not replace transfer-time limits.
 The resource layer filename MUST use the requested resource's lowercase slug. Its suffix MUST
 match the manifest's `requireAdapter` status: `.dsc.adaptedResource.json` for adapted resources,
 otherwise `.dsc.resource.json`. Consumers validate full identity and filename before returning

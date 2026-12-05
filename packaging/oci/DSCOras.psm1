@@ -11,6 +11,8 @@ $script:ImplementationManifestPattern = '\.dsc\.(resource|adaptedResource|config
 $script:MaximumArchiveEntryCount = 4096
 $script:MaximumArchiveEntryExpandedSize = 256MB
 $script:MaximumArchiveExpandedSize = 1GB
+$script:MaximumResourceManifestLayerSize = 1MB
+$script:MaximumArchiveLayerSize = 256MB
 
 function Open-DscArtifactArchive {
     param([string]$Path)
@@ -95,9 +97,71 @@ function Test-DscArtifactResourceManifest {
 function Invoke-OrasCommand {
     param(
         [string[]]$Arguments,
-        [string]$InputText
+        [string]$InputText,
+        [string]$OutputPath,
+        [long]$MaximumOutputSize
     )
 
+    if ($PSBoundParameters.ContainsKey('OutputPath')) {
+        if ($MaximumOutputSize -le 0) {
+            throw 'A positive output size limit is required for a layer transfer.'
+        }
+        $command = Get-Command oras -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $start = [System.Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $command.Source
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $nativeArguments = @($Arguments)
+        $outputIndex = [Array]::IndexOf($nativeArguments, '--output')
+        if ($outputIndex -ge 0) {
+            $nativeArguments[$outputIndex + 1] = '-'
+        }
+        foreach ($argument in $nativeArguments) {
+            $start.ArgumentList.Add($argument)
+        }
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $start
+        $output = $null
+        $started = $false
+        try {
+            $output = [System.IO.File]::Open($OutputPath, [System.IO.FileMode]::CreateNew)
+            $started = $process.Start()
+            if (-not $started) {
+                throw 'Unable to start oras for layer transfer.'
+            }
+            $buffer = [byte[]]::new(81920)
+            [long]$written = 0
+            while ($true) {
+                $readSize = [int][Math]::Min($buffer.Length, $MaximumOutputSize - $written + 1)
+                $read = $process.StandardOutput.BaseStream.Read($buffer, 0, $readSize)
+                if ($read -eq 0) {
+                    break
+                }
+                if ($read -gt ($MaximumOutputSize - $written)) {
+                    throw "OCI layer transfer exceeds the size limit of $MaximumOutputSize bytes."
+                }
+                $output.Write($buffer, 0, $read)
+                $written += $read
+            }
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) {
+                throw "oras $($Arguments[0]) failed with exit code $($process.ExitCode)."
+            }
+        } finally {
+            try {
+                if ($started -and -not $process.HasExited) {
+                    Stop-Process -Id $process.Id -ErrorAction Stop
+                    $process.WaitForExit()
+                }
+            } finally {
+                if ($output) {
+                    $output.Dispose()
+                }
+                $process.Dispose()
+            }
+        }
+        return
+    }
     if ($PSBoundParameters.ContainsKey('InputText')) {
         $InputText | & oras @Arguments
     } else {
@@ -154,6 +218,23 @@ function Get-DscResourceCachePath {
     Join-Path $root 'resourceCache'
 }
 
+function Get-DscArtifactLayerSize {
+    param([hashtable]$Layer)
+
+    if ($Layer.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $Layer.size -le 0) {
+        throw 'Invalid OCI layer digest or size.'
+    }
+    $maximumSize = switch ($Layer.mediaType) {
+        'application/json' { $script:MaximumResourceManifestLayerSize }
+        'application/zip' { $script:MaximumArchiveLayerSize }
+        default { throw "Unsupported OCI layer media type: '$($Layer.mediaType)'." }
+    }
+    if ($Layer.size -gt $maximumSize) {
+        throw "OCI layer exceeds the size limit of $maximumSize bytes."
+    }
+    [long]$Layer.size
+}
+
 function Save-DscArtifactLayer {
     param(
         [string]$Repository,
@@ -161,12 +242,10 @@ function Save-DscArtifactLayer {
         [string]$Path
     )
 
-    if ($Layer.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $Layer.size -le 0) {
-        throw 'Invalid OCI layer digest or size.'
-    }
+    $size = Get-DscArtifactLayerSize -Layer $Layer
     $null = Invoke-OrasCommand -Arguments @(
         'blob', 'fetch', "$Repository@$($Layer.digest)", '--output', $Path
-    )
+    ) -OutputPath $Path -MaximumOutputSize $size
     $digest = 'sha256:' + (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($digest -cne $Layer.digest -or (Get-Item -LiteralPath $Path).Length -ne $Layer.size) {
         throw "Downloaded layer failed digest or size verification: '$Path'."
@@ -407,6 +486,9 @@ function Publish-Artifact {
         if (-not $packagePlatforms.Add("$repository/$platform")) {
             throw "Duplicate resource package '$PackageName' for platform '$platform'."
         }
+        if ((Get-Item -LiteralPath $inputPackage.ZipPath).Length -gt $script:MaximumArchiveLayerSize) {
+            throw "Compressed ZIP exceeds the layer size limit of $script:MaximumArchiveLayerSize bytes."
+        }
         $archive = Open-DscArtifactArchive -Path $inputPackage.ZipPath
         $archive.Dispose()
         $manifests = @(Get-ChildItem -LiteralPath $inputPackage.Directory -File -ErrorAction Stop |
@@ -430,6 +512,10 @@ function Publish-Artifact {
                 throw "Expected an individual resource manifest in '$($source.FullName)', not a bundle."
             }
             foreach ($resource in @($document)) {
+                $resourceJson = ($resource | ConvertTo-Json -Depth 100) + [Environment]::NewLine
+                if ([System.Text.Encoding]::UTF8.GetByteCount($resourceJson) -gt $script:MaximumResourceManifestLayerSize) {
+                    throw "Resource manifest exceeds the layer size limit of $script:MaximumResourceManifestLayerSize bytes."
+                }
                 if ($resource.type -notmatch '^[^/]+/[^/]+$' -or [string]::IsNullOrWhiteSpace($resource.version)) {
                     throw "Missing or invalid resource type/version in '$($source.FullName)'."
                 }
@@ -878,6 +964,8 @@ function Get-Artifact {
     }
     $zipLayer = $zipLayers[0]
     $resourceLayer = $resourceLayers[0]
+    $null = Get-DscArtifactLayerSize -Layer $zipLayer
+    $null = Get-DscArtifactLayerSize -Layer $resourceLayer
     $zipName = $zipLayer.annotations.'org.opencontainers.image.title'
     $manifestName = $resourceLayer.annotations.'org.opencontainers.image.title'
     $manifestNamePattern = $script:ResourceManifestNamePattern

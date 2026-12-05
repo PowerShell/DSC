@@ -71,6 +71,23 @@ Describe 'Invoke-DscPester run-level failures' {
         Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
     }
 
+    It 'Allows a selected path with no Pester test files' {
+        $fixture = Join-Path $TestDrive 'rust-only'
+        $null = New-Item -ItemType Directory -Path $fixture
+        Set-Content -LiteralPath (Join-Path $fixture 'lib.rs') -Value 'pub fn example() {}'
+
+        { Invoke-DscPester -Path $fixture -Output None *> $null } | Should -Not -Throw
+    }
+
+    It 'Still rejects discovery failures when no tests are discovered' {
+        $fixture = Join-Path $TestDrive 'failed-discovery'
+        $null = New-Item -ItemType Directory -Path $fixture
+        Set-Content -LiteralPath (Join-Path $fixture 'failing.tests.ps1') -Value "BeforeDiscovery { throw 'Discovery failed' }"
+
+        { Invoke-DscPester -Path $fixture -Output None *> $null } |
+            Should -Throw '*Pester failed with exit code*'
+    }
+
     It 'Fails when tests pass but <FailureStage> fails' -ForEach @(
         @{ FailureStage = 'discovery' }
         @{ FailureStage = 'AfterAll' }

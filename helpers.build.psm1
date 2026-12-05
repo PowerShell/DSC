@@ -2894,6 +2894,13 @@ function Invoke-DscPester {
         [string]$Output = 'Detailed'
     )
 
+    $selectedPaths = $Path ? $Path : @('.')
+    $testFile = Get-ChildItem -Path $selectedPaths -Filter '*.tests.ps1' -File -Recurse -ErrorAction Stop |
+        Select-Object -First 1
+    if (-not $testFile) {
+        Write-Verbose 'Skipping Pester: selected paths contain no test files.'
+        return
+    }
     $parameters = @{ Output = $Output }
     if ($Path) {
         $parameters.Path = $Path
@@ -2908,7 +2915,7 @@ function Invoke-DscPester {
 Import-Module Pester -ErrorAction Stop
 `$parameters = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$payload')) | ConvertFrom-Json -AsHashtable
 `$result = Invoke-Pester @parameters -PassThru -ErrorAction Stop
-if (`$result.Result -ne 'Passed' -or `$result.TotalCount -eq 0) { exit 1 }
+if (`$result.Result -ne 'Passed') { exit 1 }
 "@
     $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     $pwsh = (Get-Process -Id $PID).Path

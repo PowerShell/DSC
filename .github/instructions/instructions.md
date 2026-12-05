@@ -194,6 +194,9 @@ The DSC project includes two types of tests:
 ### Run Specific Pester Test Groups
 
 Pester tests are organized into groups:
+Selections containing no `*.tests.ps1` files skip Pester, including Rust-only projects and the
+grammar group. Runs containing test files still require an overall passing Pester result;
+discovery, setup, and teardown failures remain fatal.
 
 ```powershell
 # Run tests for DSC CLI
@@ -429,6 +432,11 @@ Its filename must use the requested resource's lowercase slug. The suffix must m
 manifest's `requireAdapter` status: adapted resources use `.dsc.adaptedResource.json`; others use
 `.dsc.resource.json`. Full type, exact version, and filename are validated before both cache reuse
 and installation, preventing a resource from overwriting a sibling manifest.
+Each resource manifest layer is limited to 1 MiB, and each compressed ZIP layer to 256 MiB.
+Oversized descriptors fail before any cache access or blob download. Transfers use ORAS binary stdout
+and a bounded file writer; a transfer exceeding its declared size is terminated before excess bytes
+reach disk. Digest and exact size verification still apply after a successful transfer.
+Publication checks those layer limits before authentication or upload.
 Downloads are digest-verified and staged before installation. Matching packages are reused, including
 shared ZIPs; switching platform or ZIP replaces only the selected version's contents. `-WhatIf` skips
 downloads and cache changes. A per-package/version cross-process lock covers cache validation,

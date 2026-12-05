@@ -81,6 +81,70 @@ Describe 'DSC artifact archive limits' {
     }
 }
 
+Describe 'Bounded OCI layer transfers' {
+    BeforeEach {
+        Import-Module (Join-Path $PSScriptRoot '..' 'packaging' 'oci' 'DSCOras.psm1') -Force
+        Mock Get-Command -ModuleName DSCOras {
+            [pscustomobject]@{ Source = (Get-Process -Id $PID).Path }
+        } -ParameterFilter { $Name -eq 'oras' }
+        $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString() + '.ps1')
+        Set-Content -LiteralPath $fixture -Value @'
+param([int]$ByteCount = 8, [int]$ExitCode = 0, [string]$PidPath, [switch]$Wait)
+[System.IO.File]::WriteAllText($PidPath, [string]$PID)
+$bytes = [byte[]]@(0, 128, 255, 10, 13, 37, 254, 0)
+$output = [Console]::OpenStandardOutput()
+for ($offset = 0; $offset -lt $ByteCount; $offset += $bytes.Length) {
+    $output.Write($bytes, 0, [Math]::Min($bytes.Length, $ByteCount - $offset))
+}
+$output.Flush()
+if ($Wait) { Start-Sleep -Seconds 30 }
+exit $ExitCode
+'@
+        $outputPath = Join-Path $TestDrive ([guid]::NewGuid().ToString() + '.bin')
+        $pidPath = Join-Path $TestDrive ([guid]::NewGuid().ToString() + '.pid')
+        $arguments = @('-NoProfile', '-NonInteractive', '-File', $fixture, '-PidPath', $pidPath)
+    }
+
+    AfterEach {
+        Remove-Module DSCOras -Force
+    }
+
+    It 'Preserves binary bytes at the exact transfer limit' {
+        & (Get-Module DSCOras) {
+            param($argsToRun, $path)
+            Invoke-OrasCommand -Arguments $argsToRun -OutputPath $path -MaximumOutputSize 8
+        } $arguments $outputPath
+
+        [Convert]::ToHexString([System.IO.File]::ReadAllBytes($outputPath)) | Should -Be '0080FF0A0D25FE00'
+    }
+
+    It 'Stops an oversized producer before writing past the limit' {
+        $arguments += @('-ByteCount', '32', '-Wait')
+
+        {
+            & (Get-Module DSCOras) {
+                param($argsToRun, $path)
+                Invoke-OrasCommand -Arguments $argsToRun -OutputPath $path -MaximumOutputSize 8
+            } $arguments $outputPath
+        } | Should -Throw '*transfer exceeds the size limit*'
+
+        (Get-Item -LiteralPath $outputPath).Length | Should -BeLessOrEqual 8
+        $childId = [int](Get-Content -LiteralPath $pidPath -Raw)
+        Get-Process -Id $childId -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    }
+
+    It 'Surfaces native transfer failures' {
+        $arguments += @('-ByteCount', '0', '-ExitCode', '5')
+
+        {
+            & (Get-Module DSCOras) {
+                param($argsToRun, $path)
+                Invoke-OrasCommand -Arguments $argsToRun -OutputPath $path -MaximumOutputSize 8
+            } $arguments $outputPath
+        } | Should -Throw '*failed with exit code 5*'
+    }
+}
+
 Describe 'Publish-Artifact' {
     BeforeEach {
         $fixtureRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -805,6 +869,22 @@ Describe 'Publish-Artifact' {
 
             { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } |
                 Should -Throw '*Implementation ZIP*limit*'
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects oversized <LayerLimit> publication layers before authentication' -ForEach @(
+            @{ LayerLimit = 'MaximumArchiveLayerSize' }
+            @{ LayerLimit = 'MaximumResourceManifestLayerSize' }
+        ) {
+            & (Get-Module DSCOras) {
+                param($limit)
+                Set-Variable -Scope Script -Name $limit -Value 1
+            } $LayerLimit
+
+            { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } |
+                Should -Throw '*layer size limit*'
 
             Should -Invoke az -ModuleName DSCOras -Exactly 0
             Should -Invoke oras -ModuleName DSCOras -Exactly 0
@@ -1757,6 +1837,44 @@ Describe 'Get-Artifact' {
 
         { Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version '../../outside' } | Should -Throw
         $cacheRoot | Should -Not -Exist
+    }
+
+    It 'Rejects an oversized <LayerKind> descriptor before downloading or accessing the cache' -ForEach @(
+        @{ LayerKind = 'ZIP'; LayerIndex = 0; ExcessSize = 256MB + 1 }
+        @{ LayerKind = 'resource manifest'; LayerIndex = 1; ExcessSize = 1MB + 1 }
+    ) {
+        $documents["$repository@sha256:registrylist-2.10.0-windows-amd64"].layers[$LayerIndex].size = $ExcessSize
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*OCI layer exceeds the size limit*'
+
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 0 -ParameterFilter { $Arguments[0] -eq 'blob' }
+        Should -Invoke Get-DscResourceCachePath -ModuleName DSCOras -Exactly 0
+        $cacheRoot | Should -Not -Exist
+    }
+
+    It 'Bounds transfers by the declared size even when it is below the layer limit' {
+        Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 1 -ParameterFilter {
+            $Arguments[0] -eq 'blob' -and $Arguments[2] -eq "$repository@$zipDigest" -and
+            $OutputPath -eq $Arguments[4] -and $MaximumOutputSize -eq (Get-Item -LiteralPath $zipPath).Length
+        }
+    }
+
+    It 'Preserves an existing cache when a bounded transfer fails' {
+        $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+        $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+        $originalHash = (Get-FileHash -LiteralPath $metadataPath).Hash
+        Mock Invoke-OrasCommand -ModuleName DSCOras { throw 'OCI layer transfer exceeds the size limit.' } -ParameterFilter {
+            $Arguments[0] -eq 'blob'
+        }
+
+        { Get-Artifact -ResourceType Microsoft.Windows/Registry } | Should -Throw '*transfer exceeds the size limit*'
+
+        (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
+        $original.ManifestPath | Should -Exist
+        @(Get-ChildItem -LiteralPath $cacheRoot -Force) | Should -HaveCount 1
     }
 
     It 'Rejects corrupted downloads before creating a package directory' {
