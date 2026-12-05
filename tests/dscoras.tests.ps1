@@ -453,10 +453,57 @@ Describe 'Publish-Artifact' {
         }
     }
 
-    It 'Rejects platforms from different operating systems before publishing' {
-        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64, linux-amd64 6>$null } |
-            Should -Throw "*does not match OS 'Windows'*"
+    It 'Builds a cross-OS index using each platforms own package definitions' {
+        $linuxBin = Join-Path $fixtureRoot 'bin' 'x86_64-unknown-linux-gnu' 'release'
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $linuxBin) -Force
+        Copy-Item -LiteralPath $bins[2] -Destination $linuxBin -Recurse
+        Set-Content -LiteralPath (Join-Path $linuxBin 'linux-only.ps1') -Value 'Linux support'
+        @{ type = 'Microsoft.Test/Four'; version = '4.0.0' } | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $linuxBin 'linux.dsc.resource.json')
+        $data.ResourcePackageFiles.Linux['Microsoft.Test.Bundle'] = @{
+            zipContents = @('linux-only.ps1')
+            manifests = @('linux.dsc.resource.json')
+        }
+        $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
 
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64, linux-amd64 6>$null
+
+        $indexes | Should -HaveCount 4
+        $pushes | Should -HaveCount 6
+        foreach ($publication in $indexes) {
+            $type = $publication.Index.annotations.'com.microsoft.dsc.resource.id'
+            $platforms = @($publication.Index.manifests | ForEach-Object {
+                "$($_.platform.os)-$($_.platform.architecture)"
+            })
+            switch ($type) {
+                'Microsoft.Test/Three' { $platforms | Should -Be @('windows-arm64') }
+                'Microsoft.Test/Four' { $platforms | Should -Be @('linux-amd64') }
+                default {
+                    $platforms | Should -HaveCount 2
+                    $platforms | Should -Contain 'windows-arm64'
+                    $platforms | Should -Contain 'linux-amd64'
+                }
+            }
+        }
+        foreach ($push in $pushes) {
+            if ($push.Reference -match '_linux-amd64$') {
+                $push.Entries | Should -Contain 'linux-only.ps1'
+                $push.Entries | Should -Not -Contain 'nested/support.ps1'
+            } else {
+                $push.Entries | Should -Contain 'nested/support.ps1'
+                $push.Entries | Should -Not -Contain 'linux-only.ps1'
+            }
+        }
+    }
+
+    It 'Validates package availability for every requested OS before preparing or publishing' {
+        $data.ResourcePackageFiles.All.Remove('Microsoft.Test.Bundle')
+        $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
+
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64, linux-amd64 6>$null } |
+            Should -Throw '*Package not found*OS Linux*'
+
+        Join-Path $bins[2] 'resource-packages' 'Microsoft.Test.Bundle' | Should -Not -Exist
         Should -Invoke oras -ModuleName DSCOras -Exactly 0
     }
 
@@ -574,6 +621,29 @@ Describe 'Publish-Artifact' {
             Remove-Item -LiteralPath (Join-Path $fixtureRoot 'data.build.json'), (Join-Path $fixtureRoot 'helpers.build.psm1')
             Mock Import-DscBuildData -ModuleName DSCOras { throw 'Prepared packages must not require build metadata.' }
             Mock Get-ArtifactDirectoryPath -ModuleName DSCOras { throw 'Prepared packages must not resolve build paths.' }
+        }
+
+        It 'Publishes multiple paired prepared paths into one cross-OS index' {
+            $linuxPackage = Join-Path $TestDrive 'linux-package'
+            Copy-Item -LiteralPath $preparedPackage -Destination $linuxPackage -Recurse
+
+            Publish-Artifact -Path $preparedPackage, $linuxPackage -Platform windows-arm64, linux-amd64 6>$null
+
+            $indexes | Should -HaveCount 3
+            $pushes | Should -HaveCount 6
+            foreach ($publication in $indexes) {
+                $publication.Index.manifests | Should -HaveCount 2
+                $publication.Index.manifests.platform.os | Should -Contain 'windows'
+                $publication.Index.manifests.platform.os | Should -Contain 'linux'
+            }
+        }
+
+        It 'Rejects mismatched prepared path/platform counts before authentication' {
+            { Publish-Artifact -Path $preparedPackage, $preparedRoot -Platform windows-arm64 } |
+                Should -Throw '*Path and Platform must have equal counts*'
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
         }
 
         It 'Normalizes mixed-case platform input before constructing tags and descriptors' {
@@ -1501,6 +1571,57 @@ Describe 'Get-Artifact' {
 
         { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } | Should -Throw '*Multiple matching resource artifacts*'
         $cacheRoot | Should -Not -Exist
+    }
+
+    It 'Rejects a sibling resources filename before accessing or replacing its shared cache' {
+        $original = Get-Artifact -ResourceType Microsoft.Windows/Registry -Version 2.10.0
+        $originalHash = (Get-FileHash -LiteralPath $original.ManifestPath).Hash
+        $document = $documents["$repository@sha256:registrylist-2.10.0-windows-amd64"]
+        $document.layers[1].annotations.'org.opencontainers.image.title' = 'registry.dsc.resource.json'
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*manifest filename*does not match requested resource*'
+
+        (Get-FileHash -LiteralPath $original.ManifestPath).Hash | Should -Be $originalHash
+        Should -Invoke Get-DscResourceCachePath -ModuleName DSCOras -Exactly 1
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 2 -ParameterFilter { $Arguments[0] -eq 'blob' }
+    }
+
+    It 'Rejects an incompatible suffix for a downloaded <ManifestResource> manifest' -ForEach @(
+        @{ ManifestResource = 'Microsoft.Windows/RegistryList'; ManifestSlug = 'registrylist'; WrongSuffix = 'adaptedResource' }
+        @{ ManifestResource = 'Microsoft.Test/Adapted'; ManifestSlug = 'adapted'; WrongSuffix = 'resource' }
+    ) {
+        $document = $documents["$repository@sha256:$ManifestSlug-2.10.0-windows-amd64"]
+        $document.layers[1].annotations.'org.opencontainers.image.title' = "$ManifestSlug.dsc.$WrongSuffix.json"
+
+        { Get-Artifact -ResourceType $ManifestResource -Version 2.10.0 } |
+            Should -Throw '*manifest filename*requireAdapter status*'
+
+        @(Get-ChildItem -LiteralPath $cacheRoot -File -Recurse -Force) | Should -HaveCount 0
+    }
+
+    It 'Rejects an incompatible suffix before returning a cached <ManifestResource> manifest' -ForEach @(
+        @{ ManifestResource = 'Microsoft.Windows/RegistryList'; ManifestSlug = 'registrylist'; WrongSuffix = 'adaptedResource' }
+        @{ ManifestResource = 'Microsoft.Test/Adapted'; ManifestSlug = 'adapted'; WrongSuffix = 'resource' }
+    ) {
+        $original = Get-Artifact -ResourceType $ManifestResource -Version 2.10.0
+        $wrongName = "$ManifestSlug.dsc.$WrongSuffix.json"
+        $wrongPath = Join-Path $original.Path $wrongName
+        Move-Item -LiteralPath $original.ManifestPath -Destination $wrongPath
+        $document = $documents["$repository@sha256:$ManifestSlug-2.10.0-windows-amd64"]
+        $document.layers[1].annotations.'org.opencontainers.image.title' = $wrongName
+        $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+        $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json -AsHashtable
+        $metadata.ManifestDigests = @{ $wrongName = $document.layers[1].digest }
+        $metadata | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $metadataPath
+        $originalHash = (Get-FileHash -LiteralPath $metadataPath).Hash
+
+        { Get-Artifact -ResourceType $ManifestResource -Version 2.10.0 } |
+            Should -Throw '*manifest filename*requireAdapter status*'
+
+        (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
+        $wrongPath | Should -Exist
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 2 -ParameterFilter { $Arguments[0] -eq 'blob' }
     }
 
     It 'Rejects filenames that could escape the cache' {

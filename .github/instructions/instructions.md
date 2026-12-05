@@ -313,6 +313,8 @@ files listed in `manifests` are required and copied beside the ZIP, not inside i
 JSON manifest bundles are decomposed into individual resource and adapted-resource manifests;
 actions and extensions are excluded. Standalone JSON and YAML manifests are copied unchanged,
 with source directory prefixes removed. Source files and distribution bundles are preserved.
+Ordinary manifest exports validate DSC's Unicode word-character type grammar, including dotted
+namespace segments. OCI filename restrictions apply during publication preflight, not ordinary builds.
 Generated names that collide across resource types or versions receive a deterministic SHA-256
 identity suffix; repeated identities fail before generated files are written.
 An incremental version change for a single exported type refreshes its stable basename, so
@@ -346,6 +348,8 @@ Publish-Artifact -PackageName Microsoft.Windows.Registry -Platforms windows-amd6
 Publish-Artifact -Path .\bin\release\resource-packages -Platform windows-arm64
 # Or publish just one package.
 Publish-Artifact -Path .\bin\release\resource-packages\Microsoft.Windows.Registry -Platform windows-arm64
+# Combine prepared platforms into one resource-version index.
+Publish-Artifact -Path .\windows-packages, .\linux-packages -Platform windows-arm64, linux-amd64
 ```
 
 The default uses current host release artifacts. Explicit platforms use their architecture-specific
@@ -358,7 +362,11 @@ selects these individual files or source JSON bundles. Resource packaging copies
 them into the package folder, keeping File Content separate from Windows-only ACL publication.
 Adapted resources retain the `.dsc.adaptedResource.json` suffix through generation, publication,
 and acquisition so DSC selects the adapted-resource loader instead of the command-resource loader.
-The `Path` parameter set requires an explicit `Platform` for all packages in that directory.
+Build publication accepts platforms from different operating systems and combines `All` with each
+target OS's own definitions. Every requested OS is checked before any package preparation.
+The `Path` parameter set pairs `Path` and `Platform` arrays positionally, with equal counts;
+each platform applies to all packages in its corresponding directory. Single-path calls are unchanged.
+Both modes can assemble the complete cross-OS platform set in one invocation before replacing an index.
 Each package subfolder must contain exactly one ZIP, whose filename determines the package
 repository, and its individual manifests. The module does not import build helpers or read
 `data.build.json` in this parameter set. Both parameter sets publish each manifest separately
@@ -414,6 +422,10 @@ The ZIP stem must match the repository's package name case-insensitively before 
 Implementation ZIPs must not contain resource, adapted-resource, config-resource, bundle, action,
 or extension manifests in JSON or YAML, including nested files; such files are rejected before extraction or cache reuse.
 The individual resource manifest is placed in that same version folder, and multiple versions coexist.
+Its filename must use the requested resource's lowercase slug. The suffix must match the JSON
+manifest's `requireAdapter` status: adapted resources use `.dsc.adaptedResource.json`; others use
+`.dsc.resource.json`. Full type, exact version, and filename are validated before both cache reuse
+and installation, preventing a resource from overwriting a sibling manifest.
 Downloads are digest-verified and staged before installation. Matching packages are reused, including
 shared ZIPs; switching platform or ZIP replaces only the selected version's contents. `-WhatIf` skips
 downloads and cache changes. A per-package/version cross-process lock covers cache validation,

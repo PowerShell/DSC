@@ -159,6 +159,8 @@ multiple versions cause a generated name to collide, the producer appends a dete
 SHA-256 suffix of the lowercase resource type, version, and manifest suffix, separated by LF,
 before the manifest suffix. Repeated resource identities fail before any output is written.
 Normal build exports therefore preserve intentional multi-version bundles.
+Ordinary exports validate the DSC type grammar with Unicode word-character owner, namespace,
+and resource-name segments. OCI naming restrictions are a separate publication preflight concern.
 When a bundle exports a single version of a type, incremental version updates refresh its stable
 basename so package definitions cannot select the previous version's manifest.
 
@@ -167,8 +169,11 @@ build metadata, or implementation binaries outside their ZIPs. A publisher accep
 root containing package subfolders or a single package folder. Each package folder MUST contain
 exactly one implementation ZIP and at least one individual resource manifest. The ZIP stem
 identifies the package repository; no resource-to-package inference from type names is required.
-An explicit platform applies to every prepared package in that invocation because ZIP filenames
-do not encode the target platform. Publication does not rebuild or modify the implementation ZIP.
+Each prepared directory input has an explicit platform because ZIP filenames do not encode the
+target platform. One publication can accept multiple directory/platform pairs and assemble a
+complete cross-OS index. Build-based producers validate package availability for every requested
+OS, then prepare each platform from `All` plus its own OS definitions. Publication does not rebuild
+or modify prepared implementation ZIPs.
 The complete set is validated before authentication or upload. Producers open each ZIP, verify
 that its entries are readable, and enforce the acquisition restrictions on embedded manifests.
 Generated resource manifest filenames MUST satisfy the acquisition filename rules; unsupported
@@ -417,6 +422,10 @@ The consumer fetches the platform OCI manifest by the selected digest and verifi
 version, artifact type, and file descriptors. It downloads only the required resource manifest
 and ZIP blobs by digest. SHA-256 hashes and byte sizes MUST match their descriptors. The downloaded
 DSC resource manifest's full type and version MUST match the selected artifact.
+The resource layer filename MUST use the requested resource's lowercase slug. Its suffix MUST
+match the manifest's `requireAdapter` status: `.dsc.adaptedResource.json` for adapted resources,
+otherwise `.dsc.resource.json`. Consumers validate full identity and filename before returning
+a cached manifest as well as before installing a downloaded one.
 
 Acquisition does not imply publisher trust. Digest verification establishes content integrity,
 not the authenticity of an author annotation. Signature verification and organizational trust

@@ -32,6 +32,24 @@ function Open-DscArtifactArchive {
     }
 }
 
+function Test-DscArtifactResourceManifest {
+    param(
+        [hashtable]$Resource,
+        [string]$ResourceType,
+        [string]$Version,
+        [string]$ManifestName
+    )
+
+    if ($Resource.type -ne $ResourceType -or $Resource.version -cne $Version) {
+        throw 'Resource manifest does not match the requested resource type and version.'
+    }
+    $slug = $ResourceType.Split('/')[1].ToLowerInvariant()
+    $expectedName = $Resource.requireAdapter ? "$slug.dsc.adaptedResource.json" : "$slug.dsc.resource.json"
+    if ($ManifestName -cne $expectedName) {
+        throw "Resource manifest filename '$ManifestName' does not match its resource type and requireAdapter status; expected '$expectedName'."
+    }
+}
+
 function Invoke-OrasCommand {
     param(
         [string[]]$Arguments,
@@ -196,12 +214,13 @@ function Publish-Artifact {
     When omitted, uses the host platform and bin/release artifacts.
 
     .PARAMETER Path
-    Prepared resource-packages directory, or one package subdirectory containing its ZIP
-    and resource manifests. Does not rebuild packages or read data.build.json.
+    Prepared resource-packages directories, or package subdirectories containing their ZIPs
+    and resource manifests. Paired positionally with Platform. Does not rebuild packages
+    or read data.build.json.
 
     .PARAMETER Platform
-    OCI platform for all prepared packages at Path. Required because ZIPs do not identify
-    their target platform.
+    OCI platform for each corresponding Path. Path and Platform must have equal counts.
+    Required because ZIPs do not identify their target platform.
 
     .EXAMPLE
     Publish-Artifact -PackageName Microsoft.Windows.Registry
@@ -212,6 +231,10 @@ function Publish-Artifact {
 
     .EXAMPLE
     Publish-Artifact -Path .\bin\release\resource-packages -Platform windows-arm64
+
+    .EXAMPLE
+    Publish-Artifact -Path .\windows-packages, .\linux-packages `
+        -Platform windows-arm64, linux-amd64
 
     .OUTPUTS
     None.
@@ -229,40 +252,46 @@ function Publish-Artifact {
         [string[]]$Platforms,
         [Parameter(Mandatory, ParameterSetName = 'Path')]
         [ValidateNotNullOrEmpty()]
-        [string]$Path,
+        [string[]]$Path,
         [Parameter(Mandatory, ParameterSetName = 'Path')]
         [ValidateSet(
             'linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64',
             'windows-amd64', 'windows-arm64'
         )]
-        [string]$Platform
+        [string[]]$Platform
     )
 
     $packageInputs = [System.Collections.Generic.List[hashtable]]::new()
     if ($PSCmdlet.ParameterSetName -eq 'Path') {
-        $root = Get-Item -LiteralPath $Path -ErrorAction Stop
-        if (-not $root.PSIsContainer) {
-            throw "Expected a resource package directory: '$Path'."
+        if ($Path.Count -ne $Platform.Count) {
+            throw 'Path and Platform must have equal counts, paired positionally.'
         }
-        $directories = if (@(Get-ChildItem -LiteralPath $root.FullName -File -Filter '*.zip').Count -gt 0) {
-            @($root)
-        } else {
-            @(Get-ChildItem -LiteralPath $root.FullName -Directory | Sort-Object Name)
-        }
-        foreach ($directory in $directories) {
-            $zips = @(Get-ChildItem -LiteralPath $directory.FullName -File -Filter '*.zip')
-            if ($zips.Count -ne 1) {
-                throw "Expected exactly one resource ZIP in '$($directory.FullName)'."
+        for ($inputIndex = 0; $inputIndex -lt $Path.Count; $inputIndex++) {
+            $inputPath = $Path[$inputIndex]
+            $root = Get-Item -LiteralPath $inputPath -ErrorAction Stop
+            if (-not $root.PSIsContainer) {
+                throw "Expected a resource package directory: '$inputPath'."
             }
-            $packageInputs.Add(@{
-                PackageName = $zips[0].BaseName
-                Platform = $Platform
-                Directory = $directory.FullName
-                ZipPath = $zips[0].FullName
-            })
-        }
-        if ($packageInputs.Count -eq 0) {
-            throw "No resource packages found in '$Path'."
+            $directories = if (@(Get-ChildItem -LiteralPath $root.FullName -File -Filter '*.zip').Count -gt 0) {
+                @($root)
+            } else {
+                @(Get-ChildItem -LiteralPath $root.FullName -Directory | Sort-Object Name)
+            }
+            if ($directories.Count -eq 0) {
+                throw "No resource packages found in '$inputPath'."
+            }
+            foreach ($directory in $directories) {
+                $zips = @(Get-ChildItem -LiteralPath $directory.FullName -File -Filter '*.zip')
+                if ($zips.Count -ne 1) {
+                    throw "Expected exactly one resource ZIP in '$($directory.FullName)'."
+                }
+                $packageInputs.Add(@{
+                    PackageName = $zips[0].BaseName
+                    Platform = $Platform[$inputIndex]
+                    Directory = $directory.FullName
+                    ZipPath = $zips[0].FullName
+                })
+            }
         }
     } else {
         Import-Module (Join-Path $PSScriptRoot '..' '..' 'helpers.build.psm1')
@@ -273,22 +302,7 @@ function Publish-Artifact {
         if ($Platforms.Count -eq 0) {
             throw 'At least one platform must be specified.'
         }
-        $OS = switch ($Platforms[0].Split('-')[0]) {
-            'linux' { 'Linux' }
-            'darwin' { 'macOS' }
-            'windows' { 'Windows' }
-        }
         $buildData = Import-DscBuildData
-        $definitions = @(
-            $buildData.ResourcePackageFiles.All[$PackageName]
-            $buildData.ResourcePackageFiles.$OS[$PackageName]
-        ) | Where-Object { $null -ne $_ }
-        if (@($definitions).Count -eq 0) {
-            throw "Package not found: $PackageName for OS $OS"
-        }
-        if (@($definitions.manifests).Count -eq 0) {
-            throw "No manifests defined for package '$PackageName'."
-        }
         foreach ($section in @('All', 'Linux', 'macOS', 'Windows')) {
             $definition = $buildData.ResourcePackageFiles.$section[$PackageName]
             $buildData.ResourcePackageFiles.$section = @{}
@@ -306,12 +320,21 @@ function Publish-Artifact {
             'windows-arm64' = 'aarch64-pc-windows-msvc'
         }
         $platformOS = @{ linux = 'Linux'; darwin = 'macOS'; windows = 'Windows' }
-        foreach ($targetPlatform in $Platforms) {
-            if ($platformOS[$targetPlatform.Split('-')[0]] -ne $OS) {
-                throw "Platform '$targetPlatform' does not match OS '$OS'."
+        $targetPlatforms = @($Platforms | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
+        foreach ($targetPlatform in $targetPlatforms) {
+            $OS = $platformOS[$targetPlatform.Split('-')[0]]
+            $definitions = @(
+                $buildData.ResourcePackageFiles.All[$PackageName]
+                $buildData.ResourcePackageFiles.$OS[$PackageName]
+            ) | Where-Object { $null -ne $_ }
+            if (@($definitions).Count -eq 0) {
+                throw "Package not found: $PackageName for OS $OS"
+            }
+            if (@($definitions.manifests).Count -eq 0) {
+                throw "No manifests defined for package '$PackageName' for OS '$OS'."
             }
         }
-        foreach ($targetPlatform in ($Platforms | Select-Object -Unique)) {
+        foreach ($targetPlatform in $targetPlatforms) {
             $target = $useCurrent ? 'current' : $targets[$targetPlatform]
             $artifactDirectory = Get-ArtifactDirectoryPath -Architecture $target -Release
             Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $target
@@ -820,6 +843,11 @@ function Get-Artifact {
         $manifestName -cnotmatch $manifestNamePattern) {
         throw 'Invalid ZIP or resource manifest filename in OCI layer annotations.'
     }
+    $resourceSlug = $ResourceType.Split('/')[1].ToLowerInvariant()
+    if ($manifestName -cne "$resourceSlug.dsc.resource.json" -and
+        $manifestName -cne "$resourceSlug.dsc.adaptedResource.json") {
+        throw "Resource manifest filename '$manifestName' does not match requested resource '$ResourceType'."
+    }
     $repositoryPackageName = $artifact.Reference.Split('@')[0].Split('/')[-1]
     if (-not [System.StringComparer]::OrdinalIgnoreCase.Equals(
         [System.IO.Path]::GetFileNameWithoutExtension($zipName), $repositoryPackageName
@@ -898,6 +926,9 @@ function Get-Artifact {
             (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             $cachedDigest = 'sha256:' + (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($cachedDigest -ceq $resourceLayer.digest) {
+                $cachedResource = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable -Depth 100
+                Test-DscArtifactResourceManifest -Resource $cachedResource -ResourceType $ResourceType `
+                    -Version $artifact.Version -ManifestName $manifestName
                 return $result
             }
         }
@@ -911,9 +942,8 @@ function Get-Artifact {
             $downloadedManifest = Join-Path $stagingDirectory $manifestName
             Save-DscArtifactLayer -Repository $repository -Layer $resourceLayer -Path $downloadedManifest
             $resource = Get-Content -LiteralPath $downloadedManifest -Raw | ConvertFrom-Json -AsHashtable -Depth 100
-            if ($resource.type -ne $ResourceType -or $resource.version -cne $artifact.Version) {
-                throw 'Downloaded resource manifest does not match the requested resource type and version.'
-            }
+            Test-DscArtifactResourceManifest -Resource $resource -ResourceType $ResourceType `
+                -Version $artifact.Version -ManifestName $manifestName
             if ($reuseZip) {
                 $preparedDirectory = Join-Path $stagingDirectory 'expanded'
                 Copy-Item -LiteralPath $destination -Destination $preparedDirectory -Recurse -Force

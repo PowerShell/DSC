@@ -3481,6 +3481,8 @@ function Export-DscResourceManifest {
     )
 
     $document = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -Depth 100
+    # Rust's Unicode word class includes marks and join controls.
+    $wordCharacter = '[\p{L}\p{M}\p{Nl}\p{Nd}\p{Pc}\u200C\u200D]'
     $exports = [System.Collections.Generic.List[hashtable]]::new()
     $identities = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($section in @('resources', 'adaptedResources')) {
@@ -3488,7 +3490,7 @@ function Export-DscResourceManifest {
             if ($null -eq $resource) {
                 continue
             }
-            if ($resource.type -cnotmatch '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$') {
+            if ($resource.type -cnotmatch "\A$wordCharacter+(\.$wordCharacter+)*/$wordCharacter+\z") {
                 throw "Invalid resource type in manifest bundle '$Path'."
             }
             if ($resource.'$schema') {

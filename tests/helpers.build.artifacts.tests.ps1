@@ -142,6 +142,18 @@ Describe 'Copy-BuildArtifact manifest migration' {
             Join-Path $outputDirectory 'service.dsc.manifests.json' | Should -FileContentMatch 'RestartService'
         }
 
+        It 'Copies bundles and exports Unicode resource types during ordinary builds' {
+            $type = 'Équipe/Ressource'
+            @{ resources = @(@{ type = $type; version = '1.0.0' }) } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $sourceDirectory 'service.dsc.manifests.json')
+
+            Copy-BuildArtifact -Project $project
+
+            Join-Path $outputDirectory 'service.dsc.manifests.json' | Should -Exist
+            $manifest = Join-Path $outputDirectory 'resource-manifests' ($type.Replace('/', '.') + '.dsc.resource.json')
+            (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).type | Should -BeExactly $type
+        }
+
         It 'Preserves the old output if copying the replacement fails' {
             Mock Copy-Item { throw 'Copy failed' }
 
@@ -169,7 +181,7 @@ Describe 'Generated manifest filename collisions' {
         Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
     }
 
-    It 'Preserves versions and distinct types whose dot-normalized names collide' {
+    It 'Preserves multiple versions and distinct valid resource types' {
         $bundlePath = Join-Path $TestDrive 'collisions.dsc.manifests.json'
         $destination = Join-Path $TestDrive 'collision-exports'
         @{ resources = @(@{ type = 'A.B/C'; version = '1.0.0' }) } |
@@ -178,7 +190,7 @@ Describe 'Generated manifest filename collisions' {
         @{
             resources = @(
                 @{ type = 'A.B/C'; version = '1.0.0' }
-                @{ type = 'A/B.C'; version = '1.0.0' }
+                @{ type = 'A/B_C'; version = '1.0.0' }
                 @{ type = 'A.B/C'; version = '2.0.0' }
             )
             adaptedResources = @(
@@ -197,14 +209,14 @@ Describe 'Generated manifest filename collisions' {
             "$($resource.type)@$($resource.version)"
         })
         $identities | Should -Contain 'A.B/C@1.0.0'
-        $identities | Should -Contain 'A/B.C@1.0.0'
+        $identities | Should -Contain 'A/B_C@1.0.0'
         $identities | Should -Contain 'A.B/C@2.0.0'
         @($files | Where-Object Name -Like '*.dsc.adaptedResource.json') | Should -HaveCount 2
     }
 
-    It 'Does not overwrite a colliding identity exported by an earlier bundle' {
+    It 'Keeps resource types exported by earlier bundles' {
         $destination = Join-Path $TestDrive 'separate-exports'
-        foreach ($type in @('A.B/C', 'A/B.C')) {
+        foreach ($type in @('A.B/C', 'A/B_C')) {
             $bundlePath = Join-Path $TestDrive ($type.Replace('/', '-') + '.json')
             @{ resources = @(@{ type = $type; version = '1.0.0' }) } |
                 ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
@@ -215,7 +227,7 @@ Describe 'Generated manifest filename collisions' {
         $files | Should -HaveCount 2
         $types = @($files | ForEach-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).type })
         $types | Should -Contain 'A.B/C'
-        $types | Should -Contain 'A/B.C'
+        $types | Should -Contain 'A/B_C'
     }
 
     It 'Exports all versions from the real dsctest bundle used by normal builds' {
@@ -233,6 +245,22 @@ Describe 'Generated manifest filename collisions' {
             "$($resource.type)@$($resource.version)"
         } | Sort-Object)
         $actual | Should -Be @($expected | ForEach-Object { "$($_.type)@$($_.version)" } | Sort-Object)
+    }
+
+    It 'Rejects types outside the DSC grammar before exporting files' -ForEach @(
+        @{ InvalidType = 'A/B.C' }
+        @{ InvalidType = 'A..B/C' }
+        @{ InvalidType = 'A/B-C' }
+    ) {
+        $bundlePath = Join-Path $TestDrive 'invalid-type.json'
+        $destination = Join-Path $TestDrive 'invalid-type-exports'
+        @{ resources = @(@{ type = $InvalidType; version = '1.0.0' }) } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath $bundlePath
+
+        { Export-DscResourceManifest -Path $bundlePath -Destination $destination } |
+            Should -Throw '*Invalid resource type*'
+
+        $destination | Should -Not -Exist
     }
 
     It 'Rejects repeated identities before writing any generated manifests' {
