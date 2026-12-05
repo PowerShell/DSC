@@ -30,7 +30,9 @@ The output must be a JSON object. The object must define exactly one of the [man
 [manifestContent][02], or [resourceMetadata][04] properties. If an extension returns JSON that is invalid against this schema,
 DSC warns and skips that record, preserving other valid results.
 
-The optional [registry][03] property identifies the source registry for discovered resources.
+The [registry][03] property identifies the source registry for discovered resources. It's required
+with `resourceMetadata` and optional with either manifest payload. These requirements don't allow
+combining payload fields, even when `registry` is omitted.
 
 Each discovered manifest must be emitted as a separate JSON Line to stdout. If the extension
 doesn't discover any manifests, it must return nothing to stdout and exit with code `0`. An empty
@@ -116,8 +118,9 @@ The friendly name of the registry containing a discovered resource. DSC includes
 
 Returning manifest content does not install its implementation. DSC rejects operations on an
 uninstalled remote resource, but can return a schema embedded in its manifest.
-If remote metadata has no embedded schema, schema lookup continues to installed resources and
-adapters rather than executing a remote schema command.
+If remote metadata has no embedded schema, schema lookup continues to other network providers
+and then installed adapters rather than executing a remote schema command. This fallback applies
+to both network and non-network Discover extensions without changing invocation precedence.
 
 When `registry` is neither omitted nor `local`, manifest content must be an ordinary or adapted
 DSC resource manifest using a recognized schema. DSC imports it as metadata without evaluating

@@ -49,9 +49,9 @@ Describe 'JSON-RPC extensions and reverse secret requests' {
         }
 
         function New-CommandDiscoverFixture {
-            param([string]$Type, [hashtable]$Manifest, [bool]$Network = $false, [switch]$Fail, [switch]$WaitForRelease)
+            param([string]$Type, [hashtable]$Manifest, [bool]$Network = $false, [switch]$Fail, [switch]$WaitForRelease, [hashtable]$Result)
             $prefix = Join-Path $testDirectory $Type.Replace('/', '-')
-            @{ manifestContent = $Manifest } | ConvertTo-Json -Depth 20 -Compress |
+            $(if ($Result) { $Result } else { @{ manifestContent = $Manifest } }) | ConvertTo-Json -Depth 20 -Compress |
                 Set-Content "$prefix.results.json"
             $escapedPrefix = $prefix.Replace("'", "''")
             $command = "Add-Content -LiteralPath '$escapedPrefix.called' -Value called; "
@@ -873,12 +873,14 @@ if ($Operation -eq 'list') {
         Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
     }
 
-    It 'uses an installed adapter schema instead of a remote <SchemaMode> schema' -ForEach @(
-        @{ SchemaMode = 'absent' }
-        @{ SchemaMode = 'command' }
+    It 'uses an installed adapter schema instead of a remote <SchemaMode> schema with network <Network>' -ForEach @(
+        @{ SchemaMode = 'absent'; Network = $false }
+        @{ SchemaMode = 'command'; Network = $false }
+        @{ SchemaMode = 'absent'; Network = $true }
+        @{ SchemaMode = 'command'; Network = $true }
     ) {
         New-RegistryAdapterFixture
-        New-NetworkDiscoverFixture
+        if ($Network) { New-NetworkDiscoverFixture }
         $settings.manifest = New-LocalDiscoveryManifest
         $settings.manifest.Remove('schema')
         $marker = Join-Path $testDirectory remote-schema-called
@@ -898,6 +900,73 @@ if ($Operation -eq 'list') {
         $schema.type | Should -BeExactly 'object'
         Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
         $marker | Should -Not -Exist
+        if (-not $Network) {
+            $null = dsc resource get -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -Raw $TestDrive/error.log | Should -Match 'not installed'
+        }
+    }
+
+    It 'continues network schema discovery past an unreadable <SchemaMode> match' -ForEach @(
+        @{ SchemaMode = 'annotations' }
+        @{ SchemaMode = 'absent' }
+        @{ SchemaMode = 'command' }
+    ) {
+        New-NetworkDiscoverFixture
+        $settings.requests = @()
+        $settings.registry = 'oci-test'
+        $settings.manifest = New-LocalDiscoveryManifest
+        $settings.manifest.Remove('schema')
+        $marker = Join-Path $testDirectory remote-schema-called
+        if ($SchemaMode -eq 'annotations') {
+            $settings.results = @(@{
+                resourceMetadata = @{
+                    type = 'Test/SecretDiscovered'; version = '0.1.0'; kind = 'resource'
+                    capabilities = @('get')
+                }
+                registry = 'oci-test'
+            })
+        } elseif ($SchemaMode -eq 'command') {
+            $escapedMarker = $marker.Replace("'", "''")
+            $settings.manifest.schema = @{
+                command = @{
+                    executable = 'pwsh'
+                    args = @('-NoProfile', '-Command', "Set-Content -LiteralPath '$escapedMarker' -Value called")
+                }
+            }
+        }
+        Set-RpcSettings
+        $manifest = New-LocalDiscoveryManifest
+        $manifest.schema.embedded.properties = @{ secondProvider = @{ type = 'boolean' } }
+        New-CommandDiscoverFixture -Type 'Test/ZSchemaDiscover' -Network $true -Result @{
+            manifestContent = $manifest
+            registry = 'schema-provider'
+        }
+        New-CommandDiscoverFixture -Type 'Test/ZUnusedDiscover' -Manifest $manifest -Network $true -Fail
+        $schema = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema.properties.secondProvider.type | Should -BeExactly 'boolean'
+        Join-Path $testDirectory Test-ZSchemaDiscover.called | Should -Exist
+        Join-Path $testDirectory Test-ZUnusedDiscover.called | Should -Not -Exist
+        @((Get-ExtensionRpcEvent) | Where-Object {
+            $_.role -eq 'discover' -and $_.event -eq 'dsc_invoke'
+        }) | Should -HaveCount 1
+        $marker | Should -Not -Exist
+    }
+
+    It 'does not substitute an installed adapted schema from a different version' {
+        New-RegistryAdapterFixture
+        $settings.manifest = New-LocalDiscoveryManifest
+        $settings.manifest.Remove('schema')
+        Set-RpcSettings
+        $listed = Get-Content (Join-Path $testDirectory listed.json) -Raw | ConvertFrom-Json
+        $listed.version = '0.2.0'
+        $listed | ConvertTo-Json -Compress | Set-Content (Join-Path $testDirectory listed.json)
+        $null = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
+        Get-Content -Raw $TestDrive/error.log | Should -Match 'Resource not found'
     }
 
     It 'includes remote versions in adapter-filtered lists but keeps installed duplicates first' {
@@ -1432,23 +1501,28 @@ Start-Sleep -Seconds 30
             $schema['$defs'] = $bundle['$defs']
         }
         $schema = $schema | ConvertTo-Json -Depth 50
+        $metadata = @{
+            type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
+            capabilities = @('get', 'set', 'test'); requireAdapter = $null
+            author = 'Test publisher'; description = 'Annotation description'
+        }
         foreach ($value in @(
             @{ manifestPath = (Join-Path $testDirectory 'resource.dsc.resource.json'); registry = 'oci-test' }
             @{ manifestContent = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
-            @{
-                resourceMetadata = @{
-                    type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
-                    capabilities = @('get', 'set', 'test'); requireAdapter = $null
-                    author = 'Test publisher'; description = 'Annotation description'
-                }
-                registry = 'oci-test'
-            }
+            @{ resourceMetadata = $metadata; registry = 'oci-test' }
         )) {
             $value | ConvertTo-Json -Depth 10 | Test-Json -Schema $schema | Should -BeTrue
         }
         foreach ($value in @(
             @{ registry = 'oci-test' }
             @{ manifestPath = 'example'; manifestContent = @{}; registry = 'oci-test' }
+            @{ resourceMetadata = $metadata }
+            @{ resourceMetadata = $metadata; manifestContent = @{} }
+            @{ resourceMetadata = $metadata; manifestPath = 'example' }
+            @{ resourceMetadata = $metadata; manifestContent = @{}; registry = 'oci-test' }
+            @{ resourceMetadata = $metadata; manifestPath = 'example'; registry = 'oci-test' }
+            @{ resourceMetadata = $metadata; manifestContent = @{}; manifestPath = 'example' }
+            @{ resourceMetadata = $metadata; manifestContent = @{}; manifestPath = 'example'; registry = 'oci-test' }
             @{ manifestContent = @{}; registry = 42 }
             @{ resourceMetadata = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
             @{

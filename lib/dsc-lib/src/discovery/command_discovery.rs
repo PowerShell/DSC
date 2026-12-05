@@ -109,6 +109,7 @@ impl CommandDiscovery {
         filter: &TypeNameFilter,
         network: bool,
         required_resources: Option<&[DiscoveryFilter]>,
+        matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
     ) -> Result<(), DscError> {
         // Overlapping MCP requests must wait until network results have been published.
         let _network_discovery = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
@@ -127,7 +128,7 @@ impl CommandDiscovery {
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
-                    resources.iter().any(|resource| resource_matches_filter(resource.as_ref(), filter))))) {
+                    resources.iter().any(|resource| matches_resource(resource.as_ref(), filter))))) {
                 break;
             }
             if !extension.capabilities.contains(&ExtensionCapability::Discover) {
@@ -192,7 +193,7 @@ impl CommandDiscovery {
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         for network in [false, true] {
             if network {
-                self.discover_extensions(&TypeNameFilter::default(), true, Some(std::slice::from_ref(filter)))?;
+                self.discover_extensions(&TypeNameFilter::default(), true, Some(std::slice::from_ref(filter)), resource_matches_schema_filter)?;
             }
             let resources = if network {
                 locked_get!(NETWORK_RESOURCES, filter.resource_type())
@@ -200,18 +201,26 @@ impl CommandDiscovery {
                 locked_get!(RESOURCES, filter.resource_type())
             };
             if let Some(resource) = resources.and_then(|resources|
-                resources.into_iter().find(|resource| resource_matches_filter(resource.as_ref(), filter)
-                    && resource.as_dsc_resource().is_none_or(|resource|
-                        resource.registry.as_deref().is_none_or(|registry| registry == "local")
-                            || resource.path.is_some()
-                            || resource.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref())
-                                .is_some_and(|schema| matches!(schema, SchemaKind::Embedded(_)))
-                            || resource.adapted_manifest.is_some()))) {
+                resources.into_iter().find(|resource| resource_matches_schema_filter(resource.as_ref(), filter))) {
                 return Ok(Some(resource));
             }
         }
-        Ok(self.find(std::slice::from_ref(filter))?.remove(filter.resource_type())
-            .and_then(|resources| resources.into_iter().next()))
+
+        let adapters = locked_clone!(ADAPTERS);
+        if let Some(adapter) = filter.require_adapter()
+            && !adapters.contains_key(adapter) {
+            return Err(DscError::AdapterNotFound(adapter.to_string()));
+        }
+        for adapter in adapters.keys().filter(|adapter|
+            filter.require_adapter().is_none_or(|required| required == *adapter)) {
+            self.discover_adapted_resources(&TypeNameFilter::default(), &adapter.clone().into())?;
+            if let Some(resource) = locked_get!(ADAPTED_RESOURCES, filter.resource_type())
+                .and_then(|resources| resources.into_iter().find(|resource|
+                    resource_matches_schema_filter(resource.as_ref(), filter))) {
+                return Ok(Some(resource));
+            }
+        }
+        Ok(None)
     }
 
     fn discover_registry_resource_adapters(&mut self, filters: &[DiscoveryFilter]) -> Result<(), DscError> {
@@ -584,7 +593,7 @@ impl ResourceDiscovery for CommandDiscovery {
             DiscoveryKind::Resource | DiscoveryKind::Action => {
                 locked_extend!(ADAPTERS, adapters);
                 locked_extend!(RESOURCES, resources);
-                self.discover_extensions(filter, false, None)?;
+                self.discover_extensions(filter, false, None, resource_matches_filter)?;
             },
         }
 
@@ -710,7 +719,7 @@ impl ResourceDiscovery for CommandDiscovery {
         match *kind {
             DiscoveryKind::Action => {
                 self.discover(kind, type_name_filter)?;
-                self.discover_extensions(type_name_filter, true, None)?;
+                self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
                 for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(locked_clone!(NETWORK_RESOURCES)) {
                     let mut imported_manifests = Vec::new();
                     for action in &actions_vec {
@@ -735,7 +744,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     if has_matching_adapter {
                         self.discover_adapted_resources(type_name_filter, adapter_name_filter)?;
                     }
-                    self.discover_extensions(type_name_filter, true, None)?;
+                    self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
                     let remote_resources: Vec<_> = locked_clone!(RESOURCES).into_values()
                         .chain(locked_clone!(NETWORK_RESOURCES).into_values()).flatten()
                         .filter(|resource| is_remote_adapted_resource(resource.as_ref()))
@@ -768,7 +777,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
                 } else {
                     self.discover(kind, type_name_filter)?;
-                    self.discover_extensions(type_name_filter, true, None)?;
+                    self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
                     for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(locked_clone!(NETWORK_RESOURCES)) {
                         let mut imported_manifests = Vec::new();
                         for r in &resources_vec {
@@ -898,7 +907,7 @@ impl ResourceDiscovery for CommandDiscovery {
             .filter(|filter| !required_resources.get(*filter).copied().unwrap_or(false))
             .cloned().collect();
         if !missing_resources.is_empty() {
-            self.discover_extensions(&TypeNameFilter::default(), true, Some(&missing_resources))?;
+            self.discover_extensions(&TypeNameFilter::default(), true, Some(&missing_resources), resource_matches_filter)?;
             for filter in &missing_resources {
                 if let Some(resources) = locked_get!(NETWORK_RESOURCES, filter.resource_type()) {
                     filter_resources(&mut found_resources, &mut required_resources, &resources, filter);
@@ -935,6 +944,16 @@ fn is_remote_adapted_resource(resource: &dyn ResourceInvoke) -> bool {
 fn resource_matches_filter(resource: &dyn ResourceInvoke, filter: &DiscoveryFilter) -> bool {
     filter.require_version().is_none_or(|version| version.matches(&resource.version()))
         && matches_adapter_requirement(resource, filter)
+}
+
+fn resource_matches_schema_filter(resource: &dyn ResourceInvoke, filter: &DiscoveryFilter) -> bool {
+    resource_matches_filter(resource, filter)
+        && resource.as_dsc_resource().is_none_or(|resource|
+            resource.registry.as_deref().is_none_or(|registry| registry == "local")
+                || resource.path.is_some()
+                || resource.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref())
+                    .is_some_and(|schema| matches!(schema, SchemaKind::Embedded(_)))
+                || resource.adapted_manifest.is_some())
 }
 
 fn resource_candidates(filter: &DiscoveryFilter) -> Option<Vec<Box<dyn ResourceInvoke>>> {

@@ -31,7 +31,9 @@ additionalProperties: false
 oneOf:
   - required: [manifestPath]
   - required: [manifestContent]
-  - required: [resourceMetadata, registry]
+  - required: [resourceMetadata]
+dependentRequired:
+  resourceMetadata: [registry]
 properties:
   resourceMetadata:
     description: Listing metadata for an uninstalled resource in a remote registry.
