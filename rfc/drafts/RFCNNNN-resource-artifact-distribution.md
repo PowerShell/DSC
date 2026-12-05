@@ -464,7 +464,8 @@ the cache only through independently validated resource layers.
 Implementation ZIPs are limited to 4,096 entries, 256 MiB expanded per entry, and 1 GiB expanded
 in total. Producers and consumers MUST inspect every declared entry size and the total before
 decompressing any entry, and MUST bound actual bytes read rather than trusting ZIP metadata.
-Actual entry lengths MUST match their declarations. Consumers MUST validate the entire archive
+Actual entry lengths and CRC32 checksums MUST match their declarations, even when the runtime
+does not verify checksums itself. Consumers MUST validate the entire archive
 before extracting it; failures MUST preserve existing cache contents.
 
 Local metadata is stored as `.dsc-cache.json` in the version directory with these fields:
@@ -519,8 +520,8 @@ are installed. Writers targeting the same version directory MUST coordinate befo
 cache state and through installation and rollback to avoid losing shared manifests or publishing
 inconsistent metadata; the locking or transactional mechanism is implementation-defined.
 Coordination MUST span separate shell sessions. Lock identities MUST account for case-insensitive
-filesystems; the prototype uses global named mutexes on every platform and case-folds Windows and
-macOS cache paths.
+filesystems; the prototype uses global named mutexes and case-folds cache paths on every platform.
+On case-sensitive filesystems, this conservatively serializes case-distinct paths as well.
 Case-distinct exact versions MUST NOT replace one another on case-insensitive filesystems.
 Consumers either use collision-free directory names or reject conflicting exact versions under
 the cache lock before any installation changes. The prototype uses the latter approach.

@@ -14,6 +14,39 @@ $script:MaximumArchiveExpandedSize = 1GB
 $script:MaximumResourceManifestLayerSize = 1MB
 $script:MaximumArchiveLayerSize = 256MB
 
+if (-not ('DSCOras.ArchiveChecksum' -as [type])) {
+    Add-Type -TypeDefinition @'
+namespace DSCOras
+{
+    public static class ArchiveChecksum
+    {
+        private static readonly uint[] Table = CreateTable();
+
+        private static uint[] CreateTable()
+        {
+            var table = new uint[256];
+            for (uint index = 0; index < table.Length; index++)
+            {
+                uint value = index;
+                for (int bit = 0; bit < 8; bit++)
+                    value = (value >> 1) ^ ((value & 1) == 0 ? 0 : 0xEDB88320U);
+                table[index] = value;
+            }
+            return table;
+        }
+
+        public static uint Append(uint checksum, byte[] buffer, int count)
+        {
+            uint value = ~checksum;
+            for (int index = 0; index < count; index++)
+                value = Table[(value ^ buffer[index]) & 0xff] ^ (value >> 8);
+            return ~value;
+        }
+    }
+}
+'@
+}
+
 function Open-DscArtifactArchive {
     param([string]$Path)
 
@@ -41,6 +74,7 @@ function Open-DscArtifactArchive {
             $stream = $entry.Open()
             try {
                 [long]$entrySize = 0
+                [uint32]$checksum = 0
                 while ($true) {
                     $remainingSize = [Math]::Min(
                         $script:MaximumArchiveEntryExpandedSize - $entrySize,
@@ -61,9 +95,14 @@ function Open-DscArtifactArchive {
                     if ($entrySize -gt $entry.Length) {
                         throw "Implementation ZIP entry '$($entry.FullName)' expanded size does not match its declared length."
                     }
+                    $checksum = [DSCOras.ArchiveChecksum]::Append($checksum, $buffer, $read)
                 }
                 if ($entrySize -ne $entry.Length) {
                     throw "Implementation ZIP entry '$($entry.FullName)' expanded size does not match its declared length."
+                }
+                # Older runtimes can truncate entry reads without validating their CRC.
+                if ($checksum -ne $entry.Crc32) {
+                    throw "Implementation ZIP entry '$($entry.FullName)' failed CRC32 verification."
                 }
             } finally {
                 $stream.Dispose()

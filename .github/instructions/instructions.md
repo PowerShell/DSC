@@ -386,6 +386,7 @@ using the same restrictions as acquisition.
 Both operations limit archives to 4,096 entries, 256 MiB expanded per entry, and 1 GiB expanded
 in total. All declared sizes are checked before decompressing any entry. Bounded streaming
 also verifies actual sizes and rejects lengths that disagree with ZIP metadata before extraction.
+Entry CRC32 checks are verified explicitly, including on runtimes that silently truncate entry reads.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
 After authentication and before any upload, publication reads the repository catalog, tags, and
 matching indexes across resource-package repositories. An existing target tag must be a DSC resource
@@ -443,7 +444,8 @@ downloads and cache changes. A per-package/version cross-process lock covers cac
 installation, and rollback. Even reused packages are copied to staging before manifest and metadata
 updates, so a failed update preserves the previous live installation.
 Locks use a global named mutex on every platform to coordinate separate shell sessions.
-Windows and macOS cache path identities are case-folded to cover case-insensitive volumes.
+Cache path identities are case-folded on every platform to cover case-insensitive volumes and
+conservatively serialize case-distinct paths on Unix.
 If case-distinct versions address the same directory, acquisition rejects the conflicting exact
 version under the lock without replacing the existing installation.
 Unix acquisition restores the ZIP's read/write/execute modes in staging and records them in

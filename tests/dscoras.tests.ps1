@@ -79,6 +79,42 @@ Describe 'DSC artifact archive limits' {
         { & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath } |
             Should -Throw '*b.bin*expanded size limit*268435456*'
     }
+
+    It 'Rejects an entry checksum mismatch even when declared sizes are unchanged' {
+        $bytes = [System.IO.File]::ReadAllBytes($zipPath)
+        $offset = [BitConverter]::ToUInt32($bytes, $bytes.Length - 6)
+        $bytes[$offset + 16] = $bytes[$offset + 16] -bxor 1
+        [System.IO.File]::WriteAllBytes($zipPath, $bytes)
+
+        { & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath } |
+            Should -Throw '*CRC32*'
+    }
+
+    It 'Accepts binary checksums across read boundaries and empty entries' {
+        $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $null = $archive.CreateEntry('empty.bin')
+            $stream = $archive.CreateEntry('binary.bin').Open()
+            try {
+                $bytes = [byte[]]::new(163841)
+                $pattern = [byte[]](0..255)
+                for ($offset = 0; $offset -lt $bytes.Length; $offset += $pattern.Length) {
+                    [Array]::Copy($pattern, 0, $bytes, $offset, [Math]::Min($pattern.Length, $bytes.Length - $offset))
+                }
+                $stream.Write($bytes, 0, $bytes.Length)
+            } finally {
+                $stream.Dispose()
+            }
+        } finally {
+            $archive.Dispose()
+        }
+        $archive = & (Get-Module DSCOras) { param($path) Open-DscArtifactArchive -Path $path } $zipPath
+        try {
+            $archive.Entries.Count | Should -Be 4
+        } finally {
+            $archive.Dispose()
+        }
+    }
 }
 
 Describe 'Bounded OCI layer transfers' {
@@ -2063,10 +2099,7 @@ Describe 'DSC resource cache locking' {
         @{ LockHost = 'Linux'; HostWindows = $false; HostMacOS = $false }
     ) {
         $path = Join-Path $TestDrive 'mixedCasePackage' '1.0.0'
-        $identity = [System.IO.Path]::GetFullPath($path)
-        if ($HostWindows -or $HostMacOS) {
-            $identity = $identity.ToUpperInvariant()
-        }
+        $identity = [System.IO.Path]::GetFullPath($path).ToUpperInvariant()
         $name = 'Global\dsc-resource-cache-' + [Convert]::ToHexString(
             [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($identity))
         )
@@ -2090,7 +2123,7 @@ Describe 'DSC resource cache locking' {
         $path = Join-Path $TestDrive 'cross-session' '1.0.0'
         $name = 'Global\dsc-resource-cache-' + [Convert]::ToHexString(
             [System.Security.Cryptography.SHA256]::HashData(
-                [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($path))
+                [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($path).ToUpperInvariant())
             )
         )
         $lock = & (Get-Module DSCOras) { param($CachePath) Enter-DscResourceCacheLock -Path $CachePath } $path
