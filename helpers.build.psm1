@@ -3516,8 +3516,7 @@ function Export-DscResourceManifest {
             $collision = $group.Count -gt 1
             if (Test-Path -LiteralPath $existingPath -PathType Leaf) {
                 $existing = Get-Content -LiteralPath $existingPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
-                $collision = $collision -or $existing.type -ne $entry.Resource.type -or
-                    $existing.version -cne $entry.Resource.version
+                $collision = $collision -or $existing.type -ne $entry.Resource.type
                 if ($group.Count -gt 1 -and $existing.type -eq $entry.Resource.type -and
                     $existing.version -ceq $entry.Resource.version) {
                     $null = $obsoletePaths.Add($existingPath)
@@ -3535,7 +3534,8 @@ function Export-DscResourceManifest {
             $targetPath = Join-Path $Destination $name
             if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
                 $existing = Get-Content -LiteralPath $targetPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
-                if ($existing.type -ne $entry.Resource.type -or $existing.version -cne $entry.Resource.version) {
+                if ($existing.type -ne $entry.Resource.type -or
+                    ($collision -and $existing.version -cne $entry.Resource.version)) {
                     throw "Generated resource manifest '$name' would overwrite a different resource identity."
                 }
             }

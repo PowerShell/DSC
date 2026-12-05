@@ -92,11 +92,11 @@ function Enter-DscResourceCacheLock {
     param([string]$Path)
 
     $identity = [System.IO.Path]::GetFullPath($Path)
-    if ($IsWindows) {
+    if ($IsWindows -or $IsMacOS) {
         $identity = $identity.ToUpperInvariant()
     }
     $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($identity))
-    $prefix = $IsWindows ? 'Global\dsc-resource-cache-' : 'dsc-resource-cache-'
+    $prefix = 'Global\dsc-resource-cache-'
     $mutex = [System.Threading.Mutex]::new($false, $prefix + [Convert]::ToHexString($hash))
     try {
         try {
@@ -303,7 +303,7 @@ function Publish-Artifact {
     $artifactType = $script:ArtifactType
     $created = [DateTime]::UtcNow.ToString('o')
     $prepared = [System.Collections.Generic.List[hashtable]]::new()
-    $publications = @{}
+    $publications = [System.Collections.Generic.Dictionary[string,hashtable]]::new([System.StringComparer]::Ordinal)
     $packagePlatforms = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $resourcePlatforms = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     # Prepare every platform before publishing so missing artifacts cannot produce a partial index.
@@ -323,7 +323,7 @@ function Publish-Artifact {
         if ($manifests.Count -eq 0) {
             throw "No resource manifests found in '$($inputPackage.Directory)'."
         }
-        $platformResources = @{}
+        $platformResources = [System.Collections.Generic.Dictionary[string,hashtable]]::new([System.StringComparer]::Ordinal)
         foreach ($manifest in $manifests) {
             $source = $manifest
             $content = Get-Content -LiteralPath $source.FullName -Raw -ErrorAction Stop
@@ -417,6 +417,44 @@ function Publish-Artifact {
     }
 
     Connect-DscRegistry
+
+    $catalog = Invoke-OrasCommand -Arguments @(
+        'repo', 'ls', $script:RegistryServer, '--format', 'json'
+    ) | ConvertFrom-Json -AsHashtable -Depth 100
+    if (-not $catalog.ContainsKey('repositories')) {
+        throw 'ORAS returned an invalid repository catalog.'
+    }
+    $repositoryTags = @{}
+    foreach ($publication in $publications.Values) {
+        $repositoryName = $publication.Repository.Substring($script:RegistryServer.Length + 1)
+        if ($repositoryName -notin $catalog.repositories) {
+            continue
+        }
+        if (-not $repositoryTags.ContainsKey($publication.Repository)) {
+            $listing = Invoke-OrasCommand -Arguments @(
+                'repo', 'tags', $publication.Repository, '--format', 'json'
+            ) | ConvertFrom-Json -AsHashtable -Depth 100
+            if (-not $listing.ContainsKey('tags')) {
+                throw "ORAS returned an invalid tag listing for '$($publication.Repository)'."
+            }
+            $tags = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($tag in $listing.tags) {
+                $null = $tags.Add($tag)
+            }
+            $repositoryTags[$publication.Repository] = $tags
+        }
+        if ($repositoryTags[$publication.Repository].Contains($publication.Tag)) {
+            $reference = "$($publication.Repository):$($publication.Tag)"
+            $existing = Invoke-OrasCommand -Arguments @('manifest', 'fetch', $reference) |
+                ConvertFrom-Json -AsHashtable -Depth 100
+            if ($existing.mediaType -ne 'application/vnd.oci.image.index.v1+json' -or
+                $existing.artifactType -ne $script:ArtifactType -or
+                $existing.annotations.'com.microsoft.dsc.resource.id' -ne $publication.ResourceType -or
+                $existing.annotations.'com.microsoft.dsc.version' -cne $publication.Annotations.'com.microsoft.dsc.version') {
+                throw "Existing registry tag '$reference' has a different resource identity or is not a DSC resource index."
+            }
+        }
+    }
 
     $stagingDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
     $null = New-Item -ItemType Directory -Path $stagingDirectory
@@ -550,7 +588,11 @@ function Find-Artifact {
         if (-not $listing.ContainsKey('tags')) {
             throw "ORAS returned an invalid tag listing for '$repository'."
         }
-        foreach ($tag in ($listing.tags | Sort-Object -Unique)) {
+        $tags = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($tag in $listing.tags) {
+            $null = $tags.Add($tag)
+        }
+        foreach ($tag in ($tags | Sort-Object -CaseSensitive)) {
             if (-not $tag.StartsWith($tagPrefix, [System.StringComparison]::Ordinal) -or
                 ($Version -and $tag -cne "$tagPrefix$Version")) {
                 continue
@@ -722,6 +764,12 @@ function Get-Artifact {
         $manifestName -cnotmatch $manifestNamePattern) {
         throw 'Invalid ZIP or resource manifest filename in OCI layer annotations.'
     }
+    $repositoryPackageName = $artifact.Reference.Split('@')[0].Split('/')[-1]
+    if (-not [System.StringComparer]::OrdinalIgnoreCase.Equals(
+        [System.IO.Path]::GetFileNameWithoutExtension($zipName), $repositoryPackageName
+    )) {
+        throw "ZIP package name '$zipName' does not match its repository package '$repositoryPackageName'."
+    }
     $cacheRoot = Get-DscResourceCachePath
     $packageDirectory = Join-Path $cacheRoot ([System.IO.Path]::GetFileNameWithoutExtension($zipName))
     $destination = Join-Path $packageDirectory $artifact.Version
@@ -765,6 +813,9 @@ function Get-Artifact {
         }
         if ($reuseZip) {
             foreach ($file in $cacheMetadata.Files) {
+                if ($file -match '\.dsc\.(resource|adaptedResource|configResource|manifests)\.(json|ya?ml)$') {
+                    throw "Implementation ZIP contains a DSC manifest: '$file'."
+                }
                 $filePath = Join-Path $destination $file
                 if (-not (Test-Path -LiteralPath $filePath -PathType Leaf) -or
                     ($restoreUnixModes -and $cacheMetadata.UnixFileModes.ContainsKey($file) -and
@@ -801,11 +852,16 @@ function Get-Artifact {
                 $zipPath = Join-Path $stagingDirectory $zipName
                 Save-DscArtifactLayer -Repository $repository -Layer $zipLayer -Path $zipPath
                 $preparedDirectory = Join-Path $stagingDirectory 'expanded'
-                [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $preparedDirectory)
                 $unixFileModes = @{}
-                if ($restoreUnixModes) {
-                    $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-                    try {
+                $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+                try {
+                    foreach ($entry in $archive.Entries) {
+                        if ($entry.FullName -match '\.dsc\.(resource|adaptedResource|configResource|manifests)\.(json|ya?ml)$') {
+                            throw "Implementation ZIP contains a DSC manifest: '$($entry.FullName)'."
+                        }
+                    }
+                    [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $preparedDirectory)
+                    if ($restoreUnixModes) {
                         foreach ($entry in $archive.Entries) {
                             $attributes = ($entry.ExternalAttributes -shr 16) -band 0xffff
                             if (-not $entry.FullName.EndsWith('/') -and ($attributes -band 0xf000) -eq 0x8000) {
@@ -814,9 +870,9 @@ function Get-Artifact {
                                 $unixFileModes[$file] = $attributes -band 0x1ff
                             }
                         }
-                    } finally {
-                        $archive.Dispose()
                     }
+                } finally {
+                    $archive.Dispose()
                 }
                 $previousMetadata = $cacheMetadata
                 $cacheMetadata = @{

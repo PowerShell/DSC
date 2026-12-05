@@ -288,6 +288,37 @@ Describe 'Build-DscResourcePackage' {
         }
     }
 
+    It 'Packages the refreshed stable manifest basename after an incremental version change' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-pc-windows-msvc' }
+    ) {
+        $manifestName = 'Microsoft.System.Process.dsc.resource.json'
+        $buildData.ResourcePackageFiles.All = @{
+            'Microsoft.System.Process' = @{
+                zipContents = @('process')
+                manifests = @(Join-Path 'resource-manifests' $manifestName)
+            }
+        }
+        $buildData.ResourcePackageFiles.Windows = @{}
+        $bundlePath = Join-Path $bin 'process.dsc.manifests.json'
+        $exportDirectory = Join-Path $bin 'resource-manifests'
+        Remove-Item -LiteralPath (Join-Path $exportDirectory $manifestName)
+        foreach ($resourceVersion in @('1.0.0', '2.0.0')) {
+            @{ resources = @(@{ type = 'Microsoft.System/Process'; version = $resourceVersion }) } |
+                ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+
+            Export-DscResourceManifest -Path $bundlePath -Destination $exportDirectory
+            (Get-Content -LiteralPath (Join-Path $exportDirectory $manifestName) -Raw | ConvertFrom-Json).version |
+                Should -Be $resourceVersion
+            Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+
+            $packaged = Get-Content -LiteralPath (Join-Path $outputDirectory 'Microsoft.System.Process' $manifestName) -Raw |
+                ConvertFrom-Json
+            $packaged.version | Should -Be $resourceVersion
+        }
+        @(Get-ChildItem -LiteralPath $exportDirectory -File -Filter 'Microsoft.System.Process*.dsc.resource.json') |
+            Should -HaveCount 1
+    }
+
     It 'Uses the current platform and artifact directory when no target is specified' {
         Mock Get-ArtifactDirectoryPath -ModuleName helpers.build { @{ Bin = $bin } }
 

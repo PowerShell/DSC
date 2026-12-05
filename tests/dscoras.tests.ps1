@@ -85,6 +85,7 @@ Describe 'Publish-Artifact' {
         $indexes = [System.Collections.Generic.List[hashtable]]::new()
         $failedDirectories = [System.Collections.Generic.List[string]]::new()
         $logins = [System.Collections.Generic.List[hashtable]]::new()
+        $existingRegistryIndexes = [System.Collections.Generic.Dictionary[string,object]]::new([System.StringComparer]::Ordinal)
         Mock az -ModuleName DSCOras {
             $global:LASTEXITCODE = 0
             'test-access-token'
@@ -93,6 +94,14 @@ Describe 'Publish-Artifact' {
             $global:LASTEXITCODE = 0
             if ($Arguments[0] -eq 'login') {
                 $logins.Add(@{ Arguments = $Arguments; Token = $InputToken })
+            } elseif ($Arguments[0] -eq 'repo' -and $Arguments[1] -eq 'ls') {
+                @{ repositories = @($existingRegistryIndexes.Keys | ForEach-Object {
+                    $_.Split(':')[0].Substring('orasdscartifacts.azurecr.io/'.Length)
+                } | Sort-Object -Unique) } | ConvertTo-Json
+            } elseif ($Arguments[0] -eq 'repo' -and $Arguments[1] -eq 'tags') {
+                @{ tags = @($existingRegistryIndexes.Keys | Where-Object {
+                    $_.StartsWith($Arguments[2] + ':', [System.StringComparison]::Ordinal)
+                } | ForEach-Object { $_.Split(':')[-1] }) } | ConvertTo-Json
             } elseif ($Arguments[0] -eq 'push') {
                 $archive = [System.IO.Compression.ZipFile]::OpenRead(
                     (Join-Path (Get-Location).Path ($Arguments[-1].Split(':')[0]))
@@ -110,12 +119,17 @@ Describe 'Publish-Artifact' {
                     Directory = (Get-Location).Path
                 })
             } elseif ($Arguments[1] -eq 'fetch') {
-                '{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:abc","size":123}'
+                if ($Arguments[2] -eq '--descriptor') {
+                    '{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:abc","size":123}'
+                } else {
+                    $existingRegistryIndexes[$Arguments[2]] | ConvertTo-Json -Depth 20
+                }
             } elseif ($Arguments[1] -eq 'push') {
                 $indexes.Add(@{
                     Reference = $Arguments[2]
                     Index = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
                 })
+                $existingRegistryIndexes[$Arguments[2]] = $indexes[-1].Index
             }
         }
     }
@@ -210,6 +224,101 @@ Describe 'Publish-Artifact' {
         foreach ($push in $pushes) {
             $push.Entries | Should -Be @('shared.exe')
         }
+    }
+
+    It 'Publishes case-distinct prereleases as separate indexes across multiple platforms' {
+        $data.ResourcePackageFiles.All['Microsoft.Test.Bundle'].manifests = @('upper.dsc.resource.json', 'lower.dsc.resource.json')
+        $data.ResourcePackageFiles.Windows['Microsoft.Test.Bundle'].manifests = @()
+        $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
+        foreach ($bin in @($bins[1], $bins[2])) {
+            @{ type = 'Microsoft.Test/One'; version = '1.0.0-RC' } | ConvertTo-Json |
+                Set-Content -LiteralPath (Join-Path $bin 'upper.dsc.resource.json')
+            @{ type = 'Microsoft.Test/One'; version = '1.0.0-rc' } | ConvertTo-Json |
+                Set-Content -LiteralPath (Join-Path $bin 'lower.dsc.resource.json')
+        }
+
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64, windows-arm64 6>$null
+
+        $indexes | Should -HaveCount 2
+        $pushes | Should -HaveCount 4
+        foreach ($version in @('1.0.0-RC', '1.0.0-rc')) {
+            $publication = @($indexes | Where-Object { $_.Index.annotations.'com.microsoft.dsc.version' -ceq $version })
+            $publication | Should -HaveCount 1
+            $publication[0].Index.manifests | Should -HaveCount 2
+            foreach ($descriptor in $publication[0].Index.manifests) {
+                $descriptor.annotations.'com.microsoft.dsc.version' | Should -BeExactly $version
+            }
+        }
+    }
+
+    It 'Rejects an existing index owned by another full resource type before any upload' {
+        $existingRegistryIndexes['orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'] = @{
+            mediaType = 'application/vnd.oci.image.index.v1+json'
+            artifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
+            annotations = @{
+                'com.microsoft.dsc.resource.id' = 'Microsoft.Other/One'
+                'com.microsoft.dsc.version' = '1.0.0'
+            }
+        }
+
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
+            Should -Throw '*Existing registry tag*different resource identity*'
+
+        $pushes | Should -HaveCount 0
+        $indexes | Should -HaveCount 0
+    }
+
+    It 'Allows updating registry indexes for the same full resource identity' {
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null
+
+        $indexes | Should -HaveCount 6
+        Should -Invoke oras -ModuleName DSCOras -Exactly 1 -ParameterFilter {
+            $Arguments[0] -eq 'manifest' -and $Arguments[1] -eq 'fetch' -and
+            $Arguments[2] -eq 'orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'
+        }
+    }
+
+    It 'Rejects an existing non-DSC tag before any upload' {
+        $existingRegistryIndexes['orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'] = @{
+            mediaType = 'application/vnd.oci.image.manifest.v1+json'
+            annotations = @{
+                'com.microsoft.dsc.resource.id' = 'Microsoft.Test/One'
+                'com.microsoft.dsc.version' = '1.0.0'
+            }
+        }
+
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
+            Should -Throw '*Existing registry tag*not a DSC resource index*'
+
+        $pushes | Should -HaveCount 0
+        $indexes | Should -HaveCount 0
+    }
+
+    It 'Surfaces registry identity-check failures without uploading' {
+        Mock oras -ModuleName DSCOras { $global:LASTEXITCODE = 7 } -ParameterFilter {
+            $Arguments[0] -eq 'repo' -and $Arguments[1] -eq 'ls'
+        }
+
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
+            Should -Throw '*oras repo failed with exit code 7*'
+
+        $pushes | Should -HaveCount 0
+        $indexes | Should -HaveCount 0
+    }
+
+    It 'Does not treat a failed existing-index fetch as an absent tag' {
+        $existingRegistryIndexes['orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'] = @{}
+        Mock oras -ModuleName DSCOras { $global:LASTEXITCODE = 7 } -ParameterFilter {
+            $Arguments[0] -eq 'manifest' -and $Arguments[1] -eq 'fetch' -and
+            $Arguments[2] -eq 'orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle:one-1.0.0'
+        }
+
+        { Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-arm64 6>$null } |
+            Should -Throw '*oras manifest failed with exit code 7*'
+
+        $pushes | Should -HaveCount 0
+        $indexes | Should -HaveCount 0
     }
 
     It 'Keeps a platform-named prerelease index distinct from a stable platform child' {
@@ -583,7 +692,8 @@ Describe 'Find-Artifact' {
         $registry = 'orasdscartifacts.azurecr.io'
         $repository = "$registry/dsc/resource/microsoft.windows.registry"
         $otherRepository = "$registry/dsc/resource/unrelated"
-        $documents = @{}
+        $documents = [System.Collections.Generic.Dictionary[string,hashtable]]::new([System.StringComparer]::Ordinal)
+        $extraTags = [System.Collections.Generic.List[string]]::new()
         foreach ($version in @('1.0.0', '2.0.0-beta.1')) {
             $platforms = if ($version -eq '1.0.0') { @('windows-amd64', 'windows-arm64') } else { @('linux-arm64') }
             $descriptors = foreach ($platform in $platforms) {
@@ -639,7 +749,7 @@ Describe 'Find-Artifact' {
                             'registrylist-2.0.0-beta.1',
                             'registrylist-1.0.0',
                             'registry-1.0.0'
-                        )
+                        ) + $extraTags.ToArray()
                     } | ConvertTo-Json
                 } else {
                     @{ tags = @('registrylist-1.0.0') } | ConvertTo-Json
@@ -767,6 +877,31 @@ Describe 'Find-Artifact' {
 
     It 'Returns no objects when the requested version is unavailable' {
         @(Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 9.0.0) | Should -HaveCount 0
+    }
+
+    It 'Discovers both case-distinct prereleases and applies exact version filters' {
+        foreach ($version in @('1.0.0-RC', '1.0.0-rc')) {
+            $tag = "registrylist-$version"
+            $extraTags.Add($tag)
+            $extraTags.Add($tag)
+            $documents["$repository`:$tag"] = @{
+                mediaType = 'application/vnd.oci.image.index.v1+json'
+                artifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
+                annotations = @{
+                    'com.microsoft.dsc.resource.id' = 'Microsoft.Windows/RegistryList'
+                    'com.microsoft.dsc.version' = $version
+                }
+                manifests = @($documents["$repository`:registrylist-1.0.0"].manifests[0])
+            }
+        }
+
+        $all = @(Find-Artifact -ResourceType Microsoft.Windows/RegistryList)
+        $all | Should -HaveCount 5
+        foreach ($version in @('1.0.0-RC', '1.0.0-rc')) {
+            $result = @(Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version $version)
+            $result | Should -HaveCount 1
+            $result[0].Version | Should -BeExactly $version
+        }
     }
 
     It 'Rejects invalid resource types before accessing the registry' {
@@ -1261,6 +1396,26 @@ Describe 'Get-Artifact' {
         $cacheRoot | Should -Not -Exist
     }
 
+    It 'Rejects ZIPs named for another repository before touching the cache' {
+        $entry = $artifacts | Where-Object {
+            $_.ResourceType -eq 'Microsoft.Windows/RegistryList' -and
+            $_.Version -eq '2.10.0' -and $_.Platform -eq 'windows-amd64'
+        } | Select-Object -First 1
+        $otherReference = $entry.Reference.Replace('/microsoft.windows.registry@', '/unrelated.package@')
+        $documents[$otherReference] = $documents[$entry.Reference]
+        $entry.Reference = $otherReference
+        $sentinel = Join-Path $cacheRoot 'Microsoft.Windows.Registry' '2.10.0' 'registry.exe'
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $sentinel) -Force
+        Set-Content -LiteralPath $sentinel -Value 'original implementation'
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*ZIP package name*does not match its repository*'
+
+        Get-Content -LiteralPath $sentinel | Should -Be 'original implementation'
+        Should -Invoke Get-DscResourceCachePath -ModuleName DSCOras -Exactly 0
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 0 -ParameterFilter { $Arguments[0] -eq 'blob' }
+    }
+
     It 'Rejects a resource version that is unsafe as a cache directory name' {
         $entry = $artifacts | Where-Object { $_.Version -eq '2.10.0' -and $_.Platform -eq 'windows-amd64' } |
             Select-Object -First 1
@@ -1302,6 +1457,128 @@ Describe 'Get-Artifact' {
         $cacheRoot | Should -Not -Exist
         Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 0 -ParameterFilter {
             $Arguments[0] -eq 'blob'
+        }
+    }
+
+    It 'Rejects an implementation ZIP containing <UnexpectedManifest> without replacing the cache' -ForEach @(
+        @{ UnexpectedManifest = 'extra.dsc.resource.json' }
+        @{ UnexpectedManifest = 'nested/extra.dsc.adaptedResource.yaml' }
+        @{ UnexpectedManifest = 'nested/extra.dsc.manifests.json' }
+        @{ UnexpectedManifest = 'extra.dsc.manifests.yml' }
+        @{ UnexpectedManifest = 'nested/extra.dsc.configResource.yaml' }
+        @{ UnexpectedManifest = 'nested/EXTRA.DSC.RESOURCE.YML' }
+    ) {
+        $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+        $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+        $originalHash = (Get-FileHash -LiteralPath $metadataPath).Hash
+        $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $null = $archive.CreateEntry($UnexpectedManifest)
+        } finally {
+            $archive.Dispose()
+        }
+        $newDigest = 'sha256:' + (Get-FileHash -LiteralPath $zipPath).Hash.ToLowerInvariant()
+        $blobs[$newDigest] = $zipPath
+        $layer = $documents["$repository@sha256:registrylist-2.10.0-windows-amd64"].layers[0]
+        $layer.digest = $newDigest
+        $layer.size = (Get-Item -LiteralPath $zipPath).Length
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*Implementation ZIP contains a DSC manifest*'
+
+        (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
+        $original.ManifestPath | Should -Exist
+        Join-Path $original.Path $UnexpectedManifest | Should -Not -Exist
+        @(Get-ChildItem -LiteralPath $cacheRoot -Force) | Should -HaveCount 1
+    }
+
+    It 'Rejects cached implementation metadata that includes an unvalidated DSC manifest' {
+        $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+        $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+        $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json -AsHashtable
+        $metadata.Files += 'extra.dsc.resource.json'
+        $metadata | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $metadataPath
+        Set-Content -LiteralPath (Join-Path $original.Path 'extra.dsc.resource.json') -Value '{}'
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
+            Should -Throw '*Implementation ZIP contains a DSC manifest*'
+    }
+}
+
+Describe 'DSC resource cache locking' {
+    BeforeEach {
+        Import-Module (Join-Path $PSScriptRoot '..' 'packaging' 'oci' 'DSCOras.psm1') -Force
+    }
+
+    AfterEach {
+        Remove-Module DSCOras -Force
+    }
+
+    It 'Uses a global lock and correct case folding on <LockHost>' -ForEach @(
+        @{ LockHost = 'Windows'; HostWindows = $true; HostMacOS = $false }
+        @{ LockHost = 'macOS'; HostWindows = $false; HostMacOS = $true }
+        @{ LockHost = 'Linux'; HostWindows = $false; HostMacOS = $false }
+    ) {
+        $path = Join-Path $TestDrive 'mixedCasePackage' '1.0.0'
+        $identity = [System.IO.Path]::GetFullPath($path)
+        if ($HostWindows -or $HostMacOS) {
+            $identity = $identity.ToUpperInvariant()
+        }
+        $name = 'Global\dsc-resource-cache-' + [Convert]::ToHexString(
+            [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($identity))
+        )
+        $lock = & (Get-Module DSCOras) {
+            param($CachePath, $WindowsHost, $MacOSHost)
+            Set-Variable -Name IsWindows -Value $WindowsHost -Scope Script
+            Set-Variable -Name IsMacOS -Value $MacOSHost -Scope Script
+            Enter-DscResourceCacheLock -Path $CachePath
+        } $path $HostWindows $HostMacOS
+        $opened = $null
+        try {
+            [System.Threading.Mutex]::TryOpenExisting($name, [ref]$opened) | Should -BeTrue
+        } finally {
+            if ($opened) { $opened.Dispose() }
+            $lock.ReleaseMutex()
+            $lock.Dispose()
+        }
+    }
+
+    It 'Shares the cache lock with a process in a separate Unix shell session' -Skip:($IsWindows -or $IsMacOS) {
+        $path = Join-Path $TestDrive 'cross-session' '1.0.0'
+        $name = 'Global\dsc-resource-cache-' + [Convert]::ToHexString(
+            [System.Security.Cryptography.SHA256]::HashData(
+                [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFullPath($path))
+            )
+        )
+        $lock = & (Get-Module DSCOras) { param($CachePath) Enter-DscResourceCacheLock -Path $CachePath } $path
+        $command = @"
+`$mutex = [System.Threading.Mutex]::OpenExisting('$name')
+try {
+    if (`$mutex.WaitOne(0)) { `$mutex.ReleaseMutex(); exit 42 }
+    exit 0
+} finally { `$mutex.Dispose() }
+"@
+        $start = [System.Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = (Get-Command setsid -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $start.UseShellExecute = $false
+        $start.RedirectStandardError = $true
+        $start.ArgumentList.Add((Get-Process -Id $PID).Path)
+        foreach ($argument in @('-NoProfile', '-NonInteractive', '-EncodedCommand',
+            [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command)))) {
+            $start.ArgumentList.Add($argument)
+        }
+        $process = $null
+        try {
+            $process = [System.Diagnostics.Process]::Start($start)
+            $process.WaitForExit(15000) | Should -BeTrue
+            $process.ExitCode | Should -Be 0 -Because $process.StandardError.ReadToEnd()
+        } finally {
+            if ($process) {
+                if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+                $process.Dispose()
+            }
+            $lock.ReleaseMutex()
+            $lock.Dispose()
         }
     }
 }

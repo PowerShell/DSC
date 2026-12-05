@@ -315,6 +315,8 @@ actions and extensions are excluded. Standalone JSON and YAML manifests are copi
 with source directory prefixes removed. Source files and distribution bundles are preserved.
 Generated names that collide across resource types or versions receive a deterministic SHA-256
 identity suffix; repeated identities fail before generated files are written.
+An incremental version change for a single exported type refreshes its stable basename, so
+package definitions select the current manifest. Intentional multi-version bundles retain distinct files.
 The `All` section is combined with the target's `Linux`, `macOS`, or `Windows` section. Entries with
 the same package name are merged into one ZIP, and nested file paths are preserved. Extensionless
 executable names receive `.exe` for Windows targets; configured `.exe` suffixes are removed for Unix targets.
@@ -360,9 +362,14 @@ repository, and its individual manifests. The module does not import build helpe
 with its package's shared ZIP, retaining discovery annotations and platform indexes.
 Index tags use `<slug>-<version>`, while child tags use `<slug>-<version>_<platform>`.
 The underscore keeps platform children distinct from valid semantic-version prerelease indexes.
+Version and tag keys are case-sensitive, including prereleases such as `1.0.0-RC` and `1.0.0-rc`.
 Prepared publication inputs must already be decomposed. Invalid semantic versions, duplicate
 resource identities, and incomplete packages fail before authenticating or uploading.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
+After authentication and before any upload, publication reads the repository catalog, tags, and
+existing target indexes. An existing tag must be a DSC resource index with the same full resource
+type and exact version before replacement. Catalog, tag, and manifest read permissions are required;
+read failures are not treated as absent tags. Concurrent publishers still require external coordination.
 
 Use `Find-Artifact` to discover a resource by its full type, including resources in shared packages:
 
@@ -374,6 +381,7 @@ Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 -Platf
 Discovery uses existing ORAS registry credentials and returns metadata for each matching version
 and platform, including digest-pinned references. It does not download resource files. Omit `Version`
 or `Platform` to return all available matches. Registry failures terminate discovery.
+Tag deduplication and exact version filtering preserve case-distinct prereleases.
 Resource-list table fields (`ResourceType`, `Kind`, `Version`, `Capabilities`, `RequireAdapter`,
 and `Description`) come from OCI annotations, with platform descriptor annotations overriding
 index defaults. Capabilities are encoded as a JSON array inside the string-valued
@@ -393,12 +401,17 @@ version can select a prerelease. Returns metadata with the cache directory `Path
 The cache root is `$env:LOCALAPPDATA\dsc\resourceCache` on Windows and `$HOME/.dsc/resourceCache`
 on non-Windows systems. ZIPs are expanded into `<package-name>/<package-version>`, with the package
 name taken from the ZIP without its extension, such as `Microsoft.Windows.Registry/1.0.0`.
+The ZIP stem must match the repository's package name case-insensitively before any cache access.
+Implementation ZIPs must not contain resource, adapted-resource, config-resource, or bundle manifests
+in JSON or YAML, including nested files; such files are rejected before extraction or cache reuse.
 The individual resource manifest is placed in that same version folder, and multiple versions coexist.
 Downloads are digest-verified and staged before installation. Matching packages are reused, including
 shared ZIPs; switching platform or ZIP replaces only the selected version's contents. `-WhatIf` skips
 downloads and cache changes. A per-package/version cross-process lock covers cache validation,
 installation, and rollback. Even reused packages are copied to staging before manifest and metadata
 updates, so a failed update preserves the previous live installation.
+Locks use a global named mutex on every platform to coordinate separate shell sessions.
+Windows and macOS cache path identities are case-folded to cover case-insensitive volumes.
 Unix acquisition restores the ZIP's read/write/execute modes in staging and records them in
 `UnixFileModes` cache metadata. Missing mode metadata or changed permissions triggers repair.
 Set-user-ID, set-group-ID, and sticky bits are not restored.

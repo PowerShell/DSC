@@ -154,6 +154,8 @@ multiple versions cause a generated name to collide, the producer appends a dete
 SHA-256 suffix of the lowercase resource type, version, and manifest suffix, separated by LF,
 before the manifest suffix. Repeated resource identities fail before any output is written.
 Normal build exports therefore preserve intentional multi-version bundles.
+When a bundle exports a single version of a type, incremental version updates refresh its stable
+basename so package definitions cannot select the previous version's manifest.
 
 Prepared package folders can be moved to a publishing environment without the source tree,
 build metadata, or implementation binaries outside their ZIPs. A publisher accepts either a
@@ -199,6 +201,8 @@ validated before upload. Digest-pinned acquisition is unaffected by this tag cha
 Generated tags MUST satisfy registry tag syntax and the 128-character limit. Different resource
 types that produce the same resource-version tag in a package are a publication error. Producers
 MUST reject invalid mappings rather than overwrite another resource's identity.
+Version and tag comparisons are ordinal and case-sensitive. Case-distinct prereleases such as
+`1.0.0-RC` and `1.0.0-rc` identify separate publications.
 
 This initial mapping uses the version literally. A semantic version containing build metadata
 with `+` cannot form a valid OCI tag and MUST be rejected by publication. Encoding such versions
@@ -316,11 +320,14 @@ The following example is schematic; the child digest and size do not describe an
    Duplicate resource-platform entries or conflicting resource tags fail preflight.
 2. Assemble one implementation ZIP per target platform. Prepare each resource's JSON manifest and
    annotations without modifying the original manifest sources.
-3. Upload the ZIP, individual resource manifest, and required configuration blobs. Upload each
+3. Resolve existing target tags before any upload. A target index can be replaced only when it has
+   the expected OCI media type, DSC artifact type, full resource type, and exact version.
+   Listing or read failures MUST NOT be treated as evidence that a tag is absent.
+4. Upload the ZIP, individual resource manifest, and required configuration blobs. Upload each
    resource-specific platform manifest and establish its child tag.
-4. Obtain and validate each uploaded platform manifest's descriptor. Assemble the resource index
+5. Obtain and validate each uploaded platform manifest's descriptor. Assemble the resource index
    from those descriptors, including their platforms.
-5. Publish the resource-version index only after its requested children are available.
+6. Publish the resource-version index only after its requested children are available.
 
 An index write is the discoverability boundary for that resource version's platform set. Failed
 publication can leave uploaded blobs or child tags, but MUST NOT create an index referencing
@@ -340,7 +347,8 @@ registry credentials or acquire a short-lived registry token from an authenticat
 For Azure Container Registry, this can be an ACR token acquired through Azure identity services.
 No particular SDK, external executable, or language runtime is required.
 
-Publishing requires blob and manifest write permissions. Discovery requires repository and tag
+Publishing requires blob and manifest write permissions plus repository/tag listing and manifest
+read permissions for existing-identity validation. Discovery requires repository and tag
 listing plus manifest read access. Acquisition requires manifest and blob read access. Reads may
 be anonymous where registry policy permits; otherwise consumers use available registry credentials.
 
@@ -353,7 +361,8 @@ The baseline resolver does not assume that replacing `/` in a resource type iden
 package repository. It performs the following steps:
 
 1. Enumerate accessible repositories and restrict candidates to `dsc/resource/`.
-2. Enumerate their tags, following pagination and deduplicating entries.
+2. Enumerate their tags, following pagination and deduplicating entries with ordinal, case-sensitive
+   comparisons.
 3. Consider tags with the requested resource slug prefix. An exact version filter further limits
    candidates to the exact resource-version index tag.
 4. Read candidate OCI documents. Ignore platform child manifests and unrelated artifact types.
@@ -415,12 +424,18 @@ The destination layout is:
 The package name comes from the ZIP filename without `.zip`. The version directory contains
 the extracted implementation files, individual downloaded resource manifests, and local cache
 metadata. Multiple versions MUST coexist without acquisition of one deleting another.
+Before accessing the cache, consumers MUST verify that the ZIP stem matches the repository's
+package name case-insensitively. An artifact cannot select another package's cache through its ZIP title.
 
 Filenames and versions MUST be safe local path components. ZIP and manifest titles use the
 expected suffixes and only ASCII letters, digits, periods, underscores, and hyphens, beginning
 with a letter or digit. Versions MUST parse as semantic versions. Consumers MUST reject path
 traversal, absolute paths, and linked package or version directories that redirect cache writes.
 ZIP entries MUST remain inside the extraction destination.
+Implementation ZIPs MUST NOT contain DSC resource, adapted-resource, config-resource, or bundle
+manifest files, in JSON or YAML, at any depth. Consumers validate this before extraction and reject
+cached implementation file lists containing such manifests before reuse. Resource manifests enter
+the cache only through independently validated resource layers.
 
 Local metadata is stored as `.dsc-cache.json` in the version directory with these fields:
 
@@ -473,6 +488,9 @@ to apply without downloading the implementation again. Success is reported only 
 are installed. Writers targeting the same version directory MUST coordinate before reading
 cache state and through installation and rollback to avoid losing shared manifests or publishing
 inconsistent metadata; the locking or transactional mechanism is implementation-defined.
+Coordination MUST span separate shell sessions. Lock identities MUST account for case-insensitive
+filesystems; the prototype uses global named mutexes on every platform and case-folds Windows and
+macOS cache paths.
 
 Consumers clean up only staging directories they own. Failed downloads, invalid archives,
 digest mismatches, malformed manifests, and filesystem errors MUST NOT yield successful
