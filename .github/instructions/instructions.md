@@ -253,7 +253,8 @@ The build script can create distribution packages for different platforms.
 
 ### Prerequisites for Packaging
 
-You must specify a specific architecture (not `current`) when packaging.
+For distribution packages (`-PackageType`), you must specify a specific architecture (not `current`).
+Individual resource packages (`-CreateResourcePackages`) also support `current`.
 
 ### Package Types
 
@@ -291,6 +292,143 @@ You must specify a specific architecture (not `current`) when packaging.
 # Get the current version from Cargo.toml
 ./build.ps1 -GetPackageVersion
 ```
+
+### Resource ZIP Packages
+
+After building the resources, create individual resource ZIPs from the existing artifacts:
+
+```powershell
+./build.ps1 -CreateResourcePackages
+./build.ps1 -CreateResourcePackages -Architecture x86_64-pc-windows-msvc -Release
+```
+
+Like `-PackageType`, `-CreateResourcePackages` skips compilation. Build release artifacts for the
+same architecture first. Packages are written to `resource-packages/<package-name>/` under the
+release output directory (for example, `bin/release/resource-packages/` for `current`).
+Each package folder contains its ZIP and the corresponding individual resource manifests.
+
+`ResourcePackageFiles` in `data.build.json` lists each package's files relative to the build output.
+Each package has `zipContents` and `manifests` arrays. Only `zipContents` files are included in ZIPs;
+files listed in `manifests` are required and copied beside the ZIP, not inside it.
+JSON manifest bundles are decomposed into individual resource and adapted-resource manifests;
+actions and extensions are excluded. Standalone JSON and YAML manifests are copied unchanged,
+with source directory prefixes removed. Source files and distribution bundles are preserved.
+Generated names that collide across resource types or versions receive a deterministic SHA-256
+identity suffix; repeated identities fail before generated files are written.
+An incremental version change for a single exported type refreshes its stable basename, so
+package definitions select the current manifest. Intentional multi-version bundles retain distinct files.
+The `All` section is combined with the target's `Linux`, `macOS`, or `Windows` section. Entries with
+the same package name are merged into one ZIP, and nested file paths are preserved. Extensionless
+executable names receive `.exe` for Windows targets; configured `.exe` suffixes are removed for Unix targets.
+Unix ZIP entries record the source read/write/execute mode bits. When creating a Unix-target ZIP
+on Windows, extensionless binaries and files in `PackageFiles.Executable` receive mode `0755`,
+and other files receive `0644`.
+Package names use the resource type
+with `/` replaced by `.`, and become the ZIP filenames. Related resources can share a package:
+Registry and RegistryList use `Microsoft.Windows.Registry.zip`, and the three DISM resources use
+`Microsoft.Windows.DISM.zip`. Test resources must not be included. Missing files fail packaging.
+The complete ZIP and manifest set is staged on the output filesystem before replacing a package
+directory. Failed replacement restores the previous package; failed rollback retains and reports
+its backup location instead of deleting recovery data.
+
+Separately packaged compiled executables are excluded from the platform's `PackageFiles` list.
+Resource manifests, scripts, and support files remain in the distribution lists.
+
+To publish a resource package to the OCI registry, install Azure CLI and ORAS, sign in with
+`az login`, then run:
+
+```powershell
+Import-Module .\packaging\oci\DSCOras.psm1
+Publish-Artifact -PackageName Microsoft.Windows.Registry
+Publish-Artifact -PackageName Microsoft.Windows.Registry -Platforms windows-amd64, windows-arm64
+
+# Publish previously prepared packages without build metadata or rebuilding.
+Publish-Artifact -Path .\bin\release\resource-packages -Platform windows-arm64
+# Or publish just one package.
+Publish-Artifact -Path .\bin\release\resource-packages\Microsoft.Windows.Registry -Platform windows-arm64
+```
+
+The default uses current host release artifacts. Explicit platforms use their architecture-specific
+release build directories. The module obtains an ACR token with `az acr login --expose-token` and passes it
+to `oras login --password-stdin`. Each resource is published with a separate JSON manifest, a shared implementation
+ZIP, and a `resourceName-version` OCI index. Normal builds preserve distribution bundles and also
+generate individual JSON files under `bin/<target>/<configuration>/resource-manifests` (or
+`bin/<configuration>/resource-manifests` for the current target). `ResourcePackageFiles.manifests`
+selects these individual files or source JSON bundles. Resource packaging copies or decomposes
+them into the package folder, keeping File Content separate from Windows-only ACL publication.
+Adapted resources retain the `.dsc.adaptedResource.json` suffix through generation, publication,
+and acquisition so DSC selects the adapted-resource loader instead of the command-resource loader.
+The `Path` parameter set requires an explicit `Platform` for all packages in that directory.
+Each package subfolder must contain exactly one ZIP, whose filename determines the package
+repository, and its individual manifests. The module does not import build helpers or read
+`data.build.json` in this parameter set. Both parameter sets publish each manifest separately
+with its package's shared ZIP, retaining discovery annotations and platform indexes.
+Platform input is normalized to lowercase before tags, identity keys, and OCI descriptors are built.
+Prepared inputs are never modified: child-manifest exports and index documents use owned staging directories.
+Index tags use `<slug>-<version>`, while child tags use `<slug>-<version>_<platform>`.
+The underscore keeps platform children distinct from valid semantic-version prerelease indexes.
+Version and tag keys are case-sensitive, including prereleases such as `1.0.0-RC` and `1.0.0-rc`.
+Prepared publication inputs must already be decomposed. Invalid semantic versions, duplicate
+resource identities, unsupported generated manifest filenames, and incomplete packages fail before
+authenticating or uploading. Preflight opens each ZIP, reads its entries, and rejects DSC manifest files
+using the same restrictions as acquisition.
+YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
+After authentication and before any upload, publication reads the repository catalog, tags, and
+matching indexes across resource-package repositories. An existing target tag must be a DSC resource
+index with the same full resource type and exact version before replacement. Catalog, tag, and manifest read permissions are required;
+read failures are not treated as absent tags. Concurrent publishers still require external coordination.
+Publication rejects a resource/version/platform already advertised in another package, while
+allowing same-package updates and non-overlapping platforms.
+
+Use `Find-Artifact` to discover a resource by its full type, including resources in shared packages:
+
+```powershell
+Find-Artifact -ResourceType Microsoft.Windows/RegistryList
+Find-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 -Platform windows-arm64
+```
+
+Discovery uses existing ORAS registry credentials and returns metadata for each matching version
+and platform, including digest-pinned references. It does not download resource files. Omit `Version`
+or `Platform` to return all available matches. Registry failures terminate discovery.
+Tag deduplication and exact version filtering preserve case-distinct prereleases.
+Resource-list table fields (`ResourceType`, `Kind`, `Version`, `Capabilities`, `RequireAdapter`,
+and `Description`) come from OCI annotations, with platform descriptor annotations overriding
+index defaults. Capabilities are encoded as a JSON array inside the string-valued
+`com.microsoft.dsc.capabilities` annotation; `com.microsoft.dsc.require-adapter` identifies the
+required adapter and `org.opencontainers.image.description` carries the description.
+Discovery does not fetch child manifests or file layers to obtain these fields.
+
+Use `Get-Artifact` to download and expand a resource package:
+
+```powershell
+Get-Artifact -ResourceType Microsoft.Windows/RegistryList
+Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 1.0.0 -Platform windows-arm64
+```
+
+By default, downloads the latest stable semantic version for the current host platform; an explicit
+version can select a prerelease. Returns metadata with the cache directory `Path` and `ManifestPath`.
+The cache root is `$env:LOCALAPPDATA\dsc\resourceCache` on Windows and `$HOME/.dsc/resourceCache`
+on non-Windows systems. ZIPs are expanded into `<package-name>/<package-version>`, with the package
+name taken from the ZIP without its extension, such as `Microsoft.Windows.Registry/1.0.0`.
+The ZIP stem must match the repository's package name case-insensitively before any cache access.
+Implementation ZIPs must not contain resource, adapted-resource, config-resource, bundle, action,
+or extension manifests in JSON or YAML, including nested files; such files are rejected before extraction or cache reuse.
+The individual resource manifest is placed in that same version folder, and multiple versions coexist.
+Downloads are digest-verified and staged before installation. Matching packages are reused, including
+shared ZIPs; switching platform or ZIP replaces only the selected version's contents. `-WhatIf` skips
+downloads and cache changes. A per-package/version cross-process lock covers cache validation,
+installation, and rollback. Even reused packages are copied to staging before manifest and metadata
+updates, so a failed update preserves the previous live installation.
+Locks use a global named mutex on every platform to coordinate separate shell sessions.
+Windows and macOS cache path identities are case-folded to cover case-insensitive volumes.
+If case-distinct versions address the same directory, acquisition rejects the conflicting exact
+version under the lock without replacing the existing installation.
+Unix acquisition restores the ZIP's read/write/execute modes in staging and records them in
+`UnixFileModes` cache metadata. Missing mode metadata or changed permissions triggers repair.
+Set-user-ID, set-group-ID, and sticky bits are not restored.
+Repairing missing implementation files for the same ZIP, version, and platform retains
+hash-validated sibling manifests and their digest entries; missing or corrupted siblings are
+reported and discarded. Platform or ZIP changes do not preserve the previous manifests.
 
 ## CI/CD Workflows
 
@@ -410,6 +548,7 @@ The build script automatically installs these. If issues persist:
 | `-Test` | Switch | Run tests after building |
 | `-GetPackageVersion` | Switch | Output current package version |
 | `-PackageType` | String | Create package (msix, msix-private, msixbundle, tgz, zip) |
+| `-CreateResourcePackages` | Switch | Create resource package folders with implementation ZIPs and individual manifests from existing release artifacts |
 | `-Project` | String[] | Build specific projects only |
 | `-ExcludeRustTests` | Switch | Skip Rust tests (use with -Test) |
 | `-ExcludePesterTests` | Switch | Skip Pester tests (use with -Test) |
