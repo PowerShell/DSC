@@ -66,6 +66,39 @@ Describe 'Test-ProjectWithPester' {
     }
 }
 
+Describe 'Invoke-DscPester run-level failures' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
+    }
+
+    It 'Fails when tests pass but <FailureStage> fails' -ForEach @(
+        @{ FailureStage = 'discovery' }
+        @{ FailureStage = 'AfterAll' }
+    ) {
+        $fixture = Join-Path $TestDrive $FailureStage
+        $null = New-Item -ItemType Directory -Path $fixture
+        Set-Content -LiteralPath (Join-Path $fixture 'passing.tests.ps1') -Value @'
+Describe 'Passing tests' {
+    It 'Passes' { $true | Should -BeTrue }
+}
+'@
+        $failure = if ($FailureStage -eq 'discovery') {
+            "BeforeDiscovery { throw 'Discovery failed' }"
+        } else {
+            @'
+Describe 'Failing teardown' {
+    It 'Passes' { $true | Should -BeTrue }
+    AfterAll { throw 'Teardown failed' }
+}
+'@
+        }
+        Set-Content -LiteralPath (Join-Path $fixture 'failing.tests.ps1') -Value $failure
+
+        { Invoke-DscPester -Path $fixture -Output None *> $null } |
+            Should -Throw '*Pester failed with exit code*'
+    }
+}
+
 Describe 'Build-DscResourcePackage' {
     BeforeAll {
         Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
@@ -227,6 +260,32 @@ Describe 'Build-DscResourcePackage' {
         $wmi | Should -Contain 'wmi.resource.ps1'
         $wmi | Should -Contain 'wmiAdapter.psd1'
         $wmi | Should -Contain 'wmiAdapter.psm1'
+    }
+
+    It 'Stores executable modes in Unix ZIP entries' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
+    ) {
+        if (-not $IsWindows) {
+            [System.IO.File]::SetUnixFileMode((Join-Path $bin 'process'), [System.IO.UnixFileMode]0x1e9)
+            [System.IO.File]::SetUnixFileMode((Join-Path $bin 'apt.dsc.resource.sh'), [System.IO.UnixFileMode]0x1e8)
+        }
+
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+
+        foreach ($selection in @(
+            @{ Package = 'Microsoft.System.Process'; File = 'process'; Mode = ($IsWindows ? 0x1ed : 0x1e9) }
+            @{ Package = 'DSC.PackageManagement.Apt'; File = 'apt.dsc.resource.sh'; Mode = ($IsWindows ? 0x1ed : 0x1e8) }
+        )) {
+            $zip = Join-Path $outputDirectory $selection.Package ($selection.Package + '.zip')
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+            try {
+                $attributes = ($archive.GetEntry($selection.File).ExternalAttributes -shr 16) -band 0xffff
+                ($attributes -band 0xf000) | Should -Be 0x8000
+                ($attributes -band 0x1ff) | Should -Be $selection.Mode
+            } finally {
+                $archive.Dispose()
+            }
+        }
     }
 
     It 'Uses the current platform and artifact directory when no target is specified' {

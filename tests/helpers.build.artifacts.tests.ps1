@@ -163,3 +163,91 @@ Describe 'Copy-BuildArtifact manifest migration' {
         }
     }
 }
+
+Describe 'Generated manifest filename collisions' {
+    BeforeAll {
+        Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
+    }
+
+    It 'Preserves versions and distinct types whose dot-normalized names collide' {
+        $bundlePath = Join-Path $TestDrive 'collisions.dsc.manifests.json'
+        $destination = Join-Path $TestDrive 'collision-exports'
+        @{ resources = @(@{ type = 'A.B/C'; version = '1.0.0' }) } |
+            ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+        Export-DscResourceManifest -Path $bundlePath -Destination $destination
+        @{
+            resources = @(
+                @{ type = 'A.B/C'; version = '1.0.0' }
+                @{ type = 'A/B.C'; version = '1.0.0' }
+                @{ type = 'A.B/C'; version = '2.0.0' }
+            )
+            adaptedResources = @(
+                @{ type = 'Test/Adapted'; version = '1.0.0'; requireAdapter = 'Test/Adapter' }
+                @{ type = 'Test/Adapted'; version = '2.0.0'; requireAdapter = 'Test/Adapter' }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+
+        Export-DscResourceManifest -Path $bundlePath -Destination $destination
+        Export-DscResourceManifest -Path $bundlePath -Destination $destination
+
+        $files = @(Get-ChildItem -LiteralPath $destination -File)
+        $files | Should -HaveCount 5
+        $identities = @($files | ForEach-Object {
+            $resource = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+            "$($resource.type)@$($resource.version)"
+        })
+        $identities | Should -Contain 'A.B/C@1.0.0'
+        $identities | Should -Contain 'A/B.C@1.0.0'
+        $identities | Should -Contain 'A.B/C@2.0.0'
+        @($files | Where-Object Name -Like '*.dsc.adaptedResource.json') | Should -HaveCount 2
+    }
+
+    It 'Does not overwrite a colliding identity exported by an earlier bundle' {
+        $destination = Join-Path $TestDrive 'separate-exports'
+        foreach ($type in @('A.B/C', 'A/B.C')) {
+            $bundlePath = Join-Path $TestDrive ($type.Replace('/', '-') + '.json')
+            @{ resources = @(@{ type = $type; version = '1.0.0' }) } |
+                ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+            Export-DscResourceManifest -Path $bundlePath -Destination $destination
+        }
+
+        $files = @(Get-ChildItem -LiteralPath $destination -File)
+        $files | Should -HaveCount 2
+        $types = @($files | ForEach-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).type })
+        $types | Should -Contain 'A.B/C'
+        $types | Should -Contain 'A/B.C'
+    }
+
+    It 'Exports all versions from the real dsctest bundle used by normal builds' {
+        $bundlePath = Join-Path $PSScriptRoot '..' 'tools' 'dsctest' 'dsctest.dsc.manifests.json'
+        $bundle = Get-Content -LiteralPath $bundlePath -Raw | ConvertFrom-Json
+        $destination = Join-Path $TestDrive 'dsctest-exports'
+
+        Export-DscResourceManifest -Path $bundlePath -Destination $destination
+
+        $files = @(Get-ChildItem -LiteralPath $destination -File)
+        $expected = @($bundle.resources) + @($bundle.adaptedResources)
+        $files | Should -HaveCount $expected.Count
+        $actual = @($files | ForEach-Object {
+            $resource = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+            "$($resource.type)@$($resource.version)"
+        } | Sort-Object)
+        $actual | Should -Be @($expected | ForEach-Object { "$($_.type)@$($_.version)" } | Sort-Object)
+    }
+
+    It 'Rejects repeated identities before writing any generated manifests' {
+        $bundlePath = Join-Path $TestDrive 'duplicates.json'
+        $destination = Join-Path $TestDrive 'duplicate-exports'
+        @{
+            resources = @(
+                @{ type = 'Test/Duplicate'; version = '1.0.0' }
+                @{ type = 'Test/Duplicate'; version = '1.0.0' }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+
+        { Export-DscResourceManifest -Path $bundlePath -Destination $destination } |
+            Should -Throw '*Duplicate resource identity*'
+
+        $destination | Should -Not -Exist
+    }
+}

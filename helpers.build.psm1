@@ -2908,7 +2908,7 @@ function Invoke-DscPester {
 Import-Module Pester -ErrorAction Stop
 `$parameters = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$payload')) | ConvertFrom-Json -AsHashtable
 `$result = Invoke-Pester @parameters -PassThru -ErrorAction Stop
-if (`$result.FailedCount -gt 0 -or `$result.TotalCount -eq 0) { exit 1 }
+if (`$result.Result -ne 'Passed' -or `$result.TotalCount -eq 0) { exit 1 }
 "@
     $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     $pwsh = (Get-Process -Id $PID).Path
@@ -3459,7 +3459,7 @@ function Export-DscResourceManifest {
         .DESCRIPTION
         Preserves the source bundle and writes one JSON file per resource or adapted resource.
         Actions and extensions are not included. Filenames use the full resource type with
-        the slash replaced by a period, avoiding collisions between resource namespaces.
+        the slash replaced by a period. Colliding names receive an identity hash suffix.
         Adapted resources use the .dsc.adaptedResource.json suffix required by their loader.
 
         .PARAMETER Path
@@ -3481,7 +3481,8 @@ function Export-DscResourceManifest {
     )
 
     $document = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -Depth 100
-    $null = New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop
+    $exports = [System.Collections.Generic.List[hashtable]]::new()
+    $identities = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($section in @('resources', 'adaptedResources')) {
         foreach ($resource in @($document.$section)) {
             if ($null -eq $resource) {
@@ -3494,10 +3495,60 @@ function Export-DscResourceManifest {
                 $resource.'$schema' = $resource.'$schema' -replace '/bundled/', '/'
             }
             $suffix = $section -eq 'adaptedResources' ? '.dsc.adaptedResource.json' : '.dsc.resource.json'
-            $name = $resource.type.Replace('/', '.') + $suffix
-            $resource | ConvertTo-Json -Depth 100 |
-                Set-Content -LiteralPath (Join-Path $Destination $name) -Encoding utf8NoBOM -ErrorAction Stop
+            $identity = "$($resource.type.ToLowerInvariant())`n$($resource.version)`n$suffix"
+            if (-not $identities.Add($identity)) {
+                throw "Duplicate resource identity '$($resource.type)' version '$($resource.version)' in manifest bundle '$Path'."
+            }
+            $exports.Add(@{
+                Resource = $resource
+                Stem = $resource.type.Replace('/', '.')
+                Suffix = $suffix
+                Identity = $identity
+            })
         }
+    }
+    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $obsoletePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($group in ($exports | Group-Object { $_.Stem + $_.Suffix })) {
+        foreach ($entry in $group.Group) {
+            $name = $entry.Stem + $entry.Suffix
+            $existingPath = Join-Path $Destination $name
+            $collision = $group.Count -gt 1
+            if (Test-Path -LiteralPath $existingPath -PathType Leaf) {
+                $existing = Get-Content -LiteralPath $existingPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
+                $collision = $collision -or $existing.type -ne $entry.Resource.type -or
+                    $existing.version -cne $entry.Resource.version
+                if ($group.Count -gt 1 -and $existing.type -eq $entry.Resource.type -and
+                    $existing.version -ceq $entry.Resource.version) {
+                    $null = $obsoletePaths.Add($existingPath)
+                }
+            }
+            if ($collision) {
+                $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData(
+                    [System.Text.Encoding]::UTF8.GetBytes($entry.Identity)
+                )).ToLowerInvariant()
+                $name = $entry.Stem + '-' + $hash + $entry.Suffix
+            }
+            if (-not $names.Add($name)) {
+                throw "Duplicate generated resource manifest '$name' in bundle '$Path'."
+            }
+            $targetPath = Join-Path $Destination $name
+            if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
+                $existing = Get-Content -LiteralPath $targetPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
+                if ($existing.type -ne $entry.Resource.type -or $existing.version -cne $entry.Resource.version) {
+                    throw "Generated resource manifest '$name' would overwrite a different resource identity."
+                }
+            }
+            $entry.Name = $name
+        }
+    }
+    $null = New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop
+    foreach ($obsoletePath in $obsoletePaths) {
+        Remove-Item -LiteralPath $obsoletePath -ErrorAction Stop
+    }
+    foreach ($entry in $exports) {
+        $entry.Resource | ConvertTo-Json -Depth 100 |
+            Set-Content -LiteralPath (Join-Path $Destination $entry.Name) -Encoding utf8NoBOM -ErrorAction Stop
     }
 }
 
@@ -3512,6 +3563,7 @@ function Build-DscResourcePackage {
         Executable names are normalized to .exe on Windows and extensionless on Unix targets.
         Each package has a subdirectory containing its ZIP and the corresponding manifests.
         Manifest bundles are decomposed into individual resource and adapted-resource manifests.
+        Unix ZIP entries retain read/write/execute mode bits for restoration during acquisition.
 
         .PARAMETER BuildData
         Build data containing the resource package definitions. Defaults to data.build.json.
@@ -3621,7 +3673,28 @@ function Build-DscResourcePackage {
                 $packageDirectory = Join-Path $outputDirectory $packageName
                 $null = New-Item -Path $packageDirectory -ItemType Directory -Force -ErrorAction Stop
                 $zipFile = Join-Path $packageDirectory "$packageName.zip"
-                Compress-Archive -Path (Join-Path $contentDirectory '*') -DestinationPath $zipFile -Force -ErrorAction Stop
+                $stagedZip = Join-Path $stagingDirectory "$packageName.zip"
+                [System.IO.Compression.ZipFile]::CreateFromDirectory($contentDirectory, $stagedZip)
+                if ($platform -ne 'Windows') {
+                    $archive = [System.IO.Compression.ZipFile]::Open($stagedZip, [System.IO.Compression.ZipArchiveMode]::Update)
+                    try {
+                        foreach ($entry in $archive.Entries) {
+                            $isDirectory = $entry.FullName.EndsWith('/')
+                            if (-not $IsWindows) {
+                                $source = Join-Path $ArtifactDirectory.Bin $entry.FullName
+                                $mode = [int][System.IO.File]::GetUnixFileMode($source) -band 0x1ff
+                            } else {
+                                $mode = $isDirectory -or -not [System.IO.Path]::HasExtension($entry.FullName) -or
+                                    $BuildData.PackageFiles.Executable -contains $entry.FullName ? 0x1ed : 0x1a4
+                            }
+                            $fileType = $isDirectory ? 0x4000 : 0x8000
+                            $entry.ExternalAttributes = ($fileType -bor $mode) -shl 16
+                        }
+                    } finally {
+                        $archive.Dispose()
+                    }
+                }
+                Copy-Item -LiteralPath $stagedZip -Destination $zipFile -Force -ErrorAction Stop
                 Get-ChildItem -LiteralPath $packageDirectory -File |
                     Where-Object { $_.Name -match '\.dsc\.(adaptedResource|resource)\.(json|ya?ml)$' } |
                     Remove-Item -Force -ErrorAction Stop

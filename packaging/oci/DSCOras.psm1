@@ -351,8 +351,9 @@ function Publish-Artifact {
                 if ($tag -notmatch '^[a-z0-9_][a-zA-Z0-9_.-]{0,127}$') {
                     throw "Resource '$($resource.type)' produces an invalid OCI tag: $tag"
                 }
-                if ("$tag-$platform".Length -gt 128) {
-                    throw "Platform-specific OCI tag exceeds 128 characters: $tag-$platform"
+                $childTag = "${tag}_$platform"
+                if ($childTag -notmatch '^[a-z0-9_][a-zA-Z0-9_.-]{0,127}$') {
+                    throw "Invalid platform-specific OCI tag: $childTag"
                 }
                 if ($platformResources.ContainsKey($tag)) {
                     throw "Duplicate resource tag '$tag' for platform '$platform'."
@@ -397,6 +398,7 @@ function Publish-Artifact {
                 }
                 $platformResources[$tag] = @{
                     Tag = $tag
+                    ChildTag = $childTag
                     Platform = $platform
                     Resource = $resource
                     ManifestName = $resource.requireAdapter ? "$slug.dsc.adaptedResource.json" : "$slug.dsc.resource.json"
@@ -422,7 +424,7 @@ function Publish-Artifact {
         foreach ($entry in $prepared) {
             $PackageName = $entry.PackageName
             $repository = $entry.Repository
-            $childTag = "$($entry.Tag)-$($entry.Platform)"
+            $childTag = $entry.ChildTag
             $directory = Join-Path $stagingDirectory $PackageName $childTag
             $null = New-Item -ItemType Directory -Path $directory -Force
             $entry.Resource | ConvertTo-Json -Depth 100 |
@@ -757,9 +759,16 @@ function Get-Artifact {
         $matchingZip = $cacheMetadata -and $cacheMetadata.ZipDigest -ceq $zipLayer.digest -and
             $cacheMetadata.Version -ceq $artifact.Version -and $cacheMetadata.Platform -eq $artifact.Platform
         $reuseZip = $matchingZip -and $cacheMetadata.Files.Count -gt 0
+        $restoreUnixModes = -not $IsWindows -and $artifact.Platform -match '^(linux|darwin)-'
+        if ($reuseZip -and $restoreUnixModes -and $cacheMetadata.UnixFileModes -isnot [System.Collections.IDictionary]) {
+            $reuseZip = $false
+        }
         if ($reuseZip) {
             foreach ($file in $cacheMetadata.Files) {
-                if (-not (Test-Path -LiteralPath (Join-Path $destination $file) -PathType Leaf)) {
+                $filePath = Join-Path $destination $file
+                if (-not (Test-Path -LiteralPath $filePath -PathType Leaf) -or
+                    ($restoreUnixModes -and $cacheMetadata.UnixFileModes.ContainsKey($file) -and
+                        ([int][System.IO.File]::GetUnixFileMode($filePath) -band 0x1ff) -ne $cacheMetadata.UnixFileModes[$file])) {
                     $reuseZip = $false
                     break
                 }
@@ -793,12 +802,29 @@ function Get-Artifact {
                 Save-DscArtifactLayer -Repository $repository -Layer $zipLayer -Path $zipPath
                 $preparedDirectory = Join-Path $stagingDirectory 'expanded'
                 [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $preparedDirectory)
+                $unixFileModes = @{}
+                if ($restoreUnixModes) {
+                    $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+                    try {
+                        foreach ($entry in $archive.Entries) {
+                            $attributes = ($entry.ExternalAttributes -shr 16) -band 0xffff
+                            if (-not $entry.FullName.EndsWith('/') -and ($attributes -band 0xf000) -eq 0x8000) {
+                                $filePath = Join-Path $preparedDirectory $entry.FullName
+                                $file = [System.IO.Path]::GetRelativePath($preparedDirectory, $filePath)
+                                $unixFileModes[$file] = $attributes -band 0x1ff
+                            }
+                        }
+                    } finally {
+                        $archive.Dispose()
+                    }
+                }
                 $previousMetadata = $cacheMetadata
                 $cacheMetadata = @{
                     ZipDigest = $zipLayer.digest
                     Version = $artifact.Version
                     Platform = $artifact.Platform
                     ManifestDigests = @{}
+                    UnixFileModes = $unixFileModes
                     Files = @(
                         Get-ChildItem -LiteralPath $preparedDirectory -File -Recurse -Force | ForEach-Object {
                             [System.IO.Path]::GetRelativePath($preparedDirectory, $_.FullName)
@@ -823,6 +849,15 @@ function Get-Artifact {
                         }
                         Copy-Item -LiteralPath $siblingPath -Destination (Join-Path $preparedDirectory $siblingName)
                         $cacheMetadata.ManifestDigests[$siblingName] = $siblingDigest
+                    }
+                }
+            }
+            if ($restoreUnixModes) {
+                foreach ($file in $cacheMetadata.Files) {
+                    if ($cacheMetadata.UnixFileModes.ContainsKey($file)) {
+                        [System.IO.File]::SetUnixFileMode(
+                            (Join-Path $preparedDirectory $file), [System.IO.UnixFileMode]$cacheMetadata.UnixFileModes[$file]
+                        )
                     }
                 }
             }

@@ -136,6 +136,10 @@ support files; nested relative paths are preserved. Executable filenames use the
 native suffix, regardless of how they are written in shared metadata. Manifest sources are processed separately
 and placed beside the ZIP. Official production package definitions MUST
 exclude test resources.
+For Unix targets, ZIP external attributes carry each file's read/write/execute mode bits.
+Native Unix packaging preserves those source bits. When packaging Unix-target artifacts on
+Windows, extensionless binaries and explicitly listed executable scripts receive mode `0755`;
+other files receive `0644`. Set-user-ID, set-group-ID, and sticky bits are excluded.
 
 For publication, all declared implementation files and manifest sources MUST be available for
 every requested platform. Producers validate the complete publication input before uploading.
@@ -145,7 +149,11 @@ source directory prefixes are removed. A source JSON bundle is decomposed into i
 resource and adapted-resource manifests, preserving the original bundle in the distribution.
 Generated filenames use the full resource type with `/` replaced by `.`, with the appropriate
 `.dsc.resource.json` or `.dsc.adaptedResource.json` suffix. Duplicate output filenames fail
-packaging rather than overwriting another manifest.
+packaging rather than overwriting another manifest. When type-to-filename normalization or
+multiple versions cause a generated name to collide, the producer appends a deterministic
+SHA-256 suffix of the lowercase resource type, version, and manifest suffix, separated by LF,
+before the manifest suffix. Repeated resource identities fail before any output is written.
+Normal build exports therefore preserve intentional multi-version bundles.
 
 Prepared package folders can be moved to a publishing environment without the source tree,
 build metadata, or implementation binaries outside their ZIPs. A publisher accepts either a
@@ -179,11 +187,14 @@ The resource slug is the lowercase resource name after `/`. For example, Registr
 slug `registrylist`. Within its package repository:
 
 - `<slug>-<version>` identifies the resource's OCI index.
-- `<slug>-<version>-<platform>` identifies a platform-specific child manifest.
+- `<slug>-<version>_<platform>` identifies a platform-specific child manifest.
 - `<repository>@<digest>` identifies immutable content.
 
 For RegistryList version `1.0.0`, the index tag is `registrylist-1.0.0` and a child tag is
-`registrylist-1.0.0-windows-amd64`.
+`registrylist-1.0.0_windows-amd64`.
+The underscore separator cannot occur in a canonical semantic version, so this child cannot
+overwrite the valid prerelease index `registrylist-1.0.0-windows-amd64`. Both tag mappings are
+validated before upload. Digest-pinned acquisition is unaffected by this tag change.
 
 Generated tags MUST satisfy registry tag syntax and the 128-character limit. Different resource
 types that produce the same resource-version tag in a package are a publication error. Producers
@@ -418,9 +429,12 @@ Local metadata is stored as `.dsc-cache.json` in the version directory with thes
 - `Platform`: installed platform.
 - `ManifestDigests`: mapping from downloaded resource manifest filenames to their blob digests.
 - `Files`: relative paths of implementation files extracted from the ZIP.
+- `UnixFileModes`: relative implementation paths mapped to their read/write/execute mode
+  bits on Unix hosts. Empty when no Unix modes are applicable.
 
 Consumers reuse an implementation only when ZIP digest, version, and platform match and all
-recorded implementation files exist. A resource manifest is reusable only when its recorded
+recorded implementation files exist. On Unix, recorded file modes must also match; caches
+without mode metadata are reconstructed before reuse. A resource manifest is reusable only when its recorded
 digest matches the requested layer and the cached file still hashes to that digest. A missing
 implementation file requires reconstruction; a missing or changed resource manifest requires
 that manifest to be downloaded again.
@@ -438,6 +452,9 @@ architectures within the same version directory.
 Downloads and ZIP extraction occur in a uniquely owned staging directory on the cache filesystem.
 All downloaded data and resource identities are validated before a new installation is exposed.
 Temporary ZIP files need not remain in the final version directory.
+Unix consumers restore read/write/execute bits from the ZIP external attributes in staging
+before installation, including for extensionless binaries and shell scripts. Elevated
+permission bits are not restored.
 
 For a new or reconstructed implementation, the consumer prepares the complete version directory
 and its metadata before installation. Replacement preserves the previous directory until the

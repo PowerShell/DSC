@@ -313,9 +313,14 @@ files listed in `manifests` are required and copied beside the ZIP, not inside i
 JSON manifest bundles are decomposed into individual resource and adapted-resource manifests;
 actions and extensions are excluded. Standalone JSON and YAML manifests are copied unchanged,
 with source directory prefixes removed. Source files and distribution bundles are preserved.
+Generated names that collide across resource types or versions receive a deterministic SHA-256
+identity suffix; repeated identities fail before generated files are written.
 The `All` section is combined with the target's `Linux`, `macOS`, or `Windows` section. Entries with
 the same package name are merged into one ZIP, and nested file paths are preserved. Extensionless
 executable names receive `.exe` for Windows targets; configured `.exe` suffixes are removed for Unix targets.
+Unix ZIP entries record the source read/write/execute mode bits. When creating a Unix-target ZIP
+on Windows, extensionless binaries and files in `PackageFiles.Executable` receive mode `0755`,
+and other files receive `0644`.
 Package names use the resource type
 with `/` replaced by `.`, and become the ZIP filenames. Related resources can share a package:
 Registry and RegistryList use `Microsoft.Windows.Registry.zip`, and the three DISM resources use
@@ -353,6 +358,8 @@ Each package subfolder must contain exactly one ZIP, whose filename determines t
 repository, and its individual manifests. The module does not import build helpers or read
 `data.build.json` in this parameter set. Both parameter sets publish each manifest separately
 with its package's shared ZIP, retaining discovery annotations and platform indexes.
+Index tags use `<slug>-<version>`, while child tags use `<slug>-<version>_<platform>`.
+The underscore keeps platform children distinct from valid semantic-version prerelease indexes.
 Prepared publication inputs must already be decomposed. Invalid semantic versions, duplicate
 resource identities, and incomplete packages fail before authenticating or uploading.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
@@ -392,6 +399,9 @@ shared ZIPs; switching platform or ZIP replaces only the selected version's cont
 downloads and cache changes. A per-package/version cross-process lock covers cache validation,
 installation, and rollback. Even reused packages are copied to staging before manifest and metadata
 updates, so a failed update preserves the previous live installation.
+Unix acquisition restores the ZIP's read/write/execute modes in staging and records them in
+`UnixFileModes` cache metadata. Missing mode metadata or changed permissions triggers repair.
+Set-user-ID, set-group-ID, and sticky bits are not restored.
 Repairing missing implementation files for the same ZIP, version, and platform retains
 hash-validated sibling manifests and their digest entries; missing or corrupted siblings are
 reported and discarded. Platform or ZIP changes do not preserve the previous manifests.

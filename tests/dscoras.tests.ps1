@@ -212,6 +212,42 @@ Describe 'Publish-Artifact' {
         }
     }
 
+    It 'Keeps a platform-named prerelease index distinct from a stable platform child' {
+        $data.ResourcePackageFiles.All['Microsoft.Test.Bundle'].manifests += 'prerelease.dsc.resource.json'
+        $data | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixtureRoot 'data.build.json')
+        @{ type = 'Microsoft.Test/One'; version = '1.0.0-windows-amd64' } | ConvertTo-Json |
+            Set-Content -LiteralPath (Join-Path $bins[1] 'prerelease.dsc.resource.json')
+
+        Publish-Artifact -PackageName Microsoft.Test.Bundle -Platforms windows-amd64 6>$null
+
+        $repository = 'orasdscartifacts.azurecr.io/dsc/resource/microsoft.test.bundle'
+        $indexes.Reference | Should -Contain "$repository`:one-1.0.0-windows-amd64"
+        $pushes.Reference | Should -Contain "$repository`:one-1.0.0_windows-amd64"
+        foreach ($push in $pushes) {
+            $push.Reference | Should -Not -BeIn $indexes.Reference
+        }
+        $published = @{}
+        foreach ($publication in $indexes) {
+            $published[$publication.Reference] = $publication.Index
+        }
+        Mock Invoke-OrasCommand -ModuleName DSCOras {
+            if ($Arguments[0] -eq 'repo' -and $Arguments[1] -eq 'ls') {
+                @{ repositories = @('dsc/resource/microsoft.test.bundle') } | ConvertTo-Json
+            } elseif ($Arguments[0] -eq 'repo' -and $Arguments[1] -eq 'tags') {
+                @{ tags = @($published.Keys | ForEach-Object { $_.Split(':')[-1] }) } | ConvertTo-Json
+            } elseif ($Arguments[0] -eq 'manifest' -and $Arguments[1] -eq 'fetch') {
+                $published[$Arguments[2]] | ConvertTo-Json -Depth 20
+            } else {
+                throw "Unexpected ORAS invocation: $Arguments"
+            }
+        }
+
+        $found = @(Find-Artifact -ResourceType Microsoft.Test/One)
+        $found | Should -HaveCount 2
+        $found.Version | Should -Contain '1.0.0'
+        $found.Version | Should -Contain '1.0.0-windows-amd64'
+    }
+
     It 'Derives table capabilities from <CapabilitySource>' -ForEach @(
         @{
             CapabilitySource = 'flags and delete arguments'
@@ -599,7 +635,7 @@ Describe 'Find-Artifact' {
                     @{
                         tags = @(
                             'registrylist-1.0.0',
-                            'registrylist-1.0.0-windows-arm64',
+                            'registrylist-1.0.0_windows-arm64',
                             'registrylist-2.0.0-beta.1',
                             'registrylist-1.0.0',
                             'registry-1.0.0'
@@ -885,8 +921,7 @@ Describe 'Get-Artifact' {
 
         $result.ManifestPath | Should -Be (Join-Path $result.Path 'adapted.dsc.adaptedResource.json')
         Join-Path $result.Path 'adapted.dsc.resource.json' | Should -Not -Exist
-        $dsc = Join-Path $PSScriptRoot '..' 'bin' 'debug' ($IsWindows ? 'dsc.exe' : 'dsc')
-        $dsc | Should -Exist -Because 'the DSC build is needed to exercise the actual manifest loader'
+        $dsc = (Get-Command dsc -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
         try {
             $env:DSC_RESTRICTED_PATH = $result.Path
@@ -897,6 +932,57 @@ Describe 'Get-Artifact' {
             $resources[0].requireAdapter | Should -Be 'Microsoft.Test/Adapter'
         } finally {
             $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
+        }
+    }
+
+    It 'Runs acquired Unix executables and restores their modes during cache repair' -Skip:$IsWindows {
+        Import-Module (Join-Path $PSScriptRoot '..' 'helpers.build.psm1') -Force
+        Set-Content -LiteralPath (Join-Path $sourceDirectory 'process') -Value "#!/bin/sh`nprintf 'acquired-process\n'" -NoNewline
+        Set-Content -LiteralPath (Join-Path $sourceDirectory 'apt.dsc.resource.sh') -Value "#!/bin/sh`nprintf 'acquired-apt\n'" -NoNewline
+        [System.IO.File]::SetUnixFileMode((Join-Path $sourceDirectory 'process'), [System.IO.UnixFileMode]0x1e9)
+        [System.IO.File]::SetUnixFileMode((Join-Path $sourceDirectory 'apt.dsc.resource.sh'), [System.IO.UnixFileMode]0x1e8)
+        [System.IO.File]::SetUnixFileMode((Join-Path $sourceDirectory 'nested' 'support.ps1'), [System.IO.UnixFileMode]0x1a0)
+        $packageData = @{
+            PackageFiles = @{ Executable = @('apt.dsc.resource.sh') }
+            ResourcePackageFiles = @{
+                All = @{
+                    'Microsoft.Windows.Registry' = @{
+                        zipContents = @('process', 'apt.dsc.resource.sh', 'nested/support.ps1')
+                        manifests = @()
+                    }
+                }
+                Linux = @{}; macOS = @{}; Windows = @{}
+            }
+        }
+        Build-DscResourcePackage -BuildData $packageData -ArtifactDirectory @{ Bin = $sourceDirectory } `
+            -Architecture x86_64-unknown-linux-gnu 6>$null
+        $nativeZip = Join-Path $sourceDirectory 'resource-packages' 'Microsoft.Windows.Registry' 'Microsoft.Windows.Registry.zip'
+        $nativeDigest = 'sha256:' + (Get-FileHash -LiteralPath $nativeZip).Hash.ToLowerInvariant()
+        $blobs[$nativeDigest] = $nativeZip
+        $layer = $documents["$repository@sha256:registrylist-2.10.0-linux-arm64"].layers[0]
+        $layer.digest = $nativeDigest
+        $layer.size = (Get-Item -LiteralPath $nativeZip).Length
+
+        $result = Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 2.10.0 -Platform linux-arm64
+
+        $processPath = Join-Path $result.Path 'process'
+        $aptPath = Join-Path $result.Path 'apt.dsc.resource.sh'
+        & $processPath | Should -Be 'acquired-process'
+        $LASTEXITCODE | Should -Be 0
+        & $aptPath | Should -Be 'acquired-apt'
+        $LASTEXITCODE | Should -Be 0
+        ([int][System.IO.File]::GetUnixFileMode($processPath) -band 0x1ff) | Should -Be 0x1e9
+        ([int][System.IO.File]::GetUnixFileMode($aptPath) -band 0x1ff) | Should -Be 0x1e8
+        ([int][System.IO.File]::GetUnixFileMode((Join-Path $result.Path 'nested' 'support.ps1')) -band 0x1ff) | Should -Be 0x1a0
+        $null = Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 2.10.0 -Platform linux-arm64
+        [System.IO.File]::SetUnixFileMode($processPath, [System.IO.UnixFileMode]0x1a0)
+
+        $repaired = Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version 2.10.0 -Platform linux-arm64
+
+        & (Join-Path $repaired.Path 'process') | Should -Be 'acquired-process'
+        $LASTEXITCODE | Should -Be 0
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 2 -ParameterFilter {
+            $Arguments[0] -eq 'blob' -and $Arguments[2] -eq "$repository@$nativeDigest"
         }
     }
 
