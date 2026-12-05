@@ -37,6 +37,8 @@ enum Operation {
     Set {
         #[arg(long, help = t!("main.input").to_string())]
         input: String,
+        #[arg(long, help = t!("main.whatIf").to_string())]
+        what_if: bool,
     },
     Test {
         #[arg(long, help = t!("main.input").to_string())]
@@ -78,11 +80,12 @@ async fn main() -> ExitCode {
         operation => {
             let export = matches!(&operation, Operation::Export { .. });
             let test = matches!(&operation, Operation::Test { .. });
+            let what_if = matches!(&operation, Operation::Set { what_if: true, .. });
             let (input, set) = match operation {
                 Operation::Get { input }
                 | Operation::Export { input }
                 | Operation::Test { input } => (input, false),
-                Operation::Set { input } => (Some(input), true),
+                Operation::Set { input, .. } => (Some(input), true),
                 _ => unreachable!(),
             };
             let input: settings::RegistryList =
@@ -115,7 +118,12 @@ async fn main() -> ExitCode {
                 ));
                 return ExitCode::from(EXIT_INVALID_INPUT);
             }
-            if test {
+            if what_if {
+                settings::preview(&input).and_then(|(state, differences)| {
+                    print_json(&state)?;
+                    print_json(&differences)
+                })
+            } else if test {
                 settings::test(&input).and_then(|(state, differences)| {
                     print_json(&state)?;
                     print_json(&differences)

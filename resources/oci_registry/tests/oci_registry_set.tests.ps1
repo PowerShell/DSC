@@ -54,7 +54,7 @@ Describe 'OCI RegistryList set' {
         $settingsPath = Join-Path (Join-Path $root $folder) 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
         foreach ($existing in @($false, $true)) {
             if ($existing) {
-                '{"registries":[]}' | dsc resource set -r $resource -f - 2>$TestDrive/error.log
+                '{"registries":[{"existing":{"location":"existing.example"}}]}' | dsc resource set -r $resource -f - 2>$TestDrive/error.log
                 $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
                 $before = Get-Content -LiteralPath $settingsPath -Raw
             }
@@ -62,6 +62,7 @@ Describe 'OCI RegistryList set' {
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
             $preview.hadErrors | Should -BeFalse
             $preview.results[0].result.changedProperties | Should -Contain 'registries'
+            $preview.results[0].result.afterState.registries[0].public.location | Should -BeExactly 'example.com'
             if ($existing) { Get-Content -LiteralPath $settingsPath -Raw | Should -BeExactly $before }
             else { $settingsPath | Should -Not -Exist }
         }
@@ -116,6 +117,17 @@ Describe 'OCI RegistryList set' {
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
         $settingsPath | Should -Not -Exist
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'Registries'; type = $resource
+                properties = $InputJson | ConvertFrom-Json -AsHashtable
+            })
+        } | ConvertTo-Json -Depth 10
+        $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        $settingsPath | Should -Not -Exist
 
         $desired = '{"registries":[{"public":{"location":"example.com"}}]}'
         $desired | dsc resource set -r $resource -f - 2>$TestDrive/error.log
@@ -124,6 +136,10 @@ Describe 'OCI RegistryList set' {
         $tested = $InputJson | dsc resource test -r $resource -f - 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $tested.inDesiredState | Should -BeTrue
+        $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        Get-Content -Raw $settingsPath | Should -BeExactly $before
         $InputJson | dsc resource set -r $resource -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'

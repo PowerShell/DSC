@@ -11,9 +11,10 @@
   },
   "set": {
     "executable": "oci_registry",
-    "args": ["set", {"jsonInputArg": "--input", "mandatory": true}],
+    "args": ["set", {"jsonInputArg": "--input", "mandatory": true}, {"whatIfArg": "--what-if"}],
     "implementsPretest": true,
-    "return": "state"
+    "return": "state",
+    "whatIfReturns": "stateAndDiff"
   },
   "export": {
     "executable": "oci_registry",

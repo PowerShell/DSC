@@ -8,10 +8,22 @@ use std::path::Path;
 #[must_use]
 #[cfg(unix)]
 pub fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
-    use std::os::unix::fs::MetadataExt;
     let Ok(metadata) = std::fs::metadata(path) else { return false };
+    unix_permissions(&metadata, ancestor)
+}
+
+#[cfg(unix)]
+fn unix_permissions(metadata: &std::fs::Metadata, ancestor: bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
     metadata.uid() == 0
         && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
+}
+
+/// Checks administrator ownership and write permissions on an already-open file.
+#[must_use]
+#[cfg(unix)]
+pub fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+    file.metadata().is_ok_and(|metadata| unix_permissions(&metadata, false))
 }
 
 #[cfg(windows)]
@@ -20,12 +32,12 @@ mod windows_security {
     use windows::{
         core::{PCWSTR, PWSTR},
         Win32::{
-            Foundation::{HLOCAL, LocalFree},
+            Foundation::{HANDLE, HLOCAL, LocalFree},
             Security::{
                 ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce,
                 IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
                 WinBuiltinAdministratorsSid, WinLocalSystemSid,
-                Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT},
+                Authorization::{ConvertSidToStringSidW, GetNamedSecurityInfoW, GetSecurityInfo, SE_FILE_OBJECT},
             },
         },
     };
@@ -62,9 +74,26 @@ mod windows_security {
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
             Some(&mut owner), None, Some(&mut dacl), None, &mut descriptor.0,
         ) };
-        if result.is_err() || dacl.is_null() || !trusted_sid(owner) { return false; }
+        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, ancestor)
+    }
+
+    pub(super) fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+        let mut owner = PSID(ptr::null_mut());
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let result = unsafe { GetSecurityInfo(
+            HANDLE(file.as_raw_handle()), SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner), None, Some(&mut dacl), None, Some(&mut descriptor.0),
+        ) };
+        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, false)
+    }
+
+    fn descriptor_has_admin_permissions(owner: PSID, dacl: *mut ACL, ancestor: bool) -> bool {
+        if dacl.is_null() || !trusted_sid(owner) { return false; }
         const DELETE_CHILD: u32 = 0x0040;
-        const WRITE_CONTENT: u32 = 0x0096;
+        const WRITE_CONTENT: u32 = 0x0116;
         const CHANGE_SECURITY_OR_DELETE: u32 = 0x000d_0000;
         const GENERIC_WRITE_OR_ALL: u32 = 0x5000_0000;
         let write_mask = CHANGE_SECURITY_OR_DELETE | DELETE_CHILD | GENERIC_WRITE_OR_ALL
@@ -100,6 +129,31 @@ mod windows_security {
         ) }.map_err(std::io::Error::other)?;
         Ok(descriptor)
     }
+
+    #[test]
+    fn accepts_user_read_attributes_but_rejects_write_attributes() {
+        use windows::Win32::Security::{
+            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+        };
+        for (access, expected) in [("FR", true), ("0x100", false)] {
+            let sddl: Vec<_> = format!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;{access};;;BU)")
+                .encode_utf16().chain(Some(0)).collect();
+            let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+            let mut owner = PSID(ptr::null_mut());
+            let mut dacl = ptr::null_mut();
+            let mut present = false.into();
+            let mut defaulted = false.into();
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    PCWSTR(sddl.as_ptr()), 1, &mut descriptor.0, None,
+                ).unwrap();
+                GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted).unwrap();
+                GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted).unwrap();
+            }
+            assert_eq!(descriptor_has_admin_permissions(owner, dacl, false), expected, "{access}");
+        }
+    }
 }
 
 /// Checks ownership and permissions for administrator-controlled settings paths.
@@ -107,6 +161,13 @@ mod windows_security {
 #[cfg(windows)]
 pub fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
     windows_security::has_admin_permissions(path, ancestor)
+}
+
+/// Checks administrator ownership and write permissions on an already-open file.
+#[must_use]
+#[cfg(windows)]
+pub fn has_admin_file_permissions(file: &std::fs::File) -> bool {
+    windows_security::has_admin_file_permissions(file)
 }
 
 /// Protects a newly created machine settings file or directory.

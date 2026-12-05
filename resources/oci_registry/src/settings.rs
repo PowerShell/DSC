@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use dsc_lib_security_context::{SecurityContext, get_security_context, has_admin_permissions, protect_admin_path};
+use dsc_lib_security_context::{SecurityContext, get_security_context, has_admin_file_permissions, has_admin_permissions, protect_admin_path};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -130,17 +130,33 @@ fn environment_path(name: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| t!("settings.missingPath", name = name).to_string())
 }
 
-pub fn read(path: &Path) -> Result<Settings, String> {
-    let content = match fs::read(path) {
-        Ok(content) => content,
+#[cfg(test)]
+fn read(path: &Path) -> Result<Settings, String> {
+    read_scoped(path, Scope::CurrentUser)
+}
+
+fn read_scoped(path: &Path, scope: Scope) -> Result<Settings, String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => Some(file),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Settings::default());
+            None
         }
         Err(error) => {
             return Err(t!("settings.path", path = path.display(), error = error).to_string());
         }
     };
-    let settings: Settings = serde_json::from_slice(&content).map_err(|error| {
+    read_opened_settings(path, file, scope)
+}
+
+fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Result<Settings, String> {
+    let Some(file) = file else { return Ok(Settings::default()); };
+    if scope == Scope::AllUsers {
+        validate_machine_source(path)?;
+        if !has_admin_file_permissions(&file) {
+            return Err(t!("settings.insecurePath", path = path.display()).to_string());
+        }
+    }
+    let settings: Settings = serde_json::from_reader(file).map_err(|error| {
         t!("settings.invalidFile", path = path.display(), error = error).to_string()
     })?;
     settings.entries().map_err(|error| {
@@ -149,10 +165,10 @@ pub fn read(path: &Path) -> Result<Settings, String> {
     Ok(settings)
 }
 
-pub fn merge(paths: &[PathBuf]) -> Result<BTreeMap<String, Registry>, String> {
+pub fn merge(paths: &[(PathBuf, Scope)]) -> Result<BTreeMap<String, Registry>, String> {
     let mut registries = BTreeMap::new();
-    for path in paths {
-        registries.extend(read(path)?.entries()?);
+    for (path, scope) in paths {
+        registries.extend(read_scoped(path, *scope)?.entries()?);
     }
     Ok(registries)
 }
@@ -160,21 +176,16 @@ pub fn merge(paths: &[PathBuf]) -> Result<BTreeMap<String, Registry>, String> {
 pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
     let machine = settings_path(Scope::AllUsers, false)?;
     let policy = settings_path(Scope::AllUsers, true)?;
-    validate_machine_source(&machine, false)?;
-    validate_machine_source(&policy, false)?;
     merge(&[
-        machine,
-        settings_path(Scope::CurrentUser, false)?,
-        policy,
+        (machine, Scope::AllUsers),
+        (settings_path(Scope::CurrentUser, false)?, Scope::CurrentUser),
+        (policy, Scope::AllUsers),
     ])
 }
 
 pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
     let path = settings_path(input.scope, input.policy)?;
-    if input.scope == Scope::AllUsers {
-        validate_machine_source(&path, false)?;
-    }
-    let settings = read(&path)?;
+    let settings = read_scoped(&path, input.scope)?;
     Ok(RegistryList {
         name: None,
         registries: Some(settings.registries),
@@ -195,7 +206,7 @@ pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
         return Err(t!("settings.elevated").to_string());
     }
     if input.scope == Scope::AllUsers {
-        validate_machine_source(&path, true)?;
+        validate_machine_source(&path)?;
     }
     let current = get(input)?;
     if current.registries.as_ref() == Some(&settings.registries) {
@@ -219,14 +230,16 @@ pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String>
     Ok((state, differences))
 }
 
-fn validate_machine_source(path: &Path, writing: bool) -> Result<(), String> {
-    if !writing {
-        match fs::metadata(path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(t!("settings.path", path = path.display(), error = error).to_string()),
-            Ok(_) => {},
-        }
-    }
+pub fn preview(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
+    let settings = Settings {
+        registries: input.registries.clone().ok_or_else(|| t!("settings.required").to_string())?,
+    };
+    settings.entries()?;
+    let (state, differences) = test(input)?;
+    Ok((RegistryList { registries: Some(settings.registries), ..state }, differences))
+}
+
+fn validate_machine_source(path: &Path) -> Result<(), String> {
     let mut resolved = None;
     for ancestor in path.ancestors() {
         match fs::canonicalize(ancestor) {
@@ -235,7 +248,7 @@ fn validate_machine_source(path: &Path, writing: bool) -> Result<(), String> {
                 resolved = Some(if suffix.as_os_str().is_empty() { canonical } else { canonical.join(suffix) });
                 break;
             }
-            Err(error) if writing && error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
             Err(error) => return Err(t!("settings.path", path = ancestor.display(), error = error).to_string()),
         }
     }
@@ -243,7 +256,7 @@ fn validate_machine_source(path: &Path, writing: bool) -> Result<(), String> {
     for source in [path, resolved.as_path()] {
     for (index, ancestor) in source.ancestors().enumerate() {
         match fs::metadata(ancestor) {
-            Err(error) if writing && error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(t!("settings.path", path = ancestor.display(), error = error).to_string()),
             Ok(_) => {},
         }
@@ -323,11 +336,12 @@ mod tests {
         ]) {
             write(path, &settings(value), Scope::CurrentUser).unwrap();
         }
-        let result = merge(&paths).unwrap();
+        let sources: Vec<_> = paths.iter().cloned().map(|path| (path, Scope::CurrentUser)).collect();
+        let result = merge(&sources).unwrap();
         assert_eq!(result.len(), 4);
         assert_eq!(result["shared"].location, "policy.example");
         fs::remove_file(&paths[2]).unwrap();
-        assert_eq!(merge(&paths).unwrap()["shared"].location, "user.example");
+        assert_eq!(merge(&sources).unwrap()["shared"].location, "user.example");
     }
 
     #[test]
@@ -406,9 +420,36 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
         }
-        assert!(validate_machine_source(&path, false).unwrap_err().contains("must be owned and writable only"));
+        assert!(read_scoped(&path, Scope::AllUsers).unwrap_err().contains("must be owned and writable only"));
+        assert!(!has_admin_file_permissions(&fs::File::open(&path).unwrap()));
         fs::remove_file(&path).unwrap();
-        assert!(validate_machine_source(&path, false).is_ok());
+        assert!(read_scoped(&path, Scope::AllUsers).unwrap().registries.is_empty());
+    }
+
+    #[test]
+    fn absent_machine_snapshot_does_not_reopen_a_later_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let absent = match fs::File::open(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            result => panic!("expected missing settings, got {result:?}"),
+        };
+        fs::write(&path, "{invalid-late-settings").unwrap();
+        assert!(read_opened_settings(&path, absent, Scope::AllUsers).unwrap().registries.is_empty());
+        assert!(read_scoped(&path, Scope::AllUsers).is_err());
+    }
+
+    #[test]
+    fn parses_the_opened_file_instead_of_a_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        write(&path, &settings(json!({"registries":[{"original":{"location":"example.com"}}]})), Scope::CurrentUser).unwrap();
+        let opened = fs::File::open(&path).unwrap();
+        fs::rename(&path, dir.path().join("original.json")).unwrap();
+        fs::write(&path, "{invalid-replacement").unwrap();
+        let snapshot = read_opened_settings(&path, Some(opened), Scope::CurrentUser).unwrap();
+        assert_eq!(snapshot.entries().unwrap()["original"].location, "example.com");
+        assert!(read(&path).is_err());
     }
 
     #[test]
@@ -421,6 +462,7 @@ mod tests {
         write(&path, &Settings::default(), Scope::AllUsers).unwrap();
         assert!(has_admin_permissions(&parent, false));
         assert!(has_admin_permissions(&path, false));
+        assert!(has_admin_file_permissions(&fs::File::open(&path).unwrap()));
         write(&path, &Settings::default(), Scope::AllUsers).unwrap();
         assert!(has_admin_permissions(&path, false));
     }
@@ -434,12 +476,12 @@ mod tests {
         let target = tempfile::tempdir().unwrap();
         let file = target.path().join(SETTINGS_FILE);
         write(&file, &Settings::default(), Scope::CurrentUser).unwrap();
-        assert!(validate_machine_source(&file, false).is_ok());
+        assert!(validate_machine_source(&file).is_ok());
         let link = trusted.path().join(SETTINGS_FILE);
         symlink(&file, &link).unwrap();
-        assert!(validate_machine_source(&link, false).is_ok());
+        assert!(validate_machine_source(&link).is_ok());
         fs::set_permissions(target.path(), fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(validate_machine_source(&link, false).is_err());
+        assert!(validate_machine_source(&link).is_err());
     }
     #[test]
     fn file_replacement_empty_and_malformed_settings() {
