@@ -5,6 +5,15 @@
   "description": "Describes the return data for a DSC resource instance from the `dsc resource list` command.",
   "type": "object",
   "properties": {
+    "registry": {
+      "title": "Resource registry",
+      "description": "The registry friendly name, or local for a resource on the filesystem.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": "local"
+    },
     "type": {
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
     },
@@ -20,7 +29,10 @@
     "description": {
       "title": "Resource description",
       "description": "A short synopsis of the DSC resource's purpose.",
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "path": {
       "title": "Path",
@@ -42,6 +54,9 @@
       "title": "Implemented as",
       "description": "Indicates how the DSC resource was implemented.",
       "oneOf": [
+        {
+          "type": "null"
+        },
         {
           "title": "Standard implementation",
           "description": "Indicates that the DSC resource is implemented as one of the standard implementations built into DSC.",
@@ -78,7 +93,10 @@
     "properties": {
       "title": "Properties",
       "description": "Defines the DSC resource's property names.",
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "string",
         "pattern": "^\\w+$"
@@ -97,16 +115,14 @@
       ]
     },
     "manifest": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json"
-    },
-    "registry": {
-      "title": "Resource registry",
-      "description": "The registry friendly name, or local for a resource on the filesystem.",
-      "type": [
-        "string",
-        "null"
-      ],
-      "default": "local"
+      "oneOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   }
 }

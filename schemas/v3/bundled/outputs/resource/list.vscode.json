@@ -5,6 +5,15 @@
   "description": "Describes the return data for a DSC resource instance from the `dsc resource list` command.",
   "type": "object",
   "properties": {
+    "registry": {
+      "title": "Resource registry",
+      "description": "The registry friendly name, or local for a resource on the filesystem.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": "local"
+    },
     "type": {
       "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
     },
@@ -20,7 +29,10 @@
     "description": {
       "title": "Resource description",
       "description": "A short synopsis of the DSC resource's purpose.",
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "path": {
       "title": "Path",
@@ -42,6 +54,9 @@
       "title": "Implemented as",
       "description": "Indicates how the DSC resource was implemented.",
       "oneOf": [
+        {
+          "type": "null"
+        },
         {
           "title": "Standard implementation",
           "description": "Indicates that the DSC resource is implemented as one of the standard implementations built into DSC.",
@@ -78,7 +93,10 @@
     "properties": {
       "title": "Properties",
       "description": "Defines the DSC resource's property names.",
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "string",
         "pattern": "^\\w+$"
@@ -97,16 +115,14 @@
       ]
     },
     "manifest": {
-      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.json"
-    },
-    "registry": {
-      "title": "Resource registry",
-      "description": "The registry friendly name, or local for a resource on the filesystem.",
-      "type": [
-        "string",
-        "null"
-      ],
-      "default": "local"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
@@ -118,7 +134,6 @@
               "definitions": {
                 "resourceType.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json",
                   "title": "DSC resource fully qualified type name",
                   "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User\n",
                   "type": "string",
@@ -128,7 +143,6 @@
                 },
                 "resourceKind.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json",
                   "title": "Resource kind",
                   "description": "Defines whether the resource is a normal DSC resource, a group resource, or an adapter resource. This property is only required for group resources.",
                   "type": "string",
@@ -150,7 +164,6 @@
                 },
                 "semver.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json",
                   "type": "string",
                   "title": "Semantic Version",
                   "description": "A valid semantic version (semver) string.\n\nFor reference, see https://semver.org/\n",
@@ -160,7 +173,6 @@
                 },
                 "resourceCapabilities.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceCapabilities.json",
                   "title": "Resource capabilities",
                   "description": "Define the operations you can invoke for a resource and how the resource behaves when invoked.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC resources always have at least one capability. Resource capabilities define the operations\nyou can invoke for a resource and how the resource behaves when invoked.\n\nFor more information about the operations you can invoke for a resource, see\n[DSC resource operations][01].\n\n<!-- Link reference definitions -->\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/resourceCapabilities?view=dsc-3.0&preserve-view=true\n[00]: https://learn.microsoft.com/powershell/dsc/concepts/resources/operations?view=dsc-3.0&preserve-view=true",
@@ -191,14 +203,12 @@
                 },
                 "commandExecutable.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json",
                   "title": "Executable Command Name",
                   "description": "The name of the command to run.",
                   "type": "string"
                 },
                 "commandArgs.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json",
                   "title": "Executable Command Arguments",
                   "description": "The list of arguments to pass to the command. The arguments can be any number of strings. If you want to pass the JSON object representing the property bag for the resource to an argument, you can define a single item in the array as a JSON object, indicating the name of the argument with the `jsonInputArg` string property and whether the argument is mandatory for the command with the `mandatory` boolean property.",
                   "type": "array",
@@ -255,7 +265,6 @@
                 },
                 "inputKind.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json",
                   "title": "Executable Command Input Type",
                   "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. When this value isn't defined, DSC doesn't send the resource any input.",
                   "type": "string",
@@ -270,7 +279,6 @@
                 },
                 "returnKind.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/returnKind.json",
                   "title": "Return Kind",
                   "type": "string",
                   "enum": [
@@ -283,7 +291,6 @@
               "resource": {
                 "manifest.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json",
                   "title": "DSC resource manifest",
                   "description": "Defines the information DSC and integrating require to process and call a DSC command resource.",
                   "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the information DSC and integrating require to process and call a DSC command resource.\nFor DSC to use a manifest on a system, the manifest file must:\n\n1. Be discoverable in the `PATH` environment variable.\n1. Follow the naming convention `<name>.dsc.resource.json`.\n1. Be valid for this schema.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/root?view=dsc-3.0&preserve-view=true\n",
@@ -881,7 +888,6 @@
                 },
                 "manifest.get.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.get.json",
                   "title": "Get Method",
                   "description": "Defines how DSC must call the DSC resource to get the current state of an instance.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to get the current state of an instance.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Get resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/get?view=dsc-3.0&preserve-view=true\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/get?view=dsc-3.0&preserve-view=true\n",
@@ -988,7 +994,6 @@
                 },
                 "manifest.set.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.set.json",
                   "title": "Set Method",
                   "description": "Defines how DSC must call the DSC resource to set the desired state of an instance and how to process the output from the DSC resource.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to set the desired state of an instance and how to\nprocess the output from the DSC resource.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Set resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/set?view=dsc-3.0&preserve-view=true\n",
@@ -1124,7 +1129,6 @@
                 },
                 "manifest.whatIf.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.whatIf.json",
                   "title": "What-if method",
                   "description": "Defines how DSC must call the DSC resource to indicate whether and how the set command will modify an instance and how to process the output from the DSC resource.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to indicate whether and how the set command will\nmodify an instance and how to process the output from the DSC resource. If a resource doesn't\ndefine this command in the manifest, DSC synthesizes this behavior by converting the result of\nthe test operation for the resource into the [set result][01].\n\nThis command definition has the same structure as the [set command][02] in the resource manifest.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[What-if resource operation stdout][03].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/outputs/resource/set?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/whatif?view=dsc-3.0&preserve-view=true\n",
@@ -1261,7 +1265,6 @@
                 },
                 "manifest.test.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.test.json",
                   "title": "Test Method",
                   "description": "Defines how DSC must call the DSC resource to test if an instance is in the desired state and how to process the output from the DSC resource.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to test if an instance is in the desired state and how\nto process the output from the DSC resource.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Test resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/test?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/test?view=dsc-3.0&preserve-view=true\n",
@@ -1382,7 +1385,6 @@
                 },
                 "manifest.delete.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.delete.json",
                   "title": "Delete method",
                   "description": "Defines how DSC must call the DSC resource to delete an instance. Define this method for resources as an alternative to handling the `_exist` property in a `set` operation, which can lead to highly complex code. If the `set` operation for the resource is able to handle deleting an instance when `_exist` is `false`, set the `handlesExist` property of the set method definition to `true` instead.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to delete an instance. Define this method for\nresources as an alternative to handling the [`_exist`][01] property in a `set` operation, which\ncan lead to highly complex code. If the `set` method for the resource is able to handle deleting\nan instance when `_exist` is `false`, set the [`handlesExist`][02] property of the set method\ndefinition to `true` instead.\n\nIf you define the delete method in a resource manifest, ensure that you also define the\n[`_exist`][01] property in the [JSON schema for the resource's properties][03].\n\nDSC doesn't expect this command to return any output to stdout.\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/delete?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/properties/exist?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#handlesExist\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/property?view=dsc-3.0&preserve-view=true\n",
@@ -1489,7 +1491,6 @@
                 },
                 "manifest.export.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.export.json",
                   "title": "Export Method",
                   "description": "Defines how DSC must call the DSC resource to get the current state of every instance.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to get the current state of every instance.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Export resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/export?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true\n",
@@ -1596,7 +1597,6 @@
                 },
                 "manifest.validate.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.validate.json",
                   "title": "Validate Method",
                   "description": "Defines how DSC must call the DSC resource to validate the state of an instance. This method is mandatory for DSC group resources. It's ignored for all other DSC resources.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to validate the state of an instance. This method is\nmandatory for DSC group resources. It's ignored for all other DSC resources.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Validate resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/validate?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/validate?view=dsc-3.0&preserve-view=true\n",
@@ -1703,7 +1703,6 @@
                 },
                 "manifest.resolve.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.resolve.json",
                   "title": "Resolve method",
                   "description": "Defines how DSC must call the DSC resource to resolve a nested configuration document from an external source. Define this method for importer resources where the resource kind is set to `importer`.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to resolve an external source to nested DSC\nconfiguration document. Define this method for [importer resources][02] and set the [kind][03]\nproperty in the manifest root to `importer`.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Resolve resource operation stdout][01].\n\nDSC sends data to the command in three ways:\n\n1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed\n   JSON object without spaces or newlines between the object properties.\n1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment\n   variable for each property in the input data object, using the name and value of the property.\n1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string\n   representing the data as a compressed JSON object to the specified argument.\n\nIf you don't define the `input` property and don't define a JSON input argument, DSC can't pass\nthe input JSON to the resource. You can only define one JSON input argument for a command.\n\nYou must define the `input` property, one JSON input argument in the `args` property array, or\nboth.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/resolve?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/resolve?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/resourceKind?view=dsc-3.0&preserve-view=true#importer-resources\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/root?view=dsc-3.0&preserve-view=true#kind\n",
@@ -1810,7 +1809,6 @@
                 },
                 "manifest.adapter.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.adapter.json",
                   "title": "Adapter",
                   "description": "Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage resources that don't have their own manifests with DSC.",
                   "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to\nmanage resources that don't have their own manifests with DSC.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/adapter?view=dsc-3.0&preserve-view=true\n",
@@ -1902,7 +1900,6 @@
                 },
                 "manifest.schema.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json",
                   "title": "Instance Schema",
                   "description": "Defines how DSC must validate a JSON blob representing an instance of the DSC resource.",
                   "type": "object",
@@ -1995,13 +1992,6 @@
                             "_Draft 2019-09_\n\n> Indicates that the resource instance schema adheres to\n> [JSON Schema Draft 2019-09][01].\n>\n> This is the previous published draft of JSON Schema. It's mostly compatible with\n> 2020-12, but less extensible and can't be bundled.\n\n[01]: https://json-schema.org/specification-links.html#draft-2019-09-formerly-known-as-draft-8\n",
                             "_Draft 07_\n\n> Indicates that the resource instance schema adheres to [JSON Schema Draft 07][01].\n>\n> This is an older published draft of JSON Schema. It's widely used, but incompatible\n> with 2019-09 and later. It's less expressive, extensible, maintainable, and isn't\n> recommended for new schema definitions.\n\n[01]: https://json-schema.org/specification-links.html#draft-7\n"
                           ]
-                        },
-                        "$id": {
-                          "title": "DSC resource instance schema ID",
-                          "description": "Defines the unique ID for the DSC resource's instance schema. If the instance schema is published to its own public URI, set this keyword to that URI.",
-                          "type": "string",
-                          "format": "uri-reference",
-                          "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the unique ID for the DSC resource's instance schema. If the instance schema is\npublished to its own public URI, set this keyword to that URI.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/property?view=dsc-3.0&preserve-view=true#id\n"
                         },
                         "properties": {
                           "title": "Instance Properties",
@@ -2351,9 +2341,6 @@
                         "type": "object",
                         "required": [],
                         "properties": {
-                          "$id": {
-                            "type": "string"
-                          },
                           "architecture": {
                             "type": [
                               "string",
@@ -2361,7 +2348,7 @@
                             ]
                           },
                           "bitness": {
-                            "$ref": "#/definitions/Bitness"
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json/definitions/Bitness"
                           },
                           "codename": {
                             "type": [
@@ -2376,7 +2363,7 @@
                             ]
                           },
                           "family": {
-                            "$ref": "#/definitions/Family"
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json/definitions/Family"
                           },
                           "version": {
                             "type": "string"

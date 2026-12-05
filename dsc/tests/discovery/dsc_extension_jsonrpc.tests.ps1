@@ -49,12 +49,15 @@ Describe 'JSON-RPC extensions and reverse secret requests' {
         }
 
         function New-CommandDiscoverFixture {
-            param([string]$Type, [hashtable]$Manifest, [bool]$Network = $false, [switch]$Fail)
+            param([string]$Type, [hashtable]$Manifest, [bool]$Network = $false, [switch]$Fail, [switch]$WaitForRelease)
             $prefix = Join-Path $testDirectory $Type.Replace('/', '-')
             @{ manifestContent = $Manifest } | ConvertTo-Json -Depth 20 -Compress |
                 Set-Content "$prefix.results.json"
             $escapedPrefix = $prefix.Replace("'", "''")
-            $command = "Set-Content -LiteralPath '$escapedPrefix.called' -Value called; "
+            $command = "Add-Content -LiteralPath '$escapedPrefix.called' -Value called; "
+            if ($WaitForRelease) {
+                $command += "`$deadline = [DateTime]::UtcNow.AddSeconds(30); while (-not (Test-Path -LiteralPath '$escapedPrefix.release')) { if ([DateTime]::UtcNow -gt `$deadline) { throw 'Discovery gate timed out' }; Start-Sleep -Milliseconds 20 }; "
+            }
             $command += if ($Fail) { 'exit 1' } else { "Get-Content -LiteralPath '$escapedPrefix.results.json'" }
             $discover = @{ executable = 'pwsh'; args = @('-NoProfile', '-NonInteractive', '-Command', $command) }
             if ($Network) { $discover.network = $true }
@@ -236,6 +239,22 @@ if ($Operation -eq 'list') {
         $resource.path | Should -BeNullOrEmpty
         $resource.manifest | Should -BeNullOrEmpty
         $resource.schema | Should -BeNullOrEmpty
+        $schemaRoot = Join-Path "$PSScriptRoot/../../../schemas/v3" 'bundled/outputs/resource'
+        $bundle = Get-Content (Join-Path $schemaRoot list.json) -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($schemaKind in @('standalone', 'published', 'authoring')) {
+            $schema = switch ($schemaKind) {
+                standalone {
+                    $value = Get-Content "$PSScriptRoot/../../../schemas/v3/outputs/resource/list.json" -Raw |
+                        ConvertFrom-Json -AsHashtable
+                    $value['$defs'] = $bundle['$defs']
+                    $value | ConvertTo-Json -Depth 100
+                }
+                published { $bundle | ConvertTo-Json -Depth 100 }
+                authoring { Get-Content (Join-Path $schemaRoot list.vscode.json) -Raw }
+            }
+            $resource | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema |
+                Should -BeTrue -Because "$schemaKind must accept metadata-only resources"
+        }
         if ($Adapter) {
             $adapted = dsc resource list Test/AnnotationOnly -a $Adapter 2>$TestDrive/error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
@@ -271,6 +290,97 @@ if ($Operation -eq 'list') {
         $resources | Should -HaveCount 1
         $resources[0].registry | Should -BeExactly 'oci-test'
         Get-Content -Raw $TestDrive/error.log | Should -Match 'WARN'
+    }
+
+    It 'filters annotation-only descriptions independently of manifest tags' {
+        New-NetworkDiscoverFixture
+        $settings.requests = @()
+        $settings.results = @(@{
+            resourceMetadata = @{
+                type = 'Test/AnnotationOnly'; version = '0.2.0'; kind = 'resource'
+                capabilities = @('get'); description = 'Annotation description'
+            }
+            registry = 'oci-test'
+        })
+        Set-RpcSettings
+        foreach ($description in @('ANNOTATION', 'not present')) {
+            $resources = @(dsc resource list Test/AnnotationOnly --description $description 2>$TestDrive/error.log |
+                ConvertFrom-Json)
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+            $resources.Count | Should -Be $(if ($description -eq 'ANNOTATION') { 1 } else { 0 })
+        }
+        $resources = @(dsc resource list Test/AnnotationOnly --description annotation --tags example 2>$TestDrive/error.log |
+            ConvertFrom-Json)
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $resources | Should -HaveCount 0
+        $settings.results[0].resourceMetadata.Remove('description')
+        Set-RpcSettings
+        $resources = @(dsc resource list Test/AnnotationOnly --description annotation 2>$TestDrive/error.log |
+            ConvertFrom-Json)
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $resources | Should -HaveCount 0
+        $output = dsc resource list Test/AnnotationOnly 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $output | Test-Json -SchemaFile "$PSScriptRoot/../../../schemas/v3/bundled/outputs/resource/list.json" |
+            Should -BeTrue
+    }
+
+    It 'publishes network discovery results before overlapping MCP callers return' {
+        New-NetworkDiscoverFixture
+        Remove-Item -LiteralPath (Join-Path $testDirectory network.dsc.extension.json)
+        New-CommandDiscoverFixture -Type 'Test/GatedNetwork' -Manifest (New-LocalDiscoveryManifest) -Network $true -WaitForRelease
+        $prefix = Join-Path $testDirectory Test-GatedNetwork
+        $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Command dsc).Source)
+        $start.ArgumentList.Add('server')
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $process = [System.Diagnostics.Process]::Start($start)
+        $diagnostics = $process.StandardError.ReadToEndAsync()
+        try {
+            $initialize = @{
+                jsonrpc = '2.0'; id = 1; method = 'initialize'
+                params = @{
+                    protocolVersion = '2024-11-05'; capabilities = @{ tools = @{} }
+                    clientInfo = @{ name = 'Discovery regression'; version = '1.0.0' }
+                }
+            }
+            $process.StandardInput.WriteLine(($initialize | ConvertTo-Json -Depth 10 -Compress))
+            $read = $process.StandardOutput.ReadLineAsync()
+            $read.Wait(10000) | Should -BeTrue
+            ($read.Result | ConvertFrom-Json).id | Should -Be 1
+            $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+            $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_dsc_resources","arguments":{}}}')
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            while (-not (Test-Path -LiteralPath "$prefix.called") -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 20
+            }
+            "$prefix.called" | Should -Exist
+            $process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_dsc_resources","arguments":{}}}')
+            $read = $process.StandardOutput.ReadLineAsync()
+            $read.Wait(1000) | Should -BeFalse
+            Set-Content -LiteralPath "$prefix.release" -Value released
+            $responses = @(
+                foreach ($index in 1..2) {
+                    $read.Wait(10000) | Should -BeTrue
+                    $read.Result | ConvertFrom-Json -Depth 30
+                    if ($index -eq 1) { $read = $process.StandardOutput.ReadLineAsync() }
+                }
+            )
+            ($responses.id | Sort-Object | ConvertTo-Json -Compress) | Should -BeExactly '[2,3]'
+            foreach ($response in $responses) {
+                $response.error | Should -BeNullOrEmpty
+                $response.result.structuredContent.resources.type | Should -Contain 'Test/SecretDiscovered'
+            }
+            @(Get-Content -LiteralPath "$prefix.called") | Should -HaveCount 1
+        } finally {
+            Set-Content -LiteralPath "$prefix.release" -Value released
+            $process.StandardInput.Close()
+            if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id }
+            $diagnostics.GetAwaiter().GetResult() | Set-Content -LiteralPath $TestDrive/mcp-errors.log
+            $process.Dispose()
+        }
     }
 
     It 'skips network discovery for a locally satisfied <Operation> request' -ForEach @(
@@ -761,6 +871,33 @@ if ($Operation -eq 'list') {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $schema.type | Should -BeExactly 'object'
         Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
+    }
+
+    It 'uses an installed adapter schema instead of a remote <SchemaMode> schema' -ForEach @(
+        @{ SchemaMode = 'absent' }
+        @{ SchemaMode = 'command' }
+    ) {
+        New-RegistryAdapterFixture
+        New-NetworkDiscoverFixture
+        $settings.manifest = New-LocalDiscoveryManifest
+        $settings.manifest.Remove('schema')
+        $marker = Join-Path $testDirectory remote-schema-called
+        if ($SchemaMode -eq 'command') {
+            $escapedMarker = $marker.Replace("'", "''")
+            $settings.manifest.schema = @{
+                command = @{
+                    executable = 'pwsh'
+                    args = @('-NoProfile', '-Command', "Set-Content -LiteralPath '$escapedMarker' -Value called")
+                }
+            }
+        }
+        Set-RpcSettings
+        $schema = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema.type | Should -BeExactly 'object'
+        Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
+        $marker | Should -Not -Exist
     }
 
     It 'includes remote versions in adapter-filtered lists but keeps installed duplicates first' {

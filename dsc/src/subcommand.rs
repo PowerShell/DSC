@@ -994,13 +994,12 @@ pub fn list_resources(
                 }
             }
 
-            // if description, tags, or write_table is specified, pull resource manifest if it exists
-            if let Some(ref manifest) = resource.manifest {
-                // if description is specified, skip if resource description does not contain it
-                if description.is_some() && (manifest.description.is_none() | !manifest.description.clone().unwrap_or_default().to_lowercase().contains(&description.unwrap_or(&String::new()).to_lowercase())) {
-                    continue;
-                }
+            if description.is_some_and(|description| !resource.description.as_ref()
+                .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase()))) {
+                continue;
+            }
 
+            if let Some(ref manifest) = resource.manifest {
                 // if tags is specified, skip if resource tags do not contain the tags
                 if let Some(tags) = tags {
                     if manifest.tags.is_empty() { continue; }
@@ -1020,16 +1019,11 @@ pub fn list_resources(
                 error!("{err}");
                 ExitCode::from(EXIT_DSC_ERROR)
             })? {
-                if description.is_some_and(|description| !config_resource.manifest.description.as_ref()
-                    .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase())))
-                    || tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
-                        continue;
-                    }
-            } else {
-                // resource does not have a manifest but filtering on description or tags was requested - skip such resource
-                if description.is_some() || tags.is_some() {
+                if tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
                     continue;
                 }
+            } else if tags.is_some() {
+                continue;
             }
 
             if write_table {

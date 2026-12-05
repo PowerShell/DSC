@@ -92,6 +92,9 @@ list results without treating it as an executable manifest or an installed resou
 provide a schema. OCI discovery uses this form to list resources solely from index annotations,
 without downloading resource manifests or blobs.
 
+Description filters apply to this metadata. Tag filters require a manifest and exclude metadata-only
+results. The list output uses `null` for unavailable implementation, manifest, and property information.
+
 ```json
 {
   "resourceMetadata": {
@@ -113,6 +116,8 @@ The friendly name of the registry containing a discovered resource. DSC includes
 
 Returning manifest content does not install its implementation. DSC rejects operations on an
 uninstalled remote resource, but can return a schema embedded in its manifest.
+If remote metadata has no embedded schema, schema lookup continues to installed resources and
+adapters rather than executing a remote schema command.
 
 When `registry` is neither omitted nor `local`, manifest content must be an ordinary or adapted
 DSC resource manifest using a recognized schema. DSC imports it as metadata without evaluating

@@ -32,7 +32,7 @@ properties:
     description: >-
       A short synopsis of the DSC resource's purpose.
     # Should this include a maximum length or a pattern that forbids newlines?
-    type: string
+    type: [string, 'null']
   path:
     # This value seems to mean something different for the Test* resources
     title: Path
@@ -51,6 +51,7 @@ properties:
     description: >-
       Indicates how the DSC resource was implemented.
     oneOf:
+      - type: 'null'
       - title: Standard implementation
         description: >-
           Indicates that the DSC resource is implemented as one of the standard
@@ -88,7 +89,7 @@ properties:
     title: Properties
     description: >-
       Defines the DSC resource's property names.
-    type: array
+    type: [array, 'null']
     items:
       type: string
       pattern: ^\w+$
@@ -101,4 +102,6 @@ properties:
       - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
       - type: 'null'
   manifest:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+      - type: 'null'

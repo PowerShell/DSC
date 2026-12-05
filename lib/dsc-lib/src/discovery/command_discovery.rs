@@ -25,7 +25,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::{HashMap, HashSet}, sync::{LazyLock, RwLock}};
+use std::{collections::{HashMap, HashSet}, sync::{LazyLock, Mutex, RwLock}};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{create_dir_all, read, read_to_string, write};
@@ -44,6 +44,7 @@ static ADAPTERS: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new
 static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static NETWORK_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 static DISCOVERED_NETWORK_EXTENSIONS: LazyLock<RwLock<HashSet<FullyQualifiedTypeName>>> = LazyLock::new(|| RwLock::new(HashSet::new()));
+static NETWORK_DISCOVERY: Mutex<()> = Mutex::new(());
 static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
 static ADAPTED_RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
 
@@ -109,6 +110,8 @@ impl CommandDiscovery {
         network: bool,
         required_resources: Option<&[DiscoveryFilter]>,
     ) -> Result<(), DscError> {
+        // Overlapping MCP requests must wait until network results have been published.
+        let _network_discovery = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
@@ -120,6 +123,7 @@ impl CommandDiscovery {
         let mut context = Context::new();
         context.extensions = loaded_extensions();
         let mut resources = if network { locked_clone!(NETWORK_RESOURCES) } else { locked_clone!(RESOURCES) };
+        let mut discovered_network_extensions = Vec::new();
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
@@ -134,7 +138,7 @@ impl CommandDiscovery {
             if manifest.discover.as_ref().is_none_or(|discover| discover.network != network) {
                 continue;
             }
-            if network && !DISCOVERED_NETWORK_EXTENSIONS.write().unwrap().insert(extension.type_name.clone()) {
+            if network && DISCOVERED_NETWORK_EXTENSIONS.read().unwrap().contains(&extension.type_name) {
                 continue;
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
@@ -143,6 +147,9 @@ impl CommandDiscovery {
                 Ok(resources) => resources,
                 Err(error) => {
                     warn!("{}", t!("discovery.commandDiscovery.extensionDiscoverFailed", extension = extension.type_name, error = error));
+                    if network {
+                        discovered_network_extensions.push(extension.type_name.clone());
+                    }
                     continue;
                 }
             };
@@ -164,9 +171,13 @@ impl CommandDiscovery {
                     ImportedManifest::Extension(_) => {},
                 }
             }
+            if network {
+                discovered_network_extensions.push(extension.type_name.clone());
+            }
         }
         if network {
             locked_extend!(NETWORK_RESOURCES, resources);
+            DISCOVERED_NETWORK_EXTENSIONS.write().unwrap().extend(discovered_network_extensions);
         } else {
             locked_extend!(RESOURCES, resources);
         }
@@ -190,7 +201,12 @@ impl CommandDiscovery {
             };
             if let Some(resource) = resources.and_then(|resources|
                 resources.into_iter().find(|resource| resource_matches_filter(resource.as_ref(), filter)
-                    && (resource.manifest().is_some() || resource.schema_as_map().is_some()))) {
+                    && resource.as_dsc_resource().is_none_or(|resource|
+                        resource.registry.as_deref().is_none_or(|registry| registry == "local")
+                            || resource.path.is_some()
+                            || resource.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref())
+                                .is_some_and(|schema| matches!(schema, SchemaKind::Embedded(_)))
+                            || resource.adapted_manifest.is_some()))) {
                 return Ok(Some(resource));
             }
         }
@@ -686,6 +702,7 @@ impl ResourceDiscovery for CommandDiscovery {
         adapter_name_filter: Option<&TypeNameFilter>
     ) -> Result<DiscoveryManifestCache, DscError> {
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment && *kind != DiscoveryKind::Extension {
+            let _network_discovery = NETWORK_DISCOVERY.lock().unwrap();
             locked_clear!(NETWORK_RESOURCES);
             locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
         }
@@ -783,6 +800,7 @@ impl ResourceDiscovery for CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.searchingForResources", resources = required_resource_types : {:?}));
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
             locked_clear!(ADAPTED_RESOURCES);
+            let _network_discovery = NETWORK_DISCOVERY.lock().unwrap();
             locked_clear!(NETWORK_RESOURCES);
             locked_clear!(DISCOVERED_NETWORK_EXTENSIONS);
         }
