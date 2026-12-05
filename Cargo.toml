@@ -182,7 +182,7 @@ strip = "symbols"           # See split-debuginfo - allows us to drop the size b
 http-auth = { version = "0.1.10", default-features = false }
 oci-client = { version = "0.18.0", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 # dsc-bicep-ext for Windows builds
 async-stream = { version = "0.3" }
 # file_dsc

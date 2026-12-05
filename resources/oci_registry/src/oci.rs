@@ -21,7 +21,7 @@ const LIMIT: usize = 8 * 1024 * 1024;
 #[cfg(not(windows))]
 static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLock::new(|| {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .map_err(|_| t!("oci.crypto").to_string())?;
     }
