@@ -14,6 +14,7 @@ pub struct Mul {}
 impl Function for Mul {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "mul".to_string(),
             description: t!("functions.mul.description").to_string(),
             syntax: t!("functions.mul.syntax").to_string(),

@@ -17,6 +17,7 @@ pub struct UniqueString {}
 impl Function for UniqueString {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "uniqueString".to_string(),
             description: t!("functions.uniqueString.description").to_string(),
             syntax: t!("functions.uniqueString.syntax").to_string(),

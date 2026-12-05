@@ -136,6 +136,8 @@ impl Display for FunctionArgKind {
 
 pub struct FunctionMetadata {
     pub name: String,
+    /// Whether evaluation requires system or deployment runtime information.
+    pub requires_runtime: bool,
     pub description: String,
     pub syntax: String,
     pub constraints: Option<String>,
@@ -287,6 +289,9 @@ impl FunctionDispatcher {
         };
 
         let metadata = function.get_metadata();
+        if context.process_mode.is_static_resolution() && metadata.requires_runtime {
+            return Err(DscError::Parser(t!("functions.runtimeDuringResolve", name = name).to_string()));
+        }
 
         // check if arg number are valid
         let min_args = metadata.min_args;
@@ -325,7 +330,7 @@ impl FunctionDispatcher {
 
         if accepts_lambda {
             let mut lambda_context = context.clone();
-            lambda_context.process_mode = ProcessMode::Lambda;
+            lambda_context.process_mode.set(ProcessMode::Lambda);
             function.invoke(args, &lambda_context)
         } else {
             function.invoke(args, context)
@@ -360,6 +365,7 @@ impl FunctionDispatcher {
             FunctionDefinition {
                 category: metadata.category.clone(),
                 name: name.clone(),
+                requires_runtime: metadata.requires_runtime,
                 description: metadata.description,
                 syntax: metadata.syntax,
                 constraints: metadata.constraints.clone(),
@@ -389,6 +395,8 @@ impl Default for FunctionDispatcher {
 pub struct FunctionDefinition {
     pub category: Vec<FunctionCategory>,
     pub name: String,
+    #[serde(skip)]
+    pub requires_runtime: bool,
     pub description: String,
     pub syntax: String,
     pub constraints: Option<String>,

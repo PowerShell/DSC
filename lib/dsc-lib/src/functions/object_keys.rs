@@ -13,6 +13,7 @@ pub struct ObjectKeys {}
 impl Function for ObjectKeys {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "objectKeys".to_string(),
             description: t!("functions.objectKeys.description").to_string(),
             syntax: t!("functions.objectKeys.syntax").to_string(),

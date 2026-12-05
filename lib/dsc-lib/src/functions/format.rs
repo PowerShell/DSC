@@ -84,6 +84,7 @@ pub struct Format {}
 impl Function for Format {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "format".to_string(),
             description: t!("functions.format.description").to_string(),
             syntax: t!("functions.format.syntax").to_string(),

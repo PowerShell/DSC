@@ -6,9 +6,9 @@ use dsc_lib_security_context::{SecurityContext, get_security_context};
 use jsonschema::Validator;
 use rust_i18n::t;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::{collections::HashMap, env, path::{Path, PathBuf}, process::Stdio};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
@@ -44,9 +44,17 @@ fn invoke_native(
 }
 
 fn resource_environment(context: &Context, env: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
-    if context.reuse_resources { return env; }
+    if context.reuse_resources && context.config_root.is_none() && context.config_resource_stack.is_empty() { return env; }
     let mut env = env.unwrap_or_default();
-    env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
+    if !context.reuse_resources {
+        env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
+    }
+    if let Some(root) = &context.config_root {
+        env.insert("DSC_CONFIG_ROOT".to_string(), root.to_string_lossy().into_owned());
+    }
+    if !context.config_resource_stack.is_empty() {
+        env.insert(super::config_resource::CONFIG_RESOURCE_STACK_ENV.to_string(), serde_json::json!(context.config_resource_stack).to_string());
+    }
     Some(env)
 }
 
@@ -175,34 +183,28 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     validate_security_context(context.target_resource.as_ref(), &set.require_security_context, &command_resource.type_name, &Operation::Set)?;
     verify_json_from_manifest(resource, desired, context)?;
 
-    // if resource doesn't implement a pre-test, we execute test first to see if a set is needed
+    // If the resource doesn't implement a pre-test, execute test first to see if a set is needed.
     if !skip_test && set.pre_test != Some(true) {
         info!("{}", t!("dscresources.commandResource.noPretest", resource = &command_resource.type_name));
         let test_result = invoke_test(resource, desired, context)?;
         if is_synthetic_what_if {
             return Ok(test_result.into());
         }
-        let (in_desired_state, actual_state) = match &test_result {
-            TestResult::Group(group_response) => {
-                let in_desired_state = get_in_desired_state(&test_result);
-                let mut result_array: Vec<Value> = Vec::new();
-                for result in group_response {
-                    result_array.push(serde_json::to_value(result)?);
-                }
-                (in_desired_state, Value::from(result_array))
-            },
-            TestResult::Resource(response) => {
-                (response.in_desired_state, response.actual_state.clone())
+        if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
+            let mut result: SetResult = test_result.into();
+            if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
+                // Adapter tests can return only compliance flags rather than the observed resource properties.
+                let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
+                    return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
+                        operation = "get", resource = resource.type_name).to_string()));
+                };
+                response.before_state = observed.actual_state;
             }
-        };
-
-        if in_desired_state && context.execution_type == ExecutionKind::Actual {
-            let before_state = redact(&serde_json::from_str(desired)?);
-            return Ok(SetResult::Resource(ResourceSetResponse{
-                before_state,
-                after_state: actual_state,
-                changed_properties: None,
-            }));
+            result.preserve_noop_state();
+            if let SetResult::Resource(response) = &mut result {
+                normalize_adapter_before_state(resource, &mut response.before_state);
+            }
+            return Ok(result);
         }
     }
 
@@ -231,24 +233,13 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         verify_json_from_manifest(resource, &stdout, context)?;
     }
 
-    let pre_state_value: Value = if exit_code == 0 {
+    let mut pre_state: Value = if exit_code == 0 {
         serde_json::from_str(&stdout)?
     }
     else {
         return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
     };
-    let mut pre_state = if pre_state_value.is_object() {
-        let mut pre_state_map: Map<String, Value> = serde_json::from_value(pre_state_value)?;
-
-        // if the resource is an adapter, then the `get` will return a `result`, but a full `set` expects the before state to be `resources`
-        if resource.kind == Kind::Adapter && pre_state_map.contains_key("result") && !pre_state_map.contains_key("resources") {
-            pre_state_map.insert("resources".to_string(), pre_state_map["result"].clone());
-            pre_state_map.remove("result");
-        }
-        serde_json::to_value(pre_state_map)?
-    } else {
-        pre_state_value
-    };
+    normalize_adapter_before_state(resource, &mut pre_state);
 
     let mut env: Option<HashMap<String, String>> = None;
     let mut input_desired: Option<&str> = None;
@@ -276,6 +267,11 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         && std::ptr::eq(set_method, &manifest.what_if) { "whatIf" } else { "set" };
     let (exit_code, stdout, stderr) = invoke_native(resource, native_operation, Some(desired), context, return_kind, None, &set.executable, ||
         invoke_command(&set.executable, args, input_desired, resource.directory.as_deref(), resource_environment(context, env), manifest.exit_codes.as_ref()))?;
+
+    if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State)
+        && let Ok(group_set_response) = serde_json::from_str::<Vec<ResourceSetResult>>(&stdout) {
+            return Ok(SetResult::Group(group_set_response));
+    }
 
     match return_kind {
         Some(ReturnKind::State) => {
@@ -351,6 +347,16 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     }
 }
 
+fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Value) {
+    // Full adapters return `result` from get/test, but set callers expect `resources` in beforeState.
+    if resource.kind == Kind::Adapter
+        && let Some(state) = before_state.as_object_mut()
+        && !state.contains_key("resources")
+        && let Some(resources) = state.remove("result") {
+            state.insert("resources".to_string(), resources);
+    }
+}
+
 /// Invoke the test operation against a command resource.
 ///
 /// # Arguments
@@ -391,6 +397,11 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
         debug!("{}", t!("dscresources.commandResource.testGroupTestResponse"));
         let group_test_response: Vec<ResourceTestResult> = serde_json::from_str(&stdout)?;
         return Ok(TestResult::Group(group_test_response));
+    }
+
+    if command_resource.kind == Kind::Group
+        && let Ok(group_test_response) = serde_json::from_str::<Vec<ResourceTestResult>>(&stdout) {
+            return Ok(TestResult::Group(group_test_response));
     }
 
     let mut expected_value: Value = serde_json::from_str(expected)?;
@@ -593,7 +604,8 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 ///
 /// Error is returned if the underlying command returns a non-zero exit code.
 pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name, config = &config));
+    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name,
+        config = serde_json::from_str::<serde_json::Value>(config).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -864,13 +876,14 @@ pub fn invoke_resolve(resource: &DscResource, input: &str, context: &Context) ->
 ///
 /// Error is returned if the command fails to execute or stdin/stdout/stderr cannot be opened.
 ///
-async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap) -> Result<(i32, String, String), DscError> {
+async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap, redact_diagnostics: bool) -> Result<(i32, String, String), DscError> {
 
     // use somewhat large initial buffer to avoid early string reallocations;
     // the value is based on list result of largest of built-in adapters - WMI adapter ~500KB
     const INITIAL_BUFFER_CAPACITY: usize = 1024*1024;
 
     let mut command = Command::new(executable);
+    command.kill_on_drop(true);
     if input.is_some() {
         command.stdin(Stdio::piped());
     } else {
@@ -909,7 +922,10 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     let mut stderr_reader = BufReader::new(stderr).lines();
 
     if let Some(input) = input {
-        trace!("{}", t!("dscresources.commandResource.writingStdin", input = input));
+        if !redact_diagnostics {
+            trace!("{}", t!("dscresources.commandResource.writingStdin", input =
+                serde_json::from_str::<serde_json::Value>(input).map(|value| redact(&value)) : {:?}));
+        }
         let Some(mut stdin) = child.stdin.take() else {
             return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));
         };
@@ -923,22 +939,22 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildId").to_string(), executable.to_string()));
     };
 
-    let child_task = tokio::spawn(async move {
-        child.wait().await
-    });
-
-    let stdout_task = tokio::spawn(async move {
+    let stdout_task = async move {
         let mut stdout_result = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(line)) = stdout_reader.next_line().await {
             stdout_result.push_str(&line);
             stdout_result.push('\n');
         }
         stdout_result
-    });
+    };
 
-    let stderr_task = tokio::spawn(async move {
+    let stderr_task = async move {
         let mut filtered_stderr = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(stderr_line)) = stderr_reader.next_line().await {
+            if redact_diagnostics {
+                warn!("{}", t!("extensions.jsonrpc.secretFailed"));
+                continue;
+            }
             let filtered_stderr_line = log_stderr_line(&child_id, &stderr_line);
             if !filtered_stderr_line.is_empty() {
                 filtered_stderr.push_str(filtered_stderr_line);
@@ -946,11 +962,10 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
             }
         }
         filtered_stderr
-    });
+    };
 
-    let exit_code = child_task.await.unwrap()?.code();
-    let stdout_result = stdout_task.await.unwrap();
-    let stderr_result = stderr_task.await.unwrap();
+    let (status, stdout_result, stderr_result) = tokio::join!(child.wait(), stdout_task, stderr_task);
+    let exit_code = status?.code();
 
     if let Some(code) = exit_code {
         debug!("{}", t!("dscresources.commandResource.processChildExit", executable = executable, id = child_id, code = code));
@@ -1027,21 +1042,49 @@ pub fn verify_executable_is_invokable(executable: &Path) -> Result<(), DscError>
 ///
 #[allow(clippy::implicit_hasher)]
 pub fn invoke_command(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap) -> Result<(i32, String, String), DscError> {
+    invoke_command_with_options(executable, args, input, cwd, env, exit_codes, CommandInvocationOptions::default())
+}
+
+#[derive(Default)]
+pub(crate) struct CommandInvocationOptions {
+    pub deadline: Option<std::time::Instant>,
+    pub redact_diagnostics: bool,
+}
+
+/// Bound and redact secret provider invocations without changing ordinary command diagnostics.
+pub(crate) fn invoke_command_with_options(executable: &str, args: Option<Vec<String>>, input: Option<&str>,
+    cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap,
+    options: CommandInvocationOptions) -> Result<(i32, String, String), DscError>
+{
     let executable = canonicalize_which(executable, cwd)?;
     verify_executable_is_invokable(&PathBuf::from(&executable))?;
 
     let run_async = async {
-        trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable, args = args : {:?}));
+        if !options.redact_diagnostics {
+            trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable,
+                args = args.as_ref().map_or(0, Vec::len)));
+        }
         if let Some(cwd) = cwd {
             trace!("{}", t!("dscresources.commandResource.commandCwd", cwd = cwd.display()));
         }
 
-        match run_process_async(&executable, args, input, cwd, env, exit_codes).await {
+        let operation = run_process_async(&executable, args, input, cwd, env, exit_codes, options.redact_diagnostics);
+        let result = if let Some(deadline) = options.deadline {
+            tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), operation).await
+                .map_err(|_| DscError::Operation(t!("extensions.jsonrpc.providerTimeout").to_string()))?
+        } else {
+            operation.await
+        };
+        match result {
             Ok((code, stdout, stderr)) => {
                 Ok((code, stdout, stderr))
             },
             Err(err) => {
-                error!("{}", t!("dscresources.commandResource.runProcessError", executable = executable, error = err));
+                if options.redact_diagnostics {
+                    error!("{}", t!("extensions.jsonrpc.secretFailed"));
+                } else {
+                    error!("{}", t!("dscresources.commandResource.runProcessError", executable = executable, error = err));
+                }
                 Err(err)
             }
         }
@@ -1265,14 +1308,16 @@ fn get_command_input(input_kind: Option<&InputKind>, input: &str) -> Result<Comm
 }
 
 fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
-    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name, json = json));
+    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
+        json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
     // see if resource implements validate
     if manifest.validate.is_some() {
-        trace!("{}", t!("dscresources.commandResource.validateJson", json = json));
+        trace!("{}", t!("dscresources.commandResource.validateJson",
+            json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
         let result = invoke_validate(resource, json, context)?;
         if result.valid {
             return Ok(());

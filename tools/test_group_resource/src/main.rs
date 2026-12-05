@@ -25,6 +25,7 @@ fn main() {
                 path: Some(PathBuf::from("test_resource1")),
                 directory: Some(PathBuf::from("test_directory")),
                 author: Some("Microsoft".to_string()),
+                registry: Some("local".to_string()),
                 properties: Some(vec!["Property1".to_string(), "Property2".to_string()]),
                 require_adapter: Some("Test/TestGroup".parse().unwrap()),
                 adapted_content: None,
@@ -42,6 +43,7 @@ fn main() {
                     ..Default::default()
                 }),
                 adapted_manifest: None,
+                config_resource: None,
             };
             let resource2 = DscResource {
                 type_name: "Test/TestResource2".parse().unwrap(),
@@ -54,6 +56,7 @@ fn main() {
                 path: Some(PathBuf::from("test_resource2")),
                 directory: Some(PathBuf::from("test_directory")),
                 author: Some("Microsoft".to_string()),
+                registry: Some("local".to_string()),
                 properties: Some(vec!["Property1".to_string(), "Property2".to_string()]),
                 require_adapter: Some("Test/TestGroup".parse().unwrap()),
                 adapted_content: None,
@@ -71,6 +74,7 @@ fn main() {
                     ..Default::default()
                 }),
                 adapted_manifest: None,
+                config_resource: None,
             };
             println!("{}", serde_json::to_string(&resource1).unwrap());
             println!("{}", serde_json::to_string(&resource2).unwrap());
@@ -87,11 +91,13 @@ fn main() {
                 path: Some(PathBuf::from("test_resource1")),
                 directory: Some(PathBuf::from("test_directory")),
                 author: Some("Microsoft".to_string()),
+                registry: Some("local".to_string()),
                 properties: Some(vec!["Property1".to_string(), "Property2".to_string()]),
                 require_adapter: None,
                 adapted_content: None,
                 manifest: None,
                 adapted_manifest: None,
+                config_resource: None,
                 schema: None,
             };
             println!("{}", serde_json::to_string(&resource1).unwrap());

@@ -15,6 +15,7 @@ pub struct Map {}
 impl Function for Map {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "map".to_string(),
             description: t!("functions.map.description").to_string(),
             syntax: t!("functions.map.syntax").to_string(),

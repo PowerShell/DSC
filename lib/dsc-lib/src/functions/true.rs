@@ -14,6 +14,7 @@ pub struct True {}
 impl Function for True {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "true".to_string(),
             description: t!("functions.true.description").to_string(),
             syntax: t!("functions.true.syntax").to_string(),

@@ -14,6 +14,7 @@ pub struct And {}
 impl Function for And {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "and".to_string(),
             description: t!("functions.and.description").to_string(),
             syntax: t!("functions.and.syntax").to_string(),

@@ -24,7 +24,7 @@ properties:
     items:
       type: string
       uniqueItems: true
-      pattern: ^\[resourceId\(\s*'\w+(\.\w+){0,2}\/\w+'\s*,\s*'[a-zA-Z0-9 ]+'\s*\)\]$
+      pattern: ^\[\s*resourceId\([\s\S]*\)\s*\]$
       # VS Code only
       patternErrorMessage: |
         Invalid value, must be a value like `[resourceId('<type>', '<name>`)], such as

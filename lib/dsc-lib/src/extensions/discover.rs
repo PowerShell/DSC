@@ -8,13 +8,18 @@ use crate::{
         DSC_EXTENSION_EXTENSIONS,
         DSC_MANIFEST_LIST_EXTENSIONS,
         DSC_RESOURCE_EXTENSIONS,
+        DSC_CONFIG_RESOURCE_EXTENSIONS,
         ImportedManifest,
         load_manifest,
-        load_manifest_content
+        load_manifest_content,
+        load_registry_resource_manifest
     },
     dscerror::DscError,
+    configure::context::Context,
     dscresources::{
         command_resource::invoke_command,
+        dscresource::{DscResource, ResourceCapability},
+        resource_manifest::Kind,
     },
     extensions::{
         dscextension::{
@@ -22,23 +27,48 @@ use crate::{
             DscExtension,
         },
         extension_manifest::ExtensionManifest,
+        jsonrpc::ExtensionMethod,
     },
-    schemas::dsc_repo::DscRepoSchema
+    schemas::dsc_repo::DscRepoSchema,
+    types::{FullyQualifiedTypeName, ResourceVersion},
 };
 use rust_i18n::t;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 use tracing::{info, trace, warn};
 
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema, DscRepoSchema)]
+#[serde(deny_unknown_fields)]
 #[dsc_repo_schema(base_name = "manifest.discover", folder_path = "extension")]
 #[schemars(
     transform = DiscoverMethod::transform_export_schema_uris,
     transform = DiscoverMethod::transform_schema_docs
 )]
 pub struct DiscoverMethod {
+    /// Whether discovery uses the network. Network discovery runs after local discovery.
+    #[serde(default)]
+    pub network: bool,
+    #[serde(flatten)]
+    pub method: ExtensionMethod<DiscoverCommand>,
+}
+
+impl<'de> Deserialize<'de> for DiscoverMethod {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut value = Value::deserialize(deserializer)?;
+        let network = value.as_object_mut().and_then(|object| object.remove("network"))
+            .map(serde_json::from_value).transpose().map_err(serde::de::Error::custom)?
+            .unwrap_or(false);
+        let method = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        Ok(Self { network, method })
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub struct DiscoverCommand {
     /// The command to run to get the state of the resource.
     pub executable: String,
     /// The arguments to pass to the command to perform a Get.
@@ -53,6 +83,22 @@ pub enum ManifestKind {
     ManifestPath(PathBuf),
     /// The content of the resource manifest.
     ManifestContent(Value),
+    /// Listing metadata for an uninstalled resource in a remote registry.
+    ResourceMetadata(ResourceMetadata),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(inline)]
+pub struct ResourceMetadata {
+    #[serde(rename = "type")]
+    pub type_name: FullyQualifiedTypeName,
+    pub version: ResourceVersion,
+    pub kind: Kind,
+    pub capabilities: Vec<ResourceCapability>,
+    pub require_adapter: Option<FullyQualifiedTypeName>,
+    pub description: Option<String>,
+    pub author: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -64,6 +110,9 @@ pub enum ManifestKind {
 pub struct DiscoverResult {
     #[serde(flatten)]
     pub path_or_content: ManifestKind,
+    /// The registry friendly name for remotely discovered resources.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -92,6 +141,10 @@ impl DscExtension {
     ///
     /// This function will return an error if the discovery fails.
     pub fn discover(&self) -> Result<Vec<ImportedManifest>, DscError> {
+        self.discover_with_context(&Context::new())
+    }
+
+    pub(crate) fn discover_with_context(&self, context: &Context) -> Result<Vec<ImportedManifest>, DscError> {
         let mut resources: Vec<ImportedManifest> = Vec::new();
 
         if self.capabilities.contains(&Capability::Discover) {
@@ -104,40 +157,97 @@ impl DscExtension {
             let Some(discover) = extension.discover else {
                 return Err(DscError::UnsupportedCapability(self.type_name.to_string(), Capability::Discover.to_string()));
             };
-            let args = process_discover_args(discover.args.as_ref())?;
             if let Some(deprecation_message) = extension.deprecation_message.as_ref() {
                 warn!("{}", t!("extensions.dscextension.deprecationMessage", extension = self.type_name, message = deprecation_message));
             }
-            let (_exit_code, stdout, _stderr) = invoke_command(
-                &discover.executable,
-                args,
-                None,
-                Some(&self.directory),
-                None,
-                extension.exit_codes.as_ref(),
-            )?;
+            let stdout = match discover.method {
+                ExtensionMethod::Command(discover) => {
+                    let args = process_discover_args(discover.args.as_ref())?;
+                    let (_, stdout, _) = invoke_command(
+                        &discover.executable, args, None, Some(&self.directory), None, extension.exit_codes.as_ref()
+                    )?;
+                    stdout
+                },
+                ExtensionMethod::JsonRpc { jsonrpc } => {
+                    let params = serde_json::json!({
+                        "operation": "discover",
+                        "extensions": recognized_extensions(),
+                    });
+                    let value = crate::dscresources::jsonrpc::invoke_extension(
+                        self, &jsonrpc, "discover", params, context, None
+                    )?;
+                    let results: Vec<Value> = serde_json::from_value(value)?;
+                    let lines: Result<Vec<_>, _> = results.iter().map(serde_json::to_string).collect();
+                    lines?.join("\n")
+                },
+            };
             if stdout.is_empty() {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
                 for line in stdout.lines() {
-                    trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name, line = line));
+                    trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
                         Ok(result) => result,
-                        Err(err) => {
-                            return Err(DscError::Json(err));
+                        Err(_) => {
+                            warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = t!("discovery.commandDiscovery.invalidManifestContent")));
+                            continue;
                         }
                     };
                     match discover_result.path_or_content {
+                        ManifestKind::ResourceMetadata(metadata) => {
+                            let Some(registry) = discover_result.registry.filter(|registry|
+                                !registry.trim().is_empty() && !registry.eq_ignore_ascii_case("local")) else {
+                                warn!("{}", t!("extensions.dscextension.metadataRequiresRegistry"));
+                                continue;
+                            };
+                            let mut resource = DscResource::new();
+                            resource.type_name = metadata.type_name;
+                            resource.version = metadata.version;
+                            resource.kind = metadata.kind;
+                            resource.capabilities = metadata.capabilities;
+                            resource.require_adapter = metadata.require_adapter;
+                            resource.description = metadata.description;
+                            resource.author = metadata.author;
+                            resource.registry = Some(registry);
+                            resource.implemented_as = None;
+                            resources.push(ImportedManifest::Resource(resource));
+                        }
                         ManifestKind::ManifestContent(manifest_value) => {
-                            let imported_manifests = load_manifest_content(&manifest_value)?;
+                            let imported_manifests = if let Some(registry) = discover_result.registry.as_deref()
+                                && registry != "local" {
+                                match load_registry_resource_manifest(&manifest_value) {
+                                    Ok(resource) => vec![ImportedManifest::Resource(resource)],
+                                    Err(_) => {
+                                        warn!("{}", t!("extensions.dscextension.invalidRegistryManifest", registry = registry, err = t!("discovery.commandDiscovery.invalidManifestContent")));
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                match load_manifest_content(&manifest_value) {
+                                    Ok(manifests) => manifests,
+                                    Err(err) => {
+                                        warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));
+                                        continue;
+                                    }
+                                }
+                            };
                             info!("{}", t!("extensions.dscextension.manifestImported", extension = self.type_name));
-                            for imported_manifest in imported_manifests {
+                            for mut imported_manifest in imported_manifests {
+                                if let ImportedManifest::Resource(resource) = &mut imported_manifest
+                                    && let Some(registry) = &discover_result.registry {
+                                    resource.registry = Some(registry.clone());
+                                }
                                 if matches!(imported_manifest, ImportedManifest::Resource(_) | ImportedManifest::Action(_)) {
                                     resources.push(imported_manifest);
                                 }
                             }
                         }
                         ManifestKind::ManifestPath(manifest_path) => {
+                            if let Some(registry) = discover_result.registry.as_deref()
+                                && registry != "local" {
+                                warn!("{}", t!("extensions.dscextension.registryManifestPath", registry = registry));
+                                continue;
+                            }
                             if !manifest_path.is_absolute() {
                                 return Err(DscError::Extension(t!("extensions.dscextension.discoverNotAbsolutePath", extension = self.type_name.clone(), path = manifest_path.display()).to_string()));
                             }
@@ -149,7 +259,11 @@ impl DscExtension {
                                     continue;
                                 }
                             };
-                            for imported_manifest in manifests {
+                            for mut imported_manifest in manifests {
+                                if let ImportedManifest::Resource(resource) = &mut imported_manifest
+                                    && let Some(registry) = &discover_result.registry {
+                                    resource.registry = Some(registry.clone());
+                                }
                                 if matches!(imported_manifest, ImportedManifest::Resource(_) | ImportedManifest::Action(_)) {
                                     resources.push(imported_manifest);
                                 }
@@ -182,21 +296,26 @@ fn process_discover_args(args: Option<&Vec<DiscoverArgKind>>) -> Result<Option<V
             }
             DiscoverArgKind::FileExtensions { extensions_arg, include_quotes } => {
                 processed_args.push(extensions_arg.clone());
-                let mut extensions = Vec::<String>::new();
-                extensions.extend(DSC_ACTION_EXTENSIONS.iter().map(|s| s.to_string()));
-                extensions.extend(DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().map(|s| s.to_string()));
-                extensions.extend(DSC_EXTENSION_EXTENSIONS.iter().map(|s| s.to_string()));
-                extensions.extend(DSC_MANIFEST_LIST_EXTENSIONS.iter().map(|s| s.to_string()));
-                extensions.extend(DSC_RESOURCE_EXTENSIONS.iter().map(|s| s.to_string()));
-                let extensions_arg_value = extensions.join(",");
+                let extensions_arg_value = recognized_extensions().join(",");
                 if *include_quotes {
                     processed_args.push(format!("\"{}\"", extensions_arg_value));
                 } else {
                     processed_args.push(extensions_arg_value);
                 }
+
             }
         }
     }
 
     Ok(Some(processed_args))
+}
+
+fn recognized_extensions() -> Vec<String> {
+    DSC_ACTION_EXTENSIONS.iter()
+        .chain(DSC_ADAPTED_RESOURCE_EXTENSIONS.iter())
+        .chain(DSC_EXTENSION_EXTENSIONS.iter())
+        .chain(DSC_MANIFEST_LIST_EXTENSIONS.iter())
+        .chain(DSC_RESOURCE_EXTENSIONS.iter())
+        .chain(DSC_CONFIG_RESOURCE_EXTENSIONS.iter())
+        .map(|extension| (*extension).to_string()).collect()
 }

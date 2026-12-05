@@ -14,6 +14,7 @@ pub struct Range {}
 impl Function for Range {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "range".to_string(),
             description: t!("functions.range.description").to_string(),
             syntax: t!("functions.range.syntax").to_string(),

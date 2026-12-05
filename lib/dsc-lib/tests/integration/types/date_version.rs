@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod methods {
-    use chrono::NaiveDate;
+    use time::{Date, format_description::well_known::Iso8601};
     use dsc_lib::types::{DateVersion, DateVersionError};
     use test_case::test_case;
 
@@ -39,7 +39,7 @@ mod methods {
     #[test_case("2026-02-03-rc", "2026-02-03"; "version with prerelease returns same naive date")]
     fn as_naive_date(date_version_text: &str, expected_naive_date_text: &str) {
         let version: DateVersion = date_version_text.parse().unwrap();
-        let expected: NaiveDate = expected_naive_date_text.parse().unwrap();
+        let expected = Date::parse(expected_naive_date_text, &Iso8601::DATE).unwrap();
 
         pretty_assertions::assert_eq!(version.as_naive_date(), expected);
     }
@@ -189,7 +189,7 @@ mod serde {
 mod traits {
     #[cfg(test)]
     mod date_like {
-        use chrono::{Datelike, NaiveDate};
+        use time::Weekday;
         use dsc_lib::types::DateVersion;
         use test_case::test_case;
 
@@ -235,15 +235,16 @@ mod traits {
             DateVersion::parse(version).unwrap().ordinal0()
         }
 
-        #[test_case("2026-02-03" => chrono::Weekday::Tue; "date version without prerelease")]
-        #[test_case("2026-02-03-rc" => chrono::Weekday::Tue; "date version with prerelease")]
-        fn weekday(version: &str) -> chrono::Weekday {
+        #[test_case("2026-02-03" => Weekday::Tuesday; "date version without prerelease")]
+        #[test_case("2026-02-03-rc" => Weekday::Tuesday; "date version with prerelease")]
+        fn weekday(version: &str) -> Weekday {
             DateVersion::parse(version).unwrap().weekday()
         }
 
-        #[test_case("2026-02-03" => NaiveDate::from_ymd_opt(2026, 2, 3).unwrap().iso_week(); "date version without prerelease")]
-        #[test_case("2026-02-03-rc" => NaiveDate::from_ymd_opt(2026, 2, 3).unwrap().iso_week(); "date version with prerelease")]
-        fn iso_week(version: &str) -> chrono::IsoWeek {
+        #[test_case("2026-02-03" => 6; "date version without prerelease")]
+        #[test_case("2026-02-03-rc" => 6; "date version with prerelease")]
+        #[test_case("2021-01-01" => 53; "ISO week belongs to previous year")]
+        fn iso_week(version: &str) -> u8 {
             DateVersion::parse(version).unwrap().iso_week()
         }
 
@@ -287,6 +288,28 @@ mod traits {
         #[test_case("2026-02-03-rc" => Some(DateVersion::parse("2026-02-14-rc").unwrap()); "date version with prerelease")]
         fn with_ordinal0(version: &str) -> Option<DateVersion> {
             DateVersion::parse(version).unwrap().with_ordinal0(44)
+        }
+
+        #[test_case("2028-02-29-rc", 2026 => None; "leap day in non leap year")]
+        fn with_year_invalid(version: &str, year: i32) -> Option<DateVersion> {
+            DateVersion::parse(version).unwrap().with_year(year)
+        }
+
+        #[test_case(0 => None; "zero month")]
+        #[test_case(256 => None; "month must not truncate")]
+        #[test_case(u32::MAX => None; "month outside integer range")]
+        fn with_month_invalid(month: u32) -> Option<DateVersion> {
+            DateVersion::parse("2026-02-03").unwrap().with_month(month)
+        }
+
+        #[test]
+        fn invalid_replacements_do_not_truncate_or_overflow() {
+            let version = DateVersion::parse("2026-02-03-rc").unwrap();
+            assert!(version.with_day(259).is_none());
+            assert!(version.with_ordinal(65537).is_none());
+            assert!(version.with_month0(u32::MAX).is_none());
+            assert!(version.with_day0(u32::MAX).is_none());
+            assert!(version.with_ordinal0(u32::MAX).is_none());
         }
     }
 
@@ -384,13 +407,13 @@ mod traits {
 
     #[cfg(test)]
     mod try_from {
-        use chrono::NaiveDate;
+        use time::{Date, macros::date};
         use dsc_lib::types::{DateVersion, DateVersionError};
         use test_case::test_case;
 
-        #[test_case("2026-02-03".parse().unwrap() => matches Ok(_); "date with year greater than 999 is valid")]
-        #[test_case("0999-02-03".parse().unwrap() => matches Err(_); "date with year less than 1000 is invalid")]
-        fn naive_date(date: NaiveDate) -> Result<DateVersion, DateVersionError> {
+        #[test_case(date!(2026-02-03) => matches Ok(_); "date with year greater than 999 is valid")]
+        #[test_case(date!(0999-02-03) => matches Err(_); "date with year less than 1000 is invalid")]
+        fn naive_date(date: Date) -> Result<DateVersion, DateVersionError> {
             DateVersion::try_from(date)
         }
 
@@ -457,14 +480,14 @@ mod traits {
 
     #[cfg(test)]
     mod into {
-        use chrono::NaiveDate;
+        use time::{Date, macros::date};
         use dsc_lib::types::DateVersion;
         use test_case::test_case;
 
-        #[test_case("2026-02-03", "2026-02-03".parse().unwrap(); "date version without prerelease")]
-        #[test_case("2026-02-03-rc", "2026-02-03".parse().unwrap(); "date version with prerelease")]
-        fn naive_date(version: &str, expected: NaiveDate) {
-            let actual: NaiveDate = DateVersion::parse(version).unwrap().into();
+        #[test_case("2026-02-03", date!(2026-02-03); "date version without prerelease")]
+        #[test_case("2026-02-03-rc", date!(2026-02-03); "date version with prerelease")]
+        fn naive_date(version: &str, expected: Date) {
+            let actual: Date = DateVersion::parse(version).unwrap().into();
 
             pretty_assertions::assert_eq!(
                 actual,
@@ -589,7 +612,7 @@ mod traits {
     mod partial_ord {
         use std::cmp::Ordering;
 
-        use chrono::NaiveDate;
+        use time::{Date, format_description::well_known::Iso8601};
         use dsc_lib::types::DateVersion;
         use test_case::test_case;
 
@@ -600,7 +623,7 @@ mod traits {
         #[test_case("2026-02-03", "0999-02-03", None; "version and invalid date are not comparable")]
         fn naive_date(version_string: &str, date_string: &str, expected_order: Option<Ordering>) {
             let version: DateVersion = version_string.parse().unwrap();
-            let date: NaiveDate = date_string.parse().unwrap();
+            let date = Date::parse(date_string, &Iso8601::DATE).unwrap();
 
             // Test comparison bidirectionally
             pretty_assertions::assert_eq!(

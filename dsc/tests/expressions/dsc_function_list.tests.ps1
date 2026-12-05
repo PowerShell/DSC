@@ -31,6 +31,17 @@ Describe 'Tests for function list subcommand' {
         $out.description | Should -Not -BeNullOrEmpty
     }
 
+    It 'Shows requiresRuntime as <requiresRuntime> after Function for <name>' -ForEach @(
+        @{ name = 'envvar'; requiresRuntime = 'true' }
+        @{ name = 'resourceId'; requiresRuntime = 'false' }
+    ) {
+        $output = dsc function list $name --output-format table-no-truncate
+        $LASTEXITCODE | Should -Be 0
+        $table = $output -join "`n"
+        $table | Should -Match '(?m)^Category\s+Function\s+RequiresRuntime\s+Syntax\s+Description\s*$'
+        $table | Should -Match "(?m)^\w+\s+$name\s+$requiresRuntime\s+"
+    }
+
     It 'Table can be not truncated' -Skip:($consoleUnavailable) {
         $output = dsc function list --output-format table-no-truncate
         $LASTEXITCODE | Should -Be 0

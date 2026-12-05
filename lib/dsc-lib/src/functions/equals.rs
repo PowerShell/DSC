@@ -14,6 +14,7 @@ pub struct Equals {}
 impl Function for Equals {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "equals".to_string(),
             description: t!("functions.equals.description").to_string(),
             syntax: t!("functions.equals.syntax").to_string(),

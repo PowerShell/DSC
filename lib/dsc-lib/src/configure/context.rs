@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use chrono::{DateTime, Local};
+use time::OffsetDateTime;
 use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::DscResource,extensions::dscextension::DscExtension};
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
@@ -17,11 +17,42 @@ pub enum ProcessMode {
     Normal,
     NoExpressionEvaluation,
     ParametersDefault,
+    /// Retain static restrictions while evaluating the enclosed transient mode.
+    StaticResolution(Box<ProcessMode>),
     UserFunction,
+}
+
+impl ProcessMode {
+    pub(crate) fn is(&self, mode: Self) -> bool {
+        match self {
+            Self::StaticResolution(current) => current.is(mode),
+            _ => self == &mode,
+        }
+    }
+
+    pub(crate) fn is_static_resolution(&self) -> bool {
+        matches!(self, Self::StaticResolution(_))
+    }
+
+    pub(crate) fn set(&mut self, mode: Self) {
+        match self {
+            Self::StaticResolution(current) => current.set(mode),
+            _ => *self = mode,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ConfigResourceOutcome {
+    pub changed: bool,
+    pub restart_required: Option<Vec<RestartRequired>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Context {
+    pub(crate) config_resource_outcome: std::sync::Arc<std::sync::Mutex<Option<ConfigResourceOutcome>>>,
+    pub(crate) config_resource_stack: Vec<(String, String)>,
+    pub config_root: Option<PathBuf>,
     pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
     pub(crate) reuse_resources: bool,
     pub(crate) reuse_resource: bool,
@@ -49,7 +80,7 @@ pub struct Context {
     pub references: Map<String, Value>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
-    pub start_datetime: DateTime<Local>,
+    pub start_datetime: OffsetDateTime,
     pub state_changed: HashMap<String, bool>,
     pub stdout: Option<String>,
     pub system_root: PathBuf,
@@ -59,6 +90,20 @@ pub struct Context {
 }
 
 impl Context {
+    pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
+        for (loop_name, value) in copy_loops {
+            if let Some(index) = value.as_i64() {
+                self.copy.insert(loop_name.clone(), index);
+                self.copy_current_loop_name.clone_from(loop_name);
+            }
+        }
+    }
+
+    pub(crate) fn is_config_resource_scope(&self) -> bool {
+        !self.config_resource_stack.is_empty()
+            || std::env::var_os(crate::dscresources::config_resource::CONFIG_RESOURCE_STACK_ENV).is_some()
+    }
+
     /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
     pub fn restrict_resource_reuse(&mut self, document: Option<bool>, instance: Option<bool>) {
         self.reuse_resources &= document.unwrap_or(true);
@@ -80,6 +125,9 @@ impl Context {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            config_resource_outcome: Default::default(),
+            config_resource_stack: Vec::new(),
+            config_root: None,
             resource_processes: Default::default(),
             reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")
                 && crate::settings::global::get_or_init().resolved().resource_reuse.value,
@@ -106,7 +154,7 @@ impl Context {
                 SecurityContext::Admin => SecurityContextKind::Elevated,
                 SecurityContext::User => SecurityContextKind::Restricted,
             },
-            start_datetime: chrono::Local::now(),
+            start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,
             system_root: get_default_os_system_root(),

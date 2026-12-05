@@ -4,6 +4,7 @@
 use crate::args::{SchemaType, OutputFormat};
 use crate::resolve::Include;
 use dsc_lib::configure::config_result::{ConfigurationExportResult, ResourceGetResult, ResourceSetResult};
+use dsc_lib::configure::parameters::import_parameters;
 use dsc_lib::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest;
 use dsc_lib::settings::DscSettingsResolved;
 use dsc_lib::settings::fields::TracingFormatField;
@@ -59,7 +60,7 @@ use syntect::{
     parsing::SyntaxSet,
     util::{as_24_bit_terminal_escaped, LinesWithEndings}
 };
-use tracing::{debug, error, info, warn, trace};
+use tracing::{debug, error, info, warn};
 
 pub const EXIT_SUCCESS: u8 = 0;
 pub const EXIT_INVALID_ARGS: u8 = 1;
@@ -371,7 +372,18 @@ pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
 }
 
 pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
-    trace!("Input: {input:?}, File: {file:?}");
+    get_input_impl(input, file, true)
+}
+
+/// Read JSON/YAML input without discovering or invoking import extensions.
+///
+/// # Errors
+/// Returns an exit code for unreadable or invalid input.
+pub fn get_static_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
+    get_input_impl(input, file, false)
+}
+
+fn get_input_impl(input: Option<&String>, file: Option<&String>, allow_extensions: bool) -> Result<String, ExitCode> {
     let value = if let Some(input) = input {
         debug!("{}", t!("util.readingInput"));
 
@@ -406,11 +418,13 @@ pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String
             }
         } else {
             // see if an extension should handle this file
-            let mut discovery = Discovery::new();
-            let path_buf = Path::new(path);
-            for extension in discovery.get_extensions(&Capability::Import) {
-                if let Ok(content) = extension.import(path_buf) {
-                    return Ok(content);
+            if allow_extensions {
+                let mut discovery = Discovery::new();
+                let path_buf = Path::new(path);
+                for extension in discovery.get_extensions(&Capability::Import) {
+                    if let Ok(content) = extension.import(path_buf) {
+                        return Ok(content);
+                    }
                 }
             }
             match std::fs::read_to_string(path) {
@@ -565,16 +579,24 @@ pub fn parse_input_to_json_value(input: &str, context: &str) -> Result<serde_jso
 fn params_to_map(params: &str, context: &str) -> Result<serde_json::Map<String, serde_json::Value>, DscError> {
     let value = parse_input_to_json_value(params, context)?;
 
-    let Some(map) = value.as_object().cloned() else {
+    let Some(mut map) = value.as_object().cloned() else {
         return Err(DscError::Parser(t!("util.parametersNotObject").to_string()));
     };
 
+    let values = import_parameters(&value)?;
+    map.insert("parameters".to_string(), serde_json::Value::Object(wrap_parameters(values)));
     Ok(map)
 }
 
+pub(crate) fn wrap_parameters(values: std::collections::HashMap<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+    values.into_iter()
+        .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+        .collect()
+}
+
 /// Merge two parameter sets, with inline parameters taking precedence over file parameters.
-/// Top-level keys (like "parameters") are merged recursively, but parameter values themselves
-/// are replaced (not merged) when specified inline.
+/// Each source's input format is detected before merging and values are wrapped to preserve
+/// literal objects. Parameter values are replaced (not merged) when specified inline.
 ///
 /// # Arguments
 ///

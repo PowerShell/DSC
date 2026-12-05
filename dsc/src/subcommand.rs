@@ -9,8 +9,8 @@ use crate::util::{current_dsc_version, get_input, get_schema, in_desired_state, 
 use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
-use dsc_lib::{configure::{config_doc::{Configuration, ExecutionKind, Resource},
-    config_result::ResourceGetResult, Configurator, context::Context},
+use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
@@ -287,15 +287,46 @@ fn initialize_config_root(path: Option<&String>) -> Result<Option<String>, ExitC
 
 #[allow(clippy::too_many_lines)]
 #[allow(clippy::too_many_arguments)]
-pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+fn cli_parameters(config: &Configuration, existing: Option<&serde_json::Value>, arguments: &[String]) -> Result<serde_json::Value, String> {
+    let mut values = match existing {
+        Some(parameters) => import_parameters(parameters).map_err(|err| err.to_string())?,
+        None => HashMap::new(),
+    };
+    for pair in arguments.as_chunks::<2>().0 {
+        let name = &pair[0];
+        let parameter = config.parameters.as_ref().and_then(|parameters| parameters.get(name))
+            .ok_or_else(|| t!("subcommand.cliParameterNotDefined", name = name).to_string())?;
+        let value = match parameter.parameter_type {
+            DataType::String => serde_json::Value::String(pair[1].clone()),
+            DataType::Int => pair[1].parse::<i64>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "int").to_string())?,
+            DataType::Bool => pair[1].parse::<bool>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "bool").to_string())?,
+            DataType::Array => serde_json::Value::Array(pair[1].split(',').map(|value| serde_json::Value::String(value.to_string())).collect()),
+            DataType::Object | DataType::SecureString | DataType::SecureObject => {
+                return Err(t!("subcommand.cliParameterUnsupportedType", name = name, datatype = parameter.parameter_type.to_string()).to_string());
+            }
+        };
+        values.insert(name.clone(), value);
+    }
+    Ok(serde_json::json!({ "parameters": crate::util::wrap_parameters(values) }))
+}
+
+pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>, &[String]), mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    let (parameters, parameter) = parameter_inputs;
     let (new_parameters, json_string) = match subcommand {
         ConfigSubCommand::Get { input, file, .. } |
         ConfigSubCommand::Set { input, file, .. } |
         ConfigSubCommand::Test { input, file, .. } |
         ConfigSubCommand::Validate { input, file, .. } |
+        ConfigSubCommand::Resolve { input, file, .. } |
         ConfigSubCommand::Export { input, file, .. } => {
             let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
+            let document = if matches!(subcommand, ConfigSubCommand::Resolve { .. }) {
+                crate::util::get_static_input(input.as_ref(), new_path.as_ref())?
+            } else {
+                get_input(input.as_ref(), new_path.as_ref())?
+            };
             if *as_include {
                 let (new_parameters, config_json) = match get_contents(&document) {
                     Ok((parameters, config_json)) => (parameters, config_json),
@@ -309,21 +340,17 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
                 (None, document)
             }
         },
-        ConfigSubCommand::Resolve { input, file, .. } => {
-            let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
-            let (new_parameters, config_json) = match get_contents(&document) {
-                Ok((parameters, config_json)) => (parameters, config_json),
-                Err(err) => {
-                    error!("{err}");
-                    return Err(ExitCode::from(EXIT_DSC_ERROR));
-                }
-            };
-            (new_parameters, config_json)
-        }
     };
 
-    let mut configurator = match Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version()) {
+    let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
+    let configuration = if is_resolve && *as_include {
+        Configurator::new_for_include(&json_string, current_dsc_version())
+    } else if is_resolve {
+        Configurator::new_for_resolve(&json_string, current_dsc_version())
+    } else {
+        Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version())
+    };
+    let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
             error!("Error: {err}");
@@ -335,7 +362,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
 
-    let parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
+    let mut parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
         &new_parameters
     } else {
         parameters
@@ -369,7 +396,17 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         }
     };
 
-    if let Some(path) = mounted_path {
+    if !parameter.is_empty() {
+        parameters = Some(match cli_parameters(configurator.get_config(), parameters.as_ref(), parameter) {
+            Ok(parameters) => parameters,
+            Err(err) => {
+                error!("{}: {err}", t!("subcommand.failedSetParameters"));
+                return Err(ExitCode::from(EXIT_INVALID_INPUT));
+            }
+        });
+    }
+
+    if let Some(path) = mounted_path && (!is_resolve || *as_include) {
         if !Path::new(&path).exists() {
             error!("{}: '{path}'", t!("subcommand.invalidPath"));
             return Err(ExitCode::from(EXIT_INVALID_ARGS));
@@ -437,7 +474,22 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         ConfigSubCommand::Export { output_format, .. } => {
             config_export(&mut configurator, output_format.as_ref())?;
         },
-        ConfigSubCommand::Resolve { output_format, .. } => {
+        ConfigSubCommand::Resolve { output_format, preserve_properties, .. } => {
+            if !*as_include {
+                let base = std::env::var(DSC_CONFIG_ROOT).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let configuration = configurator.resolve(Path::new(&base), preserve_properties).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let json = serde_json::to_string(&configuration).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_JSON_ERROR)
+                })?;
+                return write_object(&json, output_format.as_ref(), false);
+            }
             let configuration = match serde_json::from_str(&json_string) {
                 Ok(json) => json,
                 Err(err) => {
@@ -582,11 +634,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
             list_resources(&mut dsc, resource_name, adapter_name.as_ref(), description.as_ref(), tags.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Schema { resource, required_version: version, output_format } => {
-            if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
-                error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
-                return Err(ExitCode::from(EXIT_DSC_ERROR));
-            }
-            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref())?;
+            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Export { resource, required_version: version, input, file, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -813,6 +861,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
     let mut table = Table::new(&[
         t!("subcommand.tableHeader_functionCategory").to_string().as_ref(),
         t!("subcommand.tableHeader_functionName").to_string().as_ref(),
+        t!("subcommand.tableHeader_requiresRuntime").to_string().as_ref(),
         t!("subcommand.tableHeader_syntax").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
@@ -866,6 +915,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
             table.add_row(vec![
                 function.category.iter().map(std::string::ToString::to_string).collect::<Vec<String>>().join(", "),
                 function.name,
+                function.requires_runtime.to_string(),
                 function.syntax,
                 function.description
             ]);
@@ -914,6 +964,7 @@ pub fn list_resources(
         t!("subcommand.tableHeader_version").to_string().as_ref(),
         t!("subcommand.tableHeader_capabilities").to_string().as_ref(),
         t!("subcommand.tableHeader_adapter").to_string().as_ref(),
+        t!("subcommand.tableHeader_registry").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
     if format == Some(&ListOutputFormat::TableNoTruncate) || (format.is_none() && io::stdout().is_terminal()) {
@@ -943,13 +994,12 @@ pub fn list_resources(
                 }
             }
 
-            // if description, tags, or write_table is specified, pull resource manifest if it exists
-            if let Some(ref manifest) = resource.manifest {
-                // if description is specified, skip if resource description does not contain it
-                if description.is_some() && (manifest.description.is_none() | !manifest.description.clone().unwrap_or_default().to_lowercase().contains(&description.unwrap_or(&String::new()).to_lowercase())) {
-                    continue;
-                }
+            if description.is_some_and(|description| !resource.description.as_ref()
+                .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase()))) {
+                continue;
+            }
 
+            if let Some(ref manifest) = resource.manifest {
                 // if tags is specified, skip if resource tags do not contain the tags
                 if let Some(tags) = tags {
                     if manifest.tags.is_empty() { continue; }
@@ -965,11 +1015,15 @@ pub fn list_resources(
                     }
                     if !found { continue; }
                 }
-            } else {
-                // resource does not have a manifest but filtering on description or tags was requested - skip such resource
-                if description.is_some() || tags.is_some() {
+            } else if let Some(config_resource) = resource.as_config_resource().map_err(|err| {
+                error!("{err}");
+                ExitCode::from(EXIT_DSC_ERROR)
+            })? {
+                if tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
                     continue;
                 }
+            } else if tags.is_some() {
+                continue;
             }
 
             if write_table {
@@ -979,6 +1033,7 @@ pub fn list_resources(
                     resource.version.to_string(),
                     capabilities,
                     resource.require_adapter.unwrap_or_default().to_string(),
+                    resource.registry.unwrap_or_default(),
                     resource.description.unwrap_or_default()
                 ]);
             }

@@ -14,6 +14,7 @@ pub struct CreateArray {}
 impl Function for CreateArray {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "createArray".to_string(),
             description: t!("functions.createArray.description").to_string(),
             syntax: t!("functions.createArray.syntax").to_string(),

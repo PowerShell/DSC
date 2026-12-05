@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::dscerror::DscError;
 use crate::extensions::{discover::DiscoverMethod, import::ImportMethod, secret::SecretMethod};
+use crate::extensions::jsonrpc::ExtensionMethod;
 use crate::schemas::dsc_repo::DscRepoSchema;
 use crate::types::{ExitCodesMap, FullyQualifiedTypeName, SemanticVersion, TagList};
 
@@ -56,7 +57,7 @@ pub struct ExtensionManifest {
     /// Details how to call the ImportParameters method of the extension.
     pub import_parameters: Option<ImportMethod>,
     /// Details how to call the Secret method of the extension.
-    pub secret: Option<SecretMethod>,
+    pub secret: Option<ExtensionMethod<SecretMethod>>,
     /// Mapping of exit codes to descriptions.  Zero is always success and non-zero is always failure.
     #[serde(skip_serializing_if = "ExitCodesMap::is_empty_or_default", default)]
     pub exit_codes: ExitCodesMap,

@@ -14,6 +14,7 @@ pub struct Div {}
 impl Function for Div {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "div".to_string(),
             description: t!("functions.div.description").to_string(),
             syntax: t!("functions.div.syntax").to_string(),

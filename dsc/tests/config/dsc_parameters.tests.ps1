@@ -2,6 +2,104 @@
 # Licensed under the MIT License.
 
 Describe 'Parameters tests' {
+    Context 'Individual command-line parameters' {
+        BeforeAll {
+            $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  text:
+    type: string
+    allowedValues: ['true', hello, file]
+  count:
+    type: int
+  enabled:
+    type: bool
+  items:
+    type: array
+  secret:
+    type: secureString
+  secureObject:
+    type: secureObject
+  object:
+    type: object
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output:
+      text: "[parameters('text')]"
+      count: "[parameters('count')]"
+      enabled: "[parameters('enabled')]"
+      items: "[parameters('items')]"
+'@
+            $defaults = '{"parameters":{"text":{"value":"file"},"count":{"value":1},"enabled":{"value":false},"items":{"value":["original"]}}}'
+        }
+
+        It 'Converts declared types, supports repetition, and overrides complex parameter input' {
+            $result = $config | dsc config -p $defaults --parameter text true --parameter count -42 --parameter enabled true --parameter items one,two --parameter text hello get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $output = $result.results[0].result.actualState.output
+            $output.text | Should -BeExactly 'hello'
+            $output.count | Should -Be -42
+            $output.enabled | Should -BeTrue
+            $output.items | Should -Be @('one', 'two')
+        }
+
+        It 'Accepts individual parameters without another parameter source' {
+            $result = $config | dsc config --parameter text hello --parameter count 7 --parameter enabled false --parameter items one,two get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.count | Should -Be 7
+        }
+
+        It 'Preserves a string that resembles a boolean' {
+            $result = $config | dsc config -p $defaults --parameter text true get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.text | Should -BeExactly 'true'
+        }
+
+        It 'Overrides file and inline values while retaining other file parameters' {
+            $parameterFile = Join-Path $TestDrive 'cli.parameters.json'
+            Set-Content -Path $parameterFile -Value $defaults
+            $inline = '{"parameters":{"text":{"value":"true"},"count":{"value":2}}}'
+            $result = $config | dsc config -f $parameterFile -p $inline --parameter count 3 get -f - | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.output.count | Should -Be 3
+            $result.results[0].result.actualState.output.text | Should -BeExactly 'true'
+            $result.results[0].result.actualState.output.items | Should -Be @('original')
+        }
+
+        It 'Rejects unsupported <name> without echoing its value' -TestCases @(
+            @{ name = 'secret' }
+            @{ name = 'secureObject' }
+            @{ name = 'object' }
+        ) {
+            param($name)
+            $output = & { $config | dsc config -p $defaults --parameter $name sensitive-value get -f - 2>&1 }
+            $LASTEXITCODE | Should -Be 4
+            $output | Should -Match 'cannot be passed via CLI'
+            $output | Should -Not -Match 'sensitive-value'
+        }
+
+        It 'Rejects invalid or unknown parameter <name>' -TestCases @(
+            @{ name = 'count'; value = 'not-an-int' }
+            @{ name = 'enabled'; value = 'not-a-bool' }
+            @{ name = 'missing'; value = 'value' }
+            @{ name = 'Text'; value = 'hello' }
+            @{ name = 'text'; value = 'not-allowed' }
+        ) {
+            param($name, $value)
+            $output = & { $config | dsc config -p $defaults --parameter $name $value get -f - 2>&1 }
+            $LASTEXITCODE | Should -Be 4
+            $output | Should -Match 'Parameter input failure'
+        }
+
+        It 'Requires both a name and a value' {
+            $output = & { dsc config --parameter text 2>&1 }
+            $LASTEXITCODE | Should -Not -Be 0
+            ($output | Out-String) | Should -Match 'VALUE'
+        }
+    }
+
     It 'Input can be provided as <inputType>' -TestCases @(
         @{ inputType = 'string' }
         @{ inputType = 'file' }
@@ -58,6 +156,46 @@ Describe 'Parameters tests' {
         $out = $config_yaml | dsc config -p $params_json get -f - | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $out.results[0].result.actualState.output | Should -BeExactly $value
+    }
+
+    It 'Preserves <description> array input from <inputType>' -TestCases @(
+        @{ description = 'empty'; value = '[]'; inputType = 'inline' }
+        @{ description = 'one-item'; value = '["https://example.test"]'; inputType = 'inline' }
+        @{ description = 'two-item'; value = '["one","two"]'; inputType = 'inline' }
+        @{ description = 'one-object'; value = '[{"value":"one"}]'; inputType = 'inline' }
+        @{ description = 'wrapped one-item'; value = '{"value":["one"]}'; inputType = 'inline' }
+        @{ description = 'one-item'; value = '["one"]'; inputType = 'file' }
+        @{ description = 'one-item with CLI override'; value = '["one"]'; inputType = 'override' }
+    ) {
+        param($description, $value, $inputType)
+
+        $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  items:
+    type: array
+  text:
+    type: string
+    defaultValue: original
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output: "[parameters('items')]"
+'@
+        $parameters = '{"parameters":{"items":' + $value + '}}'
+        if ($inputType -eq 'file') {
+            $parameterFile = Join-Path $TestDrive 'array.parameters.json'
+            Set-Content -Path $parameterFile -Value $parameters
+            $result = $config | dsc config -f $parameterFile get -f - | ConvertFrom-Json
+        } elseif ($inputType -eq 'override') {
+            $result = $config | dsc config -p $parameters --parameter text updated get -f - | ConvertFrom-Json
+        } else {
+            $result = $config | dsc config -p $parameters get -f - | ConvertFrom-Json
+        }
+        $LASTEXITCODE | Should -Be 0
+        $expected = if ($description -eq 'wrapped one-item') { '["one"]' } else { $value }
+        ConvertTo-Json -InputObject $result.results[0].result.actualState.output -Compress -Depth 10 | Should -BeExactly $expected
     }
 
     It 'Input is incorrect type <type>' -TestCases @(
@@ -722,6 +860,96 @@ Describe 'Parameters tests' {
         $out = $paramsFile | dsc config --parameters-file - --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $out.results[0].result.actualState.output | Should -BeExactly 'fromStdin-fromInline'
+    }
+
+    It 'Merges wrapped and simple array sources with wrapped source <wrappedSource>' -TestCases @(
+        @{ wrappedSource = 'file' }
+        @{ wrappedSource = 'inline' }
+        @{ wrappedSource = 'stdin' }
+    ) {
+        param($wrappedSource)
+        $config_yaml = @"
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            parameters:
+              region:
+                type: string
+              urls:
+                type: array
+            resources:
+            - name: Echo
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output:
+                  region: "[parameters('region')]"
+                  urls: "[parameters('urls')]"
+"@
+        $paramsFile = '{"parameters":{"region":{"value":"fr"}}}'
+        $inlineParams = '{"parameters":{"urls":["https://example.test"]}}'
+
+        $filePath = Join-Path $TestDrive 'mixed.parameters.json'
+        if ($wrappedSource -eq 'stdin') {
+            $out = $paramsFile | dsc config --parameters-file - --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
+        } else {
+            if ($wrappedSource -eq 'inline') {
+                $paramsFile, $inlineParams = $inlineParams, $paramsFile
+            }
+            Set-Content -Path $filePath -Value $paramsFile
+            $out = dsc config --parameters-file $filePath --parameters $inlineParams get -i $config_yaml | ConvertFrom-Json
+        }
+
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result.actualState.output.region | Should -BeExactly 'fr'
+        ConvertTo-Json -InputObject $out.results[0].result.actualState.output.urls -Compress | Should -BeExactly '["https://example.test"]'
+    }
+
+    It 'Preserves <format> object values through <inputType>' -TestCases @(
+        @{ format = 'simple'; inputType = 'inline' }
+        @{ format = 'simple'; inputType = 'merged' }
+        @{ format = 'simple'; inputType = 'override' }
+        @{ format = 'wrapped'; inputType = 'inline' }
+        @{ format = 'wrapped'; inputType = 'merged' }
+        @{ format = 'wrapped'; inputType = 'override' }
+        @{ format = 'wrapped'; inputType = 'merged override' }
+    ) {
+        param($format, $inputType)
+
+        $config = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  settings:
+    type: object
+  region:
+    type: string
+resources:
+- name: Echo
+  type: Microsoft.DSC.Debug/Echo
+  properties:
+    output:
+      settings: "[parameters('settings')]"
+      region: "[parameters('region')]"
+'@
+        $settings = '{"value":"literal","enabled":true}'
+        if ($format -eq 'wrapped') {
+            $parameters = '{"parameters":{"settings":{"value":' + $settings + '},"region":{"value":"fr"}}}'
+        } else {
+            $parameters = '{"parameters":{"settings":' + $settings + ',"region":"fr"}}'
+        }
+        $arguments = @('--parameters', $parameters)
+        if ($inputType -like 'merged*') {
+            $filePath = Join-Path $TestDrive 'objects.parameters.json'
+            Set-Content -Path $filePath -Value $parameters
+            $arguments = @('--parameters-file', $filePath, '--parameters', '{"parameters":{"region":"fr"}}')
+        }
+        if ($inputType -like '*override') {
+            $arguments += @('--parameter', 'region', 'fr')
+        }
+
+        $out = dsc config @arguments get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result.actualState.output.settings.value | Should -BeExactly 'literal'
+        $out.results[0].result.actualState.output.settings.enabled | Should -BeTrue
+        @($out.results[0].result.actualState.output.settings.psobject.Properties).Count | Should -Be 2
+        $out.results[0].result.actualState.output.region | Should -BeExactly 'fr'
     }
 
     It 'Parameters file in YAML format can be merged with inline JSON parameters' {

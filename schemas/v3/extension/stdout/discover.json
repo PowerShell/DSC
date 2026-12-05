@@ -2,13 +2,103 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/stdout/discover.json",
   "title": "Discover extension operation stdout",
-  "description": "Represents the full path a DSC resource manifest.",
+  "description": "Represents a DSC manifest path, manifest content, or remote resource listing metadata.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "manifestPath"
+  "oneOf": [
+    {
+      "required": [
+        "manifestPath"
+      ]
+    },
+    {
+      "required": [
+        "manifestContent"
+      ]
+    },
+    {
+      "required": [
+        "resourceMetadata"
+      ]
+    }
   ],
+  "dependentRequired": {
+    "resourceMetadata": [
+      "registry"
+    ]
+  },
   "properties": {
+    "resourceMetadata": {
+      "description": "Listing metadata for an uninstalled resource in a remote registry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "version",
+        "kind",
+        "capabilities"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+        },
+        "kind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "get",
+              "set",
+              "setHandlesExist",
+              "setWhatIf",
+              "test",
+              "delete",
+              "deleteWhatIf",
+              "export",
+              "resolve"
+            ]
+          }
+        },
+        "requireAdapter": {
+          "oneOf": [
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "registry": {
+      "description": "The registry friendly name for a remotely discovered resource.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "manifestContent": {
+      "description": "The resource manifest content.",
+      "type": "object"
+    },
     "manifestPath": {
       "title": "DSC manifest path",
       "description": "Defines the absolute path to a DSC resource manifest on the system.",

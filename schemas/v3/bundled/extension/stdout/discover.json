@@ -2,18 +2,140 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/stdout/discover.json",
   "title": "Discover extension operation stdout",
-  "description": "Represents the full path a DSC resource manifest.",
+  "description": "Represents a DSC manifest path, manifest content, or remote resource listing metadata.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "manifestPath"
+  "oneOf": [
+    {
+      "required": [
+        "manifestPath"
+      ]
+    },
+    {
+      "required": [
+        "manifestContent"
+      ]
+    },
+    {
+      "required": [
+        "resourceMetadata"
+      ]
+    }
   ],
+  "dependentRequired": {
+    "resourceMetadata": [
+      "registry"
+    ]
+  },
   "properties": {
+    "resourceMetadata": {
+      "description": "Listing metadata for an uninstalled resource in a remote registry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "version",
+        "kind",
+        "capabilities"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+        },
+        "kind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "get",
+              "set",
+              "setHandlesExist",
+              "setWhatIf",
+              "test",
+              "delete",
+              "deleteWhatIf",
+              "export",
+              "resolve"
+            ]
+          }
+        },
+        "requireAdapter": {
+          "oneOf": [
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "registry": {
+      "description": "The registry friendly name for a remotely discovered resource.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "manifestContent": {
+      "description": "The resource manifest content.",
+      "type": "object"
+    },
     "manifestPath": {
       "title": "DSC manifest path",
       "description": "Defines the absolute path to a DSC resource manifest on the system.",
       "type": "string"
     }
   },
-  "$defs": {}
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json",
+      "title": "DSC resource fully qualified type name",
+      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User\n",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+){0,3}\\/\\w+$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json",
+      "type": "string",
+      "title": "Semantic Version",
+      "description": "A valid semantic version (semver) string.\n\nFor reference, see https://semver.org/\n",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "A valid semantic version ([semver][01]) string.\n\nThis value uses the [suggested regular expression][02] to validate whether the string is valid\nsemver. This is the same pattern, made multi-line for easier readability:\n\n```regex\n^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\n(?:-(\n  (?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n  (?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))\n*))?\n(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\nThe first line matches the `major.minor.patch` components of the version. The middle lines match\nthe pre-release components. The last line matches the build metadata component.\n\n[01]: https://semver.org/\n[02]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string\n"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json",
+      "title": "Resource kind",
+      "description": "Defines whether the resource is a normal DSC resource, a group resource, or an adapter resource. This property is only required for group resources.",
+      "type": "string",
+      "enum": [
+        "resource",
+        "adapter",
+        "group",
+        "importer",
+        "exporter"
+      ]
+    }
+  }
 }
