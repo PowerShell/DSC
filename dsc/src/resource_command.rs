@@ -37,21 +37,7 @@ fn create_resource_progress(
 }
 
 fn failure_from_dsc_error(err: &DscError) -> Option<Failure> {
-    match err {
-        DscError::JsonRpc { code, message, .. } => Some(Failure {
-            message: message.clone(),
-            exit_code: *code,
-        }),
-        DscError::CommandExit(_, exit_code, reason)
-        | DscError::CommandExitFromManifest(_, exit_code, reason) => Some(Failure {
-            message: reason.clone(),
-            exit_code: *exit_code,
-        }),
-        _ => Some(Failure {
-            message: err.to_string(),
-            exit_code: i32::from(EXIT_DSC_ERROR),
-        }),
-    }
+    Some(Failure::from_error(err, i32::from(EXIT_DSC_ERROR)))
 }
 
 pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version: Option<&ResourceVersionReq>, input: &str, format: Option<&GetOutputFormat>, progress_format: ProgressFormat) -> Result<(), ExitCode> {
