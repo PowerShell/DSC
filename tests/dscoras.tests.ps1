@@ -103,6 +103,8 @@ Describe 'Publish-Artifact' {
                     $_.StartsWith($Arguments[2] + ':', [System.StringComparison]::Ordinal)
                 } | ForEach-Object { $_.Split(':')[-1] }) } | ConvertTo-Json
             } elseif ($Arguments[0] -eq 'push') {
+                $exportPath = $Arguments[[Array]::IndexOf($Arguments, '--export-manifest') + 1]
+                [System.IO.File]::WriteAllText($exportPath, '{}')
                 $archive = [System.IO.Compression.ZipFile]::OpenRead(
                     (Join-Path (Get-Location).Path ($Arguments[-1].Split(':')[0]))
                 )
@@ -117,6 +119,7 @@ Describe 'Publish-Artifact' {
                     Entries = $entries
                     Annotations = Get-Content -LiteralPath 'annotations.json' -Raw | ConvertFrom-Json -AsHashtable
                     Directory = (Get-Location).Path
+                    ExportPath = $exportPath
                 })
             } elseif ($Arguments[1] -eq 'fetch') {
                 if ($Arguments[2] -eq '--descriptor') {
@@ -127,6 +130,7 @@ Describe 'Publish-Artifact' {
             } elseif ($Arguments[1] -eq 'push') {
                 $indexes.Add(@{
                     Reference = $Arguments[2]
+                    Path = $Arguments[3]
                     Index = Get-Content -LiteralPath $Arguments[3] -Raw | ConvertFrom-Json
                 })
                 $existingRegistryIndexes[$Arguments[2]] = $indexes[-1].Index
@@ -570,6 +574,118 @@ Describe 'Publish-Artifact' {
             Remove-Item -LiteralPath (Join-Path $fixtureRoot 'data.build.json'), (Join-Path $fixtureRoot 'helpers.build.psm1')
             Mock Import-DscBuildData -ModuleName DSCOras { throw 'Prepared packages must not require build metadata.' }
             Mock Get-ArtifactDirectoryPath -ModuleName DSCOras { throw 'Prepared packages must not resolve build paths.' }
+        }
+
+        It 'Normalizes mixed-case platform input before constructing tags and descriptors' {
+            Publish-Artifact -Path $preparedPackage -Platform Windows-ARM64 6>$null
+
+            foreach ($push in $pushes) {
+                $push.Reference | Should -MatchExactly '_windows-arm64$'
+            }
+            foreach ($publication in $indexes) {
+                $publication.Index.manifests[0].platform.os | Should -BeExactly 'windows'
+                $publication.Index.manifests[0].platform.architecture | Should -BeExactly 'arm64'
+            }
+        }
+
+        It 'Keeps all generated OCI documents outside read-only prepared inputs' {
+            $originalFiles = @(Get-ChildItem -LiteralPath $preparedPackage -File)
+            $originalHashes = @($originalFiles | Get-FileHash | Select-Object -ExpandProperty Hash)
+            Mock Set-Content -ModuleName DSCOras {
+                [System.IO.File]::WriteAllText([string]$LiteralPath, ([string[]]$Value -join [Environment]::NewLine))
+            }
+            Mock Set-Content -ModuleName DSCOras { throw 'Prepared inputs are read-only.' } -ParameterFilter {
+                $LiteralPath -and $LiteralPath.StartsWith($preparedRoot, [System.StringComparison]::OrdinalIgnoreCase)
+            }
+
+            Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null
+
+            $pushes | Should -HaveCount 3
+            $indexes | Should -HaveCount 3
+            foreach ($output in @($pushes.ExportPath) + @($indexes.Path)) {
+                $output.StartsWith($preparedRoot, [System.StringComparison]::OrdinalIgnoreCase) | Should -BeFalse
+                $output | Should -Not -Exist
+            }
+            @(Get-ChildItem -LiteralPath $preparedPackage -File).Name | Should -Be $originalFiles.Name
+            @($originalFiles | Get-FileHash | Select-Object -ExpandProperty Hash) | Should -Be $originalHashes
+        }
+
+        It 'Rejects an implementation archive with <ArchiveProblem> before authentication' -ForEach @(
+            @{ ArchiveProblem = 'invalid ZIP bytes'; ArchiveEntry = $null; CorruptArchive = $true; CorruptEntry = $false }
+            @{ ArchiveProblem = 'unreadable entry data'; ArchiveEntry = $null; CorruptArchive = $false; CorruptEntry = $true }
+            @{ ArchiveProblem = 'nested resource manifest'; ArchiveEntry = 'nested/extra.dsc.resource.json'; CorruptArchive = $false; CorruptEntry = $false }
+            @{ ArchiveProblem = 'adapted manifest'; ArchiveEntry = 'extra.dsc.adaptedResource.yaml'; CorruptArchive = $false; CorruptEntry = $false }
+            @{ ArchiveProblem = 'manifest bundle'; ArchiveEntry = 'extra.dsc.manifests.json'; CorruptArchive = $false; CorruptEntry = $false }
+            @{ ArchiveProblem = 'action manifest'; ArchiveEntry = 'extra.dsc.action.yml'; CorruptArchive = $false; CorruptEntry = $false }
+            @{ ArchiveProblem = 'nested discovery extension'; ArchiveEntry = 'nested/EXTRA.DSC.EXTENSION.JSON'; CorruptArchive = $false; CorruptEntry = $false }
+        ) {
+            $zip = Join-Path $preparedPackage 'Microsoft.Test.Bundle.zip'
+            if ($CorruptArchive) {
+                Set-Content -LiteralPath $zip -Value 'not an archive'
+            } elseif ($CorruptEntry) {
+                $bytes = [System.IO.File]::ReadAllBytes($zip)
+                [BitConverter]::ToUInt16($bytes, 8) | Should -Be 8
+                $offset = 30 + [BitConverter]::ToUInt16($bytes, 26) + [BitConverter]::ToUInt16($bytes, 28)
+                $bytes[$offset] = 7
+                [System.IO.File]::WriteAllBytes($zip, $bytes)
+            } else {
+                $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Update)
+                try {
+                    $null = $archive.CreateEntry($ArchiveEntry)
+                } finally {
+                    $archive.Dispose()
+                }
+            }
+
+            { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } | Should -Throw
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects a generated manifest filename that acquisition cannot accept before authentication' {
+            @{ type = 'Contoso/_Item'; version = '1.0.0' } | ConvertTo-Json |
+                Set-Content -LiteralPath (Join-Path $preparedPackage 'one.dsc.resource.json')
+
+            { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } |
+                Should -Throw '*invalid resource manifest filename*'
+
+            Should -Invoke az -ModuleName DSCOras -Exactly 0
+            Should -Invoke oras -ModuleName DSCOras -Exactly 0
+        }
+
+        It 'Rejects an already published resource/version/platform in another package' {
+            $existingRegistryIndexes['orasdscartifacts.azurecr.io/dsc/resource/other.package:one-1.0.0'] = @{
+                mediaType = 'application/vnd.oci.image.index.v1+json'
+                artifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
+                annotations = @{
+                    'com.microsoft.dsc.resource.id' = 'Microsoft.Test/One'
+                    'com.microsoft.dsc.version' = '1.0.0'
+                }
+                manifests = @(@{ platform = @{ os = 'windows'; architecture = 'arm64' } })
+            }
+
+            { Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null } |
+                Should -Throw '*already published in*other.package*'
+
+            $pushes | Should -HaveCount 0
+            $indexes | Should -HaveCount 0
+        }
+
+        It 'Allows a resource version in another package when its platforms do not overlap' {
+            $existingRegistryIndexes['orasdscartifacts.azurecr.io/dsc/resource/other.package:one-1.0.0'] = @{
+                mediaType = 'application/vnd.oci.image.index.v1+json'
+                artifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
+                annotations = @{
+                    'com.microsoft.dsc.resource.id' = 'Microsoft.Test/One'
+                    'com.microsoft.dsc.version' = '1.0.0'
+                }
+                manifests = @(@{ platform = @{ os = 'windows'; architecture = 'amd64' } })
+            }
+
+            Publish-Artifact -Path $preparedPackage -Platform windows-arm64 6>$null
+
+            $indexes | Should -HaveCount 3
         }
 
         It 'Publishes every package with its own ZIP and keeps identical resource slugs in separate repositories' {
@@ -1467,6 +1583,8 @@ Describe 'Get-Artifact' {
         @{ UnexpectedManifest = 'extra.dsc.manifests.yml' }
         @{ UnexpectedManifest = 'nested/extra.dsc.configResource.yaml' }
         @{ UnexpectedManifest = 'nested/EXTRA.DSC.RESOURCE.YML' }
+        @{ UnexpectedManifest = 'nested/EXTRA.DSC.EXTENSION.JSON' }
+        @{ UnexpectedManifest = 'extra.dsc.action.yaml' }
     ) {
         $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
         $metadataPath = Join-Path $original.Path '.dsc-cache.json'
@@ -1492,16 +1610,68 @@ Describe 'Get-Artifact' {
         @(Get-ChildItem -LiteralPath $cacheRoot -Force) | Should -HaveCount 1
     }
 
-    It 'Rejects cached implementation metadata that includes an unvalidated DSC manifest' {
+    It 'Rejects cached implementation metadata that includes <CachedManifest>' -ForEach @(
+        @{ CachedManifest = 'extra.dsc.resource.json' }
+        @{ CachedManifest = 'extra.dsc.extension.yaml' }
+        @{ CachedManifest = 'extra.dsc.action.json' }
+    ) {
         $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList
         $metadataPath = Join-Path $original.Path '.dsc-cache.json'
         $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json -AsHashtable
-        $metadata.Files += 'extra.dsc.resource.json'
+        $metadata.Files += $CachedManifest
         $metadata | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $metadataPath
-        Set-Content -LiteralPath (Join-Path $original.Path 'extra.dsc.resource.json') -Value '{}'
+        Set-Content -LiteralPath (Join-Path $original.Path $CachedManifest) -Value '{}'
 
         { Get-Artifact -ResourceType Microsoft.Windows/RegistryList } |
             Should -Throw '*Implementation ZIP contains a DSC manifest*'
+    }
+
+    It 'Rejects case-colliding exact cache versions with <CacheIdentity> without replacing the installation' -ForEach @(
+        @{ CacheIdentity = 'recorded metadata'; RemoveMetadata = $false }
+        @{ CacheIdentity = 'missing metadata'; RemoveMetadata = $true }
+    ) {
+        $artifact = $artifacts | Where-Object {
+            $_.ResourceType -eq 'Microsoft.Windows/RegistryList' -and
+            $_.Version -eq '2.10.0' -and $_.Platform -eq 'windows-amd64'
+        } | Select-Object -First 1
+        $document = $documents[$artifact.Reference]
+        $resourceLayer = $document.layers[1]
+        $blobPath = $blobs[$resourceLayer.digest]
+        foreach ($caseVersion in @('1.0.0-RC', '1.0.0-rc')) {
+            $artifact.Version = $caseVersion
+            $document.annotations.'com.microsoft.dsc.version' = $caseVersion
+            @{ type = $artifact.ResourceType; version = $caseVersion } | ConvertTo-Json |
+                Set-Content -LiteralPath $blobPath
+            $resourceLayer.digest = 'sha256:' + (Get-FileHash -LiteralPath $blobPath).Hash.ToLowerInvariant()
+            $resourceLayer.size = (Get-Item -LiteralPath $blobPath).Length
+            $blobs[$resourceLayer.digest] = $blobPath
+            if ($caseVersion -ceq '1.0.0-RC') {
+                $original = Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version $caseVersion
+                $metadataPath = Join-Path $original.Path '.dsc-cache.json'
+                $originalHash = (Get-FileHash -LiteralPath $metadataPath).Hash
+            }
+        }
+        Mock Join-Path -ModuleName DSCOras {
+            Microsoft.PowerShell.Management\Join-Path -Path $Path -ChildPath $ChildPath
+        }
+        Mock Join-Path -ModuleName DSCOras { $original.Path } -ParameterFilter {
+            $ChildPath -ceq '1.0.0-rc'
+        }
+        if ($RemoveMetadata) {
+            Remove-Item -LiteralPath $metadataPath
+        }
+
+        { Get-Artifact -ResourceType Microsoft.Windows/RegistryList -Version '1.0.0-rc' } |
+            Should -Throw '*Cached version*conflicts with requested exact version*'
+
+        if ($RemoveMetadata) {
+            $metadataPath | Should -Not -Exist
+        } else {
+            (Get-FileHash -LiteralPath $metadataPath).Hash | Should -Be $originalHash
+        }
+        $original.ManifestPath | Should -Exist
+        (Get-Content -LiteralPath $original.ManifestPath -Raw | ConvertFrom-Json).version | Should -BeExactly '1.0.0-RC'
+        Should -Invoke Invoke-OrasCommand -ModuleName DSCOras -Exactly 2 -ParameterFilter { $Arguments[0] -eq 'blob' }
     }
 }
 

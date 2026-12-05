@@ -327,6 +327,9 @@ Package names use the resource type
 with `/` replaced by `.`, and become the ZIP filenames. Related resources can share a package:
 Registry and RegistryList use `Microsoft.Windows.Registry.zip`, and the three DISM resources use
 `Microsoft.Windows.DISM.zip`. Test resources must not be included. Missing files fail packaging.
+The complete ZIP and manifest set is staged on the output filesystem before replacing a package
+directory. Failed replacement restores the previous package; failed rollback retains and reports
+its backup location instead of deleting recovery data.
 
 Separately packaged compiled executables are excluded from the platform's `PackageFiles` list.
 Resource manifests, scripts, and support files remain in the distribution lists.
@@ -360,16 +363,22 @@ Each package subfolder must contain exactly one ZIP, whose filename determines t
 repository, and its individual manifests. The module does not import build helpers or read
 `data.build.json` in this parameter set. Both parameter sets publish each manifest separately
 with its package's shared ZIP, retaining discovery annotations and platform indexes.
+Platform input is normalized to lowercase before tags, identity keys, and OCI descriptors are built.
+Prepared inputs are never modified: child-manifest exports and index documents use owned staging directories.
 Index tags use `<slug>-<version>`, while child tags use `<slug>-<version>_<platform>`.
 The underscore keeps platform children distinct from valid semantic-version prerelease indexes.
 Version and tag keys are case-sensitive, including prereleases such as `1.0.0-RC` and `1.0.0-rc`.
 Prepared publication inputs must already be decomposed. Invalid semantic versions, duplicate
-resource identities, and incomplete packages fail before authenticating or uploading.
+resource identities, unsupported generated manifest filenames, and incomplete packages fail before
+authenticating or uploading. Preflight opens each ZIP, reads its entries, and rejects DSC manifest files
+using the same restrictions as acquisition.
 YAML inputs must describe a single resource and require `ConvertFrom-Yaml`. Existing packages are not deleted.
 After authentication and before any upload, publication reads the repository catalog, tags, and
-existing target indexes. An existing tag must be a DSC resource index with the same full resource
-type and exact version before replacement. Catalog, tag, and manifest read permissions are required;
+matching indexes across resource-package repositories. An existing target tag must be a DSC resource
+index with the same full resource type and exact version before replacement. Catalog, tag, and manifest read permissions are required;
 read failures are not treated as absent tags. Concurrent publishers still require external coordination.
+Publication rejects a resource/version/platform already advertised in another package, while
+allowing same-package updates and non-overlapping platforms.
 
 Use `Find-Artifact` to discover a resource by its full type, including resources in shared packages:
 
@@ -402,8 +411,8 @@ The cache root is `$env:LOCALAPPDATA\dsc\resourceCache` on Windows and `$HOME/.d
 on non-Windows systems. ZIPs are expanded into `<package-name>/<package-version>`, with the package
 name taken from the ZIP without its extension, such as `Microsoft.Windows.Registry/1.0.0`.
 The ZIP stem must match the repository's package name case-insensitively before any cache access.
-Implementation ZIPs must not contain resource, adapted-resource, config-resource, or bundle manifests
-in JSON or YAML, including nested files; such files are rejected before extraction or cache reuse.
+Implementation ZIPs must not contain resource, adapted-resource, config-resource, bundle, action,
+or extension manifests in JSON or YAML, including nested files; such files are rejected before extraction or cache reuse.
 The individual resource manifest is placed in that same version folder, and multiple versions coexist.
 Downloads are digest-verified and staged before installation. Matching packages are reused, including
 shared ZIPs; switching platform or ZIP replaces only the selected version's contents. `-WhatIf` skips
@@ -412,6 +421,8 @@ installation, and rollback. Even reused packages are copied to staging before ma
 updates, so a failed update preserves the previous live installation.
 Locks use a global named mutex on every platform to coordinate separate shell sessions.
 Windows and macOS cache path identities are case-folded to cover case-insensitive volumes.
+If case-distinct versions address the same directory, acquisition rejects the conflicting exact
+version under the lock without replacing the existing installation.
 Unix acquisition restores the ZIP's read/write/execute modes in staging and records them in
 `UnixFileModes` cache metadata. Missing mode metadata or changed permissions triggers repair.
 Set-user-ID, set-group-ID, and sticky bits are not restored.

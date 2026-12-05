@@ -107,6 +107,8 @@ different cache version directories.
 Supported platforms are `linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`,
 `windows-amd64`, and `windows-arm64`. OCI descriptors represent these as separate `os` and
 `architecture` strings. macOS maps to `darwin`, x64 maps to `amd64`, and ARM64 maps to `arm64`.
+Producers normalize accepted platform input to lowercase before constructing tags, identity keys,
+or OCI descriptors.
 An unsupported host architecture MUST produce an explicit acquisition error rather than select
 an arbitrary binary.
 
@@ -140,6 +142,9 @@ For Unix targets, ZIP external attributes carry each file's read/write/execute m
 Native Unix packaging preserves those source bits. When packaging Unix-target artifacts on
 Windows, extensionless binaries and explicitly listed executable scripts receive mode `0755`;
 other files receive `0644`. Set-user-ID, set-group-ID, and sticky bits are excluded.
+Producers stage the complete ZIP and manifest set on the output filesystem before replacing
+an existing package directory. Failed installation restores the previous package. If restoration
+fails, producers retain and report the backup location rather than discard recovery data.
 
 For publication, all declared implementation files and manifest sources MUST be available for
 every requested platform. Producers validate the complete publication input before uploading.
@@ -164,7 +169,11 @@ exactly one implementation ZIP and at least one individual resource manifest. Th
 identifies the package repository; no resource-to-package inference from type names is required.
 An explicit platform applies to every prepared package in that invocation because ZIP filenames
 do not encode the target platform. Publication does not rebuild or modify the implementation ZIP.
-The complete set is validated before authentication or upload.
+The complete set is validated before authentication or upload. Producers open each ZIP, verify
+that its entries are readable, and enforce the acquisition restrictions on embedded manifests.
+Generated resource manifest filenames MUST satisfy the acquisition filename rules; unsupported
+type-to-filename mappings are rejected before publication. Prepared inputs can be read-only:
+generated OCI documents belong in publisher-owned staging directories, not the input package.
 
 Each publication input MUST describe one resource, in JSON or YAML; bundles are rejected.
 Build preparation can generate individual resource files from source bundles, preserving the
@@ -320,7 +329,9 @@ The following example is schematic; the child digest and size do not describe an
    Duplicate resource-platform entries or conflicting resource tags fail preflight.
 2. Assemble one implementation ZIP per target platform. Prepare each resource's JSON manifest and
    annotations without modifying the original manifest sources.
-3. Resolve existing target tags before any upload. A target index can be replaced only when it has
+3. Resolve existing matching tags across resource-package repositories before any upload.
+   Reject a resource/version/platform already advertised in another package; same-package updates
+   and non-overlapping platforms remain permitted. A target index can be replaced only when it has
    the expected OCI media type, DSC artifact type, full resource type, and exact version.
    Listing or read failures MUST NOT be treated as evidence that a tag is absent.
 4. Upload the ZIP, individual resource manifest, and required configuration blobs. Upload each
@@ -432,8 +443,8 @@ expected suffixes and only ASCII letters, digits, periods, underscores, and hyph
 with a letter or digit. Versions MUST parse as semantic versions. Consumers MUST reject path
 traversal, absolute paths, and linked package or version directories that redirect cache writes.
 ZIP entries MUST remain inside the extraction destination.
-Implementation ZIPs MUST NOT contain DSC resource, adapted-resource, config-resource, or bundle
-manifest files, in JSON or YAML, at any depth. Consumers validate this before extraction and reject
+Implementation ZIPs MUST NOT contain DSC resource, adapted-resource, config-resource, bundle,
+action, or extension manifest files, in JSON or YAML, at any depth. Consumers validate this before extraction and reject
 cached implementation file lists containing such manifests before reuse. Resource manifests enter
 the cache only through independently validated resource layers.
 
@@ -491,6 +502,9 @@ inconsistent metadata; the locking or transactional mechanism is implementation-
 Coordination MUST span separate shell sessions. Lock identities MUST account for case-insensitive
 filesystems; the prototype uses global named mutexes on every platform and case-folds Windows and
 macOS cache paths.
+Case-distinct exact versions MUST NOT replace one another on case-insensitive filesystems.
+Consumers either use collision-free directory names or reject conflicting exact versions under
+the cache lock before any installation changes. The prototype uses the latter approach.
 
 Consumers clean up only staging directories they own. Failed downloads, invalid archives,
 digest mismatches, malformed manifests, and filesystem errors MUST NOT yield successful

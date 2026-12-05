@@ -407,6 +407,68 @@ Describe 'Build-DscResourcePackage' {
         (Get-FileHash -LiteralPath $zipPath).Hash | Should -Be $originalHash
     }
 
+    It 'Preserves the complete previous package after <PackageFailure>' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu'; PackageFailure = 'manifest copy failure'; FailCopy = $true }
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu'; PackageFailure = 'directory replacement failure'; FailCopy = $false }
+    ) {
+        $processPackage = $buildData.ResourcePackageFiles.All['Microsoft.System.Process']
+        $buildData.ResourcePackageFiles.All = @{ 'Microsoft.System.Process' = $processPackage }
+        $buildData.ResourcePackageFiles.Linux = @{}
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+        $existingPackageDirectory = Join-Path $outputDirectory 'Microsoft.System.Process'
+        $originalFiles = @(Get-ChildItem -LiteralPath $existingPackageDirectory -File)
+        $originalHashes = @($originalFiles | Get-FileHash | Select-Object -ExpandProperty Hash)
+        Set-Content -LiteralPath (Join-Path $bin 'process') -Value 'new implementation'
+        if ($FailCopy) {
+            Mock Copy-Item -ModuleName helpers.build {
+                $sourcePath = $LiteralPath ? $LiteralPath : $Path
+                Microsoft.PowerShell.Management\Copy-Item -LiteralPath $sourcePath -Destination $Destination -ErrorAction Stop
+            }
+            Mock Copy-Item -ModuleName helpers.build { throw 'manifest copy failure' } -ParameterFilter {
+                $Destination -and (Split-Path -Leaf $Destination) -eq 'package'
+            }
+        } else {
+            Mock Move-Item -ModuleName helpers.build {
+                Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -ErrorAction Stop
+            }
+            Mock Move-Item -ModuleName helpers.build { throw 'directory replacement failure' } -ParameterFilter {
+                (Split-Path -Leaf $LiteralPath) -eq 'package' -and $Destination -eq $existingPackageDirectory
+            }
+        }
+
+        { Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture } |
+            Should -Throw "*$PackageFailure*"
+
+        @(Get-ChildItem -LiteralPath $existingPackageDirectory -File).Name | Should -Be $originalFiles.Name
+        @($originalFiles | Get-FileHash | Select-Object -ExpandProperty Hash) | Should -Be $originalHashes
+        @(Get-ChildItem -LiteralPath $outputDirectory -Force) | Should -HaveCount 1
+    }
+
+    It 'Retains and reports the previous package if directory rollback also fails' -ForEach @(
+        @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
+    ) {
+        $processPackage = $buildData.ResourcePackageFiles.All['Microsoft.System.Process']
+        $buildData.ResourcePackageFiles.All = @{ 'Microsoft.System.Process' = $processPackage }
+        $buildData.ResourcePackageFiles.Linux = @{}
+        Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture
+        $existingPackageDirectory = Join-Path $outputDirectory 'Microsoft.System.Process'
+        $zipName = 'Microsoft.System.Process.zip'
+        $originalHash = (Get-FileHash -LiteralPath (Join-Path $existingPackageDirectory $zipName)).Hash
+        Mock Move-Item -ModuleName helpers.build {
+            Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -ErrorAction Stop
+        }
+        Mock Move-Item -ModuleName helpers.build { throw 'replacement or recovery failure' } -ParameterFilter {
+            $Destination -eq $existingPackageDirectory
+        }
+
+        { Build-DscResourcePackage -BuildData $buildData -ArtifactDirectory $artifactDirectory -Architecture $TargetArchitecture } |
+            Should -Throw '*Recovery failed*Previous package retained at*'
+
+        $recoveryDirectory = @(Get-ChildItem -LiteralPath $outputDirectory -Directory -Force)
+        $recoveryDirectory | Should -HaveCount 1
+        (Get-FileHash -LiteralPath (Join-Path $recoveryDirectory[0].FullName 'previous' $zipName)).Hash | Should -Be $originalHash
+    }
+
     It 'Fails rather than producing a partial package when a file is missing' -ForEach @(
         @{ TargetArchitecture = 'x86_64-unknown-linux-gnu' }
     ) {

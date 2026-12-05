@@ -3636,12 +3636,14 @@ function Build-DscResourcePackage {
         $outputDirectory = Join-Path $ArtifactDirectory.Bin 'resource-packages'
         $null = New-Item -Path $outputDirectory -ItemType Directory -Force -ErrorAction Stop
         foreach ($packageName in ($packages.Keys | Sort-Object)) {
-            $stagingDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+            $stagingDirectory = Join-Path $outputDirectory ('.' + [guid]::NewGuid().ToString())
             $null = New-Item -Path $stagingDirectory -ItemType Directory -ErrorAction Stop
+            $retainStaging = $false
             try {
                 $contentDirectory = Join-Path $stagingDirectory 'contents'
                 $manifestDirectory = Join-Path $stagingDirectory 'manifests'
-                $null = New-Item -Path $contentDirectory, $manifestDirectory -ItemType Directory -ErrorAction Stop
+                $preparedDirectory = Join-Path $stagingDirectory 'package'
+                $null = New-Item -Path $contentDirectory, $manifestDirectory, $preparedDirectory -ItemType Directory -ErrorAction Stop
                 foreach ($file in ($packages[$packageName].zipContents | Sort-Object -Unique)) {
                     if ($platform -eq 'Windows' -and -not [System.IO.Path]::HasExtension($file)) {
                         $file = "$file.exe"
@@ -3671,9 +3673,8 @@ function Build-DscResourcePackage {
                     }
                 }
                 $packageDirectory = Join-Path $outputDirectory $packageName
-                $null = New-Item -Path $packageDirectory -ItemType Directory -Force -ErrorAction Stop
                 $zipFile = Join-Path $packageDirectory "$packageName.zip"
-                $stagedZip = Join-Path $stagingDirectory "$packageName.zip"
+                $stagedZip = Join-Path $preparedDirectory "$packageName.zip"
                 [System.IO.Compression.ZipFile]::CreateFromDirectory($contentDirectory, $stagedZip)
                 if ($platform -ne 'Windows') {
                     $archive = [System.IO.Compression.ZipFile]::Open($stagedZip, [System.IO.Compression.ZipArchiveMode]::Update)
@@ -3694,15 +3695,33 @@ function Build-DscResourcePackage {
                         $archive.Dispose()
                     }
                 }
-                Copy-Item -LiteralPath $stagedZip -Destination $zipFile -Force -ErrorAction Stop
-                Get-ChildItem -LiteralPath $packageDirectory -File |
-                    Where-Object { $_.Name -match '\.dsc\.(adaptedResource|resource)\.(json|ya?ml)$' } |
-                    Remove-Item -Force -ErrorAction Stop
                 Get-ChildItem -LiteralPath $manifestDirectory -File |
-                    Copy-Item -Destination $packageDirectory -ErrorAction Stop
+                    Copy-Item -Destination $preparedDirectory -ErrorAction Stop
+                $backupDirectory = Join-Path $stagingDirectory 'previous'
+                $backedUp = $false
+                if (Test-Path -LiteralPath $packageDirectory) {
+                    Move-Item -LiteralPath $packageDirectory -Destination $backupDirectory -ErrorAction Stop
+                    $backedUp = $true
+                }
+                try {
+                    Move-Item -LiteralPath $preparedDirectory -Destination $packageDirectory -ErrorAction Stop
+                } catch {
+                    $installationError = $_
+                    if ($backedUp) {
+                        try {
+                            Move-Item -LiteralPath $backupDirectory -Destination $packageDirectory -ErrorAction Stop
+                        } catch {
+                            $retainStaging = $true
+                            throw "Package installation failed: $($installationError.Exception.Message). Recovery failed: $($_.Exception.Message). Previous package retained at '$backupDirectory'."
+                        }
+                    }
+                    throw $installationError
+                }
                 Write-Host -ForegroundColor Green "Resource package is created at $zipFile"
             } finally {
-                Remove-Item -LiteralPath $stagingDirectory -Recurse -Force -ErrorAction Stop
+                if (-not $retainStaging) {
+                    Remove-Item -LiteralPath $stagingDirectory -Recurse -Force -ErrorAction Stop
+                }
             }
         }
     }

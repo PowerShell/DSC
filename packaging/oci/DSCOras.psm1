@@ -6,6 +6,31 @@ $PSNativeCommandUseErrorActionPreference = $true
 $script:RegistryName = 'orasdscartifacts'
 $script:RegistryServer = "$script:RegistryName.azurecr.io"
 $script:ArtifactType = 'application/vnd.microsoft.dsc.resource.v1+zip'
+$script:ResourceManifestNamePattern = '^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.dsc\.(resource|adaptedResource)\.json$'
+$script:ImplementationManifestPattern = '\.dsc\.(resource|adaptedResource|configResource|manifests|action|extension)\.(json|ya?ml)$'
+
+function Open-DscArtifactArchive {
+    param([string]$Path)
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -match $script:ImplementationManifestPattern) {
+                throw "Implementation ZIP contains a DSC manifest: '$($entry.FullName)'."
+            }
+            $stream = $entry.Open()
+            try {
+                $stream.CopyTo([System.IO.Stream]::Null)
+            } finally {
+                $stream.Dispose()
+            }
+        }
+        return $archive
+    } catch {
+        $archive.Dispose()
+        throw
+    }
+}
 
 function Invoke-OrasCommand {
     param(
@@ -313,10 +338,12 @@ function Publish-Artifact {
             throw "Invalid resource package name: '$PackageName'."
         }
         $repository = "$script:RegistryServer/dsc/resource/" + $PackageName.ToLowerInvariant()
-        $platform = $inputPackage.Platform
+        $platform = $inputPackage.Platform.ToLowerInvariant()
         if (-not $packagePlatforms.Add("$repository/$platform")) {
             throw "Duplicate resource package '$PackageName' for platform '$platform'."
         }
+        $archive = Open-DscArtifactArchive -Path $inputPackage.ZipPath
+        $archive.Dispose()
         $manifests = @(Get-ChildItem -LiteralPath $inputPackage.Directory -File -ErrorAction Stop |
             Where-Object { $_.Name -match '\.dsc\.(adaptedResource|resource|manifests)\.(json|ya?ml)$' } |
             Sort-Object Name)
@@ -347,6 +374,10 @@ function Publish-Artifact {
                     throw "Invalid semantic version '$($resource.version)' in '$($source.FullName)'."
                 }
                 $slug = $resource.type.Split('/')[1].ToLowerInvariant()
+                $manifestName = $resource.requireAdapter ? "$slug.dsc.adaptedResource.json" : "$slug.dsc.resource.json"
+                if ($manifestName -cnotmatch $script:ResourceManifestNamePattern) {
+                    throw "Resource '$($resource.type)' produces an invalid resource manifest filename: '$manifestName'."
+                }
                 $tag = "$slug-$($resource.version)"
                 if ($tag -notmatch '^[a-z0-9_][a-zA-Z0-9_.-]{0,127}$') {
                     throw "Resource '$($resource.type)' produces an invalid OCI tag: $tag"
@@ -394,14 +425,16 @@ function Publish-Artifact {
                         Directory = $inputPackage.Directory
                         Annotations = $annotations
                         Children = [System.Collections.Generic.List[hashtable]]::new()
+                        Platforms = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
                     }
                 }
+                $null = $publications[$publicationKey].Platforms.Add($platform)
                 $platformResources[$tag] = @{
                     Tag = $tag
                     ChildTag = $childTag
                     Platform = $platform
                     Resource = $resource
-                    ManifestName = $resource.requireAdapter ? "$slug.dsc.adaptedResource.json" : "$slug.dsc.resource.json"
+                    ManifestName = $manifestName
                     Annotations = $annotations
                     PublicationKey = $publicationKey
                     PackageName = $PackageName
@@ -425,33 +458,56 @@ function Publish-Artifact {
         throw 'ORAS returned an invalid repository catalog.'
     }
     $repositoryTags = @{}
+    $existingIndexes = [System.Collections.Generic.Dictionary[string,hashtable]]::new([System.StringComparer]::Ordinal)
     foreach ($publication in $publications.Values) {
-        $repositoryName = $publication.Repository.Substring($script:RegistryServer.Length + 1)
-        if ($repositoryName -notin $catalog.repositories) {
-            continue
-        }
-        if (-not $repositoryTags.ContainsKey($publication.Repository)) {
-            $listing = Invoke-OrasCommand -Arguments @(
-                'repo', 'tags', $publication.Repository, '--format', 'json'
-            ) | ConvertFrom-Json -AsHashtable -Depth 100
-            if (-not $listing.ContainsKey('tags')) {
-                throw "ORAS returned an invalid tag listing for '$($publication.Repository)'."
+        foreach ($repositoryName in ($catalog.repositories | Sort-Object -Unique)) {
+            if (-not $repositoryName.StartsWith('dsc/resource/', [System.StringComparison]::Ordinal)) {
+                continue
             }
-            $tags = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-            foreach ($tag in $listing.tags) {
-                $null = $tags.Add($tag)
+            $repository = "$script:RegistryServer/$repositoryName"
+            if (-not $repositoryTags.ContainsKey($repository)) {
+                $listing = Invoke-OrasCommand -Arguments @(
+                    'repo', 'tags', $repository, '--format', 'json'
+                ) | ConvertFrom-Json -AsHashtable -Depth 100
+                if (-not $listing.ContainsKey('tags')) {
+                    throw "ORAS returned an invalid tag listing for '$repository'."
+                }
+                $tags = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                foreach ($tag in $listing.tags) {
+                    $null = $tags.Add($tag)
+                }
+                $repositoryTags[$repository] = $tags
             }
-            $repositoryTags[$publication.Repository] = $tags
-        }
-        if ($repositoryTags[$publication.Repository].Contains($publication.Tag)) {
-            $reference = "$($publication.Repository):$($publication.Tag)"
-            $existing = Invoke-OrasCommand -Arguments @('manifest', 'fetch', $reference) |
-                ConvertFrom-Json -AsHashtable -Depth 100
-            if ($existing.mediaType -ne 'application/vnd.oci.image.index.v1+json' -or
-                $existing.artifactType -ne $script:ArtifactType -or
-                $existing.annotations.'com.microsoft.dsc.resource.id' -ne $publication.ResourceType -or
-                $existing.annotations.'com.microsoft.dsc.version' -cne $publication.Annotations.'com.microsoft.dsc.version') {
-                throw "Existing registry tag '$reference' has a different resource identity or is not a DSC resource index."
+            if (-not $repositoryTags[$repository].Contains($publication.Tag)) {
+                continue
+            }
+            $reference = "${repository}:$($publication.Tag)"
+            if (-not $existingIndexes.ContainsKey($reference)) {
+                $existingIndexes[$reference] = Invoke-OrasCommand -Arguments @('manifest', 'fetch', $reference) |
+                    ConvertFrom-Json -AsHashtable -Depth 100
+            }
+            $existing = $existingIndexes[$reference]
+            $sameIdentity = $existing.mediaType -eq 'application/vnd.oci.image.index.v1+json' -and
+                $existing.artifactType -eq $script:ArtifactType -and
+                $existing.annotations.'com.microsoft.dsc.resource.id' -eq $publication.ResourceType -and
+                $existing.annotations.'com.microsoft.dsc.version' -ceq $publication.Annotations.'com.microsoft.dsc.version'
+            if ($repository -eq $publication.Repository) {
+                if (-not $sameIdentity) {
+                    throw "Existing registry tag '$reference' has a different resource identity or is not a DSC resource index."
+                }
+            } elseif ($sameIdentity) {
+                if (-not $existing.manifests) {
+                    throw "Missing platform descriptors in '$reference'."
+                }
+                foreach ($descriptor in $existing.manifests) {
+                    if (-not $descriptor.platform.os -or -not $descriptor.platform.architecture) {
+                        throw "Invalid platform descriptor in '$reference'."
+                    }
+                    $existingPlatform = "$($descriptor.platform.os)-$($descriptor.platform.architecture)".ToLowerInvariant()
+                    if ($publication.Platforms.Contains($existingPlatform)) {
+                        throw "Resource '$($publication.ResourceType)' version '$($publication.Annotations.'com.microsoft.dsc.version')' for platform '$existingPlatform' is already published in '$repository'."
+                    }
+                }
             }
         }
     }
@@ -463,7 +519,7 @@ function Publish-Artifact {
             $PackageName = $entry.PackageName
             $repository = $entry.Repository
             $childTag = $entry.ChildTag
-            $directory = Join-Path $stagingDirectory $PackageName $childTag
+            $directory = Join-Path $stagingDirectory $PackageName ([guid]::NewGuid().ToString())
             $null = New-Item -ItemType Directory -Path $directory -Force
             $entry.Resource | ConvertTo-Json -Depth 100 |
                 Set-Content -LiteralPath (Join-Path $directory $entry.ManifestName) -Encoding utf8NoBOM
@@ -484,7 +540,7 @@ function Publish-Artifact {
                     'push', "${repository}:$childTag",
                     '--artifact-type', $artifactType,
                     '--annotation-file', 'annotations.json',
-                    '--export-manifest', (Join-Path $entry.Directory "$childTag.oci.json"),
+                    '--export-manifest', (Join-Path $directory "$childTag.oci.json"),
                     "$($entry.ManifestName):application/json",
                     "$PackageName.zip`:application/zip"
                 ) | Out-Host
@@ -515,7 +571,7 @@ function Publish-Artifact {
                 manifests = @($publication.Children.ToArray())
                 annotations = $publication.Annotations
             }
-            $indexPath = Join-Path $publication.Directory "$($publication.PackageName)_$($publication.Tag).index.json"
+            $indexPath = Join-Path $stagingDirectory "$($publication.PackageName)_$($publication.Tag).index.json"
             $index | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $indexPath -Encoding utf8NoBOM
             Invoke-OrasCommand -Arguments @('manifest', 'push', "$($publication.Repository):$($publication.Tag)", $indexPath) | Out-Host
         }
@@ -759,7 +815,7 @@ function Get-Artifact {
     $resourceLayer = $resourceLayers[0]
     $zipName = $zipLayer.annotations.'org.opencontainers.image.title'
     $manifestName = $resourceLayer.annotations.'org.opencontainers.image.title'
-    $manifestNamePattern = '^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.dsc\.(resource|adaptedResource)\.json$'
+    $manifestNamePattern = $script:ResourceManifestNamePattern
     if ($zipName -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.zip$' -or
         $manifestName -cnotmatch $manifestNamePattern) {
         throw 'Invalid ZIP or resource manifest filename in OCI layer annotations.'
@@ -804,6 +860,19 @@ function Get-Artifact {
                 $cacheMetadata = Get-Content -LiteralPath $cacheMetadataPath -Raw | ConvertFrom-Json -AsHashtable
             }
         }
+        if ($cacheMetadata -and $cacheMetadata.Version -cne $artifact.Version -and
+            [System.StringComparer]::OrdinalIgnoreCase.Equals($cacheMetadata.Version, $artifact.Version)) {
+            throw "Cached version '$($cacheMetadata.Version)' conflicts with requested exact version '$($artifact.Version)' at '$destination'."
+        }
+        if (Test-Path -LiteralPath $destination -PathType Container) {
+            $versionNames = @(Get-ChildItem -LiteralPath $packageDirectory -Directory -Force).Name
+            if ($versionNames -cnotcontains $artifact.Version) {
+                $conflictingVersion = $versionNames | Where-Object {
+                    [System.StringComparer]::OrdinalIgnoreCase.Equals($_, $artifact.Version)
+                }
+                throw "Cached version '$conflictingVersion' conflicts with requested exact version '$($artifact.Version)' at '$destination'."
+            }
+        }
         $matchingZip = $cacheMetadata -and $cacheMetadata.ZipDigest -ceq $zipLayer.digest -and
             $cacheMetadata.Version -ceq $artifact.Version -and $cacheMetadata.Platform -eq $artifact.Platform
         $reuseZip = $matchingZip -and $cacheMetadata.Files.Count -gt 0
@@ -813,7 +882,7 @@ function Get-Artifact {
         }
         if ($reuseZip) {
             foreach ($file in $cacheMetadata.Files) {
-                if ($file -match '\.dsc\.(resource|adaptedResource|configResource|manifests)\.(json|ya?ml)$') {
+                if ($file -match $script:ImplementationManifestPattern) {
                     throw "Implementation ZIP contains a DSC manifest: '$file'."
                 }
                 $filePath = Join-Path $destination $file
@@ -853,13 +922,8 @@ function Get-Artifact {
                 Save-DscArtifactLayer -Repository $repository -Layer $zipLayer -Path $zipPath
                 $preparedDirectory = Join-Path $stagingDirectory 'expanded'
                 $unixFileModes = @{}
-                $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+                $archive = Open-DscArtifactArchive -Path $zipPath
                 try {
-                    foreach ($entry in $archive.Entries) {
-                        if ($entry.FullName -match '\.dsc\.(resource|adaptedResource|configResource|manifests)\.(json|ya?ml)$') {
-                            throw "Implementation ZIP contains a DSC manifest: '$($entry.FullName)'."
-                        }
-                    }
                     [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $preparedDirectory)
                     if ($restoreUnixModes) {
                         foreach ($entry in $archive.Entries) {
