@@ -23,6 +23,52 @@ Describe 'JSON-RPC extensions and reverse secret requests' {
             $output | ConvertFrom-Json
         }
 
+        function Get-McpResource {
+            param([string]$Type = 'Test/SecretDiscovered')
+
+            $start = [System.Diagnostics.ProcessStartInfo]::new((Get-Command dsc).Source)
+            $start.ArgumentList.Add('server')
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $process = [System.Diagnostics.Process]::Start($start)
+            $diagnostics = $process.StandardError.ReadToEndAsync()
+            try {
+                $initialize = @{
+                    jsonrpc = '2.0'; id = 1; method = 'initialize'
+                    params = @{
+                        protocolVersion = '2024-11-05'; capabilities = @{ tools = @{} }
+                        clientInfo = @{ name = 'Schema regression'; version = '1.0.0' }
+                    }
+                }
+                $process.StandardInput.WriteLine(($initialize | ConvertTo-Json -Depth 10 -Compress))
+                $read = $process.StandardOutput.ReadLineAsync()
+                $read.Wait(10000) | Should -BeTrue
+                ($read.Result | ConvertFrom-Json).id | Should -Be 1
+                $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+                $request = @{
+                    jsonrpc = '2.0'; id = 2; method = 'tools/call'
+                    params = @{ name = 'show_dsc_resource'; arguments = @{ type = $Type } }
+                }
+                $process.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 10 -Compress))
+                $read = $process.StandardOutput.ReadLineAsync()
+                $read.Wait(30000) | Should -BeTrue
+                $response = $read.Result | ConvertFrom-Json -Depth 30
+                $response.id | Should -Be 2
+                $response.error | Should -BeNullOrEmpty -Because ($response | ConvertTo-Json -Depth 30)
+                $response.result.isError | Should -Not -BeTrue
+                $response.result.structuredContent | Should -Not -BeNullOrEmpty
+                $response.result.structuredContent
+            } finally {
+                $process.StandardInput.Close()
+                if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id }
+                $diagnostics.GetAwaiter().GetResult() | Set-Content -LiteralPath $TestDrive/mcp-errors.log
+                $process.ExitCode | Should -Be 0 -Because (Get-Content -Raw $TestDrive/mcp-errors.log)
+                $process.Dispose()
+            }
+        }
+
         function New-NetworkDiscoverFixture {
             $manifest = Get-Content (Join-Path $discoverPath discover.dsc.extension.json) -Raw |
                 ConvertFrom-Json -AsHashtable
@@ -873,11 +919,15 @@ if ($Operation -eq 'list') {
         Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
     }
 
-    It 'uses an installed adapter schema instead of a remote <SchemaMode> schema with network <Network>' -ForEach @(
-        @{ SchemaMode = 'absent'; Network = $false }
-        @{ SchemaMode = 'command'; Network = $false }
-        @{ SchemaMode = 'absent'; Network = $true }
-        @{ SchemaMode = 'command'; Network = $true }
+    It '<Lookup> uses an installed adapter schema instead of a remote <SchemaMode> schema with network <Network>' -ForEach @(
+        @{ Lookup = 'CLI'; SchemaMode = 'absent'; Network = $false }
+        @{ Lookup = 'CLI'; SchemaMode = 'command'; Network = $false }
+        @{ Lookup = 'CLI'; SchemaMode = 'absent'; Network = $true }
+        @{ Lookup = 'CLI'; SchemaMode = 'command'; Network = $true }
+        @{ Lookup = 'MCP'; SchemaMode = 'absent'; Network = $false }
+        @{ Lookup = 'MCP'; SchemaMode = 'command'; Network = $false }
+        @{ Lookup = 'MCP'; SchemaMode = 'absent'; Network = $true }
+        @{ Lookup = 'MCP'; SchemaMode = 'command'; Network = $true }
     ) {
         New-RegistryAdapterFixture
         if ($Network) { New-NetworkDiscoverFixture }
@@ -894,9 +944,13 @@ if ($Operation -eq 'list') {
             }
         }
         Set-RpcSettings
-        $schema = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log |
-            ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema = if ($Lookup -eq 'MCP') {
+            (Get-McpResource).schema
+        } else {
+            $output = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+            $output | ConvertFrom-Json
+        }
         $schema.type | Should -BeExactly 'object'
         Get-Content (Join-Path $testDirectory adapter-calls.log) | Should -Contain 'list'
         $marker | Should -Not -Exist
@@ -907,10 +961,13 @@ if ($Operation -eq 'list') {
         }
     }
 
-    It 'continues network schema discovery past an unreadable <SchemaMode> match' -ForEach @(
-        @{ SchemaMode = 'annotations' }
-        @{ SchemaMode = 'absent' }
-        @{ SchemaMode = 'command' }
+    It '<Lookup> continues network schema discovery past an unreadable <SchemaMode> match' -ForEach @(
+        @{ Lookup = 'CLI'; SchemaMode = 'annotations' }
+        @{ Lookup = 'CLI'; SchemaMode = 'absent' }
+        @{ Lookup = 'CLI'; SchemaMode = 'command' }
+        @{ Lookup = 'MCP'; SchemaMode = 'annotations' }
+        @{ Lookup = 'MCP'; SchemaMode = 'absent' }
+        @{ Lookup = 'MCP'; SchemaMode = 'command' }
     ) {
         New-NetworkDiscoverFixture
         $settings.requests = @()
@@ -943,9 +1000,13 @@ if ($Operation -eq 'list') {
             registry = 'schema-provider'
         }
         New-CommandDiscoverFixture -Type 'Test/ZUnusedDiscover' -Manifest $manifest -Network $true -Fail
-        $schema = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log |
-            ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema = if ($Lookup -eq 'MCP') {
+            (Get-McpResource).schema
+        } else {
+            $output = dsc resource schema -r Test/SecretDiscovered --version '=0.1.0' 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+            $output | ConvertFrom-Json
+        }
         $schema.properties.secondProvider.type | Should -BeExactly 'boolean'
         Join-Path $testDirectory Test-ZSchemaDiscover.called | Should -Exist
         Join-Path $testDirectory Test-ZUnusedDiscover.called | Should -Not -Exist
@@ -953,6 +1014,43 @@ if ($Operation -eq 'list') {
             $_.role -eq 'discover' -and $_.event -eq 'dsc_invoke'
         }) | Should -HaveCount 1
         $marker | Should -Not -Exist
+    }
+
+    It 'MCP preserves resource details without a readable schema for metadata <MetadataOnly> and network <Network>' -ForEach @(
+        @{ MetadataOnly = $false; Network = $false }
+        @{ MetadataOnly = $false; Network = $true }
+        @{ MetadataOnly = $true; Network = $false }
+        @{ MetadataOnly = $true; Network = $true }
+    ) {
+        if ($Network) {
+            New-NetworkDiscoverFixture
+        } else {
+            $env:DSC_RESTRICTED_PATH = @($testDirectory, $discoverPath, $secretPath, $PSHOME) -join [IO.Path]::PathSeparator
+        }
+        $settings.requests = @()
+        $settings.registry = 'oci-test'
+        $settings.manifest = New-LocalDiscoveryManifest
+        $settings.manifest.Remove('schema')
+        $settings.manifest.description = 'Remote listing details'
+        $settings.manifest.author = 'Test publisher'
+        if ($MetadataOnly) {
+            $settings.results = @(@{
+                resourceMetadata = @{
+                    type = 'Test/SecretDiscovered'; version = '0.1.0'; kind = 'resource'
+                    capabilities = @('get'); description = 'Remote listing details'; author = 'Test publisher'
+                }
+                registry = 'oci-test'
+            })
+        }
+        Set-RpcSettings
+        $resource = Get-McpResource
+        $resource.type | Should -BeExactly 'Test/SecretDiscovered'
+        $resource.version | Should -BeExactly '0.1.0'
+        $resource.kind | Should -BeExactly 'resource'
+        $resource.capabilities | Should -Contain 'get'
+        $resource.description | Should -BeExactly 'Remote listing details'
+        $resource.author | Should -BeExactly 'Test publisher'
+        $resource.schema | Should -BeNullOrEmpty
     }
 
     It 'does not substitute an installed adapted schema from a different version' {

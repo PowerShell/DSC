@@ -121,6 +121,8 @@ uninstalled remote resource, but can return a schema embedded in its manifest.
 If remote metadata has no embedded schema, schema lookup continues to other network providers
 and then installed adapters rather than executing a remote schema command. This fallback applies
 to both network and non-network Discover extensions without changing invocation precedence.
+The MCP `show_dsc_resource` tool uses the same schema lookup. If no schema candidate is available,
+the tool still returns the discovered resource's details without a schema.
 
 When `registry` is neither omitted nor `local`, manifest content must be an ordinary or adapted
 DSC resource manifest using a recognized schema. DSC imports it as metadata without evaluating
