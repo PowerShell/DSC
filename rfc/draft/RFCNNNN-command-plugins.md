@@ -9,17 +9,17 @@ Area:         CLI
 CommentsDue:  2026-12-14
 ---
 
-# Command plug-ins for `dsc`
+# Command plugins for `dsc`
 
-This RFC proposes command plug-ins: executables that add a top-level command to `dsc` without
-being compiled into it. A plug-in is described by a plug-in manifest, a `*.dsc.plugin.json` file
+This RFC proposes command plugins: executables that add a top-level command to `dsc` without
+being compiled into it. A plugin is described by a plugin manifest, a `*.dsc.plugin.json` file
 that DSC finds the same way it finds resource and extension manifests. When the first argument to
-`dsc` isn't a built-in command, DSC looks for a plug-in that provides that command, runs the
-plug-in's executable with the remaining arguments, and exits with the plug-in's exit code.
+`dsc` isn't a built-in command, DSC looks for a plugin that provides that command, runs the
+plugin's executable with the remaining arguments, and exits with the plugin's exit code.
 
 Dispatch works the way external commands work in `git`, `dotnet`, `cargo`, and `kubectl`.
 Discovery uses a manifest instead of a file name convention, as discussed in [#461][01]. The first
-plug-in is the linter from [#1768][02], which ships as the `dsclint` executable and becomes
+plugin is the linter from [#1768][02], which ships as the `dsclint` executable and becomes
 available as `dsc lint`.
 
 ## Motivation
@@ -37,7 +37,7 @@ available as `dsc lint`.
 > I want to add a command to `dsc` without contributing it to the DSC repository,
 > so that I can ship and version my tool on my own schedule, in the language I prefer.
 
-Everything `dsc` can do today is compiled into one executable. [#461][01] has asked for plug-ins
+Everything `dsc` can do today is compiled into one executable. [#461][01] has asked for plugins
 since 2024, and the discussion there makes the case for a small core: `dsc` runs on clients and
 servers and inside higher-order tools, so features that only matter while authoring, such as a
 linter, a documentation viewer, or a manifest scaffolder, shouldn't add dependencies and attack
@@ -45,7 +45,7 @@ surface to every installation.
 
 The linter made the need concrete. The RFC in [#1766][03] proposed `dsc lint` as a built-in
 command. The implementation in [#1768][02] ships it as a separate `dsclint` executable instead,
-and the working group suggested a plug-in system to make it reachable from `dsc` again. A separate
+and the working group suggested a plugin system to make it reachable from `dsc` again. A separate
 executable keeps the engine small, but the user pays for it:
 
 - `dsc --help` doesn't list `dsclint`, and the script from `dsc completer` doesn't complete it.
@@ -53,31 +53,31 @@ executable keeps the engine small, but the user pays for it:
   `--trace-level` and `--trace-format`.
 - Every further tool adds another executable name to remember.
 
-Plug-ins aren't extensions. An extension gives the engine a capability (`discover`, `import`,
-`secret`) that DSC calls with a fixed contract while it processes an operation. A plug-in adds a
-command that a person or a script calls, with arguments and output that the plug-in defines.
+Plugins aren't extensions. An extension gives the engine a capability (`discover`, `import`,
+`secret`) that DSC calls with a fixed contract while it processes an operation. A plugin adds a
+command that a person or a script calls, with arguments and output that the plugin defines.
 
 ## Proposed experience
 
-### Run a plug-in command
+### Run a plugin command
 
-A DSC release that includes `dsclint` and its plug-in manifest has a `lint` command:
+A DSC release that includes `dsclint` and its plugin manifest has a `lint` command:
 
 ```sh
 dsc lint --file ./demo.dsc.yaml
 ```
 
 The output and the exit code are those of `dsclint --file ./demo.dsc.yaml`. Options before the
-command belong to `dsc` and are handed to the plug-in. Options after the command belong to the
-plug-in:
+command belong to `dsc` and are handed to the plugin. Options after the command belong to the
+plugin:
 
 ```sh
 dsc --trace-level debug lint --file ./demo.dsc.yaml --fail-on warning
 ```
 
-### Find plug-in commands
+### Find plugin commands
 
-`dsc --help` lists plug-in commands after the built-in commands:
+`dsc --help` lists plugin commands after the built-in commands:
 
 ```text
 Apply configuration or invoke specific DSC resources
@@ -90,20 +90,20 @@ Commands:
   action     Operations on DSC actions
   extension  Operations on DSC extensions
   function   Operations on DSC functions
-  plugin     Operations on DSC plug-ins
+  plugin     Operations on DSC plugins
   server     Use DSC as a server over JSON-RPC (useful as MCP server)
   resource   Invoke a specific DSC resource
   schema     Get the JSON schema for a DSC type
   help       Print this message or the help of the given subcommand(s)
 
-Plug-in commands:
+Plugin commands:
   lint       Check configuration documents for problems without applying them
 
 Options:
   ...
 ```
 
-`dsc plugin list` shows which plug-in provides each command:
+`dsc plugin list` shows which plugin provides each command:
 
 ```text
 Command  Type                Version  Description
@@ -111,8 +111,8 @@ Command  Type                Version  Description
 lint     Microsoft.DSC/Lint  3.4.0    Check configuration documents for problems without applying them
 ```
 
-A command that is neither built in nor provided by a plug-in fails as it does today, and the
-suggestion covers plug-in commands:
+A command that is neither built in nor provided by a plugin fails as it does today, and the
+suggestion covers plugin commands:
 
 ```text
 error: unrecognized subcommand 'lnt'
@@ -124,17 +124,17 @@ Usage: dsc [OPTIONS] <COMMAND>
 For more information, try '--help'.
 ```
 
-### Choose between plug-ins with the same command
+### Choose between plugins with the same command
 
-When two plug-ins define the same command, the one DSC finds first provides it. DSC warns about
-the other, and either plug-in can be run by its type name:
+When two plugins define the same command, the one DSC finds first provides it. DSC warns about
+the other, and either plugin can be run by its type name:
 
 ```sh
 dsc lint --file ./demo.dsc.yaml
 ```
 
 ```text
-WARN Command 'lint' is provided by plug-in 'Microsoft.DSC/Lint'. Plug-in 'OpenDSC/Lint' defines
+WARN Command 'lint' is provided by plugin 'Microsoft.DSC/Lint'. Plugin 'OpenDSC/Lint' defines
 the same command and is shadowed. To run it, use 'dsc OpenDSC/Lint'.
 ```
 
@@ -142,13 +142,13 @@ the same command and is shadowed. To run it, use 'dsc OpenDSC/Lint'.
 dsc OpenDSC/Lint --file ./demo.dsc.yaml
 ```
 
-### Get help for a plug-in command
+### Get help for a plugin command
 
-`dsc lint --help` and `dsc help lint` both show the help that the plug-in prints.
+`dsc lint --help` and `dsc help lint` both show the help that the plugin prints.
 
-### Complete plug-in commands
+### Complete plugin commands
 
-The script from `dsc completer` completes plug-in commands and, when the plug-in ships a
+The script from `dsc completer` completes plugin commands and, when the plugin ships a
 completion definition, their options and values:
 
 ```powershell
@@ -159,15 +159,15 @@ dsc lint --f<Tab>           # --fail-on  --file
 dsc lint --fail-on <Tab>    # error  warning  info
 ```
 
-Users of [carapace][04] generate one spec for `dsc` and every installed plug-in:
+Users of [carapace][04] generate one spec for `dsc` and every installed plugin:
 
 ```powershell
 dsc completer carapace > "$env:AppData/carapace/specs/dsc.yaml"
 ```
 
-### Author a plug-in
+### Author a plugin
 
-A plug-in is an executable or a script, plus a manifest in a directory that DSC searches. The
+A plugin is an executable or a script, plus a manifest in a directory that DSC searches. The
 following manifest adds `dsc graph`, implemented as a PowerShell script that sits next to the
 manifest:
 
@@ -203,28 +203,29 @@ dsc config get --file ./app.dsc.yaml | dsc graph
 - A **built-in command** is a command compiled into `dsc`: `action`, `completer`, `config`,
   `extension`, `function`, `help`, `resource`, `schema`, `server` with its alias `mcp`, and the
   `plugin` command this RFC adds.
-- A **plug-in** is a plug-in manifest together with the executable it names.
-- A **plug-in command** is the top-level command that a plug-in adds to `dsc`.
+- A **plugin** is a plugin manifest together with the executable it names.
+- A **plugin command** is the top-level command that a plugin adds to `dsc`.
 
-### Plug-in manifest
+### Plugin manifest
 
-A plug-in manifest is a JSON or YAML file whose name ends with `.dsc.plugin.json`,
+A plugin manifest is a JSON or YAML file whose name ends with `.dsc.plugin.json`,
 `.dsc.plugin.yaml`, or `.dsc.plugin.yml`. A manifest list (`.dsc.manifests.json` and its YAML
 forms) gains a `plugins` array next to `resources`, `extensions`, and `actions`, so one file can
-describe several plug-ins.
+describe several plugins.
 
 The manifest reuses the properties that resource and extension manifests already share:
 
 | Property             | Required | Description                                                                                            |
 | :------------------- | :------: | :----------------------------------------------------------------------------------------------------- |
-| `$schema`            |   Yes    | The URI of the plug-in manifest schema, `https://aka.ms/dsc/schemas/v3/bundled/plugin/manifest.json`.  |
-| `type`               |   Yes    | The fully qualified type name that identifies the plug-in, in the format resources and extensions use. |
-| `version`            |   Yes    | The semantic version of the plug-in.                                                                   |
+| `$schema`            |   Yes    | The URI of the plugin manifest schema, `https://aka.ms/dsc/schemas/v3/bundled/plugin/manifest.json`.   |
+| `type`               |   Yes    | The fully qualified type name that identifies the plugin, in the format resources and extensions use.  |
+| `version`            |   Yes    | The semantic version of the plugin.                                                                    |
 | `description`        |    No    | One line that `dsc --help` and `dsc plugin list` show for the command.                                 |
-| `tags`               |    No    | Tags for the plug-in.                                                                                  |
-| `condition`          |    No    | An expression. When it evaluates to `false`, DSC treats the plug-in as not installed.                  |
+| `tags`               |    No    | Tags for the plugin.                                                                                   |
+| `author`             |    No    | The person or organization that maintains the plugin.                                                  |
+| `condition`          |    No    | An expression. When it evaluates to `false`, DSC treats the plugin as not installed.                   |
 | `deprecationMessage` |    No    | A message DSC writes as a warning each time the command is invoked.                                    |
-| `command`            |   Yes    | The command the plug-in adds and how DSC runs it.                                                      |
+| `command`            |   Yes    | The command the plugin adds and how DSC runs it.                                                       |
 | `completion`         |    No    | The options and values to complete for the command. See [Shell completion](#shell-completion).         |
 | `metadata`           |    No    | Arbitrary data, as in other manifests.                                                                 |
 
@@ -240,12 +241,15 @@ An item of `args` is one of the following:
 
 - A string, which DSC passes as written.
 - An object with the single property `manifestRelativePath`. DSC replaces it with the absolute
-  path of that file, resolved against the directory that contains the manifest. A plug-in runs in
+  path of that file, resolved against the directory that contains the manifest. A plugin runs in
   the caller's working directory, not in the manifest directory, so this is how a manifest names a
-  script that ships next to it.
+  script that ships next to it. The `./` prefix that resource and extension manifests use for
+  such a script doesn't work here: it relies on DSC running those commands in the manifest
+  directory, and in a plugin manifest `./graph.ps1` would resolve against the caller's directory.
 
 A manifest describes exactly one command. Commands nested under it, such as `dsc package build`,
-are parsed by the plug-in.
+are parsed by the plugin. The plugin advertises them to DSC in its
+[completion definition](#completion-definition).
 
 The manifest for `dsclint`:
 
@@ -269,26 +273,31 @@ The manifest for `dsclint`:
 
 ### Command names
 
-- A command name matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. DSC matches it case-sensitively, as it
-  does for built-in commands.
-- A plug-in can't use the name or the alias of a built-in command. Built-in commands are matched
-  first, so such a plug-in could never run. DSC skips the manifest during discovery with a
+- A command name matches `^[a-z][a-z0-9]*([_-][a-z0-9]+)*$`: lowercase ASCII letters and digits,
+  starting with a letter, with single hyphens or underscores between them. DSC matches it
+  case-sensitively, as it does for built-in commands. Uppercase letters aren't allowed, so two
+  commands can't differ only in case. The rule applies to `command.name`. The executable can have
+  any name.
+- A plugin can't use the name or the alias of a built-in command. Built-in commands are matched
+  first, so such a plugin could never run. DSC skips the manifest during discovery with a
   warning, and `dsc plugin list` doesn't list it.
-- A built-in command added in a later release takes precedence over a plug-in that already uses
+- A built-in command added in a later release takes precedence over a plugin that already uses
   the name. The changelog calls out the new command as a breaking change for that name, and the
-  plug-in stays usable through its own executable.
+  plugin stays usable through its own executable.
 
 ### Discovery
 
-DSC searches for plug-in manifests in the directories it already searches for resource and
+DSC searches for plugin manifests in the directories it already searches for resource and
 extension manifests: the directories from the `resourcePath` settings and `DSC_RESOURCE_PATH`,
-the directory that contains `dsc`, and the directories in `PATH` unless the resource path is
-restricted. Plug-in discovery adds no search location and no setting of its own for locations.
+the directory that contains `dsc`, and the directories in `PATH`. When `resourcePath.restricted`
+is `true`, DSC searches only the directories in `resourcePath.directories`, which leaves out the
+directory that contains `dsc` unless it is listed there. Plugin discovery adds no search location
+and no setting of its own for locations.
 
-Discovery reads manifests and evaluates `condition`. It never runs a plug-in. It only happens
+Discovery reads manifests and evaluates `condition`. It never runs a plugin. It only happens
 when the result is needed:
 
-| Invocation                                            | Plug-in discovery |
+| Invocation                                            | Plugin discovery  |
 | :---------------------------------------------------- | :---------------: |
 | A built-in command, such as `dsc config get`          |         No        |
 | `dsc <name>` where `<name>` isn't a built-in command  |        Yes        |
@@ -297,14 +306,15 @@ when the result is needed:
 | `dsc completer <SHELL>`                               |        Yes        |
 
 Existing automation that calls built-in commands therefore pays no cost and sees no change in
-behavior. Discovery extensions aren't asked for plug-in manifests.
+behavior. Discovery extensions aren't asked for plugin manifests.
 
 DSC applies these rules to what it finds:
 
 1. A manifest that fails to load or validate is skipped with a warning, as other manifests are.
-1. When the same `type` is found more than once, DSC keeps the highest version, as it does for
-   extensions.
-1. When plug-ins of different types use the same command name, the one found first in the search
+1. When the same `type` is found more than once, DSC keeps the highest version by semantic version
+   precedence, as it does for extensions. A prerelease counts: `2.0.0-preview.1` is kept over
+   `1.9.0`.
+1. When plugins of different types use the same command name, the one found first in the search
    order provides the command. Within one directory the type name that sorts first wins. The
    others are shadowed: `dsc plugin list` marks them, and they can only be run by their type
    name, as described in [Dispatch](#dispatch).
@@ -313,19 +323,19 @@ DSC applies these rules to what it finds:
 
 1. DSC parses its own options and the first positional argument. Built-in commands and their
    aliases match first.
-1. Any other first positional argument names a plug-in, in one of two ways. DSC keeps every
+1. Any other first positional argument names a plugin, in one of two ways. DSC keeps every
    argument after it as written, including `--help`, `--version`, and `--`, and doesn't interpret
    them.
-   - A command name, like `lint`, runs the plug-in that provides the command. When other plug-ins
-     are shadowed for that command, DSC writes a warning that names the plug-in it runs and the
-     shadowed plug-ins, and shows how to run each one by its type name.
-   - A fully qualified type name, like `OpenDSC/Lint`, runs that plug-in, whether it is shadowed
+   - A command name, like `lint`, runs the plugin that provides the command. When other plugins
+     are shadowed for that command, DSC writes a warning that names the plugin it runs and the
+     shadowed plugins, and shows how to run each one by its type name.
+   - A fully qualified type name, like `OpenDSC/Lint`, runs that plugin, whether it is shadowed
      or not, and writes no warning. A type name always contains a `/` and a command name never
      does, so the two forms can't be confused with each other or with a built-in command. Type
      names are compared case-insensitively, as everywhere in DSC.
-1. When no plug-in matches the name, or plug-ins are disabled, DSC reports the unrecognized
+1. When no plugin matches the name, or plugins are disabled, DSC reports the unrecognized
    subcommand error and exits with code `2`, as it does today. The suggestion in the error covers
-   built-in commands and plug-in commands.
+   built-in commands and plugin commands.
 1. DSC resolves `command.executable`. When it can't be found or started, DSC reports the error
    and exits with code `2`.
 1. DSC starts the executable with these properties:
@@ -333,52 +343,53 @@ DSC applies these rules to what it finds:
      the command name.
    - The working directory is the caller's working directory.
    - Standard input, output, and error are inherited. DSC doesn't read, buffer, or reformat what
-     the plug-in writes.
+     the plugin writes.
    - The environment is the environment of `dsc` plus the variables in
      [Environment](#environment).
-1. DSC waits for the plug-in and exits with the plug-in's exit code. When the plug-in is ended by
+1. DSC waits for the plugin and exits with the plugin's exit code. When the plugin is ended by
    a signal, DSC exits with `128` plus the signal number.
 
-Pressing Ctrl+C ends the plug-in together with `dsc`, which exits with code `6` as it does for
+Pressing Ctrl+C ends the plugin together with `dsc`, which exits with code `6` as it does for
 every command.
 
 ### Environment
 
-DSC sets these variables for the plug-in:
+DSC sets these variables for the plugin:
 
 | Variable                   | Value                                                                               |
 | :------------------------- | :---------------------------------------------------------------------------------- |
-| `DSC_EXE`                  | The absolute path of the `dsc` executable that started the plug-in.                 |
+| `DSC_EXE`                  | The absolute path of the `dsc` executable that started the plugin.                  |
 | `DSC_VERSION`              | The semantic version of that `dsc`.                                                 |
-| `DSC_PLUGIN_COMMAND`       | The name the plug-in was invoked as: its command name or its type name.             |
-| `DSC_PLUGIN_DIR`           | The directory that contains the plug-in manifest.                                   |
+| `DSC_PLUGIN_COMMAND`       | The name the plugin was invoked as: its command name or its type name.              |
+| `DSC_PLUGIN_DIR`           | The directory that contains the plugin manifest.                                    |
 | `DSC_TRACE_LEVEL`          | The resolved trace level. DSC already sets it for every child process.              |
 | `DSC_TRACE_FORMAT`         | The resolved trace format.                                                          |
 | `DSC_PROGRESS_FORMAT`      | The value of `--progress-format`, when the user specified it. This variable is new. |
 | `DSC_IGNORE_SETTINGS_FILE` | Set as it is today when the user specified `--ignore-settings-file`.                |
 
-These variables are how the options before the command reach the plug-in. DSC doesn't add them to
-the plug-in's arguments, so a plug-in never has to accept options it didn't define. `DSC_EXE` lets
-a plug-in call back into the same engine, for example `dsc resource list` or `dsc schema`, which
-is how a plug-in that doesn't link `dsc-lib` uses DSC functionality. `DSC_VERSION` lets a plug-in
+These variables are how the options before the command reach the plugin. DSC doesn't add them to
+the plugin's arguments, so a plugin never has to accept options it didn't define. `DSC_EXE` lets
+a plugin call back into the same engine, for example `dsc resource list` or `dsc schema`, which
+is how a plugin that doesn't link `dsc-lib` uses DSC functionality. `DSC_VERSION` lets a plugin
 refuse to run with a `dsc` that is too old for it.
 
-`PATH` is the value DSC already prepares for child processes, which includes the directory that
-contains `dsc`. New variables can be added in later releases. A variable is never removed or
+`PATH` is the value DSC already prepares for child processes. It includes the directory that
+contains `dsc`, unless `resourcePath.restricted` is `true` and `resourcePath.directories` doesn't
+list that directory. New variables can be added in later releases. A variable is never removed or
 given a different meaning without a new RFC.
 
 ### Help
 
-- `dsc --help` lists the plug-in commands with their descriptions under a separate **Plug-in
+- `dsc --help` lists the plugin commands with their descriptions under a separate **Plugin
   commands** heading, sorted by name.
 - Type names aren't listed in the help or in completion scripts. `dsc plugin list` shows the type
-  name of every plug-in.
-- `dsc <command> --help` reaches the plug-in unchanged, like every other argument. A type name
+  name of every plugin.
+- `dsc <command> --help` reaches the plugin unchanged, like every other argument. A type name
   works wherever a command name does, including after `dsc help`.
-- `dsc help <command> [<subcommand>...]` runs the plug-in with the subcommands followed by
+- `dsc help <command> [<subcommand>...]` runs the plugin with the subcommands followed by
   `--help`.
 
-A plug-in must print its help and exit with code `0` when it receives `--help`.
+A plugin must print its help and exit with code `0` when it receives `--help`.
 
 ### The `dsc plugin list` command
 
@@ -399,14 +410,31 @@ on a terminal and one JSON object per line otherwise.
   "deprecationMessage": null,
   "path": "/opt/dsc/dsclint.dsc.plugin.json",
   "directory": "/opt/dsc",
-  "shadowed": false,
+  "shadowedBy": null,
+  "shadowing": [],
   "manifest": {}
 }
 ```
 
-`shadowed` is `true` when another plug-in found earlier provides the same command. A shadowed
-plug-in still runs when it is invoked by its `type`, like `dsc OpenDSC/Lint`. `manifest`
-holds the manifest as DSC read it. The object is published as a schema under
+`shadowedBy` and `shadowing` describe both sides of a command that several plugins define, so a
+tool that reads the list doesn't have to compare the entries with each other:
+
+- `shadowedBy` is `null` for a plugin that provides its command. For a shadowed plugin, it holds
+  the `type` and `version` of the plugin that provides the command instead.
+- `shadowing` holds the `type` and `version` of every plugin that this plugin shadows. It is empty
+  when the plugin shadows none.
+
+```json
+{
+  "type": "OpenDSC/Lint",
+  "command": "lint",
+  "shadowedBy": { "type": "Microsoft.DSC/Lint", "version": "3.4.0" },
+  "shadowing": []
+}
+```
+
+A shadowed plugin still runs when it is invoked by its `type`, like `dsc OpenDSC/Lint`.
+`manifest` holds the manifest as DSC read it. The object is published as a schema under
 `outputs/plugin/list.json`.
 
 ### Settings
@@ -421,31 +449,31 @@ A `plugins` section is added to the DSC settings:
 }
 ```
 
-`plugins.enabled` defaults to `true`. When it is `false`, DSC doesn't discover plug-ins, an
-unknown command fails with the unrecognized subcommand error, `dsc --help` has no **Plug-in
+`plugins.enabled` defaults to `true`. When it is `false`, DSC doesn't discover plugins, an
+unknown command fails with the unrecognized subcommand error, `dsc --help` has no **Plugin
 commands** section, and `dsc plugin list` returns nothing. The setting follows the existing
 precedence of settings files, so a value in the policy file `dsc.policy.json` can't be
 overridden. This gives an administrator one switch to keep a server to the built-in commands.
 
 `resourcePath.restricted` and `resourcePath.directories` already limit where manifests are found,
-and they limit plug-ins in the same way.
+and they limit plugins in the same way.
 
 ### Shell completion
 
 `dsc completer <SHELL>` generates a static script from the command tree. This RFC extends it in
 three steps.
 
-#### Plug-in command names
+#### Plugin command names
 
-Before it generates the script, DSC adds every discovered plug-in command with its description to
+Before it generates the script, DSC adds every discovered plugin command with its description to
 the command tree. Every shell `dsc completer` supports (Bash, Elvish, fish, PowerShell, and Zsh)
-then completes plug-in command names. The script is static: after a plug-in is installed or
+then completes plugin command names. The script is static: after a plugin is installed or
 removed, it has to be generated again. Generating it when the shell starts, as the PowerShell
-example in [Complete plug-in commands](#complete-plug-in-commands) does, keeps it current.
+example in [Complete plugin commands](#complete-plugin-commands) does, keeps it current.
 
 #### Completion definition
 
-To get its options and values completed, a plug-in describes them in the `completion` property of
+To get its options and values completed, a plugin describes them in the `completion` property of
 its manifest. The property takes one of two forms, and a manifest that defines both isn't valid:
 
 - An inline definition in a format that DSC owns, described in
@@ -454,14 +482,14 @@ its manifest. The property takes one of two forms, and a manifest that defines b
   described in [Carapace spec file](#carapace-spec-file).
 
 Both forms describe the same things, and DSC uses them the same way: it reads the definition only
-in `dsc completer`, to complete the plug-in command like a built-in command. The definition plays
-no part in dispatch, and DSC never validates the arguments of a plug-in against it.
+in `dsc completer`, to complete the plugin command like a built-in command. The definition plays
+no part in dispatch, and DSC never validates the arguments of a plugin against it.
 
 The two examples that follow describe the same `lint` command.
 
 ##### Inline definition
 
-The inline definition is JSON or YAML inside the manifest. It is part of the plug-in manifest
+The inline definition is JSON or YAML inside the manifest. It is part of the plugin manifest
 schema, so it is validated, versioned, and documented with the manifest, and an editor that knows
 the schema completes it.
 
@@ -539,11 +567,11 @@ A `value` says what to complete. `kind` is `string` (nothing to suggest), `file`
 values, each as a string or as an object with `value` and `description`.
 
 The inline definition is deliberately static. It has no way to run a command for suggestions, so
-a completion script never runs anything on behalf of a plug-in.
+a completion script never runs anything on behalf of a plugin.
 
 ##### Carapace spec file
 
-The plug-in ships a separate YAML file in the [carapace command spec][05] format and names it in
+The plugin ships a separate YAML file in the [carapace command spec][05] format and names it in
 the manifest:
 
 ```json
@@ -596,7 +624,7 @@ DSC replaces the `name` at the root of the spec with the command name from the m
 |                                     | Inline definition                               | Carapace spec file                                           |
 |:------------------------------------|:------------------------------------------------|:-------------------------------------------------------------|
 | Where it lives                      | In the manifest, as JSON or YAML                | A separate YAML file next to the manifest                    |
-| Schema and versioning               | The plug-in manifest schema, versioned with DSC | A [JSON schema][06] published by carapace, without a version |
+| Schema and versioning               | The plugin manifest schema, versioned with DSC  | A [JSON schema][06] published by carapace, without a version |
 | Option syntax                       | Objects with named properties                   | A compact string, like `-f, --file=*`                        |
 | Named positional arguments          | Yes                                             | No, positions only                                           |
 | Values with descriptions            | Yes                                             | Yes, separated by a tab                                      |
@@ -606,14 +634,14 @@ DSC replaces the `name` at the root of the spec with the command name from the m
 | Completes through carapace          | Yes, DSC converts it                            | Yes, passed through with its macros                          |
 | Depends on a third-party format     | No                                              | Yes, see [Risks](#risks-of-the-carapace-spec-format)         |
 
-The inline definition is the form to use when the plug-in is described by hand or the author
+The inline definition is the form to use when the plugin is described by hand or the author
 wants one file. The carapace spec file is the form to use when a generator can produce it from
-the plug-in's argument parser, for example [carapace-spec-clap][07] for `dsclint`, or when the
-plug-in wants suggestions that carapace computes while the user types.
+the plugin's argument parser, for example [carapace-spec-clap][07] for `dsclint`, or when the
+plugin wants suggestions that carapace computes while the user types.
 
 #### Native scripts
 
-For the shells it supports itself, DSC adds the completion definition of each plug-in to the
+For the shells it supports itself, DSC adds the completion definition of each plugin to the
 command tree before it generates the script. It uses every part of an inline definition. For a
 carapace spec file it uses the static part:
 
@@ -634,13 +662,13 @@ works.
 #### `dsc completer carapace`
 
 `carapace` is added as a value of the `SHELL` argument. The command writes one carapace spec for
-`dsc`: the built-in command tree, plus one entry under `commands` per plug-in.
+`dsc`: the built-in command tree, plus one entry under `commands` per plugin.
 
-- For a plug-in with a carapace spec file, the entry is that spec, complete with its macros.
-- For a plug-in with an inline definition, DSC converts the definition into the entry.
-- For a plug-in without a completion definition, the entry delegates to a completer named
-  `dsc-<command>` and falls back to file completion. This is [the convention carapace uses][08] for the plug-ins of `git`,
-  `gh`, and `cargo`, so a user can still add a spec of their own for that plug-in.
+- For a plugin with a carapace spec file, the entry is that spec, complete with its macros.
+- For a plugin with an inline definition, DSC converts the definition into the entry.
+- For a plugin without a completion definition, the entry delegates to a completer named
+  `dsc-<command>` and falls back to file completion. This is [the convention carapace uses][08] for the plugins of `git`,
+  `gh`, and `cargo`, so a user can still add a spec of their own for that plugin.
 
 The user saves the output as `dsc.yaml` in the carapace user spec directory. Carapace then
 completes `dsc` in every shell it supports, which adds Nushell, Xonsh, Oil, and others to the
@@ -651,22 +679,22 @@ today.
 
 ### Security
 
-- **Built-in commands can't be replaced.** They are matched before any plug-in, and a manifest
+- **Built-in commands can't be replaced.** They are matched before any plugin, and a manifest
   that claims a built-in name is skipped. Automation that calls `dsc config` or `dsc resource`
-  can't be redirected by installing a plug-in.
-- **No new trust boundary.** A plug-in runs with the caller's privileges, like any executable.
+  can't be redirected by installing a plugin.
+- **No new trust boundary.** A plugin runs with the caller's privileges, like any executable.
   DSC runs only what a manifest in the resource path names, which is the boundary resources and
-  extensions have today. The difference favors plug-ins: an extension with the `discover`
-  capability runs during every resource operation, and a plug-in runs only when its command is
+  extensions have today. The difference favors plugins: an extension with the `discover`
+  capability runs during every resource operation, and a plugin runs only when its command is
   typed.
 - **No search in the working directory.** DSC searches the resource path. The working directory
   is only searched when the user put it on `PATH`.
 - **Listing doesn't execute anything.** `dsc --help`, `dsc plugin list`, and `dsc completer` read
-  manifests and spec files. They never start a plug-in.
+  manifests and spec files. They never start a plugin.
 - **Administrators keep control.** `plugins.enabled` and `resourcePath.restricted` in the policy
-  file remove plug-ins, or limit them to chosen directories.
+  file remove plugins, or limit them to chosen directories.
 - **Trust for artifacts applies.** The trust RFC in [#1687][09] covers manifests and the
-  executables they name. When it is implemented, plug-in manifests fall under the same policy,
+  executables they name. When it is implemented, plugin manifests fall under the same policy,
   and `dsc plugin list` reports the trust property that RFC adds to `dsc resource list`.
 - **Carapace spec files can name commands.** An inline completion definition can't run anything.
   A carapace spec can contain macros that run a command
@@ -674,7 +702,7 @@ today.
   `dsc completer carapace` carries them into the user's carapace configuration, so the existing
   advice to review the output of `dsc completer` before using it applies.
 
-### `dsclint` as the first plug-in
+### `dsclint` as the first plugin
 
 - The DSC packages add `dsclint.dsc.plugin.json` and `dsclint.completion.yaml` next to the
   `dsclint` executable that [#1768][02] already ships.
@@ -685,10 +713,15 @@ today.
   environment variables provide the defaults, and an option given after `lint` takes precedence.
 - The reference documentation presents `dsc lint` as the command and `dsclint` as its executable.
 
-### Guidelines for plug-in authors
+### Guidelines for plugin authors
 
-These aren't enforced, but a plug-in that follows them feels like a part of `dsc`:
+These aren't enforced, but a plugin that follows them feels like a part of `dsc`:
 
+- Name the executable `dsc-<command>`, like `dsc-graph` for `dsc graph`. That is the convention of
+  `git`, `cargo`, `dotnet`, and `kubectl`, and it shows which executables belong to `dsc`. DSC
+  doesn't use the name to find a plugin. It always needs a manifest.
+- Use the option style of `dsc`: `--long-option` and `-s`, with `--help` for help. Don't use
+  forms like `/option` or `/?`.
 - When `DSC_PLUGIN_COMMAND` is set, show the usage in help as `dsc <command>`.
 - Write results to standard output and messages to standard error. Honor `DSC_TRACE_LEVEL` and
   `DSC_TRACE_FORMAT` for the messages.
@@ -701,32 +734,32 @@ These aren't enforced, but a plug-in that follows them feels like a part of `dsc
 ### Implementation phases
 
 1. The manifest and its schema, discovery, dispatch, the environment contract, help,
-   `dsc plugin list`, the `plugins.enabled` setting, plug-in command names in `dsc completer`,
+   `dsc plugin list`, the `plugins.enabled` setting, plugin command names in `dsc completer`,
    and the manifest for `dsclint`.
 1. Completion definitions: the inline definition, `completion.spec`, their use in native scripts,
    and `dsc completer carapace`.
 
 The first phase stands on its own. The second can change in response to the open question about
-the completion definition without affecting plug-ins that already exist.
+the completion definition without affecting plugins that already exist.
 
 ## Alternate proposals and considerations
 
 ### Prior art
 
 Every command-line tool surveyed dispatches an unknown first argument to something outside its
-own executable, and none lets a plug-in replace a built-in command. They differ in how they find
-plug-ins, what they know about one before running it, and how the arguments of a plug-in get
+own executable, and none lets a plugin replace a built-in command. They differ in how they find
+plugins, what they know about one before running it, and how the arguments of a plugin get
 completed:
 
-| Tool             | Finds plug-ins by                                          | Metadata before running          | Completion of plug-in arguments                               |
+| Tool             | Finds plugins by                                           | Metadata before running          | Completion of plugin arguments                                |
 | :--------------- | :--------------------------------------------------------- | :------------------------------- | :------------------------------------------------------------ |
-| [git][10]        | `git-<name>` in its exec path, then `PATH`                 | None                             | A shell function `_git_<name>` that the plug-in installs      |
+| [git][10]        | `git-<name>` in its exec path, then `PATH`                 | None                             | A shell function `_git_<name>` that the plugin installs       |
 | [dotnet][11]     | `dotnet-<name>` through a local tool manifest, then `PATH` | None for a tool found on `PATH`  | A separate tool, `dotnet-suggest`                             |
 | [cargo][12]      | `cargo-<name>` in `$CARGO_HOME/bin`, then `PATH`           | None                             | A Zsh function `_cargo-<name>`; names only in other shells    |
 | [kubectl][13]    | `kubectl-<name>` on `PATH`                                 | None                             | A second executable, `kubectl_complete-<name>`                |
 | [GitHub CLI][14] | `gh-<name>` in its own extensions directory                | None from the author             | None                                                          |
-| [Docker CLI][15] | `docker-<name>` in fixed `cli-plugins` directories         | JSON the plug-in prints when run | The plug-in answers the host's completion request             |
-| [Helm][16]       | A `plugin.yaml` manifest in its plug-in directories        | The manifest                     | A static `completion.yaml`, or a `plugin.complete` executable |
+| [Docker CLI][15] | `docker-<name>` in fixed `cli-plugins` directories         | JSON the plugin prints when run  | The plugin answers the host's completion request              |
+| [Helm][16]       | A `plugin.yaml` manifest in its plugin directories         | The manifest                     | A static `completion.yaml`, or a `plugin.complete` executable |
 
 The [Azure CLI][17] is the exception to both statements: its extensions are Python packages
 loaded in process, and they may replace a core command, with a warning.
@@ -736,12 +769,12 @@ This RFC takes the following from them:
 - Built-in commands always win, as in every tool in the table.
 - Arguments, the standard streams, and the exit code pass through unchanged, as in git, cargo,
   and dotnet.
-- Options the host parsed reach the plug-in as environment variables, as in git and Helm.
-- The plug-in learns the path of its host (`CARGO`, `GH_PATH`, `HELM_BIN`) and its own directory
+- Options the host parsed reach the plugin as environment variables, as in git and Helm.
+- The plugin learns the path of its host (`CARGO`, `GH_PATH`, `HELM_BIN`) and its own directory
   and name (`HELM_PLUGIN_DIR`, `HELM_PLUGIN_NAME`).
-- Help has a separate group for plug-in commands, as in kubectl and the GitHub CLI, and
-  `help <command>` runs the plug-in with `--help`, as in cargo and Docker.
-- A second plug-in with the same name is reported as shadowed, as `kubectl plugin list` does,
+- Help has a separate group for plugin commands, as in kubectl and the GitHub CLI, and
+  `help <command>` runs the plugin with `--help`, as in cargo and Docker.
+- A second plugin with the same name is reported as shadowed, as `kubectl plugin list` does,
   and stays reachable by an unambiguous name, as `gh extension exec` allows.
 - A manifest carries the metadata and a static file next to it carries the completions, read only
   when completions are generated, as in Helm.
@@ -761,17 +794,19 @@ This RFC takes the following from them:
     planned trust model apply to manifests without new rules.
   - `dsclint` keeps its name.
 
-  The convention can be added later as a fallback behind manifests if there is demand for it.
+  DSC doesn't fall back to the convention when no manifest provides a command. The convention is
+  only the recommended name for the executable of a plugin, as described in
+  [Guidelines for plugin authors](#guidelines-for-plugin-authors).
 - **A command capability in the extension manifest.** An earlier comment in [#461][01] suggested
   another kind of extension, and the latest suggests a separate `.dsc.plugin.json`. This RFC
   follows the latest. DSC discovers extensions during resource operations and may call them
-  without the user asking, while a plug-in is looked up only when its command is typed. Keeping
-  the kinds apart keeps plug-in definitions out of every resource operation and keeps the two
+  without the user asking, while a plugin is looked up only when its command is typed. Keeping
+  the kinds apart keeps plugin definitions out of every resource operation and keeps the two
   contracts simple.
 - **Declaring arguments in the manifest.** [#461][01] sketched `args` and `argSets`, or JSON
   schemas for input and output, from which DSC would build the command line. That gives uniform
-  help and validation, but it turns DSC into a command-line framework and limits a plug-in to what
-  the manifest can express. Plug-ins parse their own arguments, and the completion definition covers
+  help and validation, but it turns DSC into a command-line framework and limits a plugin to what
+  the manifest can express. Plugins parse their own arguments, and the completion definition covers
   discoverability.
 - **Several commands per manifest.** A map of commands would let one manifest add `dsc package`
   and `dsc manifest`. One command per manifest keeps the identity, version, and shadowing rules
@@ -780,21 +815,24 @@ This RFC takes the following from them:
   calls during `dsc config`. Those are extension capabilities, in the same family as `discover`
   and `import`, and aren't part of this RFC.
 - **An installer, such as `dsc plugin install`.** The GitHub CLI, Helm, dotnet, and the Azure CLI
-  have one. DSC has no installer for resources or extensions either. Plug-ins are distributed the
+  have one. DSC has no installer for resources or extensions either. Plugins are distributed the
   way those are, and a future package story should cover all three.
-- **Dynamic completion.** kubectl, Docker, and Helm can ask a plug-in for completions while the
+- **Dynamic completion.** kubectl, Docker, and Helm can ask a plugin for completions while the
   user types. For `dsc` that needs clap's dynamic completion engine, which is still behind the
-  `unstable-dynamic` feature ([clap#3166][18]), and it runs plug-ins on every press of the Tab
+  `unstable-dynamic` feature ([clap#3166][18]), and it runs plugins on every press of the Tab
   key. The static approach can be replaced when that engine is stable. The manifest doesn't
-  change.
+  change. The engine also has a use that doesn't run a plugin: `dsc` itself can supply values it
+  knows, such as resource type names, for built-in and plugin commands. The feature builds with
+  stable Rust, so `dsc` can enable it behind a crate feature to evaluate it while releases keep
+  the static scripts.
 - **Another completion format.** These formats were compared with the carapace spec and the
-  inline definition. Whichever format a plug-in uses, DSC can only use its static part for the
+  inline definition. Whichever format a plugin uses, DSC can only use its static part for the
   scripts from `dsc completer`, which are the only completions that need no other tool and work
   in Windows PowerShell 5.1. A format therefore has to be readable by DSC, and its own engine can
   only be an optional extra.
   - **The [`usage`][23] spec.** It is the most expressive of the formats: named positional
     arguments with a count, groups of exclusive options, and a `mount` node for commands that
-    plug-ins provide. A spec can only be written in KDL, not in JSON or YAML, and it has no
+    plugins provide. A spec can only be written in KDL, not in JSON or YAML, and it has no
     published schema. The completion scripts aren't static: they call the `usage` tool on every
     press of the Tab key, so every user needs it installed. Values computed by a command run
     through `sh`, with a fallback to `cmd` on Windows that only handles a plain command. Support
@@ -828,12 +866,29 @@ This RFC takes the following from them:
   binary, [it requires PowerShell 7][19] while DSC users also run Windows PowerShell 5.1, and it
   has [no machine-wide directory for specs][20] that an installer could write to. It stays
   optional.
-- **Moving built-in commands out.** `completer`, `server`, and `schema` could become plug-ins to
+- **Moving built-in commands out.** `completer`, `server`, and `schema` could become plugins to
   shrink the engine further. This RFC doesn't propose it.
-- **Further ideas left out of the first version.** A property that states the `dsc` versions a
-  plug-in requires, like the
-  minimum version of the Azure CLI extensions. An allow list of plug-in types in the settings.
-  Plug-ins found through discovery extensions. Plug-in commands as tools of the MCP server.
+- **Further ideas left out of the first version.** Each of these can be added later without
+  breaking a plugin that already exists:
+  - A property that states the `dsc` versions a plugin requires, like the minimum version of the
+    Azure CLI extensions.
+  - Settings beyond `plugins.enabled`: allow and block lists of plugin types, a preferred plugin
+    for a command that several plugins define, and settings that a plugin defines for itself.
+    These belong in a design that covers resources, extensions, and plugins together.
+  - Plugins found through discovery extensions. DSC would ask the extensions only for a command
+    that is neither built in nor found in a manifest on disk, and would cache the result. That
+    needs a way to ask an extension for one kind of manifest, which the `discover` capability
+    doesn't have today.
+  - Plugins that add a subcommand to a built-in command, like `dsc config graph`. The `command`
+    object can gain a property that names the parent command.
+  - A context argument, like `{ "contextArg": "--dsc-context" }` in `command.args`, that passes
+    the values of the environment variables as one JSON object with a published schema.
+  - Letting DSC process what a plugin writes: trace messages on standard error in the format that
+    resources use, progress as asked for in [#46][28], and the formatting of structured output. A
+    plugin would opt in through its manifest. Inherited streams stay the default.
+  - A DSC server that DSC starts for the plugin, so that a plugin that calls back into DSC doesn't
+    pay the startup cost on every call.
+  - Plugin commands as tools of the MCP server.
 
 ### Risks of the carapace spec format
 
@@ -846,32 +901,37 @@ This RFC takes the following from them:
 
 DSC limits the exposure by reading a small, documented subset, by ignoring what it doesn't
 recognize, and by keeping the spec out of dispatch. The inline definition doesn't have these
-risks, and a plug-in can move to it without changing anything else in its manifest.
+risks, and a plugin can move to it without changing anything else in its manifest.
 
 ### Open questions
 
-1. Does the working group want the `dsc-<name>` file name convention as a fallback in the first
-   version? This RFC leaves it out for the reasons under [Alternatives](#alternatives).
-1. Should a manifest accept both forms of the completion definition, as proposed, or only one?
-   The inline definition is owned by DSC and has no generators yet. The carapace spec file has
-   generators and the risks described above.
-1. Should DSC skip plug-in manifests in directories that non-administrators can write to when it
+1. What should the completion definition become? The review of this RFC raised three linked
+   proposals for the working group:
+   - Rename the property to `spec` and accept either an inline definition or the path of a spec
+     file. The same definition can then feed help, reference documentation, and input validation
+     later, not only completion.
+   - Define the spec as a DSC dialect of [OpenCLI][27] instead of a new format. The OpenCLI schema
+     doesn't forbid additional properties, so DSC can add what it lacks, such as the kind of a
+     value, a description for a value, and a default value. DSC can't rename what OpenCLI defines.
+   - Leave the carapace spec file and `dsc completer carapace` out of this RFC, and support other
+     formats later through an extension.
+1. Should DSC skip plugin manifests in directories that non-administrators can write to when it
    runs elevated, using the path permission check from [#1760][21]? The same question exists for
    resource and extension manifests, so the answer should be the same for all three.
-1. Is `DSC_PROGRESS_FORMAT` acceptable as a new environment variable, or should
-   `--progress-format` before a plug-in command be an error?
 
 ## Related work items
 
-- [#461][01] - Asks for plug-ins for `dsc`. This RFC specifies the command plug-ins from that
+- [#461][01] - Asks for plugins for `dsc`. This RFC specifies the command plugins from that
   discussion and leaves the cache and resolver hooks to extensions.
-- [#1768][02] - Adds the `dsclint` executable, the first plug-in.
-- [#1766][03] - The RFC for linting. Its command becomes the plug-in command `dsc lint`.
+- [#1768][02] - Adds the `dsclint` executable, the first plugin.
+- [#1766][03] - The RFC for linting. Its command becomes the plugin command `dsc lint`.
 - [#591][22] - The original request for `dsc lint`, where the question of extension or core was
   first raised.
-- [#1687][09] - The RFC for trust in DSC artifacts, which covers plug-in manifests and
+- [#1687][09] - The RFC for trust in DSC artifacts, which covers plugin manifests and
   executables.
 - [#1760][21] - The path permission check that the open question about elevated runs refers to.
+- [#46][28] - Asks for child processes to take part in progress reporting, which is how a plugin
+  could report progress through DSC later.
 
 [01]: https://github.com/PowerShell/DSC/issues/461
 [02]: https://github.com/PowerShell/DSC/pull/1768
@@ -900,3 +960,4 @@ risks, and a plug-in can move to it without changing anything else in its manife
 [25]: https://kiro.dev/docs/cli/autocomplete/
 [26]: https://github.com/microsoft/inshellisense
 [27]: https://opencli.org/
+[28]: https://github.com/PowerShell/DSC/issues/46
