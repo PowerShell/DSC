@@ -138,8 +138,16 @@ class DscProjectPackageFiles {
     [string[]] $Executable
 }
 
+class DscResourcePackageFiles {
+    [hashtable] $Linux
+    [hashtable] $MacOS
+    [hashtable] $Windows
+    [hashtable] $All
+}
+
 class DscProjectBuildData {
     [DscProjectPackageFiles]$PackageFiles
+    [DscResourcePackageFiles]$ResourcePackageFiles
     [DscProjectDefinition[]]$Projects
 
     [string] ToJson() {
@@ -153,6 +161,12 @@ class DscProjectBuildData {
                 Linux      = $this.PackageFiles.Linux
                 macOS      = $this.PackageFiles.MacOS
                 Windows    = $this.PackageFiles.Windows
+            }
+            ResourcePackageFiles = [ordered]@{
+                Linux   = $this.ResourcePackageFiles.Linux
+                macOS   = $this.ResourcePackageFiles.MacOS
+                Windows = $this.ResourcePackageFiles.Windows
+                All     = $this.ResourcePackageFiles.All
             }
             Projects = @()
         }
@@ -1773,6 +1787,7 @@ function Copy-BuildArtifact {
 
                 # A manifest list can replace a same-named standalone resource manifest.
                 if ($file -like '*.dsc.manifests.json') {
+                    Export-DscResourceManifest -Path $source -Destination (Join-Path $destination 'resource-manifests')
                     $oldName = [System.IO.Path]::GetFileName($file) -replace '\.dsc\.manifests\.json$', '.dsc.resource.json'
                     $oldSource = Join-Path (Split-Path $source -Parent) $oldName
                     $oldDestination = Join-Path $destination $oldName
@@ -2871,6 +2886,45 @@ function Test-RustProject {
     }
 }
 
+function Invoke-DscPester {
+    [CmdletBinding()]
+    param(
+        [string[]]$Path,
+        [string[]]$ExcludePath,
+        [string]$Output = 'Detailed'
+    )
+
+    $selectedPaths = $Path ? $Path : @('.')
+    $testFile = Get-ChildItem -Path $selectedPaths -Filter '*.tests.ps1' -File -Recurse -ErrorAction Stop |
+        Select-Object -First 1
+    if (-not $testFile) {
+        Write-Verbose 'Skipping Pester: selected paths contain no test files.'
+        return
+    }
+    $parameters = @{ Output = $Output }
+    if ($Path) {
+        $parameters.Path = $Path
+    }
+    if ($ExcludePath) {
+        $parameters.ExcludePath = $ExcludePath
+    }
+    $json = $parameters | ConvertTo-Json -Compress
+    $payload = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
+    # Isolate fixture imports and mocks from the build module's session state.
+    $command = @"
+Import-Module Pester -ErrorAction Stop
+`$parameters = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$payload')) | ConvertFrom-Json -AsHashtable
+`$result = Invoke-Pester @parameters -PassThru -ErrorAction Stop
+if (`$result.Result -ne 'Passed') { exit 1 }
+"@
+    $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+    $pwsh = (Get-Process -Id $PID).Path
+    & $pwsh -NoProfile -NonInteractive -EncodedCommand $encodedCommand
+    if ($LASTEXITCODE -ne 0) {
+        throw "Pester failed with exit code $LASTEXITCODE."
+    }
+}
+
 function Test-ProjectWithPester {
     [cmdletbinding()]
     param(
@@ -2952,7 +3006,7 @@ function Test-ProjectWithPester {
         if ($ExcludePath) {
             $pesterParams.ExcludePath = $ExcludePath
         }
-        Invoke-Pester @pesterParams
+        Invoke-DscPester @pesterParams
     }
 }
 #endregion Test project functions
@@ -3401,6 +3455,284 @@ function Build-DscRpmPackage {
         Copy-Item $builtRpm.FullName $finalRpmPath -Force
 
         Write-Host -ForegroundColor Green "`nRPM package is created at $finalRpmPath"
+    }
+}
+
+function Export-DscResourceManifest {
+    <#
+        .SYNOPSIS
+        Generates individual OCI resource manifests from a distribution bundle.
+
+        .DESCRIPTION
+        Preserves the source bundle and writes one JSON file per resource or adapted resource.
+        Actions and extensions are not included. Filenames use the full resource type with
+        the slash replaced by a period. Colliding names receive an identity hash suffix.
+        Adapted resources use the .dsc.adaptedResource.json suffix required by their loader.
+
+        .PARAMETER Path
+        Source JSON manifest bundle.
+
+        .PARAMETER Destination
+        Directory for the generated resource manifests.
+
+        .EXAMPLE
+        Export-DscResourceManifest -Path registry.dsc.manifests.json -Destination resource-manifests
+
+        .OUTPUTS
+        None.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Destination
+    )
+
+    $document = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -Depth 100
+    # Rust's Unicode word class includes marks and join controls.
+    $wordCharacter = '[\p{L}\p{M}\p{Nl}\p{Nd}\p{Pc}\u200C\u200D]'
+    $exports = [System.Collections.Generic.List[hashtable]]::new()
+    $identities = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($section in @('resources', 'adaptedResources')) {
+        foreach ($resource in @($document.$section)) {
+            if ($null -eq $resource) {
+                continue
+            }
+            if ($resource.type -cnotmatch "\A$wordCharacter+(\.$wordCharacter+)*/$wordCharacter+\z") {
+                throw "Invalid resource type in manifest bundle '$Path'."
+            }
+            if ($resource.'$schema') {
+                $resource.'$schema' = $resource.'$schema' -replace '/bundled/', '/'
+            }
+            $suffix = $section -eq 'adaptedResources' ? '.dsc.adaptedResource.json' : '.dsc.resource.json'
+            $identity = "$($resource.type.ToLowerInvariant())`n$($resource.version)`n$suffix"
+            if (-not $identities.Add($identity)) {
+                throw "Duplicate resource identity '$($resource.type)' version '$($resource.version)' in manifest bundle '$Path'."
+            }
+            $exports.Add(@{
+                Resource = $resource
+                Stem = $resource.type.Replace('/', '.')
+                Suffix = $suffix
+                Identity = $identity
+            })
+        }
+    }
+    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $obsoletePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($group in ($exports | Group-Object { $_.Stem + $_.Suffix })) {
+        foreach ($entry in $group.Group) {
+            $name = $entry.Stem + $entry.Suffix
+            $existingPath = Join-Path $Destination $name
+            $collision = $group.Count -gt 1
+            if (Test-Path -LiteralPath $existingPath -PathType Leaf) {
+                $existing = Get-Content -LiteralPath $existingPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
+                $collision = $collision -or $existing.type -ne $entry.Resource.type
+                if ($group.Count -gt 1 -and $existing.type -eq $entry.Resource.type -and
+                    $existing.version -ceq $entry.Resource.version) {
+                    $null = $obsoletePaths.Add($existingPath)
+                }
+            }
+            if ($collision) {
+                $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData(
+                    [System.Text.Encoding]::UTF8.GetBytes($entry.Identity)
+                )).ToLowerInvariant()
+                $name = $entry.Stem + '-' + $hash + $entry.Suffix
+            }
+            if (-not $names.Add($name)) {
+                throw "Duplicate generated resource manifest '$name' in bundle '$Path'."
+            }
+            $targetPath = Join-Path $Destination $name
+            if (Test-Path -LiteralPath $targetPath -PathType Leaf) {
+                $existing = Get-Content -LiteralPath $targetPath -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
+                if ($existing.type -ne $entry.Resource.type -or
+                    ($collision -and $existing.version -cne $entry.Resource.version)) {
+                    throw "Generated resource manifest '$name' would overwrite a different resource identity."
+                }
+            }
+            $entry.Name = $name
+        }
+    }
+    $null = New-Item -ItemType Directory -Path $Destination -Force -ErrorAction Stop
+    foreach ($obsoletePath in $obsoletePaths) {
+        Remove-Item -LiteralPath $obsoletePath -ErrorAction Stop
+    }
+    foreach ($entry in $exports) {
+        $entry.Resource | ConvertTo-Json -Depth 100 |
+            Set-Content -LiteralPath (Join-Path $Destination $entry.Name) -Encoding utf8NoBOM -ErrorAction Stop
+    }
+}
+
+function Build-DscResourcePackage {
+    <#
+        .SYNOPSIS
+        Creates resource ZIP packages for the target platform.
+
+        .DESCRIPTION
+        Packages only the zipContents files listed in ResourcePackageFiles, excluding manifests.
+        Files from All and the target platform are combined by package name, preserving relative paths inside each ZIP.
+        Executable names are normalized to .exe on Windows and extensionless on Unix targets.
+        Each package has a subdirectory containing its ZIP and the corresponding manifests.
+        Manifest bundles are decomposed into individual resource and adapted-resource manifests.
+        Unix ZIP entries retain read/write/execute mode bits for restoration during acquisition.
+
+        .PARAMETER BuildData
+        Build data containing the resource package definitions. Defaults to data.build.json.
+
+        .PARAMETER ArtifactDirectory
+        Artifact paths to use. Packages are written to the resource-packages directory under Bin.
+
+        .PARAMETER Architecture
+        Target architecture, or current to use the host platform.
+
+        .PARAMETER Release
+        Uses release artifacts instead of debug artifacts.
+
+        .EXAMPLE
+        Build-DscResourcePackage -Architecture x86_64-pc-windows-msvc -Release
+
+        .OUTPUTS
+        None.
+
+        .NOTES
+        Build the resources before invoking this function. Missing files terminate packaging.
+    #>
+    [CmdletBinding()]
+    param(
+        [DscProjectBuildData]$BuildData,
+        [DscArtifactDirectoryPath]$ArtifactDirectory,
+        [ValidateSet(
+            'current',
+            'aarch64-pc-windows-msvc',
+            'x86_64-pc-windows-msvc',
+            'aarch64-apple-darwin',
+            'x86_64-apple-darwin',
+            'aarch64-unknown-linux-gnu',
+            'aarch64-unknown-linux-musl',
+            'x86_64-unknown-linux-gnu',
+            'x86_64-unknown-linux-musl'
+        )]
+        [string]$Architecture = 'current',
+        [switch]$Release
+    )
+
+    process {
+        if ($null -eq $BuildData) {
+            $BuildData = Import-DscBuildData
+        }
+        if ($null -eq $ArtifactDirectory) {
+            $ArtifactDirectory = Get-ArtifactDirectoryPath -Architecture $Architecture -Release:$Release
+        }
+        $platform = if ($Architecture -match 'windows' -or ($Architecture -eq 'current' -and $IsWindows)) {
+            'Windows'
+        } elseif ($Architecture -match 'linux' -or ($Architecture -eq 'current' -and $IsLinux)) {
+            'Linux'
+        } elseif ($Architecture -match 'apple' -or ($Architecture -eq 'current' -and $IsMacOS)) {
+            'macOS'
+        } else {
+            throw "Cannot determine resource package platform for '$Architecture'"
+        }
+
+        $packages = @{}
+        foreach ($section in @('All', $platform)) {
+            foreach ($package in $BuildData.ResourcePackageFiles.$section.GetEnumerator()) {
+                if (-not $packages.ContainsKey($package.Key)) {
+                    $packages[$package.Key] = @{ zipContents = @(); manifests = @() }
+                }
+                $packages[$package.Key].zipContents += $package.Value.zipContents
+                $packages[$package.Key].manifests += $package.Value.manifests
+            }
+        }
+
+        $outputDirectory = Join-Path $ArtifactDirectory.Bin 'resource-packages'
+        $null = New-Item -Path $outputDirectory -ItemType Directory -Force -ErrorAction Stop
+        foreach ($packageName in ($packages.Keys | Sort-Object)) {
+            $stagingDirectory = Join-Path $outputDirectory ('.' + [guid]::NewGuid().ToString())
+            $null = New-Item -Path $stagingDirectory -ItemType Directory -ErrorAction Stop
+            $retainStaging = $false
+            try {
+                $contentDirectory = Join-Path $stagingDirectory 'contents'
+                $manifestDirectory = Join-Path $stagingDirectory 'manifests'
+                $preparedDirectory = Join-Path $stagingDirectory 'package'
+                $null = New-Item -Path $contentDirectory, $manifestDirectory, $preparedDirectory -ItemType Directory -ErrorAction Stop
+                foreach ($file in ($packages[$packageName].zipContents | Sort-Object -Unique)) {
+                    if ($platform -eq 'Windows' -and -not [System.IO.Path]::HasExtension($file)) {
+                        $file = "$file.exe"
+                    } elseif ($platform -ne 'Windows' -and [System.IO.Path]::GetExtension($file) -eq '.exe') {
+                        $file = $file.Substring(0, $file.Length - 4)
+                    }
+                    $source = Join-Path $ArtifactDirectory.Bin $file
+                    $destination = Join-Path $contentDirectory $file
+                    $null = New-Item -Path (Split-Path -Parent $destination) -ItemType Directory -Force -ErrorAction Stop
+                    Copy-Item -LiteralPath $source -Destination $destination -ErrorAction Stop
+                }
+                foreach ($file in ($packages[$packageName].manifests | Sort-Object -Unique)) {
+                    $source = Get-Item -LiteralPath (Join-Path $ArtifactDirectory.Bin $file) -ErrorAction Stop
+                    $sourceDirectory = Join-Path $stagingDirectory ([guid]::NewGuid().ToString())
+                    $null = New-Item -Path $sourceDirectory -ItemType Directory -ErrorAction Stop
+                    if ($source.Name -like '*.dsc.manifests.json') {
+                        Export-DscResourceManifest -Path $source.FullName -Destination $sourceDirectory
+                    } else {
+                        Copy-Item -LiteralPath $source.FullName -Destination $sourceDirectory -ErrorAction Stop
+                    }
+                    foreach ($manifest in (Get-ChildItem -LiteralPath $sourceDirectory -File)) {
+                        $destination = Join-Path $manifestDirectory $manifest.Name
+                        if (Test-Path -LiteralPath $destination) {
+                            throw "Duplicate resource manifest '$($manifest.Name)' in package '$packageName'."
+                        }
+                        Copy-Item -LiteralPath $manifest.FullName -Destination $destination -ErrorAction Stop
+                    }
+                }
+                $packageDirectory = Join-Path $outputDirectory $packageName
+                $zipFile = Join-Path $packageDirectory "$packageName.zip"
+                $stagedZip = Join-Path $preparedDirectory "$packageName.zip"
+                [System.IO.Compression.ZipFile]::CreateFromDirectory($contentDirectory, $stagedZip)
+                if ($platform -ne 'Windows') {
+                    $archive = [System.IO.Compression.ZipFile]::Open($stagedZip, [System.IO.Compression.ZipArchiveMode]::Update)
+                    try {
+                        foreach ($entry in $archive.Entries) {
+                            $isDirectory = $entry.FullName.EndsWith('/')
+                            if (-not $IsWindows) {
+                                $source = Join-Path $ArtifactDirectory.Bin $entry.FullName
+                                $mode = [int][System.IO.File]::GetUnixFileMode($source) -band 0x1ff
+                            } else {
+                                $mode = $isDirectory -or -not [System.IO.Path]::HasExtension($entry.FullName) -or
+                                    $BuildData.PackageFiles.Executable -contains $entry.FullName ? 0x1ed : 0x1a4
+                            }
+                            $fileType = $isDirectory ? 0x4000 : 0x8000
+                            $entry.ExternalAttributes = ($fileType -bor $mode) -shl 16
+                        }
+                    } finally {
+                        $archive.Dispose()
+                    }
+                }
+                Get-ChildItem -LiteralPath $manifestDirectory -File |
+                    Copy-Item -Destination $preparedDirectory -ErrorAction Stop
+                $backupDirectory = Join-Path $stagingDirectory 'previous'
+                $backedUp = $false
+                if (Test-Path -LiteralPath $packageDirectory) {
+                    Move-Item -LiteralPath $packageDirectory -Destination $backupDirectory -ErrorAction Stop
+                    $backedUp = $true
+                }
+                try {
+                    Move-Item -LiteralPath $preparedDirectory -Destination $packageDirectory -ErrorAction Stop
+                } catch {
+                    $installationError = $_
+                    if ($backedUp) {
+                        try {
+                            Move-Item -LiteralPath $backupDirectory -Destination $packageDirectory -ErrorAction Stop
+                        } catch {
+                            $retainStaging = $true
+                            throw "Package installation failed: $($installationError.Exception.Message). Recovery failed: $($_.Exception.Message). Previous package retained at '$backupDirectory'."
+                        }
+                    }
+                    throw $installationError
+                }
+                Write-Host -ForegroundColor Green "Resource package is created at $zipFile"
+            } finally {
+                if (-not $retainStaging) {
+                    Remove-Item -LiteralPath $stagingDirectory -Recurse -Force -ErrorAction Stop
+                }
+            }
+        }
     }
 }
 
