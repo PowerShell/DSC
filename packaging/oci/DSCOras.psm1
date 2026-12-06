@@ -260,7 +260,8 @@ function Get-DscResourceCachePath {
 function Get-DscArtifactLayerSize {
     param([hashtable]$Layer)
 
-    if ($Layer.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $Layer.size -le 0) {
+    if (($Layer.size -isnot [int] -and $Layer.size -isnot [long]) -or
+        $Layer.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $Layer.size -le 0) {
         throw 'Invalid OCI layer digest or size.'
     }
     $maximumSize = switch ($Layer.mediaType) {
