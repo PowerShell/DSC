@@ -1015,7 +1015,13 @@ function Get-Artifact {
         $manifestName -cne "$resourceSlug.dsc.adaptedResource.json") {
         throw "Resource manifest filename '$manifestName' does not match requested resource '$ResourceType'."
     }
-    $repositoryPackageName = $artifact.Reference.Split('@')[0].Split('/')[-1]
+    $repository = $artifact.Reference.Split('@')[0]
+    $repositoryPrefix = "$script:RegistryServer/dsc/resource/"
+    if (-not $repository.StartsWith($repositoryPrefix, [System.StringComparison]::Ordinal) -or
+        $repository.Substring($repositoryPrefix.Length).Contains('/')) {
+        throw "Invalid resource package repository: '$repository'."
+    }
+    $repositoryPackageName = $repository.Substring($repositoryPrefix.Length)
     if (-not [System.StringComparer]::OrdinalIgnoreCase.Equals(
         [System.IO.Path]::GetFileNameWithoutExtension($zipName), $repositoryPackageName
     )) {
