@@ -20,7 +20,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ProgressFormat {
-    /// If interactive, use a progress bar and OSC 9;4 terminal progress. If not interactive, no progress is shown.
+    /// If interactive, use a progress bar, and also emit OSC 9;4 terminal progress when supported.
+    /// If not interactive, no progress is shown.
     Default,
     /// No progress is shown.
     None,
