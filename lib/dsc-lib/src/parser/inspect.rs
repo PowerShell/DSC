@@ -17,6 +17,10 @@ const MAX_EXPRESSION_BYTES: usize = 64 * 1024;
 const MAX_FUNCTION_NAME_BYTES: usize = 1024;
 const MAX_TOKENS: usize = 16_384;
 const MAX_CALL_NAME_TOTAL_BYTES: usize = 1024 * 1024;
+const MAX_BATCH_SIZE: usize = 512;
+const MAX_BATCH_EXPRESSION_BYTES: usize = 1024 * 1024;
+const MAX_BATCH_TOKENS: usize = 65_536;
+const MAX_BATCH_CALL_NAME_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
 fn default_true() -> bool {
     true
@@ -376,10 +380,21 @@ pub(crate) fn new_expression_parser() -> Result<Parser, DscError> {
     Ok(parser)
 }
 
+struct PreflightMetrics {
+    total_nodes: usize,
+    call_name_total_bytes: usize,
+}
+
+#[derive(Default)]
+struct BatchBudget {
+    total_nodes: usize,
+    call_name_total_bytes: usize,
+}
+
 /// Iterative preflight that rejects inputs whose CST depth, logical AST depth (including
 /// combined call nesting and `repeat1` accessor chains), function-name length, node count, or
 /// estimated `callName` metadata allocation exceeds configured limits.
-fn preflight_tree(root: &Node) -> Result<(), DscError> {
+fn preflight_tree(root: &Node) -> Result<PreflightMetrics, DscError> {
     let mut stack: Vec<(Node<'_>, usize, usize, usize)> = vec![(*root, 1, 0, 0)];
     let mut total_nodes = 0usize;
     let mut call_name_total_bytes = 0usize;
@@ -491,7 +506,10 @@ fn preflight_tree(root: &Node) -> Result<(), DscError> {
             stack.push((child, cst_depth + 1, ast_depth, 0));
         }
     }
-    Ok(())
+    Ok(PreflightMetrics {
+        total_nodes,
+        call_name_total_bytes,
+    })
 }
 
 /// Parse a DSC expression string without evaluating it, returning tokens, AST, and syntax errors.
@@ -504,15 +522,29 @@ pub(crate) fn parse_expression(
     parser: &mut Parser,
     params: &ExpressionParseParams,
 ) -> Result<ExpressionParseResult, DscError> {
-    let input = params.expression.as_str();
+    parse_expression_inner(
+        parser,
+        params.expression.as_str(),
+        params.include_tokens,
+        params.include_ast,
+        params.offset_encoding,
+        None,
+    )
+}
+
+fn parse_expression_inner(
+    parser: &mut Parser,
+    input: &str,
+    include_tokens: bool,
+    include_ast: bool,
+    offset_encoding: OffsetEncoding,
+    batch_budget: Option<&mut BatchBudget>,
+) -> Result<ExpressionParseResult, DscError> {
     if input.len() > MAX_EXPRESSION_BYTES {
         return Err(DscError::Parser(
             t!("parser.inspect.expressionTooLarge", max = MAX_EXPRESSION_BYTES).to_string(),
         ));
     }
-
-    let include_tokens = params.include_tokens;
-    let include_ast = params.include_ast;
 
     // Empty or whitespace-only scalar strings are plain strings, not expressions.
     if input.trim().is_empty() {
@@ -532,7 +564,28 @@ pub(crate) fn parse_expression(
     };
 
     let root = tree.root_node();
-    preflight_tree(&root)?;
+    let metrics = preflight_tree(&root)?;
+
+    if let Some(budget) = batch_budget {
+        budget.total_nodes = budget.total_nodes.saturating_add(metrics.total_nodes);
+        if budget.total_nodes > MAX_BATCH_TOKENS {
+            return Err(DscError::Parser(
+                t!("parser.inspect.batchTokenBudgetExceeded", max = MAX_BATCH_TOKENS).to_string(),
+            ));
+        }
+        budget.call_name_total_bytes = budget
+            .call_name_total_bytes
+            .saturating_add(metrics.call_name_total_bytes);
+        if budget.call_name_total_bytes > MAX_BATCH_CALL_NAME_TOTAL_BYTES {
+            return Err(DscError::Parser(
+                t!(
+                    "parser.inspect.batchCallNameBudgetExceeded",
+                    max = MAX_BATCH_CALL_NAME_TOTAL_BYTES
+                )
+                .to_string(),
+            ));
+        }
+    }
 
     if is_non_expression_statement(&root) {
         return Ok(ExpressionParseResult {
@@ -544,7 +597,7 @@ pub(crate) fn parse_expression(
         });
     }
 
-    let mapper = OffsetMapper::new(input, params.offset_encoding);
+    let mapper = OffsetMapper::new(input, offset_encoding);
     let bytes = input.as_bytes();
 
     let mut errors = Vec::new();
@@ -583,20 +636,43 @@ pub(crate) fn parse_expression(
 ///
 /// # Errors
 ///
-/// Returns a [`DscError`] if parsing any expression fails internally.
+/// Returns a [`DscError`] if parsing any expression fails internally or if the batch exceeds
+/// configured item-count, input-size, token, or call-name metadata limits.
 pub(crate) fn parse_expression_batch(
     parser: &mut Parser,
     params: &ExpressionParseBatchParams,
 ) -> Result<ExpressionParseBatchResult, DscError> {
+    if params.expression.len() > MAX_BATCH_SIZE {
+        return Err(DscError::Parser(
+            t!("parser.inspect.batchTooLarge", max = MAX_BATCH_SIZE).to_string(),
+        ));
+    }
+
+    let total_input_bytes: usize = params
+        .expression
+        .iter()
+        .fold(0usize, |acc, expr| acc.saturating_add(expr.len()));
+    if total_input_bytes > MAX_BATCH_EXPRESSION_BYTES {
+        return Err(DscError::Parser(
+            t!(
+                "parser.inspect.batchExpressionBytesExceeded",
+                max = MAX_BATCH_EXPRESSION_BYTES
+            )
+            .to_string(),
+        ));
+    }
+
+    let mut budget = BatchBudget::default();
     let mut results = Vec::with_capacity(params.expression.len());
     for expression in &params.expression {
-        let single_params = ExpressionParseParams {
-            expression: expression.clone(),
-            include_tokens: params.include_tokens,
-            include_ast: params.include_ast,
-            offset_encoding: params.offset_encoding,
-        };
-        results.push(parse_expression(parser, &single_params)?);
+        results.push(parse_expression_inner(
+            parser,
+            expression,
+            params.include_tokens,
+            params.include_ast,
+            params.offset_encoding,
+            Some(&mut budget),
+        )?);
     }
     Ok(ExpressionParseBatchResult { results })
 }
@@ -2316,6 +2392,74 @@ mod tests {
         )
         .unwrap_err();
         assert!(huge_err.to_string().contains("maximum length"));
+    }
+
+    #[test]
+    fn batch_size_and_cumulative_budgets_are_enforced() {
+        let mut parser = new_expression_parser().unwrap();
+
+        let too_many_err = parse_expression_batch(
+            &mut parser,
+            &ExpressionParseBatchParams {
+                expression: vec!["plain".to_string(); MAX_BATCH_SIZE + 1],
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(too_many_err.to_string().contains("Batch exceeds maximum length"));
+
+        let huge_batch_expr = format!("[concat('{}')]", "x".repeat(4096));
+        let too_many_bytes_err = parse_expression_batch(
+            &mut parser,
+            &ExpressionParseBatchParams {
+                expression: vec![huge_batch_expr; 300],
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(too_many_bytes_err.to_string().contains("total input length"));
+
+        // Reproduces the batch amplification vector: each expression fits within per-expression
+        // limits (1,024-byte function name + 1,023 numeric args), while 5 expressions exceed
+        // MAX_BATCH_CALL_NAME_TOTAL_BYTES (4 MiB).
+        let max_name = "f".repeat(MAX_FUNCTION_NAME_BYTES);
+        let max_args = vec!["1"; 1023].join(",");
+        let amp_expr = format!("[{max_name}({max_args})]");
+        let call_name_err = parse_expression_batch(
+            &mut parser,
+            &ExpressionParseBatchParams {
+                expression: vec![amp_expr; 5],
+                include_tokens: true,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(call_name_err
+            .to_string()
+            .contains("cumulative call-name metadata budget"));
+
+        // Many tiny expressions within MAX_BATCH_SIZE and MAX_BATCH_EXPRESSION_BYTES whose cumulative
+        // CST node count exceeds MAX_BATCH_TOKENS.
+        let dense_args = vec!["1"; 500].join(",");
+        let dense_expr = format!("[f({dense_args})]");
+        let token_budget_err = parse_expression_batch(
+            &mut parser,
+            &ExpressionParseBatchParams {
+                expression: vec![dense_expr; 100],
+                include_tokens: true,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(token_budget_err
+            .to_string()
+            .contains("cumulative token budget"));
     }
 
     #[test]

@@ -292,4 +292,22 @@ mod tests {
         assert_eq!(results[2]["isExpression"], json!(true));
         assert_eq!(results[2]["valid"], json!(false));
     }
+
+    #[tokio::test]
+    async fn parse_batch_expression_tool_rejects_oversized_batch() {
+        let server = McpServer::new();
+        let Err(err) = server
+            .parse_expression(Parameters(ParseExpressionRequest {
+                expression: ExpressionInput::Batch(vec!["plain".to_string(); 513]),
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            }))
+            .await
+        else {
+            panic!("expected oversized batch to return McpError");
+        };
+
+        assert!(err.message.contains("Batch exceeds maximum length"));
+    }
 }
