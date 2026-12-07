@@ -13,13 +13,17 @@ use dsc_lib::parser::inspect::{
 use rmcp::{
     ErrorData as McpError,
     Json,
+    handler::server::router::tool::ToolRouter,
     handler::server::wrapper::Parameters,
+    model::JsonObject,
     tool,
     tool_router,
 };
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
 use tokio::task;
 
 fn default_true() -> bool {
@@ -67,7 +71,20 @@ pub struct ParseExpressionResponse {
     pub result: ParseExpressionResultValue,
 }
 
-#[tool_router(router = parse_expression_router, vis = "pub")]
+fn strip_nested_ids_in_defs(schema: &JsonObject) -> Arc<JsonObject> {
+    let mut normalized = schema.clone();
+    if let Some(Value::Object(defs)) = normalized.get_mut("$defs") {
+        for def_value in defs.values_mut() {
+            if let Value::Object(def_obj) = def_value {
+                def_obj.remove("$id");
+                def_obj.remove("$schema");
+            }
+        }
+    }
+    Arc::new(normalized)
+}
+
+#[tool_router(router = raw_parse_expression_router)]
 impl McpServer {
     #[tool(
         description = "Parse a DSC expression or batch of expressions without evaluating them, returning tokens, syntax tree, and parse diagnostics.",
@@ -149,10 +166,85 @@ impl McpServer {
     }
 }
 
+impl McpServer {
+    #[must_use]
+    pub fn parse_expression_router() -> ToolRouter<Self> {
+        let mut router = Self::raw_parse_expression_router();
+        if let Some(route) = router.map.get_mut("parse_expression") {
+            route.attr.input_schema = strip_nested_ids_in_defs(&route.attr.input_schema);
+            if let Some(output_schema) = route.attr.output_schema.as_ref() {
+                route.attr.output_schema = Some(strip_nested_ids_in_defs(output_schema));
+            }
+        }
+        router
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn advertised_mcp_schemas_have_no_nested_ids_and_validate_single_and_batch() {
+        let router = McpServer::parse_expression_router();
+        let route = router.map.get("parse_expression").unwrap();
+
+        let input_schema = Value::Object((*route.attr.input_schema).clone());
+        let output_schema = Value::Object((**route.attr.output_schema.as_ref().unwrap()).clone());
+
+        for schema in [&input_schema, &output_schema] {
+            if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+                for def in defs.values() {
+                    assert!(def.get("$id").is_none(), "nested $id found in $defs: {def}");
+                    assert!(def.get("$schema").is_none(), "nested $schema found in $defs: {def}");
+                }
+            }
+        }
+
+        let input_validator = jsonschema::validator_for(&input_schema).unwrap();
+        assert!(input_validator.is_valid(&json!({
+            "expression": "[add(1, 2)]",
+            "includeTokens": true,
+            "includeAst": true,
+            "offsetEncoding": "utf16"
+        })));
+        assert!(input_validator.is_valid(&json!({
+            "expression": ["plain", "[concat('a', 'b')]"],
+            "offsetEncoding": "utf8"
+        })));
+
+        let output_validator = jsonschema::validator_for(&output_schema).unwrap();
+        let mut parser = ExpressionParser::new().unwrap();
+
+        let single_ast = parser
+            .parse(&ExpressionParseParams {
+                expression: "[reference(resourceId('Microsoft.Windows/Registry', 'reg')).actualState[0]]".to_string(),
+                include_tokens: true,
+                include_ast: true,
+                offset_encoding: OffsetEncoding::Utf16,
+            })
+            .unwrap();
+        let single_resp = serde_json::to_value(ParseExpressionResponse {
+            result: ParseExpressionResultValue::Single(single_ast),
+        })
+        .unwrap();
+        assert!(output_validator.is_valid(&single_resp));
+
+        let batch = parser
+            .parse_batch(&ExpressionParseBatchParams {
+                expression: vec!["plain".to_string(), "[broken(".to_string()],
+                include_tokens: true,
+                include_ast: true,
+                offset_encoding: OffsetEncoding::Utf16,
+            })
+            .unwrap();
+        let batch_resp = serde_json::to_value(ParseExpressionResponse {
+            result: ParseExpressionResultValue::Batch(batch),
+        })
+        .unwrap();
+        assert!(output_validator.is_valid(&batch_resp));
+    }
 
     #[tokio::test]
     async fn parse_single_expression_tool_returns_tokens_and_ast() {

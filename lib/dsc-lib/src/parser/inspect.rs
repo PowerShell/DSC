@@ -13,6 +13,10 @@ use crate::dscerror::DscError;
 use crate::schemas::dsc_repo::DscRepoSchema;
 
 const MAX_PARSE_DEPTH: usize = 128;
+const MAX_EXPRESSION_BYTES: usize = 64 * 1024;
+const MAX_FUNCTION_NAME_BYTES: usize = 1024;
+const MAX_TOKENS: usize = 16_384;
+const MAX_CALL_NAME_TOTAL_BYTES: usize = 1024 * 1024;
 
 fn default_true() -> bool {
     true
@@ -372,41 +376,119 @@ pub(crate) fn new_expression_parser() -> Result<Parser, DscError> {
     Ok(parser)
 }
 
-/// Iterative preflight that rejects inputs whose CST depth or logical AST depth (including
-/// flat `repeat1` accessor chains) exceeds `MAX_PARSE_DEPTH`.
-fn check_tree_depth(root: &Node) -> Result<(), DscError> {
-    let mut stack: Vec<(Node<'_>, usize, usize)> = vec![(*root, 1, 0)];
-    while let Some((node, cst_depth, ast_depth)) = stack.pop() {
+/// Iterative preflight that rejects inputs whose CST depth, logical AST depth (including
+/// combined call nesting and `repeat1` accessor chains), function-name length, node count, or
+/// estimated `callName` metadata allocation exceeds configured limits.
+fn preflight_tree(root: &Node) -> Result<(), DscError> {
+    let mut stack: Vec<(Node<'_>, usize, usize, usize)> = vec![(*root, 1, 0, 0)];
+    let mut total_nodes = 0usize;
+    let mut call_name_total_bytes = 0usize;
+
+    while let Some((node, cst_depth, ast_depth, active_call_name_len)) = stack.pop() {
         if cst_depth > MAX_PARSE_DEPTH || ast_depth > MAX_PARSE_DEPTH {
             return Err(DscError::Parser(
                 t!("parser.inspect.maxDepthExceeded", max = MAX_PARSE_DEPTH).to_string(),
             ));
         }
 
-        if node.kind() == "expression" {
-            let accessor_count = node
-                .child_by_field_name("accessor")
-                .map_or(0, |acc| acc.named_child_count());
-            let expr_ast_depth = ast_depth + 1 + accessor_count;
-            if expr_ast_depth > MAX_PARSE_DEPTH {
-                return Err(DscError::Parser(
-                    t!("parser.inspect.maxDepthExceeded", max = MAX_PARSE_DEPTH).to_string(),
-                ));
-            }
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                let next_ast_depth = match child.kind() {
-                    "function" => ast_depth + 1,
-                    "accessor" => expr_ast_depth,
-                    _ => ast_depth,
-                };
-                stack.push((child, cst_depth + 1, next_ast_depth));
-            }
-        } else {
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                stack.push((child, cst_depth + 1, ast_depth));
-            }
+        total_nodes += 1;
+        if total_nodes > MAX_TOKENS {
+            return Err(DscError::Parser(
+                t!("parser.inspect.tokenBudgetExceeded", max = MAX_TOKENS).to_string(),
+            ));
+        }
+
+        match node.kind() {
+            "functionName" => {
+                let name_len = node.end_byte().saturating_sub(node.start_byte());
+                if name_len > MAX_FUNCTION_NAME_BYTES {
+                    return Err(DscError::Parser(
+                        t!("parser.inspect.functionNameTooLong", max = MAX_FUNCTION_NAME_BYTES).to_string(),
+                    ));
+                }
+            },
+            "expression" => {
+                let accessor_count = node
+                    .child_by_field_name("accessor")
+                    .map_or(0, |acc| acc.named_child_count());
+                let expr_ast_depth = ast_depth + 1 + accessor_count;
+                if expr_ast_depth > MAX_PARSE_DEPTH {
+                    return Err(DscError::Parser(
+                        t!("parser.inspect.maxDepthExceeded", max = MAX_PARSE_DEPTH).to_string(),
+                    ));
+                }
+                let mut cursor = node.walk();
+                for child in node.children(&mut cursor) {
+                    let next_ast_depth = match child.kind() {
+                        // `build_ast_function` sits beneath all `accessor_count` outer `Box<ExpressionNode>` wrappers.
+                        "function" | "accessor" => expr_ast_depth,
+                        _ => ast_depth,
+                    };
+                    stack.push((child, cst_depth + 1, next_ast_depth, 0));
+                }
+                continue;
+            },
+            "function" => {
+                let fn_name_len = node
+                    .child_by_field_name("name")
+                    .map_or(0, |n| n.end_byte().saturating_sub(n.start_byte()));
+                call_name_total_bytes = call_name_total_bytes.saturating_add(fn_name_len);
+                if call_name_total_bytes > MAX_CALL_NAME_TOTAL_BYTES {
+                    return Err(DscError::Parser(
+                        t!("parser.inspect.callNameBudgetExceeded", max = MAX_CALL_NAME_TOTAL_BYTES).to_string(),
+                    ));
+                }
+                let mut cursor = node.walk();
+                for child in node.children(&mut cursor) {
+                    let next_call_len = if matches!(child.kind(), "arguments" | "ERROR") {
+                        fn_name_len
+                    } else {
+                        0
+                    };
+                    stack.push((child, cst_depth + 1, ast_depth, next_call_len));
+                }
+                continue;
+            },
+            "arguments" => {
+                let mut cursor = node.walk();
+                for child in node.children(&mut cursor) {
+                    if matches!(child.kind(), "'" | "string" | "number" | "boolean") {
+                        call_name_total_bytes = call_name_total_bytes.saturating_add(active_call_name_len);
+                        if call_name_total_bytes > MAX_CALL_NAME_TOTAL_BYTES {
+                            return Err(DscError::Parser(
+                                t!("parser.inspect.callNameBudgetExceeded", max = MAX_CALL_NAME_TOTAL_BYTES).to_string(),
+                            ));
+                        }
+                    }
+                    stack.push((child, cst_depth + 1, ast_depth, active_call_name_len));
+                }
+                continue;
+            },
+            "ERROR" => {
+                let mut cursor = node.walk();
+                let mut tracked_call_len = active_call_name_len;
+                for child in node.children(&mut cursor) {
+                    if child.kind() == "functionName" {
+                        tracked_call_len = child.end_byte().saturating_sub(child.start_byte());
+                        call_name_total_bytes = call_name_total_bytes.saturating_add(tracked_call_len);
+                    } else if matches!(child.kind(), "'" | "string" | "number" | "boolean") {
+                        call_name_total_bytes = call_name_total_bytes.saturating_add(tracked_call_len);
+                    }
+                    if call_name_total_bytes > MAX_CALL_NAME_TOTAL_BYTES {
+                        return Err(DscError::Parser(
+                            t!("parser.inspect.callNameBudgetExceeded", max = MAX_CALL_NAME_TOTAL_BYTES).to_string(),
+                        ));
+                    }
+                    stack.push((child, cst_depth + 1, ast_depth, tracked_call_len));
+                }
+                continue;
+            },
+            _ => {},
+        }
+
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            stack.push((child, cst_depth + 1, ast_depth, 0));
         }
     }
     Ok(())
@@ -417,12 +499,18 @@ fn check_tree_depth(root: &Node) -> Result<(), DscError> {
 /// # Errors
 ///
 /// Returns a [`DscError::Parser`] if the underlying tree-sitter parser fails to produce a syntax tree
-/// or if the expression exceeds `MAX_PARSE_DEPTH`.
+/// or if the expression exceeds configured size, depth, or token-budget limits.
 pub(crate) fn parse_expression(
     parser: &mut Parser,
     params: &ExpressionParseParams,
 ) -> Result<ExpressionParseResult, DscError> {
     let input = params.expression.as_str();
+    if input.len() > MAX_EXPRESSION_BYTES {
+        return Err(DscError::Parser(
+            t!("parser.inspect.expressionTooLarge", max = MAX_EXPRESSION_BYTES).to_string(),
+        ));
+    }
+
     let include_tokens = params.include_tokens;
     let include_ast = params.include_ast;
 
@@ -444,7 +532,7 @@ pub(crate) fn parse_expression(
     };
 
     let root = tree.root_node();
-    check_tree_depth(&root)?;
+    preflight_tree(&root)?;
 
     if is_non_expression_statement(&root) {
         return Ok(ExpressionParseResult {
@@ -732,32 +820,104 @@ fn collect_tokens_function(
     }
 }
 
+struct FunctionNameParts<'a> {
+    full_name: &'a str,
+    namespace_span: Option<Span>,
+    dot_span: Option<Span>,
+    name: &'a str,
+    name_span: Span,
+}
+
+fn split_function_name<'a>(
+    node: &Node,
+    bytes: &'a [u8],
+    mapper: &OffsetMapper,
+) -> FunctionNameParts<'a> {
+    let full_name = node.utf8_text(bytes).unwrap_or("");
+    let start_byte = node.start_byte();
+    let end_byte = node.end_byte();
+
+    if let Some(dot_rel) = full_name.find('.') {
+        let dot_byte = start_byte + dot_rel;
+        FunctionNameParts {
+            full_name,
+            namespace_span: Some(mapper.span(start_byte, dot_byte)),
+            dot_span: Some(mapper.span(dot_byte, dot_byte + 1)),
+            name: &full_name[dot_rel + 1..],
+            name_span: mapper.span(dot_byte + 1, end_byte),
+        }
+    } else {
+        FunctionNameParts {
+            full_name,
+            namespace_span: None,
+            dot_span: None,
+            name: full_name,
+            name_span: mapper.span(start_byte, end_byte),
+        }
+    }
+}
+
+fn consume_quoted_string_span<'a>(
+    children: &[Node<'a>],
+    index: &mut usize,
+    bytes: &'a [u8],
+) -> (usize, usize, &'a str) {
+    let start_byte = children[*index].start_byte();
+    let mut end_byte = children[*index].end_byte();
+    let mut raw_text = "";
+    if *index + 1 < children.len() && children[*index + 1].kind() == "string" {
+        let str_node = children[*index + 1];
+        raw_text = str_node.utf8_text(bytes).unwrap_or("");
+        end_byte = str_node.end_byte();
+        *index += 1;
+        if *index + 1 < children.len()
+            && children[*index + 1].kind() == "'"
+            && !children[*index + 1].is_missing()
+        {
+            end_byte = children[*index + 1].end_byte();
+            *index += 1;
+        }
+    }
+    (start_byte, end_byte, raw_text)
+}
+
+fn push_literal_token(
+    tokens: &mut Vec<ExpressionToken>,
+    kind: TokenKind,
+    span: Span,
+    arg_ctx: Option<&CallArgContext>,
+) {
+    tokens.push(ExpressionToken {
+        kind,
+        start: span.start,
+        end: span.end,
+        outer: None,
+        call_name: arg_ctx.map(|c| c.call_name.clone()),
+        arg_index: arg_ctx.map(|c| c.arg_index),
+    });
+}
+
 fn emit_function_name_tokens(
     node: &Node,
     bytes: &[u8],
     mapper: &OffsetMapper,
     tokens: &mut Vec<ExpressionToken>,
 ) {
-    let text = node.utf8_text(bytes).unwrap_or("");
-    let start_byte = node.start_byte();
-    let end_byte = node.end_byte();
+    let parts = split_function_name(node, bytes, mapper);
 
-    if let Some(dot_rel) = text.find('.') {
-        let dot_byte = start_byte + dot_rel;
-        let ns_span = mapper.span(start_byte, dot_byte);
-        let dot_span = mapper.span(dot_byte, dot_byte + 1);
-        let fn_span = mapper.span(dot_byte + 1, end_byte);
-
-        if ns_span.end > ns_span.start {
-            tokens.push(ExpressionToken {
-                kind: TokenKind::Namespace,
-                start: ns_span.start,
-                end: ns_span.end,
-                outer: None,
-                call_name: None,
-                arg_index: None,
-            });
-        }
+    if let Some(ns_span) = parts.namespace_span
+        && ns_span.end > ns_span.start
+    {
+        tokens.push(ExpressionToken {
+            kind: TokenKind::Namespace,
+            start: ns_span.start,
+            end: ns_span.end,
+            outer: None,
+            call_name: None,
+            arg_index: None,
+        });
+    }
+    if let Some(dot_span) = parts.dot_span {
         tokens.push(ExpressionToken {
             kind: TokenKind::Dot,
             start: dot_span.start,
@@ -766,25 +926,15 @@ fn emit_function_name_tokens(
             call_name: None,
             arg_index: None,
         });
-        tokens.push(ExpressionToken {
-            kind: TokenKind::Function,
-            start: fn_span.start,
-            end: fn_span.end,
-            outer: None,
-            call_name: Some(text.to_string()),
-            arg_index: None,
-        });
-    } else {
-        let span = mapper.span(start_byte, end_byte);
-        tokens.push(ExpressionToken {
-            kind: TokenKind::Function,
-            start: span.start,
-            end: span.end,
-            outer: None,
-            call_name: Some(text.to_string()),
-            arg_index: None,
-        });
     }
+    tokens.push(ExpressionToken {
+        kind: TokenKind::Function,
+        start: parts.name_span.start,
+        end: parts.name_span.end,
+        outer: None,
+        call_name: Some(parts.full_name.to_string()),
+        arg_index: None,
+    });
 }
 
 fn collect_tokens_arguments(
@@ -805,6 +955,10 @@ fn collect_tokens_arguments(
             i += 1;
             continue;
         }
+        let arg_ctx = call_name.map(|name| CallArgContext {
+            call_name: name.to_string(),
+            arg_index,
+        });
         match child.kind() {
             "," => {
                 let span = mapper.span(child.start_byte(), child.end_byte());
@@ -820,65 +974,40 @@ fn collect_tokens_arguments(
                 i += 1;
             },
             "'" => {
-                // `_quotedString` is hidden, so `'` + `string` + `'` appear as siblings.
-                let start_byte = child.start_byte();
-                let mut end_byte = child.end_byte();
-                if i + 1 < children.len() && children[i + 1].kind() == "string" {
-                    end_byte = children[i + 1].end_byte();
-                    i += 1;
-                    if i + 1 < children.len()
-                        && children[i + 1].kind() == "'"
-                        && !children[i + 1].is_missing()
-                    {
-                        end_byte = children[i + 1].end_byte();
-                        i += 1;
-                    }
-                }
-                let span = mapper.span(start_byte, end_byte);
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::String,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: call_name.map(str::to_string),
-                    arg_index: call_name.map(|_| arg_index),
-                });
+                let (start_byte, end_byte, _) = consume_quoted_string_span(&children, &mut i, bytes);
+                push_literal_token(
+                    tokens,
+                    TokenKind::String,
+                    mapper.span(start_byte, end_byte),
+                    arg_ctx.as_ref(),
+                );
                 i += 1;
             },
             "string" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::String,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: call_name.map(str::to_string),
-                    arg_index: call_name.map(|_| arg_index),
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::String,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    arg_ctx.as_ref(),
+                );
                 i += 1;
             },
             "number" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::Number,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: call_name.map(str::to_string),
-                    arg_index: call_name.map(|_| arg_index),
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::Number,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    arg_ctx.as_ref(),
+                );
                 i += 1;
             },
             "boolean" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::Boolean,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: call_name.map(str::to_string),
-                    arg_index: call_name.map(|_| arg_index),
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::Boolean,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    arg_ctx.as_ref(),
+                );
                 i += 1;
             },
             "expression" => {
@@ -886,11 +1015,7 @@ fn collect_tokens_arguments(
                 i += 1;
             },
             "ERROR" => {
-                if let Some(name) = call_name {
-                    let mut ctx = CallArgContext {
-                        call_name: name.to_string(),
-                        arg_index,
-                    };
+                if let Some(mut ctx) = arg_ctx {
                     collect_tokens_error(&child, bytes, mapper, None, Some(&mut ctx), tokens);
                     arg_index = ctx.arg_index;
                 } else {
@@ -1264,65 +1389,41 @@ fn collect_tokens_error(
                 i += 1;
             },
             "'" => {
-                let start_byte = child.start_byte();
-                let mut end_byte = child.end_byte();
-                if i + 1 < children.len() && children[i + 1].kind() == "string" {
-                    end_byte = children[i + 1].end_byte();
-                    i += 1;
-                    if i + 1 < children.len()
-                        && children[i + 1].kind() == "'"
-                        && !children[i + 1].is_missing()
-                    {
-                        end_byte = children[i + 1].end_byte();
-                        i += 1;
-                    }
-                    gap_pos = end_byte;
-                }
-                let span = mapper.span(start_byte, end_byte);
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::String,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: arg_ctx.as_deref().map(|c| c.call_name.clone()),
-                    arg_index: arg_ctx.as_deref().map(|c| c.arg_index),
-                });
+                let (start_byte, end_byte, _) = consume_quoted_string_span(&children, &mut i, bytes);
+                gap_pos = end_byte;
+                push_literal_token(
+                    tokens,
+                    TokenKind::String,
+                    mapper.span(start_byte, end_byte),
+                    arg_ctx.as_deref(),
+                );
                 i += 1;
             },
             "propertyName" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::String,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: None,
-                    arg_index: None,
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::String,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    None,
+                );
                 i += 1;
             },
             "number" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::Number,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: arg_ctx.as_deref().map(|c| c.call_name.clone()),
-                    arg_index: arg_ctx.as_deref().map(|c| c.arg_index),
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::Number,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    arg_ctx.as_deref(),
+                );
                 i += 1;
             },
             "boolean" => {
-                let span = mapper.span(child.start_byte(), child.end_byte());
-                tokens.push(ExpressionToken {
-                    kind: TokenKind::Boolean,
-                    start: span.start,
-                    end: span.end,
-                    outer: None,
-                    call_name: arg_ctx.as_deref().map(|c| c.call_name.clone()),
-                    arg_index: arg_ctx.as_deref().map(|c| c.arg_index),
-                });
+                push_literal_token(
+                    tokens,
+                    TokenKind::Boolean,
+                    mapper.span(child.start_byte(), child.end_byte()),
+                    arg_ctx.as_deref(),
+                );
                 i += 1;
             },
             "functionName" => {
@@ -1500,15 +1601,11 @@ fn build_ast_from_error(
     // Reconstruct a partial Call node when `functionName` is followed by `(` without closing `)`.
     for (idx, child) in children.iter().enumerate() {
         if child.kind() == "functionName" && followed_by_open_paren(child.end_byte(), bytes) {
-            let full_name = child.utf8_text(bytes).unwrap_or("");
-            let (namespace, name, name_span) = if let Some(dot_rel) = full_name.find('.') {
-                let ns = full_name[..dot_rel].to_string();
-                let fn_name = full_name[dot_rel + 1..].to_string();
-                let name_start_byte = child.start_byte() + dot_rel + 1;
-                (Some(ns), fn_name, mapper.span(name_start_byte, child.end_byte()))
-            } else {
-                (None, full_name.to_string(), mapper.span(child.start_byte(), child.end_byte()))
-            };
+            let parts = split_function_name(child, bytes, mapper);
+            let namespace = parts
+                .namespace_span
+                .and_then(|_| parts.full_name.split('.').next())
+                .map(str::to_string);
             let mut args = Vec::new();
             if let Some(args_node) = children[idx + 1..].iter().find(|n| n.kind() == "arguments") {
                 collect_ast_arguments(args_node, bytes, mapper, errors, &mut args);
@@ -1516,8 +1613,8 @@ fn build_ast_from_error(
             let span = mapper.span(child.start_byte(), error_node.end_byte());
             return ExpressionNode::Call {
                 namespace,
-                name,
-                name_span,
+                name: parts.name.to_string(),
+                name_span: parts.name_span,
                 args,
                 start: span.start,
                 end: span.end,
@@ -1630,20 +1727,11 @@ fn build_ast_function(
         };
     };
 
-    let full_name = name_node.utf8_text(bytes).unwrap_or("");
-    let (namespace, name, name_span) = if let Some(dot_rel) = full_name.find('.') {
-        let ns = full_name[..dot_rel].to_string();
-        let fn_name = full_name[dot_rel + 1..].to_string();
-        let name_start_byte = name_node.start_byte() + dot_rel + 1;
-        let span = mapper.span(name_start_byte, name_node.end_byte());
-        (Some(ns), fn_name, span)
-    } else {
-        (
-            None,
-            full_name.to_string(),
-            mapper.span(name_node.start_byte(), name_node.end_byte()),
-        )
-    };
+    let parts = split_function_name(&name_node, bytes, mapper);
+    let namespace = parts
+        .namespace_span
+        .and_then(|_| parts.full_name.split('.').next())
+        .map(str::to_string);
 
     let mut args = Vec::new();
     let mut cursor = node.walk();
@@ -1667,8 +1755,8 @@ fn build_ast_function(
 
     ExpressionNode::Call {
         namespace,
-        name,
-        name_span,
+        name: parts.name.to_string(),
+        name_span: parts.name_span,
         args,
         start: fn_span.start,
         end: fn_span.end,
@@ -1693,21 +1781,8 @@ fn collect_ast_arguments(
         }
         match child.kind() {
             "'" => {
-                let start_byte = child.start_byte();
-                let mut end_byte = child.end_byte();
-                let mut raw_value = String::new();
-                if i + 1 < children.len() && children[i + 1].kind() == "string" {
-                    raw_value = children[i + 1].utf8_text(bytes).unwrap_or("").to_string();
-                    end_byte = children[i + 1].end_byte();
-                    i += 1;
-                    if i + 1 < children.len()
-                        && children[i + 1].kind() == "'"
-                        && !children[i + 1].is_missing()
-                    {
-                        end_byte = children[i + 1].end_byte();
-                        i += 1;
-                    }
-                }
+                let (start_byte, end_byte, raw_value) =
+                    consume_quoted_string_span(&children, &mut i, bytes);
                 let span = mapper.span(start_byte, end_byte);
                 out.push(ExpressionNode::String {
                     value: raw_value.replace("''", "'"),
@@ -2180,6 +2255,67 @@ mod tests {
         )
         .unwrap_err();
         assert!(chain_err.to_string().contains("maximum parse depth"));
+
+        // Combined call nesting + accessor chains (e.g. 20 nested calls with 10 `.a` accessors each)
+        // must also be rejected rather than bypassing the depth check.
+        let suffix = format!("){}", ".a".repeat(10));
+        let combined = format!("[{}1{}]", "f(".repeat(20), suffix.repeat(20));
+        let combined_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: combined,
+                include_tokens: false,
+                include_ast: true,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(combined_err.to_string().contains("maximum parse depth"));
+    }
+
+    #[test]
+    fn oversized_inputs_and_call_name_budgets_are_rejected() {
+        let mut parser = new_expression_parser().unwrap();
+
+        let long_name = "a".repeat(MAX_FUNCTION_NAME_BYTES + 1);
+        let long_name_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: format!("[{long_name}()]"),
+                include_tokens: true,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(long_name_err.to_string().contains("Function name exceeds maximum length"));
+
+        let budget_name = "f".repeat(512);
+        let many_args = vec!["1"; 2500].join(",");
+        let budget_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: format!("[{budget_name}({many_args})]"),
+                include_tokens: true,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(budget_err.to_string().contains("call-name metadata budget"));
+
+        let huge_expr = format!("[concat('{}')]", "x".repeat(MAX_EXPRESSION_BYTES + 1));
+        let huge_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: huge_expr,
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(huge_err.to_string().contains("maximum length"));
     }
 
     #[test]
