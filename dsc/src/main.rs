@@ -194,40 +194,155 @@ fn dsc_main() -> Result<(), ExitCode> {
     Ok(())
 }
 
-fn ctrlc_handler() {
-    use std::process::exit;
-    clear_terminal_progress_if_active();
-    warn!("{}", t!("main.ctrlCReceived"));
-
-    // get process tree for current process and terminate all processes
-    let Ok(sys) = System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::everything())) else {
-        error!("{}", t!("main.failedToGetSystem"));
-        exit(i32::from(util::EXIT_CTRL_C))
-    };
-    info!("{}: {}", t!("main.foundProcesses"), sys.processes().len());
-    let Ok(current_pid) = get_current_pid() else {
-        error!("{}", t!("main.failedToGetPid"));
-        exit(i32::from(util::EXIT_CTRL_C));
-    };
-    info!("{}: {}", t!("main.currentPid"), current_pid);
-    let Some(current_process) = sys.process(current_pid) else {
-        error!("{}", t!("main.failedToGetProcess"));
-        exit(i32::from(util::EXIT_CTRL_C));
-    };
-
-    terminate_subprocesses(&sys, current_process);
-    exit(i32::from(util::EXIT_CTRL_C));
+enum CtrlCDiagnostic {
+    Warn(String),
+    Info(String),
+    Error(String),
 }
 
-fn terminate_subprocesses(sys: &System, process: &Process) {
-    info!("{}: {:?} {}", t!("main.terminatingSubprocess"), process.name(), process.pid());
-    for subprocess in sys.processes().values().filter(|p| p.parent().is_some_and(|parent| parent == process.pid())) {
-        terminate_subprocesses(sys, subprocess);
+fn emit_ctrlc_diagnostics_bounded(diagnostics: Vec<CtrlCDiagnostic>) {
+    emit_ctrlc_diagnostics_with_timeout(diagnostics, std::time::Duration::from_millis(50));
+}
+
+fn emit_ctrlc_diagnostics_with_timeout(
+    diagnostics: Vec<CtrlCDiagnostic>,
+    timeout: std::time::Duration,
+) -> bool {
+    if diagnostics.is_empty() {
+        return true;
     }
 
-    info!("{}: {:?} {}", t!("main.terminatingProcess"), process.name(), process.pid());
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if std::thread::Builder::new()
+        .name("ctrlc-diagnostics".to_string())
+        .spawn(move || {
+            tracing::dispatcher::with_default(&dispatch, || {
+                for diagnostic in diagnostics {
+                    match diagnostic {
+                        CtrlCDiagnostic::Warn(message) => warn!("{message}"),
+                        CtrlCDiagnostic::Info(message) => info!("{message}"),
+                        CtrlCDiagnostic::Error(message) => error!("{message}"),
+                    }
+                }
+            });
+            let _ = tx.send(());
+        })
+        .is_ok()
+    {
+        rx.recv_timeout(timeout).is_ok()
+    } else {
+        false
+    }
+}
+
+fn ctrlc_handler_with(
+    clear_progress: impl FnOnce() -> bool,
+    terminate_tree: impl FnOnce(&mut Vec<CtrlCDiagnostic>) -> Option<Box<dyn FnOnce()>>,
+    emit_diagnostics: impl FnOnce(Vec<CtrlCDiagnostic>),
+    exit_fn: impl FnOnce(i32),
+) {
+    let terminal_ready = clear_progress();
+    let mut diagnostics = vec![CtrlCDiagnostic::Warn(t!("main.ctrlCReceived").to_string())];
+    let kill_self = terminate_tree(&mut diagnostics);
+    if terminal_ready {
+        emit_diagnostics(diagnostics);
+    }
+    if let Some(kill_self) = kill_self {
+        kill_self();
+    }
+    exit_fn(i32::from(util::EXIT_CTRL_C));
+}
+
+fn ctrlc_handler() {
+    ctrlc_handler_with(
+        clear_terminal_progress_if_active,
+        terminate_children,
+        emit_ctrlc_diagnostics_bounded,
+        |code| std::process::exit(code),
+    );
+}
+
+fn terminate_children(diagnostics: &mut Vec<CtrlCDiagnostic>) -> Option<Box<dyn FnOnce()>> {
+    // get process tree for current process and terminate all child processes
+    let Ok(sys) = System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::everything())) else {
+        diagnostics.push(CtrlCDiagnostic::Error(t!("main.failedToGetSystem").to_string()));
+        return None;
+    };
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {}",
+        t!("main.foundProcesses"),
+        sys.processes().len()
+    )));
+    let Ok(current_pid) = get_current_pid() else {
+        diagnostics.push(CtrlCDiagnostic::Error(t!("main.failedToGetPid").to_string()));
+        return None;
+    };
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {}",
+        t!("main.currentPid"),
+        current_pid
+    )));
+    let Some(current_process) = sys.process(current_pid) else {
+        diagnostics.push(CtrlCDiagnostic::Error(t!("main.failedToGetProcess").to_string()));
+        return None;
+    };
+
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {:?} {}",
+        t!("main.terminatingSubprocess"),
+        current_process.name(),
+        current_process.pid()
+    )));
+    for subprocess in sys
+        .processes()
+        .values()
+        .filter(|p| p.parent().is_some_and(|parent| parent == current_process.pid()))
+    {
+        terminate_subprocesses(&sys, subprocess, diagnostics);
+    }
+
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {:?} {}",
+        t!("main.terminatingProcess"),
+        current_process.name(),
+        current_process.pid()
+    )));
+    Some(Box::new(move || {
+        if let Some(current_process) = sys.process(current_pid) {
+            let _ = current_process.kill();
+        }
+    }))
+}
+
+fn terminate_subprocesses(sys: &System, process: &Process, diagnostics: &mut Vec<CtrlCDiagnostic>) {
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {:?} {}",
+        t!("main.terminatingSubprocess"),
+        process.name(),
+        process.pid()
+    )));
+    for subprocess in sys
+        .processes()
+        .values()
+        .filter(|p| p.parent().is_some_and(|parent| parent == process.pid()))
+    {
+        terminate_subprocesses(sys, subprocess, diagnostics);
+    }
+
+    diagnostics.push(CtrlCDiagnostic::Info(format!(
+        "{}: {:?} {}",
+        t!("main.terminatingProcess"),
+        process.name(),
+        process.pid()
+    )));
     if !process.kill() {
-        error!("{}: {:?} {}", t!("main.failedTerminatingProcess"), process.name(), process.pid());
+        diagnostics.push(CtrlCDiagnostic::Error(format!(
+            "{}: {:?} {}",
+            t!("main.failedTerminatingProcess"),
+            process.name(),
+            process.pid()
+        )));
     }
 }
 
@@ -288,4 +403,103 @@ fn check_store() -> Result<(), ExitCode> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn ctrlc_handler_completes_when_stderr_is_stalled() {
+        let (locked_tx, locked_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let stderr_holder = std::thread::spawn(move || {
+            let _guard = std::io::stderr().lock();
+            let _ = locked_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(2));
+        });
+        locked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            let events = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+            let exit_code = Arc::new(Mutex::new(None));
+            let events_term = Arc::clone(&events);
+            let events_kill = Arc::clone(&events);
+            let events_exit = Arc::clone(&events);
+            let exit_code_capture = Arc::clone(&exit_code);
+
+            let start = Instant::now();
+            ctrlc_handler_with(
+                || false,
+                move |diagnostics| {
+                    diagnostics.push(CtrlCDiagnostic::Info("terminated child".to_string()));
+                    events_term.lock().unwrap().push("terminate_children");
+                    Some(Box::new(move || {
+                        events_kill.lock().unwrap().push("kill_self");
+                    }))
+                },
+                |diagnostics| {
+                    let _ = emit_ctrlc_diagnostics_with_timeout(diagnostics, Duration::from_millis(25));
+                },
+                move |code| {
+                    events_exit.lock().unwrap().push("exit");
+                    *exit_code_capture.lock().unwrap() = Some(code);
+                },
+            );
+            assert!(start.elapsed() < Duration::from_millis(500));
+            assert_eq!(
+                *events.lock().unwrap(),
+                vec!["terminate_children", "kill_self", "exit"]
+            );
+            assert_eq!(*exit_code.lock().unwrap(), Some(i32::from(util::EXIT_CTRL_C)));
+
+            let events_bounded = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+            let exit_code_bounded = Arc::new(Mutex::new(None));
+            let eb_term = Arc::clone(&events_bounded);
+            let eb_kill = Arc::clone(&events_bounded);
+            let eb_exit = Arc::clone(&events_bounded);
+            let ec_bounded = Arc::clone(&exit_code_bounded);
+
+            let start_bounded = Instant::now();
+            ctrlc_handler_with(
+                || true,
+                move |diagnostics| {
+                    diagnostics.push(CtrlCDiagnostic::Info("terminated child".to_string()));
+                    eb_term.lock().unwrap().push("terminate_children");
+                    Some(Box::new(move || {
+                        eb_kill.lock().unwrap().push("kill_self");
+                    }))
+                },
+                |diagnostics| {
+                    let completed = emit_ctrlc_diagnostics_with_timeout(
+                        diagnostics,
+                        Duration::from_millis(25),
+                    );
+                    assert!(!completed);
+                },
+                move |code| {
+                    eb_exit.lock().unwrap().push("exit");
+                    *ec_bounded.lock().unwrap() = Some(code);
+                },
+            );
+            assert!(start_bounded.elapsed() < Duration::from_millis(500));
+            assert_eq!(
+                *events_bounded.lock().unwrap(),
+                vec!["terminate_children", "kill_self", "exit"]
+            );
+            assert_eq!(
+                *exit_code_bounded.lock().unwrap(),
+                Some(i32::from(util::EXIT_CTRL_C))
+            );
+        });
+
+        let _ = release_tx.send(());
+        let _ = stderr_holder.join();
+    }
 }

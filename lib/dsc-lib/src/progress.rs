@@ -254,11 +254,14 @@ impl Drop for Osc94Controller {
 /// any console VT bit enabled by DSC, and prevents further OSC 9;4 ownership
 /// or emission during process shutdown.
 ///
+/// Returns `true` if terminal cleanup completed within the bounded wait, or
+/// `false` if terminal I/O timed out.
+///
 /// Intended for signal handlers (such as Ctrl-C) that exit the process without
 /// running Rust destructors. Uses a bounded wait so a stalled terminal cannot
 /// block process termination indefinitely.
-pub fn clear_terminal_progress_if_active() {
-    let _ = shutdown_hub_with_timeout(&OSC94_HUB, &OSC94_SHUTTING_DOWN, Duration::from_millis(100));
+pub fn clear_terminal_progress_if_active() -> bool {
+    shutdown_hub_with_timeout(&OSC94_HUB, &OSC94_SHUTTING_DOWN, Duration::from_millis(100))
 }
 
 fn should_emit_osc94(format: ProgressFormat) -> bool {
