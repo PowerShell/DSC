@@ -48,8 +48,7 @@ fn complete_resource_progress<T: Serialize>(mut progress: ProgressBar, result: O
     {
         progress.set_result(&value);
     }
-    progress.set_total_items(1);
-    progress.write_increment(1);
+    progress.complete();
 }
 
 fn fail_resource_progress(mut progress: ProgressBar, err: &DscError) -> ExitCode {

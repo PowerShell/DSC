@@ -10,8 +10,9 @@ use rust_i18n::t;
 use serde::Serialize;
 use serde_json::Value;
 use std::io::{IsTerminal, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 use tracing_indicatif::span_ext::IndicatifSpanExt;
 use tracing::{trace, warn_span};
 use tracing::span::Span;
@@ -62,16 +63,18 @@ impl Osc94Writer for StderrOsc94Writer {
 }
 
 static NEXT_OSC94_BAR_ID: AtomicU64 = AtomicU64::new(1);
+static OSC94_SHUTTING_DOWN: LazyLock<Arc<AtomicBool>> = LazyLock::new(|| Arc::new(AtomicBool::new(false)));
 static OSC94_HUB: LazyLock<Arc<Mutex<Osc94Hub>>> = LazyLock::new(|| {
     Arc::new(Mutex::new(Osc94Hub::new(
         Box::new(StderrOsc94Writer),
         Box::new(restore_virtual_terminal_stderr),
+        Arc::clone(&OSC94_SHUTTING_DOWN),
     )))
 });
 
 struct Osc94Hub {
     active_owner: u64,
-    shutting_down: bool,
+    shutting_down: Arc<AtomicBool>,
     last_state: Option<Osc94State>,
     vt_bit_added: bool,
     writer: Box<dyn Osc94Writer>,
@@ -82,7 +85,7 @@ impl std::fmt::Debug for Osc94Hub {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Osc94Hub")
             .field("active_owner", &self.active_owner)
-            .field("shutting_down", &self.shutting_down)
+            .field("shutting_down", &self.shutting_down.load(Ordering::Relaxed))
             .field("last_state", &self.last_state)
             .field("vt_bit_added", &self.vt_bit_added)
             .field("writer", &self.writer)
@@ -91,10 +94,14 @@ impl std::fmt::Debug for Osc94Hub {
 }
 
 impl Osc94Hub {
-    fn new(writer: Box<dyn Osc94Writer>, restore_vt: Box<dyn FnMut() + Send>) -> Self {
+    fn new(
+        writer: Box<dyn Osc94Writer>,
+        restore_vt: Box<dyn FnMut() + Send>,
+        shutting_down: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             active_owner: 0,
-            shutting_down: false,
+            shutting_down,
             last_state: None,
             vt_bit_added: false,
             writer,
@@ -103,6 +110,12 @@ impl Osc94Hub {
     }
 
     fn write_if_changed(&mut self, state: Osc94State) {
+        let state = match (state, self.last_state) {
+            (Osc94State::Error(pct), Some(Osc94State::Normal(last) | Osc94State::Error(last))) => {
+                Osc94State::Error(pct.max(last))
+            }
+            _ => state,
+        };
         if self.last_state == Some(state) {
             return;
         }
@@ -119,7 +132,7 @@ impl Osc94Hub {
     }
 
     fn shutdown(&mut self) {
-        self.shutting_down = true;
+        self.shutting_down.store(true, Ordering::SeqCst);
         if self.active_owner != 0 {
             self.write_if_changed(Osc94State::Remove);
             self.active_owner = 0;
@@ -128,9 +141,45 @@ impl Osc94Hub {
     }
 }
 
+fn shutdown_hub_with_timeout(
+    hub: &Arc<Mutex<Osc94Hub>>,
+    shutting_down: &Arc<AtomicBool>,
+    timeout: Duration,
+) -> bool {
+    shutting_down.store(true, Ordering::SeqCst);
+    if let Ok(mut guard) = hub.try_lock() {
+        if guard.active_owner == 0 && !guard.vt_bit_added {
+            guard.shutdown();
+            return true;
+        }
+        drop(guard);
+    }
+
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let hub_ref = Arc::clone(hub);
+    if std::thread::Builder::new()
+        .name("osc94-shutdown".to_string())
+        .spawn(move || {
+            if let Ok(mut guard) = hub_ref.lock() {
+                guard.shutdown();
+            }
+            let _ = tx.send(());
+        })
+        .is_ok()
+    {
+        rx.recv_timeout(timeout).is_ok()
+    } else if let Ok(mut guard) = hub.try_lock() {
+        guard.shutdown();
+        true
+    } else {
+        false
+    }
+}
+
 #[derive(Debug)]
 struct Osc94Controller {
     owner_id: u64,
+    shutting_down: Arc<AtomicBool>,
     hub: Arc<Mutex<Osc94Hub>>,
 }
 
@@ -138,11 +187,23 @@ impl Osc94Controller {
     fn try_acquire(
         initial_state: Osc94State,
         hub: Arc<Mutex<Osc94Hub>>,
+        shutting_down: Arc<AtomicBool>,
         prepare_vt: impl FnOnce() -> VtEnableResult,
     ) -> Option<Self> {
+        if shutting_down.load(Ordering::Acquire) {
+            return Some(Self {
+                owner_id: 0,
+                shutting_down,
+                hub,
+            });
+        }
         let mut guard = hub.lock().unwrap();
-        if guard.shutting_down || guard.active_owner != 0 {
-            return Some(Self { owner_id: 0, hub: Arc::clone(&hub) });
+        if guard.shutting_down.load(Ordering::Acquire) || guard.active_owner != 0 {
+            return Some(Self {
+                owner_id: 0,
+                shutting_down,
+                hub: Arc::clone(&hub),
+            });
         }
         let added_bit = match prepare_vt() {
             VtEnableResult::Unsupported => return None,
@@ -153,15 +214,19 @@ impl Osc94Controller {
         guard.vt_bit_added = added_bit;
         guard.write_if_changed(initial_state);
         drop(guard);
-        Some(Self { owner_id: id, hub })
+        Some(Self {
+            owner_id: id,
+            shutting_down,
+            hub,
+        })
     }
 
     fn emit(&self, state: Osc94State) {
-        if self.owner_id == 0 {
+        if self.owner_id == 0 || self.shutting_down.load(Ordering::Acquire) {
             return;
         }
         let mut guard = self.hub.lock().unwrap();
-        if guard.shutting_down || guard.active_owner != self.owner_id {
+        if guard.shutting_down.load(Ordering::Acquire) || guard.active_owner != self.owner_id {
             return;
         }
         guard.write_if_changed(state);
@@ -170,13 +235,13 @@ impl Osc94Controller {
 
 impl Drop for Osc94Controller {
     fn drop(&mut self) {
-        if self.owner_id == 0 {
+        if self.owner_id == 0 || self.shutting_down.load(Ordering::Acquire) {
             return;
         }
         if let Ok(mut guard) = self.hub.lock()
             && guard.active_owner == self.owner_id
         {
-            if !guard.shutting_down {
+            if !guard.shutting_down.load(Ordering::Acquire) {
                 guard.write_if_changed(Osc94State::Remove);
             }
             guard.restore_vt_if_added();
@@ -190,11 +255,10 @@ impl Drop for Osc94Controller {
 /// or emission during process shutdown.
 ///
 /// Intended for signal handlers (such as Ctrl-C) that exit the process without
-/// running Rust destructors.
+/// running Rust destructors. Uses a bounded wait so a stalled terminal cannot
+/// block process termination indefinitely.
 pub fn clear_terminal_progress_if_active() {
-    if let Ok(mut guard) = OSC94_HUB.lock() {
-        guard.shutdown();
-    }
+    let _ = shutdown_hub_with_timeout(&OSC94_HUB, &OSC94_SHUTTING_DOWN, Duration::from_millis(100));
 }
 
 fn should_emit_osc94(format: ProgressFormat) -> bool {
@@ -317,6 +381,7 @@ fn term_features_has_progress(value: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VtEnableResult {
     Ready { added_bit: bool },
+    #[cfg_attr(not(windows), allow(dead_code))]
     Unsupported,
 }
 
@@ -545,6 +610,7 @@ impl ProgressBar {
             Osc94Controller::try_acquire(
                 initial_state,
                 Arc::clone(&OSC94_HUB),
+                Arc::clone(&OSC94_SHUTTING_DOWN),
                 enable_virtual_terminal_stderr,
             )
             .map(Arc::new)
@@ -638,7 +704,27 @@ impl ProgressBar {
             return;
         }
         self.progress_value.result = Some(result.clone());
-        *self.shared.lock().unwrap() = self.progress_value.clone();
+    }
+
+    /// Atomically mark a single-item progress bar as completed (`1/1`) and emit the final update.
+    pub fn complete(&mut self) {
+        self.progress_value.resource_progress = None;
+        if self.format == ProgressFormat::None {
+            return;
+        }
+
+        self.progress_value.total_items = 1;
+        self.progress_value.completed_items = 1;
+        match self.format {
+            ProgressFormat::Json => self.write_json(),
+            ProgressFormat::Default => {
+                *self.shared.lock().unwrap() = self.progress_value.clone();
+                self.console_bar.pb_set_length(1);
+                self.console_bar.pb_inc(1);
+                self.emit_osc94();
+            },
+            ProgressFormat::None => {},
+        }
     }
 
     /// Indicate that the operation failed.  This will clear any result.
@@ -726,6 +812,55 @@ impl ProgressBar {
 
     }
 
+    pub(crate) fn begin_resource_request(&self) -> ResourceProgressScope<'_> {
+        let previous = self.shared.lock().unwrap().resource_progress.take();
+        ResourceProgressScope {
+            progress: self,
+            previous,
+            emitted: false,
+        }
+    }
+
+    fn render_resource_progress_snapshot(&self, value: Progress, emit_osc94: bool) {
+        match self.format {
+            ProgressFormat::Json => match serde_json::to_string(&value) {
+                Ok(json) => eprintln!("{json}"),
+                Err(err) => tracing::error!("{err}"),
+            },
+            ProgressFormat::Default => {
+                let mut activity = value.activity.unwrap_or_default();
+                if let Some(numbers) = &value.resource_progress
+                    && let Some(completed) = numbers.completed {
+                        activity.push_str(&format!(" ({completed}"));
+                        if let Some(total) = numbers.total {
+                            activity.push_str(&format!("/{total}"));
+                        }
+                        activity.push(')');
+                }
+                self.console_bar.pb_set_message(&activity);
+                if emit_osc94 && let Some(osc94) = &self.osc94 {
+                    let state = compute_osc94_state(
+                        value.completed_items,
+                        value.total_items,
+                        value.resource_progress.as_ref(),
+                        value.failure.is_some(),
+                    );
+                    osc94.emit(state);
+                }
+            },
+            ProgressFormat::None => {},
+        }
+    }
+
+    fn restore_resource_progress(&self, parent: ResourceProgress) {
+        let value = {
+            let mut shared = self.shared.lock().unwrap();
+            shared.resource_progress = Some(parent);
+            shared.clone()
+        };
+        self.render_resource_progress_snapshot(value, true);
+    }
+
     pub(crate) fn write_resource_progress(&self, message: Option<&str>, numbers: Option<ResourceProgress>) {
         let is_reset = message.is_none() && numbers.is_none();
         let value = {
@@ -756,33 +891,31 @@ impl ProgressBar {
             snapshot.resource_progress = merged_numbers;
             snapshot
         };
-        match self.format {
-            ProgressFormat::Json => match serde_json::to_string(&value) {
-                Ok(json) => eprintln!("{json}"),
-                Err(err) => tracing::error!("{err}"),
-            },
-            ProgressFormat::Default => {
-                let mut activity = value.activity.unwrap_or_default();
-                if let Some(numbers) = &value.resource_progress
-                    && let Some(completed) = numbers.completed {
-                        activity.push_str(&format!(" ({completed}"));
-                        if let Some(total) = numbers.total {
-                            activity.push_str(&format!("/{total}"));
-                        }
-                        activity.push(')');
-                }
-                self.console_bar.pb_set_message(&activity);
-                if !is_reset && let Some(osc94) = &self.osc94 {
-                    let state = compute_osc94_state(
-                        value.completed_items,
-                        value.total_items,
-                        value.resource_progress.as_ref(),
-                        value.failure.is_some(),
-                    );
-                    osc94.emit(state);
-                }
-            },
-            ProgressFormat::None => {},
+        self.render_resource_progress_snapshot(value, !is_reset);
+    }
+}
+
+pub(crate) struct ResourceProgressScope<'a> {
+    progress: &'a ProgressBar,
+    previous: Option<ResourceProgress>,
+    emitted: bool,
+}
+
+impl ResourceProgressScope<'_> {
+    pub(crate) fn mark_emitted(&mut self) {
+        self.emitted = true;
+    }
+}
+
+impl Drop for ResourceProgressScope<'_> {
+    fn drop(&mut self) {
+        if self.emitted {
+            match self.previous.take() {
+                Some(parent) => self.progress.restore_resource_progress(parent),
+                None => self.progress.write_resource_progress(None, None),
+            }
+        } else {
+            self.progress.shared.lock().unwrap().resource_progress = self.previous.take();
         }
     }
 }
@@ -810,33 +943,41 @@ mod tests {
         }
     }
 
-    fn test_hub() -> (Arc<Mutex<Osc94Hub>>, Arc<Mutex<String>>) {
+    fn test_hub() -> (Arc<Mutex<Osc94Hub>>, Arc<Mutex<String>>, Arc<AtomicBool>) {
         let buffer = Arc::new(Mutex::new(String::new()));
+        let shutting_down = Arc::new(AtomicBool::new(false));
         let hub = Arc::new(Mutex::new(Osc94Hub::new(
             Box::new(BufferOsc94Writer(Arc::clone(&buffer))),
             Box::new(|| {}),
+            Arc::clone(&shutting_down),
         )));
-        (hub, buffer)
+        (hub, buffer, shutting_down)
     }
 
-    fn test_progress_bar_with_hub(total_items: u64, hub: Arc<Mutex<Osc94Hub>>) -> ProgressBar {
+    fn test_progress_bar_with_hub(
+        total_items: u64,
+        hub: Arc<Mutex<Osc94Hub>>,
+        shutting_down: Arc<AtomicBool>,
+    ) -> ProgressBar {
         let initial_state = compute_osc94_state(0, total_items, None, false);
-        let controller = Osc94Controller::try_acquire(initial_state, hub, || VtEnableResult::Ready {
-            added_bit: false,
+        let controller = Osc94Controller::try_acquire(initial_state, hub, shutting_down, || {
+            VtEnableResult::Ready { added_bit: false }
         })
         .map(Arc::new);
         ProgressBar::new_with_osc94(total_items, ProgressFormat::Default, controller).unwrap()
     }
 
-    fn test_progress_bar(total_items: u64) -> (ProgressBar, Arc<Mutex<String>>, Arc<Mutex<Osc94Hub>>) {
-        let (hub, buffer) = test_hub();
-        let bar = test_progress_bar_with_hub(total_items, Arc::clone(&hub));
-        (bar, buffer, hub)
+    fn test_progress_bar(
+        total_items: u64,
+    ) -> (ProgressBar, Arc<Mutex<String>>, Arc<Mutex<Osc94Hub>>, Arc<AtomicBool>) {
+        let (hub, buffer, shutting_down) = test_hub();
+        let bar = test_progress_bar_with_hub(total_items, Arc::clone(&hub), Arc::clone(&shutting_down));
+        (bar, buffer, hub, shutting_down)
     }
 
     #[test]
     fn determinate_progress_emits_percentages_and_clears_on_drop() {
-        let (mut bar, buffer, _) = test_progress_bar(2);
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
         bar.write_activity("First");
         bar.write_increment(1);
         bar.write_activity("Second");
@@ -851,7 +992,7 @@ mod tests {
 
     #[test]
     fn indeterminate_progress_emits_state_3_and_does_not_regress_on_reset() {
-        let (mut bar, buffer, _) = test_progress_bar(0);
+        let (mut bar, buffer, _, _) = test_progress_bar(0);
         bar.write_activity("Working");
         bar.write_resource_progress(
             Some("Halfway"),
@@ -871,7 +1012,7 @@ mod tests {
 
     #[test]
     fn partial_resource_progress_retains_total_until_request_ends() {
-        let (mut bar, buffer, _) = test_progress_bar(2);
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
         bar.write_resource_progress(
             Some("Step 1"),
             Some(ResourceProgress {
@@ -899,7 +1040,7 @@ mod tests {
 
     #[test]
     fn fractional_resource_progress_blends_with_outer_items() {
-        let (mut bar, buffer, _) = test_progress_bar(2);
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
         bar.write_resource_progress(
             Some("Substep"),
             Some(ResourceProgress {
@@ -918,7 +1059,7 @@ mod tests {
 
     #[test]
     fn failure_emits_error_state_and_clears_on_drop() {
-        let (mut bar, buffer, _) = test_progress_bar(2);
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
         bar.write_increment(1);
         bar.set_failure(Some(Failure {
             message: "boom".to_string(),
@@ -935,7 +1076,7 @@ mod tests {
 
     #[test]
     fn write_failure_emits_osc94_error_and_clears_on_drop() {
-        let (mut bar, buffer, _) = test_progress_bar(0);
+        let (mut bar, buffer, _, _) = test_progress_bar(0);
         bar.write_failure(Some(Failure {
             message: "boom".to_string(),
             exit_code: 2,
@@ -950,7 +1091,7 @@ mod tests {
 
     #[test]
     fn clones_only_clear_when_last_clone_drops() {
-        let (mut bar, buffer, _) = test_progress_bar(2);
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
         let cloned = bar.clone();
         bar.write_increment(1);
         drop(cloned);
@@ -965,8 +1106,8 @@ mod tests {
 
     #[test]
     fn nested_progress_bar_does_not_overwrite_or_clear_outer_bar() {
-        let (mut outer, buffer, hub) = test_progress_bar(2);
-        let mut inner = test_progress_bar_with_hub(1, Arc::clone(&hub));
+        let (mut outer, buffer, hub, shutting_down) = test_progress_bar(2);
+        let mut inner = test_progress_bar_with_hub(1, Arc::clone(&hub), Arc::clone(&shutting_down));
         inner.write_activity("Inner");
         inner.write_increment(1);
         drop(inner);
@@ -982,7 +1123,7 @@ mod tests {
 
     #[test]
     fn set_total_items_updates_percentage_calculation() {
-        let (mut bar, buffer, _) = test_progress_bar(0);
+        let (mut bar, buffer, _, _) = test_progress_bar(0);
         bar.set_total_items(4);
         bar.write_increment(1);
         drop(bar);
@@ -995,12 +1136,12 @@ mod tests {
 
     #[test]
     fn shutdown_blocks_subsequent_emissions_and_new_owners() {
-        let (mut bar, buffer, hub) = test_progress_bar(2);
+        let (mut bar, buffer, hub, shutting_down) = test_progress_bar(2);
         bar.write_increment(1);
         hub.lock().unwrap().shutdown();
 
         bar.write_increment(1);
-        let mut late_bar = test_progress_bar_with_hub(2, Arc::clone(&hub));
+        let mut late_bar = test_progress_bar_with_hub(2, Arc::clone(&hub), Arc::clone(&shutting_down));
         late_bar.write_increment(1);
         drop(late_bar);
         drop(bar);
@@ -1013,7 +1154,7 @@ mod tests {
 
     #[test]
     fn set_result_skips_storage_when_not_json() {
-        let (mut bar, _, _) = test_progress_bar(1);
+        let (mut bar, _, _, _) = test_progress_bar(1);
         bar.set_result(&serde_json::json!({"large": "payload"}));
         assert!(bar.progress_value.result.is_none());
         assert!(bar.shared.lock().unwrap().result.is_none());
@@ -1021,6 +1162,8 @@ mod tests {
         let mut json_bar = ProgressBar::new(1, ProgressFormat::Json).unwrap();
         json_bar.set_result(&serde_json::json!({"large": "payload"}));
         assert!(json_bar.progress_value.result.is_some());
+        assert!(json_bar.shared.lock().unwrap().result.is_none());
+        json_bar.complete();
         assert!(json_bar.shared.lock().unwrap().result.is_some());
     }
 
@@ -1051,7 +1194,7 @@ mod tests {
         assert_eq!(op_failure.exit_code, 2);
         assert!(op_failure.message.contains("timed out"));
 
-        let (mut bar, buffer, _) = test_progress_bar(1);
+        let (mut bar, buffer, _, _) = test_progress_bar(1);
         bar.set_failure(Some(op_failure));
         bar.write_increment(1);
         drop(bar);
@@ -1090,38 +1233,211 @@ mod tests {
 
     #[test]
     fn vt_unsupported_prevents_controller_and_added_bit_is_restored() {
-        let (hub, buffer) = test_hub();
+        let (hub, buffer, shutting_down) = test_hub();
         assert!(
-            Osc94Controller::try_acquire(Osc94State::Indeterminate, Arc::clone(&hub), || {
-                VtEnableResult::Unsupported
-            })
+            Osc94Controller::try_acquire(
+                Osc94State::Indeterminate,
+                Arc::clone(&hub),
+                Arc::clone(&shutting_down),
+                || VtEnableResult::Unsupported,
+            )
             .is_none()
         );
         assert!(buffer.lock().unwrap().is_empty());
 
         let restore_count = Arc::new(AtomicUsize::new(0));
         let restore_count_clone = Arc::clone(&restore_count);
+        let vt_shutting_down = Arc::new(AtomicBool::new(false));
         let vt_hub = Arc::new(Mutex::new(Osc94Hub::new(
             Box::new(BufferOsc94Writer(Arc::clone(&buffer))),
             Box::new(move || {
                 restore_count_clone.fetch_add(1, Ordering::SeqCst);
             }),
+            Arc::clone(&vt_shutting_down),
         )));
 
-        let controller = Osc94Controller::try_acquire(Osc94State::Normal(0), Arc::clone(&vt_hub), || {
-            VtEnableResult::Ready { added_bit: true }
-        })
+        let controller = Osc94Controller::try_acquire(
+            Osc94State::Normal(0),
+            Arc::clone(&vt_hub),
+            Arc::clone(&vt_shutting_down),
+            || VtEnableResult::Ready { added_bit: true },
+        )
         .unwrap();
         drop(controller);
         assert_eq!(restore_count.load(Ordering::SeqCst), 1);
 
-        let controller2 = Osc94Controller::try_acquire(Osc94State::Normal(0), Arc::clone(&vt_hub), || {
-            VtEnableResult::Ready { added_bit: true }
-        })
+        let controller2 = Osc94Controller::try_acquire(
+            Osc94State::Normal(0),
+            Arc::clone(&vt_hub),
+            Arc::clone(&vt_shutting_down),
+            || VtEnableResult::Ready { added_bit: true },
+        )
         .unwrap();
         vt_hub.lock().unwrap().shutdown();
         assert_eq!(restore_count.load(Ordering::SeqCst), 2);
         drop(controller2);
         assert_eq!(restore_count.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn complete_transitions_directly_to_100_without_0_regression() {
+        let (mut bar, buffer, _, _) = test_progress_bar(0);
+        bar.write_resource_progress(
+            Some("Halfway"),
+            Some(ResourceProgress {
+                completed: Some(0.5),
+                total: Some(1.0),
+            }),
+        );
+        bar.write_resource_progress(None, None);
+        bar.complete();
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;3\x07\x1b]9;4;1;50\x07\x1b]9;4;1;100\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
+    fn failure_preserves_last_emitted_percentage() {
+        let (mut bar, buffer, _, _) = test_progress_bar(0);
+        bar.write_resource_progress(
+            Some("Working"),
+            Some(ResourceProgress {
+                completed: Some(4.0),
+                total: Some(5.0),
+            }),
+        );
+        bar.write_resource_progress(None, None);
+        bar.write_failure(Some(Failure {
+            message: "boom".to_string(),
+            exit_code: 1,
+        }));
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;3\x07\x1b]9;4;1;80\x07\x1b]9;4;2;80\x07\x1b]9;4;0\x07"
+        );
+
+        let (mut config_bar, config_buffer, _, _) = test_progress_bar(2);
+        config_bar.write_increment(1);
+        config_bar.write_resource_progress(
+            Some("Working"),
+            Some(ResourceProgress {
+                completed: Some(0.6),
+                total: Some(1.0),
+            }),
+        );
+        config_bar.write_resource_progress(None, None);
+        config_bar.set_failure(Some(Failure {
+            message: "boom".to_string(),
+            exit_code: 1,
+        }));
+        config_bar.write_increment(1);
+        drop(config_bar);
+
+        assert_eq!(
+            *config_buffer.lock().unwrap(),
+            "\x1b]9;4;1;0\x07\x1b]9;4;1;50\x07\x1b]9;4;1;80\x07\x1b]9;4;2;80\x07\x1b]9;4;2;100\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
+    fn nested_resource_progress_scopes_isolate_counters_and_restore_parent() {
+        let (mut bar, buffer, _, _) = test_progress_bar(2);
+        let mut outer_scope = bar.begin_resource_request();
+        outer_scope.mark_emitted();
+        bar.write_resource_progress(
+            Some("Step 1"),
+            Some(ResourceProgress {
+                completed: Some(1.0),
+                total: Some(4.0),
+            }),
+        );
+
+        let mut inner_scope = bar.begin_resource_request();
+        inner_scope.mark_emitted();
+        bar.write_resource_progress(
+            Some("Secret"),
+            Some(ResourceProgress {
+                completed: Some(10.0),
+                total: None,
+            }),
+        );
+        assert_eq!(
+            bar.shared.lock().unwrap().resource_progress.as_ref().and_then(|p| p.total),
+            None
+        );
+        drop(inner_scope);
+
+        assert_eq!(
+            bar.shared.lock().unwrap().resource_progress.as_ref().and_then(|p| p.total),
+            Some(4.0)
+        );
+
+        outer_scope.mark_emitted();
+        bar.write_resource_progress(
+            Some("Step 2"),
+            Some(ResourceProgress {
+                completed: Some(2.0),
+                total: None,
+            }),
+        );
+        drop(outer_scope);
+        bar.write_increment(1);
+        drop(bar);
+
+        assert_eq!(
+            *buffer.lock().unwrap(),
+            "\x1b]9;4;1;0\x07\x1b]9;4;1;13\x07\x1b]9;4;1;0\x07\x1b]9;4;1;13\x07\x1b]9;4;1;25\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
+        );
+    }
+
+    #[test]
+    fn stalled_writer_does_not_block_shutdown_indefinitely() {
+        #[derive(Debug)]
+        struct StallingOsc94Writer {
+            started: Arc<std::sync::mpsc::SyncSender<()>>,
+            release: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+        }
+
+        impl Osc94Writer for StallingOsc94Writer {
+            fn write_sequence(&mut self, _seq: &str) {
+                let _ = self.started.send(());
+                if let Some(rx) = self.release.lock().unwrap().take() {
+                    let _ = rx.recv_timeout(Duration::from_secs(2));
+                }
+            }
+        }
+
+        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let shutting_down = Arc::new(AtomicBool::new(false));
+        let hub = Arc::new(Mutex::new(Osc94Hub::new(
+            Box::new(StallingOsc94Writer {
+                started: Arc::new(started_tx),
+                release: Arc::new(Mutex::new(Some(release_rx))),
+            }),
+            Box::new(|| {}),
+            Arc::clone(&shutting_down),
+        )));
+
+        let hub_bg = Arc::clone(&hub);
+        let sd_bg = Arc::clone(&shutting_down);
+        let handle = std::thread::spawn(move || {
+            let _ = Osc94Controller::try_acquire(Osc94State::Indeterminate, hub_bg, sd_bg, || {
+                VtEnableResult::Ready { added_bit: false }
+            });
+        });
+        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+        let completed = shutdown_hub_with_timeout(&hub, &shutting_down, Duration::from_millis(25));
+        assert!(!completed);
+        assert!(shutting_down.load(Ordering::Acquire));
+
+        let _ = release_tx.send(());
+        let _ = handle.join();
     }
 }

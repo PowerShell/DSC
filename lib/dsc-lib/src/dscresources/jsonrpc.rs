@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::{
     DscError,
     configure::{config_doc::ExecutionKind, context::Context},
-    progress::ResourceProgress,
+    progress::{ProgressBar, ResourceProgress, ResourceProgressScope},
     util::canonicalize_which,
     settings::DscSettingsScope,
     types::{ExitCodesMap, FullyQualifiedTypeName},
@@ -309,18 +309,24 @@ impl RpcProcess {
     }
 
     fn request(&mut self, method: &str, params: Option<Value>, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
-        let result = self.request_inner(method, params, timeout_ms, context);
-        if method == "dsc_invoke"
-            && let Some(progress) = context.and_then(|context| context.resource_progress.as_ref()) {
-                progress.write_resource_progress(None, None);
-        }
+        let mut progress_scope = if method == "dsc_invoke" {
+            context
+                .and_then(|context| context.resource_progress.as_ref())
+                .map(ProgressBar::begin_resource_request)
+        } else {
+            None
+        };
+        let result = self.request_inner(method, params, timeout_ms, context, progress_scope.as_mut());
+        drop(progress_scope);
         if result.is_err() && !matches!(&result, Err(DscError::JsonRpc { .. })) {
             self.terminate();
         }
         result
     }
 
-    fn request_inner(&mut self, method: &str, params: Option<Value>, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
+    fn request_inner(&mut self, method: &str, params: Option<Value>, timeout_ms: u64, context: Option<&Context>,
+        mut progress_scope: Option<&mut ResourceProgressScope<'_>>) -> Result<Value, DscError>
+    {
         self.check_alive()?;
         match self.stdout.try_recv() {
             Err(mpsc::TryRecvError::Empty) => {},
@@ -408,6 +414,9 @@ impl RpcProcess {
                                 completed: completed.or(previous_completed),
                                 total: total.or(previous_total),
                             });
+                            if let Some(scope) = progress_scope.as_deref_mut() {
+                                scope.mark_emitted();
+                            }
                             progress.write_resource_progress(Some(message), numbers);
                         }
                     },
