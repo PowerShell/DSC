@@ -63,24 +63,42 @@ impl Osc94Writer for StderrOsc94Writer {
 
 static NEXT_OSC94_BAR_ID: AtomicU64 = AtomicU64::new(1);
 static OSC94_HUB: LazyLock<Arc<Mutex<Osc94Hub>>> = LazyLock::new(|| {
-    Arc::new(Mutex::new(Osc94Hub::new(Box::new(StderrOsc94Writer))))
+    Arc::new(Mutex::new(Osc94Hub::new(
+        Box::new(StderrOsc94Writer),
+        Box::new(restore_virtual_terminal_stderr),
+    )))
 });
 
-#[derive(Debug)]
 struct Osc94Hub {
     active_owner: u64,
     shutting_down: bool,
     last_state: Option<Osc94State>,
+    vt_bit_added: bool,
     writer: Box<dyn Osc94Writer>,
+    restore_vt: Box<dyn FnMut() + Send>,
+}
+
+impl std::fmt::Debug for Osc94Hub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Osc94Hub")
+            .field("active_owner", &self.active_owner)
+            .field("shutting_down", &self.shutting_down)
+            .field("last_state", &self.last_state)
+            .field("vt_bit_added", &self.vt_bit_added)
+            .field("writer", &self.writer)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Osc94Hub {
-    fn new(writer: Box<dyn Osc94Writer>) -> Self {
+    fn new(writer: Box<dyn Osc94Writer>, restore_vt: Box<dyn FnMut() + Send>) -> Self {
         Self {
             active_owner: 0,
             shutting_down: false,
             last_state: None,
+            vt_bit_added: false,
             writer,
+            restore_vt,
         }
     }
 
@@ -93,12 +111,20 @@ impl Osc94Hub {
         self.last_state = Some(state);
     }
 
+    fn restore_vt_if_added(&mut self) {
+        if self.vt_bit_added {
+            (self.restore_vt)();
+            self.vt_bit_added = false;
+        }
+    }
+
     fn shutdown(&mut self) {
         self.shutting_down = true;
         if self.active_owner != 0 {
             self.write_if_changed(Osc94State::Remove);
             self.active_owner = 0;
         }
+        self.restore_vt_if_added();
     }
 }
 
@@ -109,19 +135,25 @@ struct Osc94Controller {
 }
 
 impl Osc94Controller {
-    fn new(initial_state: Osc94State, hub: Arc<Mutex<Osc94Hub>>) -> Self {
-        let owner_id = {
-            let mut guard = hub.lock().unwrap();
-            if guard.shutting_down || guard.active_owner != 0 {
-                0
-            } else {
-                let id = NEXT_OSC94_BAR_ID.fetch_add(1, Ordering::Relaxed);
-                guard.active_owner = id;
-                guard.write_if_changed(initial_state);
-                id
-            }
+    fn try_acquire(
+        initial_state: Osc94State,
+        hub: Arc<Mutex<Osc94Hub>>,
+        prepare_vt: impl FnOnce() -> VtEnableResult,
+    ) -> Option<Self> {
+        let mut guard = hub.lock().unwrap();
+        if guard.shutting_down || guard.active_owner != 0 {
+            return Some(Self { owner_id: 0, hub: Arc::clone(&hub) });
+        }
+        let added_bit = match prepare_vt() {
+            VtEnableResult::Unsupported => return None,
+            VtEnableResult::Ready { added_bit } => added_bit,
         };
-        Self { owner_id, hub }
+        let id = NEXT_OSC94_BAR_ID.fetch_add(1, Ordering::Relaxed);
+        guard.active_owner = id;
+        guard.vt_bit_added = added_bit;
+        guard.write_if_changed(initial_state);
+        drop(guard);
+        Some(Self { owner_id: id, hub })
     }
 
     fn emit(&self, state: Osc94State) {
@@ -147,13 +179,15 @@ impl Drop for Osc94Controller {
             if !guard.shutting_down {
                 guard.write_if_changed(Osc94State::Remove);
             }
+            guard.restore_vt_if_added();
             guard.active_owner = 0;
         }
     }
 }
 
-/// Clears any active OSC 9;4 terminal progress indicator on `stderr` and
-/// prevents further OSC 9;4 ownership or emission during process shutdown.
+/// Clears any active OSC 9;4 terminal progress indicator on `stderr`, restores
+/// any console VT bit enabled by DSC, and prevents further OSC 9;4 ownership
+/// or emission during process shutdown.
 ///
 /// Intended for signal handlers (such as Ctrl-C) that exit the process without
 /// running Rust destructors.
@@ -164,37 +198,198 @@ pub fn clear_terminal_progress_if_active() {
 }
 
 fn should_emit_osc94(format: ProgressFormat) -> bool {
-    format == ProgressFormat::Default
-        && std::io::stderr().is_terminal()
-        && std::env::var("TERM").ok().as_deref() != Some("dumb")
+    format == ProgressFormat::Default && supports_term_progress(std::io::stderr().is_terminal())
+}
+
+fn supports_term_progress(is_terminal: bool) -> bool {
+    supports_term_progress_with(is_terminal, |key| std::env::var(key).ok())
+}
+
+fn supports_term_progress_with(
+    is_terminal: bool,
+    get_env: impl Fn(&str) -> Option<String>,
+) -> bool {
+    if !is_terminal {
+        return false;
+    }
+
+    let term = get_env("TERM");
+    if term.as_deref() == Some("dumb") {
+        return false;
+    }
+
+    // Terminal feature reporting (including iTerm2 >= 3.6.6)
+    if get_env("TERM_FEATURES").is_some_and(|v| term_features_has_progress(&v)) {
+        return true;
+    }
+
+    // WezTerm, Ghostty, cmux (identifies as ghostty), and Herdr
+    let term_program = get_env("TERM_PROGRAM");
+    if matches!(term_program.as_deref(), Some("WezTerm" | "ghostty" | "herdr")) {
+        return true;
+    }
+
+    // Ghostty over SSH where TERM_PROGRAM may not be forwarded
+    if term.as_deref() == Some("xterm-ghostty") {
+        return true;
+    }
+
+    // Windows Terminal
+    if get_env("WT_SESSION").is_some() {
+        return true;
+    }
+
+    // ConEmu / Cmder
+    if get_env("ConEmuANSI").as_deref() == Some("ON") {
+        return true;
+    }
+
+    // Ptyxis >= 48.0
+    if get_env("PTYXIS_VERSION")
+        .and_then(|version| version.split('.').next()?.parse::<i32>().ok())
+        .is_some_and(|major_version| major_version >= 48)
+    {
+        return true;
+    }
+
+    // Konsole >= 26.04.0
+    if get_env("KONSOLE_VERSION")
+        .and_then(|version| version.parse::<u32>().ok())
+        .is_some_and(|version| version >= 260_400)
+    {
+        return true;
+    }
+
+    // tmux >= 3.7
+    if term_program.as_deref() == Some("tmux")
+        && get_env("TERM_PROGRAM_VERSION")
+            .is_some_and(|version| tmux_version_has_progress(&version))
+    {
+        return true;
+    }
+
+    false
+}
+
+fn tmux_version_has_progress(version: &str) -> bool {
+    let Some((major, minor)) = version.split_once('.') else {
+        return false;
+    };
+    let minor = match minor.as_bytes().last() {
+        Some(ch) if ch.is_ascii_lowercase() => &minor[..minor.len() - 1],
+        _ => minor,
+    };
+    if major.is_empty()
+        || minor.is_empty()
+        || !major
+            .bytes()
+            .chain(minor.bytes())
+            .all(|ch| ch.is_ascii_digit())
+    {
+        return false;
+    }
+    match (major.parse::<u32>(), minor.parse::<u32>()) {
+        (Ok(major), Ok(minor)) => (major, minor) >= (3, 7),
+        _ => false,
+    }
+}
+
+fn term_features_has_progress(value: &str) -> bool {
+    let mut current = String::new();
+
+    for ch in value.chars() {
+        if !ch.is_ascii_alphanumeric() {
+            break;
+        }
+        if ch.is_ascii_uppercase() {
+            if current == "P" {
+                return true;
+            }
+            current.clear();
+            current.push(ch);
+        } else {
+            current.push(ch);
+        }
+    }
+    current == "P"
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VtEnableResult {
+    Ready { added_bit: bool },
+    Unsupported,
 }
 
 #[cfg(windows)]
-fn enable_virtual_terminal_stderr() {
+fn enable_virtual_terminal_stderr() -> VtEnableResult {
+    use windows::Win32::Storage::FileSystem::{FILE_TYPE_CHAR, GetFileType};
     use windows::Win32::System::Console::{
-        ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE,
-        SetConsoleMode,
+        CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
+        STD_ERROR_HANDLE, SetConsoleMode,
     };
 
     if !std::io::stderr().is_terminal() {
-        return;
+        return VtEnableResult::Unsupported;
     }
+
+    unsafe {
+        let Ok(handle) = GetStdHandle(STD_ERROR_HANDLE) else {
+            return VtEnableResult::Unsupported;
+        };
+        if handle.is_invalid() {
+            return VtEnableResult::Unsupported;
+        }
+
+        // Non-console terminal handles (e.g., PTY pipes) process VT escapes themselves.
+        if GetFileType(handle) != FILE_TYPE_CHAR {
+            return VtEnableResult::Ready { added_bit: false };
+        }
+
+        let mut mode = CONSOLE_MODE::default();
+        if GetConsoleMode(handle, &mut mode).is_err() {
+            return VtEnableResult::Unsupported;
+        }
+        if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) == ENABLE_VIRTUAL_TERMINAL_PROCESSING {
+            return VtEnableResult::Ready { added_bit: false };
+        }
+        if SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING).is_ok() {
+            VtEnableResult::Ready { added_bit: true }
+        } else {
+            VtEnableResult::Unsupported
+        }
+    }
+}
+
+#[cfg(windows)]
+fn restore_virtual_terminal_stderr() {
+    use windows::Win32::System::Console::{
+        CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
+        STD_ERROR_HANDLE, SetConsoleMode,
+    };
 
     unsafe {
         let Ok(handle) = GetStdHandle(STD_ERROR_HANDLE) else {
             return;
         };
-        let mut mode = windows::Win32::System::Console::CONSOLE_MODE::default();
+        if handle.is_invalid() {
+            return;
+        }
+        let mut mode = CONSOLE_MODE::default();
         if GetConsoleMode(handle, &mut mode).is_ok()
-            && (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != ENABLE_VIRTUAL_TERMINAL_PROCESSING
+            && (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) == ENABLE_VIRTUAL_TERMINAL_PROCESSING
         {
-            let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            let _ = SetConsoleMode(handle, mode & !ENABLE_VIRTUAL_TERMINAL_PROCESSING);
         }
     }
 }
 
 #[cfg(not(windows))]
-fn enable_virtual_terminal_stderr() {}
+fn enable_virtual_terminal_stderr() -> VtEnableResult {
+    VtEnableResult::Ready { added_bit: false }
+}
+
+#[cfg(not(windows))]
+fn restore_virtual_terminal_stderr() {}
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn fraction_to_percentage(ratio: f64) -> u8 {
@@ -346,12 +541,13 @@ impl ProgressBar {
     ///
     pub fn new(total_items: u64, format: ProgressFormat) -> Result<ProgressBar, DscError> {
         let osc94 = if should_emit_osc94(format) {
-            enable_virtual_terminal_stderr();
             let initial_state = compute_osc94_state(0, total_items, None, false);
-            Some(Arc::new(Osc94Controller::new(
+            Osc94Controller::try_acquire(
                 initial_state,
                 Arc::clone(&OSC94_HUB),
-            )))
+                enable_virtual_terminal_stderr,
+            )
+            .map(Arc::new)
         } else {
             None
         };
@@ -402,10 +598,10 @@ impl ProgressBar {
         }
 
         self.progress_value.completed_items += delta;
-        *self.shared.lock().unwrap() = self.progress_value.clone();
         match self.format {
             ProgressFormat::Json => self.write_json(),
             ProgressFormat::Default => {
+                *self.shared.lock().unwrap() = self.progress_value.clone();
                 self.console_bar.pb_inc(delta);
                 self.emit_osc94();
             },
@@ -459,10 +655,12 @@ impl ProgressBar {
         self.progress_value.resource_progress = None;
         self.progress_value.result = None;
         self.progress_value.failure = failure;
-        *self.shared.lock().unwrap() = self.progress_value.clone();
         match self.format {
             ProgressFormat::Json => self.write_json(),
-            ProgressFormat::Default => self.emit_osc94(),
+            ProgressFormat::Default => {
+                *self.shared.lock().unwrap() = self.progress_value.clone();
+                self.emit_osc94();
+            },
             ProgressFormat::None => {},
         }
     }
@@ -475,12 +673,12 @@ impl ProgressBar {
     ///
     pub fn write_activity(&mut self, activity: &str) {
         self.progress_value.activity = Some(activity.to_string());
-        *self.shared.lock().unwrap() = self.progress_value.clone();
         match self.format {
             ProgressFormat::Json => {
                 self.write_json();
             },
             ProgressFormat::Default => {
+                *self.shared.lock().unwrap() = self.progress_value.clone();
                 self.console_bar.pb_set_message(activity);
                 self.emit_osc94();
             },
@@ -529,6 +727,7 @@ impl ProgressBar {
     }
 
     pub(crate) fn write_resource_progress(&self, message: Option<&str>, numbers: Option<ResourceProgress>) {
+        let is_reset = message.is_none() && numbers.is_none();
         let value = {
             let mut shared = self.shared.lock().unwrap();
             let merged_numbers = match numbers {
@@ -573,7 +772,7 @@ impl ProgressBar {
                         activity.push(')');
                 }
                 self.console_bar.pb_set_message(&activity);
-                if let Some(osc94) = &self.osc94 {
+                if !is_reset && let Some(osc94) = &self.osc94 {
                     let state = compute_osc94_state(
                         value.completed_items,
                         value.total_items,
@@ -599,6 +798,8 @@ pub struct ResourceProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+    use std::sync::atomic::AtomicUsize;
 
     #[derive(Debug, Clone)]
     struct BufferOsc94Writer(Arc<Mutex<String>>);
@@ -611,14 +812,20 @@ mod tests {
 
     fn test_hub() -> (Arc<Mutex<Osc94Hub>>, Arc<Mutex<String>>) {
         let buffer = Arc::new(Mutex::new(String::new()));
-        let hub = Arc::new(Mutex::new(Osc94Hub::new(Box::new(BufferOsc94Writer(Arc::clone(&buffer))))));
+        let hub = Arc::new(Mutex::new(Osc94Hub::new(
+            Box::new(BufferOsc94Writer(Arc::clone(&buffer))),
+            Box::new(|| {}),
+        )));
         (hub, buffer)
     }
 
     fn test_progress_bar_with_hub(total_items: u64, hub: Arc<Mutex<Osc94Hub>>) -> ProgressBar {
         let initial_state = compute_osc94_state(0, total_items, None, false);
-        let controller = Arc::new(Osc94Controller::new(initial_state, hub));
-        ProgressBar::new_with_osc94(total_items, ProgressFormat::Default, Some(controller)).unwrap()
+        let controller = Osc94Controller::try_acquire(initial_state, hub, || VtEnableResult::Ready {
+            added_bit: false,
+        })
+        .map(Arc::new);
+        ProgressBar::new_with_osc94(total_items, ProgressFormat::Default, controller).unwrap()
     }
 
     fn test_progress_bar(total_items: u64) -> (ProgressBar, Arc<Mutex<String>>, Arc<Mutex<Osc94Hub>>) {
@@ -643,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn indeterminate_progress_emits_state_3_and_clears_on_drop() {
+    fn indeterminate_progress_emits_state_3_and_does_not_regress_on_reset() {
         let (mut bar, buffer, _) = test_progress_bar(0);
         bar.write_activity("Working");
         bar.write_resource_progress(
@@ -658,7 +865,7 @@ mod tests {
 
         assert_eq!(
             *buffer.lock().unwrap(),
-            "\x1b]9;4;3\x07\x1b]9;4;1;50\x07\x1b]9;4;3\x07\x1b]9;4;0\x07"
+            "\x1b]9;4;3\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
         );
     }
 
@@ -686,7 +893,7 @@ mod tests {
 
         assert_eq!(
             *buffer.lock().unwrap(),
-            "\x1b]9;4;1;0\x07\x1b]9;4;1;13\x07\x1b]9;4;1;25\x07\x1b]9;4;1;0\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
+            "\x1b]9;4;1;0\x07\x1b]9;4;1;13\x07\x1b]9;4;1;25\x07\x1b]9;4;1;50\x07\x1b]9;4;0\x07"
         );
     }
 
@@ -852,5 +1059,69 @@ mod tests {
             *buffer.lock().unwrap(),
             "\x1b]9;4;1;0\x07\x1b]9;4;2;0\x07\x1b]9;4;2;100\x07\x1b]9;4;0\x07"
         );
+    }
+
+    #[test]
+    fn supports_term_progress_detects_supported_terminals() {
+        let check = |is_terminal: bool, vars: &[(&str, &str)]| {
+            let map: HashMap<&str, &str> = vars.iter().copied().collect();
+            supports_term_progress_with(is_terminal, |k| map.get(k).map(|v| (*v).to_string()))
+        };
+
+        assert!(!check(false, &[("WT_SESSION", "1")]));
+        assert!(!check(true, &[]));
+        assert!(!check(true, &[("TERM", "dumb"), ("WT_SESSION", "1")]));
+        assert!(!check(true, &[("TERM_PROGRAM", "iTerm.app")]));
+        assert!(check(true, &[("TERM_PROGRAM", "iTerm.app"), ("TERM_FEATURES", "MBT2ScP")]));
+        assert!(!check(true, &[("TERM_PROGRAM", "iTerm.app"), ("TERM_FEATURES", "MBT2Sc")]));
+        assert!(check(true, &[("WT_SESSION", "abc")]));
+        assert!(check(true, &[("ConEmuANSI", "ON")]));
+        assert!(check(true, &[("TERM_PROGRAM", "WezTerm")]));
+        assert!(check(true, &[("TERM_PROGRAM", "ghostty")]));
+        assert!(check(true, &[("TERM_PROGRAM", "herdr")]));
+        assert!(check(true, &[("TERM", "xterm-ghostty")]));
+        assert!(check(true, &[("PTYXIS_VERSION", "48.0")]));
+        assert!(!check(true, &[("PTYXIS_VERSION", "47.2")]));
+        assert!(check(true, &[("KONSOLE_VERSION", "260400")]));
+        assert!(!check(true, &[("KONSOLE_VERSION", "250400")]));
+        assert!(check(true, &[("TERM_PROGRAM", "tmux"), ("TERM_PROGRAM_VERSION", "3.7b")]));
+        assert!(!check(true, &[("TERM_PROGRAM", "tmux"), ("TERM_PROGRAM_VERSION", "3.6b")]));
+    }
+
+    #[test]
+    fn vt_unsupported_prevents_controller_and_added_bit_is_restored() {
+        let (hub, buffer) = test_hub();
+        assert!(
+            Osc94Controller::try_acquire(Osc94State::Indeterminate, Arc::clone(&hub), || {
+                VtEnableResult::Unsupported
+            })
+            .is_none()
+        );
+        assert!(buffer.lock().unwrap().is_empty());
+
+        let restore_count = Arc::new(AtomicUsize::new(0));
+        let restore_count_clone = Arc::clone(&restore_count);
+        let vt_hub = Arc::new(Mutex::new(Osc94Hub::new(
+            Box::new(BufferOsc94Writer(Arc::clone(&buffer))),
+            Box::new(move || {
+                restore_count_clone.fetch_add(1, Ordering::SeqCst);
+            }),
+        )));
+
+        let controller = Osc94Controller::try_acquire(Osc94State::Normal(0), Arc::clone(&vt_hub), || {
+            VtEnableResult::Ready { added_bit: true }
+        })
+        .unwrap();
+        drop(controller);
+        assert_eq!(restore_count.load(Ordering::SeqCst), 1);
+
+        let controller2 = Osc94Controller::try_acquire(Osc94State::Normal(0), Arc::clone(&vt_hub), || {
+            VtEnableResult::Ready { added_bit: true }
+        })
+        .unwrap();
+        vt_hub.lock().unwrap().shutdown();
+        assert_eq!(restore_count.load(Ordering::SeqCst), 2);
+        drop(controller2);
+        assert_eq!(restore_count.load(Ordering::SeqCst), 2);
     }
 }

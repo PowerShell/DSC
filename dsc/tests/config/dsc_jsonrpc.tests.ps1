@@ -657,7 +657,7 @@ Describe 'JSON-RPC resource lifecycle' {
         $records[-1].resourceProgress | Should -BeNullOrEmpty
     }
 
-    It 'emits JSON progress and failure records for standalone resource commands' {
+    It 'emits JSON progress records for standalone resource commands' {
         $resourceErrPath = Join-Path $TestDrive 'resource-progress.jsonl'
         $resourceResult = dsc --progress-format json resource get -r Test/JsonRpc -i '{"notifications":true}' 2> $resourceErrPath | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
@@ -668,7 +668,9 @@ Describe 'JSON-RPC resource lifecycle' {
         $subordinate[0].resourceProgress.completed | Should -Be 0.5
         $subordinate[0].resourceProgress.total | Should -Be 1.0
         $records[-1].result.actualState.transport | Should -BeExactly 'jsonrpc'
+    }
 
+    It 'emits JSON failure records for standalone resource errors' {
         $failureErrPath = Join-Path $TestDrive 'resource-failure.jsonl'
         $null = dsc --progress-format json resource get -r Test/JsonRpc -i '{"fault":"error"}' 2> $failureErrPath
         $LASTEXITCODE | Should -Not -Be 0
@@ -676,7 +678,9 @@ Describe 'JSON-RPC resource lifecycle' {
         $failed = @($failureRecords | Where-Object failure)
         $failed | Should -HaveCount 1
         $failed[0].failure.message | Should -Match 'Requested test error'
+    }
 
+    It 'emits JSON failure records when config resource times out' {
         $timeoutConfig = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(

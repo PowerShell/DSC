@@ -15,6 +15,7 @@ use dsc_lib::progress::{Failure, ProgressBar, ProgressFormat};
 use dsc_lib::resources::{invoke_result::{DeleteResultKind, GetResult, ResourceGetResponse, SetResult, ResourceSetResponse}, resource_invoke::ResourceInvoke};
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq};
 use rust_i18n::t;
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::process::ExitCode;
 use tracing::{debug, error, info};
@@ -40,6 +41,23 @@ fn failure_from_dsc_error(err: &DscError) -> Option<Failure> {
     Some(Failure::from_error(err, i32::from(EXIT_DSC_ERROR)))
 }
 
+fn complete_resource_progress<T: Serialize>(mut progress: ProgressBar, result: Option<&T>) {
+    if progress.format() == ProgressFormat::Json
+        && let Some(result) = result
+        && let Ok(value) = serde_json::to_value(result)
+    {
+        progress.set_result(&value);
+    }
+    progress.set_total_items(1);
+    progress.write_increment(1);
+}
+
+fn fail_resource_progress(mut progress: ProgressBar, err: &DscError) -> ExitCode {
+    progress.write_failure(failure_from_dsc_error(err));
+    error!("{err}");
+    ExitCode::from(EXIT_DSC_ERROR)
+}
+
 pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version: Option<&ResourceVersionReq>, input: &str, format: Option<&GetOutputFormat>, progress_format: ProgressFormat) -> Result<(), ExitCode> {
     let Some(resource) = get_resource(dsc, resource_type, version) else {
         error!("{}", DscError::ResourceNotFound(resource_type.to_string(), version.map_or(String::new(), |v| v.to_string())));
@@ -52,7 +70,7 @@ pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     }
 
     let properties = convert_input_to_map(input)?;
-    let mut progress = create_resource_progress(&t!("resource_command.progressGet", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressGet", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.properties = Some(properties);
     context.set_resource_progress(Some(progress.clone()));
@@ -60,13 +78,7 @@ pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     context.set_resource_progress(None);
     match op_result {
         Ok(result) => {
-            if progress.format() == ProgressFormat::Json
-                && let Ok(value) = serde_json::to_value(&result)
-            {
-                progress.set_result(&value);
-            }
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Some(&result));
             if let GetResult::Resource(response) = &result
                 && format == Some(&GetOutputFormat::PassThrough) {
                     let json = match serde_json::to_string(&response.actual_state) {
@@ -96,11 +108,7 @@ pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             };
             write_object(&json, format, false)?;
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
     Ok(())
 }
@@ -118,7 +126,7 @@ pub fn get_all(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, ver
     }
 
     let properties = convert_input_to_map(&input)?;
-    let mut progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.properties = Some(properties);
     context.set_resource_progress(Some(progress.clone()));
@@ -126,20 +134,10 @@ pub fn get_all(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, ver
     context.set_resource_progress(None);
     let export_result = match op_result {
         Ok(export) => {
-            if progress.format() == ProgressFormat::Json
-                && let Ok(value) = serde_json::to_value(&export)
-            {
-                progress.set_result(&value);
-            }
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Some(&export));
             export
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     };
 
     if format == Some(&GetOutputFormat::JsonArray) {
@@ -210,7 +208,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     };
 
     let properties = convert_input_to_map(input)?;
-    let mut progress = create_resource_progress(&t!("resource_command.progressSet", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressSet", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.execution_type = execution_kind;
     context.properties = Some(properties);
@@ -222,37 +220,29 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             Ok(GetResult::Resource(response)) => response.actual_state,
             Ok(_) => unreachable!(),
             Err(err) => {
-                progress.write_failure(failure_from_dsc_error(&err));
                 context.set_resource_progress(None);
-                error!("{err}");
-                return Err(ExitCode::from(EXIT_DSC_ERROR));
+                return Err(fail_resource_progress(progress, &err));
             }
         };
 
         if let Err(err) = resource.delete(input, &context) {
-            progress.write_failure(failure_from_dsc_error(&err));
             context.set_resource_progress(None);
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
+            return Err(fail_resource_progress(progress, &err));
         }
 
         let after_state = match resource.get(input, &context) {
             Ok(GetResult::Resource(response)) => response.actual_state,
             Ok(_) => unreachable!(),
             Err(err) => {
-                progress.write_failure(failure_from_dsc_error(&err));
                 context.set_resource_progress(None);
-                error!("{err}");
-                return Err(ExitCode::from(EXIT_DSC_ERROR));
+                return Err(fail_resource_progress(progress, &err));
             }
         };
 
         let diff = get_diff(&before_state, &after_state);
         context.set_resource_progress(None);
         if let Err(err) = context.complete_resource_operation(Ok(())) {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
+            return Err(fail_resource_progress(progress, &err));
         }
 
         let result = SetResult::Resource(ResourceSetResponse {
@@ -260,13 +250,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             after_state,
             changed_properties: Some(diff),
         });
-        if progress.format() == ProgressFormat::Json
-            && let Ok(value) = serde_json::to_value(&result)
-        {
-            progress.set_result(&value);
-        }
-        progress.set_total_items(1);
-        progress.write_increment(1);
+        complete_resource_progress(progress, Some(&result));
 
         let json = match serde_json::to_string(&result) {
             Ok(json) => json,
@@ -283,13 +267,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     context.set_resource_progress(None);
     match op_result {
         Ok(result) => {
-            if progress.format() == ProgressFormat::Json
-                && let Ok(value) = serde_json::to_value(&result)
-            {
-                progress.set_result(&value);
-            }
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Some(&result));
             // convert to json
             let json = match serde_json::to_string(&result) {
                 Ok(json) => json,
@@ -300,11 +278,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             };
             write_object(&json, format, false)?;
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
     Ok(())
 }
@@ -326,7 +300,7 @@ pub fn test(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, versio
     }
 
     let properties = convert_input_to_map(input)?;
-    let mut progress = create_resource_progress(&t!("resource_command.progressTest", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressTest", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.properties = Some(properties);
     context.set_resource_progress(Some(progress.clone()));
@@ -334,13 +308,7 @@ pub fn test(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, versio
     context.set_resource_progress(None);
     match op_result {
         Ok(result) => {
-            if progress.format() == ProgressFormat::Json
-                && let Ok(value) = serde_json::to_value(&result)
-            {
-                progress.set_result(&value);
-            }
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Some(&result));
             // convert to json
             let json = match serde_json::to_string(&result) {
                 Ok(json) => json,
@@ -351,11 +319,7 @@ pub fn test(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, versio
             };
             write_object(&json, format, false)?;
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
     Ok(())
 }
@@ -374,7 +338,7 @@ pub fn delete(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
     let execution_kind = if what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual };
 
     let properties = convert_input_to_map(input)?;
-    let mut progress = create_resource_progress(&t!("resource_command.progressDelete", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressDelete", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.execution_type = execution_kind;
     context.properties = Some(properties);
@@ -383,8 +347,7 @@ pub fn delete(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
     context.set_resource_progress(None);
     match op_result {
         Ok(result) => {
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Option::<&Value>::None);
             match result {
                 DeleteResultKind::ResourceActual => {
                 },
@@ -402,11 +365,7 @@ pub fn delete(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
                 }
             }
         },
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
     Ok(())
 }
@@ -427,15 +386,14 @@ pub fn schema(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
         return Err(ExitCode::from(EXIT_DSC_ERROR));
     }
 
-    let mut progress = create_resource_progress(&t!("resource_command.progressSchema", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressSchema", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(resource.schema(&context));
     context.set_resource_progress(None);
     match op_result {
         Ok(json) => {
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Option::<&Value>::None);
             // verify is json
             match serde_json::from_str::<serde_json::Value>(json.as_str()) {
                 Ok(_) => (),
@@ -446,11 +404,7 @@ pub fn schema(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
             }
             write_object(&json, format, false)?;
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
     Ok(())
 }
@@ -466,7 +420,7 @@ pub fn export(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
         return Err(ExitCode::from(EXIT_DSC_ERROR));
     }
 
-    let mut progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
+    let progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
     let mut conf = Configuration::new();
     let mut context = Context::new();
     context.properties = serde_json::from_str::<Value>(input)
@@ -477,19 +431,9 @@ pub fn export(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
     context.set_resource_progress(None);
     match op_result {
         Ok(export_result) => {
-            if progress.format() == ProgressFormat::Json
-                && let Ok(value) = serde_json::to_value(&export_result)
-            {
-                progress.set_result(&value);
-            }
-            progress.set_total_items(1);
-            progress.write_increment(1);
+            complete_resource_progress(progress, Some(&export_result));
         }
-        Err(err) => {
-            progress.write_failure(failure_from_dsc_error(&err));
-            error!("{err}");
-            return Err(ExitCode::from(EXIT_DSC_ERROR));
-        }
+        Err(err) => return Err(fail_resource_progress(progress, &err)),
     }
 
     let json = match serde_json::to_string(&conf) {
