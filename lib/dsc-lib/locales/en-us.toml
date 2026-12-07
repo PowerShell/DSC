@@ -961,7 +961,9 @@ unexpectedLambda = "Lambda expressions cannot be used as function arguments dire
 missingToken = "Missing '%{token}'"
 expectedExpressionOrArgument = "Expected expression or argument"
 unexpectedSyntax = "Unexpected syntax '%{text}'"
-invalidInteger = "Invalid 64-bit integer '%{value}'"
+invalidArgumentInteger = "Invalid 32-bit integer '%{value}'"
+invalidIndexInteger = "Invalid 64-bit integer '%{value}'"
+maxDepthExceeded = "Expression exceeds maximum parse depth of %{max}"
 
 [parser]
 secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"

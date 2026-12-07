@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use dsc_lib_jsonschema::transforms::idiomaticize_option_field;
+use dsc_lib_jsonschema::transforms::{idiomaticize_option_field, idiomaticize_string_enum};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,18 @@ use tree_sitter::{Node, Parser, TreeCursor};
 use crate::dscerror::DscError;
 use crate::schemas::dsc_repo::DscRepoSchema;
 
+const MAX_PARSE_DEPTH: usize = 128;
+
 fn default_true() -> bool {
     true
+}
+
+fn deserialize_present_nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 fn nullable_expression_node_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -21,8 +31,14 @@ fn nullable_expression_node_schema(generator: &mut schemars::SchemaGenerator) ->
 }
 
 /// Unit used for `start`/`end` offsets in parsed expression tokens, AST nodes, and errors.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, DscRepoSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(
+    transform = idiomaticize_string_enum,
+    transform = OffsetEncoding::transform_export_schema_uris,
+    transform = OffsetEncoding::transform_schema_docs
+)]
+#[dsc_repo_schema(base_name = "offsetEncoding", folder_path = "server/expression")]
 pub enum OffsetEncoding {
     /// UTF-16 code units (for VS Code / LSP).
     #[default]
@@ -38,7 +54,11 @@ pub enum OffsetEncoding {
     transform = ExpressionParseParams::transform_export_schema_uris,
     transform = ExpressionParseParams::transform_schema_docs
 )]
-#[dsc_repo_schema(base_name = "parse.params", folder_path = "server/expression")]
+#[dsc_repo_schema(
+    base_name = "parse.params",
+    folder_path = "server/expression",
+    should_bundle = true
+)]
 pub struct ExpressionParseParams {
     /// The scalar string to parse as a DSC expression.
     pub expression: String,
@@ -60,10 +80,14 @@ pub struct ExpressionParseParams {
     transform = ExpressionParseBatchParams::transform_export_schema_uris,
     transform = ExpressionParseBatchParams::transform_schema_docs
 )]
-#[dsc_repo_schema(base_name = "parseBatch.params", folder_path = "server/expression")]
+#[dsc_repo_schema(
+    base_name = "parseBatch.params",
+    folder_path = "server/expression",
+    should_bundle = true
+)]
 pub struct ExpressionParseBatchParams {
     /// The scalar strings to parse as DSC expressions.
-    pub expressions: Vec<String>,
+    pub expression: Vec<String>,
     /// Include a flat, sorted token stream for syntax highlighting.
     #[serde(default = "default_true")]
     pub include_tokens: bool,
@@ -76,8 +100,13 @@ pub struct ExpressionParseBatchParams {
 }
 
 /// A half-open `[start, end)` character/byte span within an expression string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, DscRepoSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(
+    transform = Span::transform_export_schema_uris,
+    transform = Span::transform_schema_docs
+)]
+#[dsc_repo_schema(base_name = "span", folder_path = "server/expression")]
 pub struct Span {
     pub start: usize,
     pub end: usize,
@@ -86,6 +115,7 @@ pub struct Span {
 /// Token classification for semantic syntax highlighting of DSC expressions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(inline, transform = idiomaticize_string_enum)]
 pub enum TokenKind {
     Bracket,
     Paren,
@@ -103,6 +133,7 @@ pub enum TokenKind {
 /// A single lexical token emitted from parsing a DSC expression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(inline)]
 pub struct ExpressionToken {
     pub kind: TokenKind,
     pub start: usize,
@@ -124,6 +155,7 @@ pub struct ExpressionToken {
 /// A syntax or parse error encountered while parsing a DSC expression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(inline)]
 pub struct ParseError {
     pub message: String,
     #[serde(default)]
@@ -133,8 +165,13 @@ pub struct ParseError {
 }
 
 /// Structured AST node representing a parsed DSC expression or partial error recovery node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, DscRepoSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(
+    transform = ExpressionNode::transform_export_schema_uris,
+    transform = ExpressionNode::transform_schema_docs
+)]
+#[dsc_repo_schema(base_name = "node", folder_path = "server/expression")]
 pub enum ExpressionNode {
     Call {
         #[serde(default)]
@@ -192,7 +229,11 @@ pub enum ExpressionNode {
     transform = ExpressionParseResult::transform_export_schema_uris,
     transform = ExpressionParseResult::transform_schema_docs
 )]
-#[dsc_repo_schema(base_name = "parse.result", folder_path = "server/expression")]
+#[dsc_repo_schema(
+    base_name = "parse.result",
+    folder_path = "server/expression",
+    should_bundle = true
+)]
 pub struct ExpressionParseResult {
     /// False for plain strings and `[[`-escaped literals.
     pub is_expression: bool,
@@ -200,7 +241,11 @@ pub struct ExpressionParseResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(transform = idiomaticize_option_field)]
     pub tokens: Option<Vec<ExpressionToken>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present_nullable"
+    )]
     #[schemars(schema_with = "nullable_expression_node_schema")]
     pub ast: Option<Option<ExpressionNode>>,
     pub errors: Vec<ParseError>,
@@ -213,7 +258,11 @@ pub struct ExpressionParseResult {
     transform = ExpressionParseBatchResult::transform_export_schema_uris,
     transform = ExpressionParseBatchResult::transform_schema_docs
 )]
-#[dsc_repo_schema(base_name = "parseBatch.result", folder_path = "server/expression")]
+#[dsc_repo_schema(
+    base_name = "parseBatch.result",
+    folder_path = "server/expression",
+    should_bundle = true
+)]
 pub struct ExpressionParseBatchResult {
     pub results: Vec<ExpressionParseResult>,
 }
@@ -317,18 +366,59 @@ impl ExpressionParser {
 /// # Errors
 ///
 /// Returns a [`DscError::Language`] if loading the `tree-sitter-dscexpression` grammar fails.
-pub fn new_expression_parser() -> Result<Parser, DscError> {
+pub(crate) fn new_expression_parser() -> Result<Parser, DscError> {
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_dscexpression::LANGUAGE.into())?;
     Ok(parser)
+}
+
+/// Iterative preflight that rejects inputs whose CST depth or logical AST depth (including
+/// flat `repeat1` accessor chains) exceeds `MAX_PARSE_DEPTH`.
+fn check_tree_depth(root: &Node) -> Result<(), DscError> {
+    let mut stack: Vec<(Node<'_>, usize, usize)> = vec![(*root, 1, 0)];
+    while let Some((node, cst_depth, ast_depth)) = stack.pop() {
+        if cst_depth > MAX_PARSE_DEPTH || ast_depth > MAX_PARSE_DEPTH {
+            return Err(DscError::Parser(
+                t!("parser.inspect.maxDepthExceeded", max = MAX_PARSE_DEPTH).to_string(),
+            ));
+        }
+
+        if node.kind() == "expression" {
+            let accessor_count = node
+                .child_by_field_name("accessor")
+                .map_or(0, |acc| acc.named_child_count());
+            let expr_ast_depth = ast_depth + 1 + accessor_count;
+            if expr_ast_depth > MAX_PARSE_DEPTH {
+                return Err(DscError::Parser(
+                    t!("parser.inspect.maxDepthExceeded", max = MAX_PARSE_DEPTH).to_string(),
+                ));
+            }
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                let next_ast_depth = match child.kind() {
+                    "function" => ast_depth + 1,
+                    "accessor" => expr_ast_depth,
+                    _ => ast_depth,
+                };
+                stack.push((child, cst_depth + 1, next_ast_depth));
+            }
+        } else {
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                stack.push((child, cst_depth + 1, ast_depth));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Parse a DSC expression string without evaluating it, returning tokens, AST, and syntax errors.
 ///
 /// # Errors
 ///
-/// Returns a [`DscError::Parser`] if the underlying tree-sitter parser fails to produce a syntax tree.
-pub fn parse_expression(
+/// Returns a [`DscError::Parser`] if the underlying tree-sitter parser fails to produce a syntax tree
+/// or if the expression exceeds `MAX_PARSE_DEPTH`.
+pub(crate) fn parse_expression(
     parser: &mut Parser,
     params: &ExpressionParseParams,
 ) -> Result<ExpressionParseResult, DscError> {
@@ -354,6 +444,8 @@ pub fn parse_expression(
     };
 
     let root = tree.root_node();
+    check_tree_depth(&root)?;
+
     if is_non_expression_statement(&root) {
         return Ok(ExpressionParseResult {
             is_expression: false,
@@ -404,12 +496,12 @@ pub fn parse_expression(
 /// # Errors
 ///
 /// Returns a [`DscError`] if parsing any expression fails internally.
-pub fn parse_expression_batch(
+pub(crate) fn parse_expression_batch(
     parser: &mut Parser,
     params: &ExpressionParseBatchParams,
 ) -> Result<ExpressionParseBatchResult, DscError> {
-    let mut results = Vec::with_capacity(params.expressions.len());
-    for expression in &params.expressions {
+    let mut results = Vec::with_capacity(params.expression.len());
+    for expression in &params.expression {
         let single_params = ExpressionParseParams {
             expression: expression.clone(),
             include_tokens: params.include_tokens,
@@ -482,10 +574,21 @@ fn validate_numbers_in_cst(
 ) {
     if node.kind() == "number" && !node.is_missing() {
         let text = node.utf8_text(bytes).unwrap_or("");
-        if text.parse::<i64>().is_err() {
+        let is_index = node.parent().is_some_and(|p| p.kind() == "index");
+        let is_valid = if is_index {
+            text.parse::<i64>().is_ok()
+        } else {
+            text.parse::<i32>().is_ok()
+        };
+        if !is_valid {
             let span = mapper.span(node.start_byte(), node.end_byte());
+            let message = if is_index {
+                t!("parser.inspect.invalidIndexInteger", value = text).to_string()
+            } else {
+                t!("parser.inspect.invalidArgumentInteger", value = text).to_string()
+            };
             errors.push(ParseError {
-                message: t!("parser.inspect.invalidInteger", value = text).to_string(),
+                message,
                 code: Some("invalid_number".to_string()),
                 start: span.start,
                 end: span.end,
@@ -535,7 +638,15 @@ fn collect_tokens_statement(
     tokens: &mut Vec<ExpressionToken>,
 ) {
     if root.kind() == "ERROR" {
-        collect_tokens_error(root, bytes, mapper, true, None, tokens);
+        let mut root_bracket_depth = 0usize;
+        collect_tokens_error(
+            root,
+            bytes,
+            mapper,
+            Some(&mut root_bracket_depth),
+            None,
+            tokens,
+        );
         return;
     }
 
@@ -557,7 +668,7 @@ fn collect_tokens_statement(
                 });
             },
             "expression" => collect_tokens_expression(&child, bytes, mapper, tokens),
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -577,7 +688,7 @@ fn collect_tokens_expression(
         match child.kind() {
             "function" => collect_tokens_function(&child, bytes, mapper, tokens),
             "accessor" => collect_tokens_accessor(&child, bytes, mapper, tokens),
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -615,7 +726,7 @@ fn collect_tokens_function(
             "arguments" => {
                 collect_tokens_arguments(&child, bytes, mapper, full_name.as_deref(), tokens);
             },
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -780,10 +891,10 @@ fn collect_tokens_arguments(
                         call_name: name.to_string(),
                         arg_index,
                     };
-                    collect_tokens_error(&child, bytes, mapper, false, Some(&mut ctx), tokens);
+                    collect_tokens_error(&child, bytes, mapper, None, Some(&mut ctx), tokens);
                     arg_index = ctx.arg_index;
                 } else {
-                    collect_tokens_error(&child, bytes, mapper, false, None, tokens);
+                    collect_tokens_error(&child, bytes, mapper, None, None, tokens);
                 }
                 i += 1;
             },
@@ -809,7 +920,7 @@ fn collect_tokens_accessor(
         match child.kind() {
             "memberAccess" => collect_tokens_member_access(&child, bytes, mapper, tokens),
             "index" => collect_tokens_index(&child, bytes, mapper, tokens),
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -849,7 +960,7 @@ fn collect_tokens_member_access(
                     arg_index: None,
                 });
             },
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -902,7 +1013,7 @@ fn collect_tokens_index(
                 });
             },
             "expression" => collect_tokens_expression(&child, bytes, mapper, tokens),
-            "ERROR" => collect_tokens_error(&child, bytes, mapper, false, None, tokens),
+            "ERROR" => collect_tokens_error(&child, bytes, mapper, None, None, tokens),
             _ => collect_tokens_fallback(&child, bytes, mapper, None, tokens),
         }
     }
@@ -916,12 +1027,26 @@ fn followed_by_open_paren(byte_pos: usize, bytes: &[u8]) -> bool {
     idx < bytes.len() && bytes[idx] == b'('
 }
 
+fn classify_bracket_outer(is_open: bool, root_bracket_depth: Option<&mut usize>) -> bool {
+    let Some(depth) = root_bracket_depth else {
+        return false;
+    };
+    if is_open {
+        let is_outer = *depth == 0;
+        *depth += 1;
+        is_outer
+    } else {
+        *depth = depth.saturating_sub(1);
+        *depth == 0
+    }
+}
+
 fn emit_tokens_from_raw_gap(
     start_byte: usize,
     end_byte: usize,
     bytes: &[u8],
     mapper: &OffsetMapper,
-    outer_brackets: bool,
+    mut root_bracket_depth: Option<&mut usize>,
     mut arg_ctx: Option<&mut CallArgContext>,
     tokens: &mut Vec<ExpressionToken>,
 ) {
@@ -935,12 +1060,13 @@ fn emit_tokens_from_raw_gap(
         }
         match b {
             b'[' | b']' => {
+                let is_outer = classify_bracket_outer(b == b'[', root_bracket_depth.as_deref_mut());
                 let span = mapper.span(pos, pos + 1);
                 tokens.push(ExpressionToken {
                     kind: TokenKind::Bracket,
                     start: span.start,
                     end: span.end,
-                    outer: Some(outer_brackets),
+                    outer: Some(is_outer),
                     call_name: None,
                     arg_index: None,
                 });
@@ -1015,7 +1141,7 @@ fn collect_tokens_error(
     node: &Node,
     bytes: &[u8],
     mapper: &OffsetMapper,
-    outer_brackets: bool,
+    mut root_bracket_depth: Option<&mut usize>,
     mut arg_ctx: Option<&mut CallArgContext>,
     tokens: &mut Vec<ExpressionToken>,
 ) {
@@ -1025,7 +1151,7 @@ fn collect_tokens_error(
             node.end_byte(),
             bytes,
             mapper,
-            outer_brackets,
+            root_bracket_depth,
             arg_ctx,
             tokens,
         );
@@ -1050,7 +1176,7 @@ fn collect_tokens_error(
                 child.start_byte(),
                 bytes,
                 mapper,
-                outer_brackets,
+                root_bracket_depth.as_deref_mut(),
                 arg_ctx.as_deref_mut(),
                 tokens,
             );
@@ -1122,12 +1248,16 @@ fn collect_tokens_error(
                 i += 1;
             },
             "[" | "]" => {
+                let is_outer = classify_bracket_outer(
+                    child.kind() == "[",
+                    root_bracket_depth.as_deref_mut(),
+                );
                 let span = mapper.span(child.start_byte(), child.end_byte());
                 tokens.push(ExpressionToken {
                     kind: TokenKind::Bracket,
                     start: span.start,
                     end: span.end,
-                    outer: Some(outer_brackets),
+                    outer: Some(is_outer),
                     call_name: None,
                     arg_index: None,
                 });
@@ -1213,7 +1343,7 @@ fn collect_tokens_error(
                 i += 1;
             },
             "ERROR" => {
-                collect_tokens_error(&child, bytes, mapper, false, arg_ctx.as_deref_mut(), tokens);
+                collect_tokens_error(&child, bytes, mapper, None, arg_ctx.as_deref_mut(), tokens);
                 i += 1;
             },
             _ => {
@@ -1229,7 +1359,7 @@ fn collect_tokens_error(
             node.end_byte(),
             bytes,
             mapper,
-            outer_brackets,
+            root_bracket_depth,
             arg_ctx,
             tokens,
         );
@@ -1284,7 +1414,7 @@ fn collect_tokens_fallback(
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.kind() == "ERROR" {
-            collect_tokens_error(&child, bytes, mapper, false, None, tokens);
+            collect_tokens_error(&child, bytes, mapper, None, None, tokens);
         } else {
             collect_tokens_fallback(&child, bytes, mapper, None, tokens);
         }
@@ -1597,7 +1727,7 @@ fn collect_ast_arguments(
                 i += 1;
             },
             "number" => {
-                out.push(build_ast_number(&child, bytes, mapper, errors));
+                out.push(build_ast_number(&child, bytes, mapper, errors, false));
                 i += 1;
             },
             "boolean" => {
@@ -1636,15 +1766,16 @@ fn build_ast_index_value(
     errors: &mut Vec<ParseError>,
 ) -> ExpressionNode {
     match node.kind() {
-        "number" => build_ast_number(node, bytes, mapper, errors),
+        "number" => build_ast_number(node, bytes, mapper, errors, true),
         "propertyName" => {
             let span = mapper.span(node.start_byte(), node.end_byte());
             let raw = node
                 .child_by_field_name("string")
                 .and_then(|s| s.utf8_text(bytes).ok())
                 .unwrap_or("");
+            // Keep raw text verbatim to match runtime lookup in `parser::expressions`.
             ExpressionNode::String {
-                value: raw.replace("''", "'"),
+                value: raw.to_string(),
                 start: span.start,
                 end: span.end,
             }
@@ -1668,17 +1799,34 @@ fn build_ast_number(
     bytes: &[u8],
     mapper: &OffsetMapper,
     errors: &mut Vec<ParseError>,
+    is_index: bool,
 ) -> ExpressionNode {
     let span = mapper.span(node.start_byte(), node.end_byte());
+    if node.is_missing() {
+        return ExpressionNode::Error {
+            message: Some(t!("parser.inspect.missingToken", token = node.kind()).to_string()),
+            start: span.start,
+            end: span.end,
+        };
+    }
     let text = node.utf8_text(bytes).unwrap_or("");
-    if let Ok(value) = text.parse::<i64>() {
+    let parsed_value = if is_index {
+        text.parse::<i64>().ok()
+    } else {
+        text.parse::<i32>().ok().map(i64::from)
+    };
+    if let Some(value) = parsed_value {
         ExpressionNode::Number {
             value,
             start: span.start,
             end: span.end,
         }
     } else {
-        let message = t!("parser.inspect.invalidInteger", value = text).to_string();
+        let message = if is_index {
+            t!("parser.inspect.invalidIndexInteger", value = text).to_string()
+        } else {
+            t!("parser.inspect.invalidArgumentInteger", value = text).to_string()
+        };
         errors.push(ParseError {
             message: message.clone(),
             code: Some("invalid_number".to_string()),
@@ -1927,26 +2075,149 @@ mod tests {
         assert!(!without_ast.valid);
         assert!(without_ast.errors.iter().any(|e| e.code.as_deref() == Some("invalid_number")));
         assert_eq!(without_ast.errors, with_ast.errors);
+
+        // Function argument numbers are i32 while index numbers are i64.
+        let arg_i32_overflow = parse("[add(2147483648, 1)]", false, true, OffsetEncoding::Utf16);
+        assert!(!arg_i32_overflow.valid);
+        assert!(arg_i32_overflow.errors.iter().any(|e| e.code.as_deref() == Some("invalid_number")));
+        let arg_i32_without_ast = parse("[add(2147483648, 1)]", false, false, OffsetEncoding::Utf16);
+        assert_eq!(arg_i32_overflow.errors, arg_i32_without_ast.errors);
+
+        let idx_i64_valid = parse("[arr()[2147483648]]", false, true, OffsetEncoding::Utf16);
+        assert!(idx_i64_valid.valid);
+        assert!(idx_i64_valid.errors.is_empty());
+
+        // MISSING number index should not add an extra invalid_number diagnostic under includeAst.
+        let missing_index_no_ast = parse("[arr()[]", false, false, OffsetEncoding::Utf16);
+        let missing_index_with_ast = parse("[arr()[]", false, true, OffsetEncoding::Utf16);
+        assert_eq!(missing_index_no_ast.errors, missing_index_with_ast.errors);
+    }
+
+    #[test]
+    fn root_error_brackets_track_outer_nesting() {
+        let res = parse("[myObject[foo]]", true, false, OffsetEncoding::Utf16);
+        assert!(res.is_expression);
+        assert!(!res.valid);
+        let brackets: Vec<&ExpressionToken> = res
+            .tokens
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|t| t.kind == TokenKind::Bracket)
+            .collect();
+        assert_eq!(brackets.len(), 4);
+        assert_eq!(brackets[0].outer, Some(true));
+        assert_eq!(brackets[1].outer, Some(false));
+        assert_eq!(brackets[2].outer, Some(false));
+        assert_eq!(brackets[3].outer, Some(true));
+    }
+
+    #[test]
+    fn quoted_index_key_matches_evaluator_without_unescaping() {
+        let res = parse("[variables('obj')['a''b']]", false, true, OffsetEncoding::Utf16);
+        assert!(res.valid);
+        if let ExpressionNode::IndexAccess { index, .. } = res.ast.unwrap().unwrap() {
+            assert_eq!(
+                *index,
+                ExpressionNode::String {
+                    value: "a''b".to_string(),
+                    start: 18,
+                    end: 24,
+                }
+            );
+        } else {
+            panic!("expected IndexAccess AST node");
+        }
+    }
+
+    #[test]
+    fn ast_null_survives_json_round_trip() {
+        let res = parse("plain text", true, true, OffsetEncoding::Utf16);
+        assert_eq!(res.ast, Some(None));
+        let json = serde_json::to_value(&res).unwrap();
+        assert!(json.get("ast").is_some_and(serde_json::Value::is_null));
+
+        let round_tripped: ExpressionParseResult = serde_json::from_value(json).unwrap();
+        assert_eq!(round_tripped.ast, Some(None));
+        let re_serialized = serde_json::to_value(&round_tripped).unwrap();
+        assert!(re_serialized.get("ast").is_some_and(serde_json::Value::is_null));
+
+        let omitted_json = serde_json::json!({
+            "isExpression": false,
+            "valid": true,
+            "errors": []
+        });
+        let omitted: ExpressionParseResult = serde_json::from_value(omitted_json).unwrap();
+        assert_eq!(omitted.ast, None);
+    }
+
+    #[test]
+    fn deep_nesting_and_long_accessor_chains_are_rejected_without_overflow() {
+        let mut parser = new_expression_parser().unwrap();
+
+        let nested = format!("[{}1{}]", "f(".repeat(150), ")".repeat(150));
+        let nested_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: nested,
+                include_tokens: false,
+                include_ast: false,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(nested_err.to_string().contains("maximum parse depth"));
+
+        let chain = format!("[x(){}]", ".a".repeat(150));
+        let chain_err = parse_expression(
+            &mut parser,
+            &ExpressionParseParams {
+                expression: chain,
+                include_tokens: false,
+                include_ast: true,
+                offset_encoding: OffsetEncoding::Utf16,
+            },
+        )
+        .unwrap_err();
+        assert!(chain_err.to_string().contains("maximum parse depth"));
     }
 
     #[test]
     fn schema_generation_matches_expected_uris() {
         let params_schema = ExpressionParseParams::generate_exportable_schema(
             RecognizedSchemaVersion::VNext,
-            SchemaForm::Canonical,
+            SchemaForm::Bundled,
         );
         assert_eq!(
             params_schema.as_object().and_then(|o| o.get("$id")).and_then(|v| v.as_str()),
-            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/server/expression/parse.params.json")
+            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/server/expression/parse.params.json")
+        );
+
+        let batch_params_schema = ExpressionParseBatchParams::generate_exportable_schema(
+            RecognizedSchemaVersion::VNext,
+            SchemaForm::Bundled,
+        );
+        assert_eq!(
+            batch_params_schema.as_object().and_then(|o| o.get("$id")).and_then(|v| v.as_str()),
+            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/server/expression/parseBatch.params.json")
         );
 
         let result_schema = ExpressionParseResult::generate_exportable_schema(
             RecognizedSchemaVersion::VNext,
-            SchemaForm::Canonical,
+            SchemaForm::Bundled,
         );
         assert_eq!(
             result_schema.as_object().and_then(|o| o.get("$id")).and_then(|v| v.as_str()),
-            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/server/expression/parse.result.json")
+            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/server/expression/parse.result.json")
+        );
+
+        let batch_result_schema = ExpressionParseBatchResult::generate_exportable_schema(
+            RecognizedSchemaVersion::VNext,
+            SchemaForm::Bundled,
+        );
+        assert_eq!(
+            batch_result_schema.as_object().and_then(|o| o.get("$id")).and_then(|v| v.as_str()),
+            Some("https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/server/expression/parseBatch.result.json")
         );
 
         let params_validator = jsonschema::validator_for(params_schema.as_value()).unwrap();
@@ -1958,6 +2229,11 @@ mod tests {
         });
         assert!(params_validator.is_valid(&valid_params));
 
+        let batch_params_validator = jsonschema::validator_for(batch_params_schema.as_value()).unwrap();
+        assert!(batch_params_validator.is_valid(&serde_json::json!({
+            "expression": ["plain", "[add(1, 2)]"]
+        })));
+
         let result_validator = jsonschema::validator_for(result_schema.as_value()).unwrap();
         let parsed = parse(
             "[reference(resourceId('Microsoft.Windows/Registry', 'reg')).actualState[0]]",
@@ -1967,5 +2243,12 @@ mod tests {
         );
         let parsed_json = serde_json::to_value(&parsed).unwrap();
         assert!(result_validator.is_valid(&parsed_json));
+
+        let batch_result_validator = jsonschema::validator_for(batch_result_schema.as_value()).unwrap();
+        let batch_parsed = serde_json::to_value(&ExpressionParseBatchResult {
+            results: vec![parsed],
+        })
+        .unwrap();
+        assert!(batch_result_validator.is_valid(&batch_parsed));
     }
 }

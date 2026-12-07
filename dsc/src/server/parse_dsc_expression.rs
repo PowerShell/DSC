@@ -122,7 +122,7 @@ impl McpServer {
                 ExpressionInput::Batch(expressions) => {
                     let parsed = parser
                         .parse_batch(&ExpressionParseBatchParams {
-                            expressions,
+                            expression: expressions,
                             include_tokens,
                             include_ast,
                             offset_encoding,

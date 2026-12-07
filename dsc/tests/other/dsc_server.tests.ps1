@@ -10,6 +10,9 @@ Describe 'Tests for DSC server' {
         $processStartInfo.RedirectStandardError = $true
         $processStartInfo.RedirectStandardOutput = $true
         $processStartInfo.RedirectStandardInput = $true
+        $processStartInfo.StandardInputEncoding = [System.Text.Encoding]::UTF8
+        $processStartInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $processStartInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
         $mcp = [System.Diagnostics.Process]::Start($processStartInfo)
 
         function Send-McpRequest($request, [switch]$notify) {
