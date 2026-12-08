@@ -4,7 +4,7 @@
 use rmcp::{
     ErrorData as McpError,
     handler::server::tool::ToolRouter,
-    model::{InitializeResult, InitializeRequestParams, ServerCapabilities, ServerConfig},
+    model::{InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig},
     service::{RequestContext, RoleServer},
     ServerHandler,
     tool_handler,
@@ -29,6 +29,7 @@ impl McpServer {
                 + Self::list_dsc_actions_router()
                 + Self::list_dsc_functions_router()
                 + Self::list_dsc_resources_router()
+                + Self::parse_expression_router()
                 + Self::query_dsc_config_router()
                 + Self::show_dsc_action_router()
                 + Self::show_dsc_resource_router()

@@ -957,6 +957,22 @@ argIsValue = "Argument is a value: '%{value}'"
 unknownArgType = "Unknown argument type '%{kind}'"
 unexpectedLambda = "Lambda expressions cannot be used as function arguments directly. Use the lambda() function to create a lambda expression."
 
+[parser.inspect]
+missingToken = "Missing '%{token}'"
+expectedExpressionOrArgument = "Expected expression or argument"
+unexpectedSyntax = "Unexpected syntax '%{text}'"
+invalidArgumentInteger = "Invalid 32-bit integer '%{value}'"
+invalidIndexInteger = "Invalid 64-bit integer '%{value}'"
+maxDepthExceeded = "Expression exceeds maximum parse depth of %{max}"
+expressionTooLarge = "Expression exceeds maximum length of %{max} bytes"
+functionNameTooLong = "Function name exceeds maximum length of %{max} bytes"
+tokenBudgetExceeded = "Expression exceeds maximum token budget of %{max}"
+callNameBudgetExceeded = "Expression exceeds maximum call-name metadata budget of %{max} bytes"
+batchTooLarge = "Batch exceeds maximum length of %{max} expressions"
+batchExpressionBytesExceeded = "Batch exceeds maximum total input length of %{max} bytes"
+batchTokenBudgetExceeded = "Batch exceeds maximum cumulative token budget of %{max}"
+batchCallNameBudgetExceeded = "Batch exceeds maximum cumulative call-name metadata budget of %{max} bytes"
+
 [parser]
 secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"
 parsingStatement = "Parsing statement: %{statement}"
