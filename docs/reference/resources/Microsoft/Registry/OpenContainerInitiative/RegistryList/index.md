@@ -14,7 +14,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -55,10 +55,15 @@ Configuration what-if uses the resource's native preview, validating the same co
 It returns the proposed list and changed properties
 without writing settings.
 
+Version `0.2.0` replaces the `0.1.0` array format with a friendly-name-keyed map.
+Convert existing configurations and settings files to the map format before using this version.
+
 Test compares the entire selected registry map, including optional authentication fields but
 ignoring key order. Removing `authentication` or `secretVault` from the desired map is a
 change that set must apply. Omitting `registries` tests only the selected scope and policy,
 without requesting a list change.
+Set reports `registries` in `changedProperties` for any map change, including removing entries
+or clearing the map, and returns an empty changed-properties array when already compliant.
 
 Export adds the top-level, read-only `_name` property with the value `OCI Registries`.
 DSC uses this value as the exported configuration instance's name and removes it from the

@@ -203,14 +203,14 @@ fn validate_set_input(input: &RegistryList) -> Result<(PathBuf, Settings), Strin
     Ok((path, settings))
 }
 
-pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
+pub fn set(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let (path, settings) = validate_set_input(input)?;
-    let current = get(input)?;
-    if current.registries.as_ref() == Some(&settings.registries) {
-        return Ok(current);
+    let (current, differences) = test(input)?;
+    if differences.is_empty() {
+        return Ok((current, differences));
     }
     write(&path, &settings, input.scope)?;
-    get(input)
+    Ok((get(input)?, differences))
 }
 
 pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {

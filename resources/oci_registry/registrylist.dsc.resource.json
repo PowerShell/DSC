@@ -1,7 +1,7 @@
 {
   "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
   "type": "Microsoft.Registry.OpenContainerInitiative/RegistryList",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Microsoft Corporation",
   "tags": ["OCI"],
   "description": "Manage OCI registry discovery preferences and machine policy.",
@@ -13,7 +13,7 @@
     "executable": "oci_registry",
     "args": ["set", {"jsonInputArg": "--input", "mandatory": true}, {"whatIfArg": "--what-if"}],
     "implementsPretest": true,
-    "return": "state",
+    "return": "stateAndDiff",
     "whatIfReturns": "stateAndDiff"
   },
   "export": {

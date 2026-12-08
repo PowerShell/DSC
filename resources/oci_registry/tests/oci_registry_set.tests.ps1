@@ -34,13 +34,44 @@ Describe 'OCI RegistryList set' {
         @($file.PSObject.Properties.Name) | Should -HaveCount 1
         @($file.registries.PSObject.Properties.Name) | Should -HaveCount 2
     }
-    It 'replaces the list, including clearing every preference' {
-        '{"registries":{"public":{"location":"example.com"}}}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
+    It 'reports registry <Change> through <Operation> set' -ForEach @(
+        @{ Change = 'removal'; Operation = 'resource'; Desired = '{"registries":{"public":{"location":"example.com"}}}' }
+        @{ Change = 'clearing'; Operation = 'resource'; Desired = '{"registries":{}}' }
+        @{ Change = 'removal'; Operation = 'config'; Desired = '{"registries":{"public":{"location":"example.com"}}}' }
+        @{ Change = 'clearing'; Operation = 'config'; Desired = '{"registries":{}}' }
+    ) {
+        '{"registries":{"public":{"location":"example.com"},"private":{"location":"private.example"}}}' |
+            dsc resource set -r $resource -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
-        '{"registries":{}}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
+        $inputJson = if ($Operation -eq 'config') {
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{
+                    name = 'Registries'; type = $resource
+                    properties = $Desired | ConvertFrom-Json -AsHashtable
+                })
+            } | ConvertTo-Json -Depth 10
+        } else {
+            $Desired
+        }
+        $arguments = if ($Operation -eq 'config') { @('config', 'set') }
+            else { @('resource', 'set', '-r', $resource) }
+        $output = $inputJson | dsc @arguments -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
+        $result = $output | ConvertFrom-Json -AsHashtable
+        if ($Operation -eq 'config') {
+            $result.hadErrors | Should -BeFalse
+            $result = $result.results[0].result
+        }
+        $result.changedProperties | Should -HaveCount 1
+        $result.changedProperties | Should -Contain 'registries'
+        $result.afterState.registries.Count | Should -Be $(if ($Change -eq 'clearing') { 0 } else { 1 })
+        $result.afterState.registries.ContainsKey('private') | Should -BeFalse
         $output = '{}' | dsc resource get -r $resource -f - 2>$TestDrive\error.log
-        ($output | ConvertFrom-Json -AsHashtable).actualState.registries.Count | Should -Be 0
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
+        $actual = ($output | ConvertFrom-Json -AsHashtable).actualState.registries
+        $actual.Count | Should -Be $result.afterState.registries.Count
+        $actual.ContainsKey('private') | Should -BeFalse
     }
     It 'previews RegistryList changes without writing settings' {
         $configuration = @{
@@ -154,8 +185,9 @@ Describe 'OCI RegistryList set' {
         $settingsPath = Join-Path $root "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json"
         $timestamp = [datetime]::new(2000, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
         [IO.File]::SetLastWriteTimeUtc($settingsPath, $timestamp)
-        $desired | dsc resource set -r $resource -f - 2>$TestDrive/error.log
+        $output = $desired | dsc resource set -r $resource -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        ($output | ConvertFrom-Json).changedProperties | Should -HaveCount 0
         [IO.File]::GetLastWriteTimeUtc($settingsPath) | Should -Be $timestamp
     }
 
