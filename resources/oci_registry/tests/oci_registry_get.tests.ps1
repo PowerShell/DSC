@@ -32,7 +32,7 @@ Describe 'OCI RegistryList get' {
         $state = ($result | ConvertFrom-Json).actualState
         $state.scope | Should -BeExactly currentUser
         $state.policy | Should -BeFalse
-        $state.registries | Should -HaveCount 0
+        ($result | ConvertFrom-Json -AsHashtable).actualState.registries.Count | Should -Be 0
     }
     It 'rejects currentUser policy' {
         '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f - 2>$TestDrive\error.log
@@ -46,7 +46,7 @@ Describe 'OCI RegistryList get' {
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         $suffix = if ($Policy) { 'policy' } else { 'settings' }
         $settingsPath = Join-Path $folder "Microsoft.Registry.OpenContainerInitaitive.$suffix.json"
-        $properties = @{ scope = 'allUsers'; policy = $Policy; registries = @() }
+        $properties = @{ scope = 'allUsers'; policy = $Policy; registries = @{} }
         $inputJson = $properties | ConvertTo-Json
         oci_registry set --input $inputJson 2>$TestDrive/error.log | Out-Null
         $LASTEXITCODE | Should -Be 3

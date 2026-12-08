@@ -26,13 +26,13 @@ Describe 'OCI RegistryList export' {
         $configuration.resources[0].properties.PSObject.Properties.Name |
             Should -Not -Contain '_name'
         $configuration.resources[0].properties.scope | Should -BeExactly currentUser
-        $configuration.resources[0].properties.registries | Should -HaveCount 0
+        ($output | ConvertFrom-Json -AsHashtable).resources[0].properties.registries.Count | Should -Be 0
     }
     It 'returns the export-only name at the top level of the resource output' {
-        $export = oci_registry export 2>$TestDrive\error.log | ConvertFrom-Json
+        $export = oci_registry export 2>$TestDrive\error.log | ConvertFrom-Json -AsHashtable
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $export._name | Should -BeExactly 'OCI Registries'
-        $export.registries | Should -HaveCount 0
+        $export.registries.Count | Should -Be 0
         $get = oci_registry get 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $get.PSObject.Properties.Name | Should -Not -Contain '_name'

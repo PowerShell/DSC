@@ -29,13 +29,13 @@ resources:
     properties:
       # Required for set; replaces the entire selected list.
       registries:
-        - public:
-            location: registry.example.com
-        - private:
-            location: private.example.com
-            authentication:
-              secretName: registry-access-token
-              secretVault: registry-vault
+        public:
+          location: registry.example.com
+        private:
+          location: private.example.com
+          authentication:
+            secretName: registry-access-token
+            secretVault: registry-vault
       # Optional selectors.
       scope: currentUser
       policy: false
@@ -47,16 +47,16 @@ The resource reads, tests, replaces, and exports one registry settings file. `sc
 `currentUser`; `policy` defaults to `false`. Get and export return the selected file's list,
 not the merged effective discovery configuration. Missing files return an empty list; invalid
 JSON, invalid entries, and inaccessible files are errors. Set replaces the selected list
-atomically, and an empty `registries` array clears it.
-Set requires a non-null `registries` array even when the selected file is already compliant.
+atomically, and an empty `registries` map (`{}`) clears it.
+Set requires a non-null `registries` map even when the selected file is already compliant.
 It validates its input before comparing the complete list and avoids rewriting an unchanged file.
 Configuration what-if uses the resource's native preview, validating the same complete
-`registries` array, scope selectors, administrator privileges, and machine-path permissions as set.
+`registries` map, scope selectors, administrator privileges, and machine-path permissions as set.
 It returns the proposed list and changed properties
 without writing settings.
 
-Test compares the entire selected registry list, including array order and optional
-authentication fields. Removing `authentication` or `secretVault` from the desired list is a
+Test compares the entire selected registry map, including optional authentication fields but
+ignoring key order. Removing `authentication` or `secretVault` from the desired map is a
 change that set must apply. Omitting `registries` tests only the selected scope and policy,
 without requesting a list change.
 
@@ -248,7 +248,7 @@ Selects machine policy instead of preferences. `true` requires `scope: allUsers`
 <details><summary>Expand for <code>registries</code> property metadata</summary>
 
 ```yaml
-Type        : array
+Type        : object
 IsRequired  : false
 IsKey       : false
 IsReadOnly  : false
@@ -257,8 +257,8 @@ IsWriteOnly : false
 
 </details>
 
-Required for set. Each array item contains exactly one friendly-name property whose value is a
-registry object. Friendly names must be nonempty and unique within the selected file;
+Required for set. A map keyed by registry friendly name, with each value containing a
+registry object. Keys are case-sensitive and unique, and friendly names must be nonempty;
 `local` is reserved, regardless of letter casing, because DSC uses it for locally discovered
 resources. Using it as a registry friendly name returns a reserved-name error.
 
@@ -342,23 +342,20 @@ The following equivalent structure omits descriptive schema metadata:
     "scope": {"type": "string", "enum": ["currentUser", "allUsers"], "default": "currentUser"},
     "policy": {"type": "boolean", "default": false},
     "registries": {
-      "type": ["array", "null"],
-      "items": {
+      "type": ["object", "null"],
+      "additionalProperties": {
         "type": "object",
-        "additionalProperties": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["location"],
-          "properties": {
-            "location": {"type": "string"},
-            "authentication": {
-              "type": ["object", "null"],
-              "additionalProperties": false,
-              "required": ["secretName"],
-              "properties": {
-                "secretName": {"type": "string"},
-                "secretVault": {"type": ["string", "null"]}
-              }
+        "additionalProperties": false,
+        "required": ["location"],
+        "properties": {
+          "location": {"type": "string"},
+          "authentication": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["secretName"],
+            "properties": {
+              "secretName": {"type": "string"},
+              "secretVault": {"type": ["string", "null"]}
             }
           }
         }
@@ -368,7 +365,7 @@ The following equivalent structure omits descriptive schema metadata:
 }
 ```
 
-The operation also validates friendly-name uniqueness, singleton entries, registry locations,
+The operation also validates nonempty and reserved friendly names, registry locations,
 nonempty secret references, and the policy/scope combination.
 
 ## Exit codes
