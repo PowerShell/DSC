@@ -148,6 +148,32 @@ Describe 'dsc config get tests' {
         $InstanceTwoFound | Should -BeTrue
     }
 
+    It 'json progress preserves unmapped command exit codes for config and standalone resource' {
+        $configYaml = @'
+            $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: UnmappedExit
+              type: Test/ExitCode
+              properties:
+                exitCode: 7
+'@
+        $null = dsc --progress-format json config get -i $configYaml 2> $TestDrive/ConfigUnmappedError.txt
+        $LASTEXITCODE | Should -Be 2
+        $configRecords = @(Get-Content $TestDrive/ConfigUnmappedError.txt | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $configFailed = @($configRecords | Where-Object failure)
+        $configFailed | Should -HaveCount 1
+        $configFailed[0].failure.exitCode | Should -Be 7
+        $configFailed[0].failure.message | Should -Not -BeNullOrEmpty
+
+        $null = dsc --progress-format json resource get -r Test/ExitCode -i '{"exitCode":7}' 2> $TestDrive/ResourceUnmappedError.txt
+        $LASTEXITCODE | Should -Be 2
+        $resourceRecords = @(Get-Content $TestDrive/ResourceUnmappedError.txt | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $resourceFailed = @($resourceRecords | Where-Object failure)
+        $resourceFailed | Should -HaveCount 1
+        $resourceFailed[0].failure.exitCode | Should -Be 7
+        $resourceFailed[0].failure.message | Should -Not -BeNullOrEmpty
+    }
+
     It 'contentVersion is ignored' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json

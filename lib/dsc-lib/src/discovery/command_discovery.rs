@@ -636,7 +636,11 @@ impl ResourceDiscovery for CommandDiscovery {
 
         debug!("{}", t!("discovery.commandDiscovery.resourceNameFilter", filter = name_filter));
 
-        let mut progress = ProgressBar::new(adapters.len() as u64, self.progress_format)?;
+        let total_adapters = adapters
+            .values()
+            .map(|list| list.len() as u64)
+            .sum();
+        let mut progress = ProgressBar::new(total_adapters, self.progress_format)?;
         progress.write_activity("Searching for adapted resources");
 
         let mut adapted_resources = DiscoveryCache::new();
@@ -644,9 +648,8 @@ impl ResourceDiscovery for CommandDiscovery {
         let mut found_adapter: bool = false;
         for (adapter_name, adapters) in &adapters {
             for adapter in adapters {
-                progress.write_increment(1);
-
                 if !adapter_filter.is_match(adapter_name) {
+                    progress.write_increment(1);
                     continue;
                 }
 
@@ -663,43 +666,41 @@ impl ResourceDiscovery for CommandDiscovery {
                 let mut adapter_resources_count = 0;
                 // invoke the list command
                 if let Some(list_command) = &manifest.adapter.clone().unwrap().list {
-                    let (exit_code, stdout, stderr) = match invoke_command(&list_command.executable, list_command.args.clone(), None, adapter.directory.as_deref(), None, manifest.exit_codes.as_ref())
-                    {
-                        Ok((exit_code, stdout, stderr)) => (exit_code, stdout, stderr),
+                    match invoke_command(&list_command.executable, list_command.args.clone(), None, adapter.directory.as_deref(), None, manifest.exit_codes.as_ref()) {
+                        Ok((0, stdout, _)) => {
+                            for line in stdout.lines() {
+                                match serde_json::from_str::<DscResource>(line) {
+                                    Result::Ok(resource) => {
+                                        if resource.require_adapter.is_none() {
+                                            warn!("{}", DscError::MissingRequires(adapter_name.to_string(), resource.type_name.to_string()).to_string());
+                                            continue;
+                                        }
+
+                                        if name_filter.is_match(&resource.type_name) {
+                                            insert_resource(&mut adapted_resources, Box::new(resource));
+                                            adapter_resources_count += 1;
+                                        }
+                                    },
+                                    Result::Err(err) => {
+                                        warn!("{}", t!("discovery.commandDiscovery.failedParseResource", line = line, err = err));
+                                    }
+                                }
+                            }
+                        },
+                        Ok((exit_code, _, stderr)) => {
+                            // in case of failure, log and continue
+                            warn!("{}", t!("discovery.commandDiscovery.adapterListFailed", exit_code = exit_code, stderr = stderr));
+                        },
                         Err(e) => {
                             // In case of error, log and continue
                             warn!("{e}");
-                            continue;
                         },
-                    };
-
-                    if exit_code != 0 {
-                        // in case of failure, log and continue
-                        warn!("{}", t!("discovery.commandDiscovery.adapterListFailed", exit_code = exit_code, stderr = stderr));
-                        continue;
-                    }
-
-                    for line in stdout.lines() {
-                        match serde_json::from_str::<DscResource>(line){
-                            Result::Ok(resource) => {
-                                if resource.require_adapter.is_none() {
-                                    warn!("{}", DscError::MissingRequires(adapter_name.to_string(), resource.type_name.to_string()).to_string());
-                                    continue;
-                                }
-
-                                if name_filter.is_match(&resource.type_name) {
-                                    insert_resource(&mut adapted_resources, Box::new(resource));
-                                    adapter_resources_count += 1;
-                                }
-                            },
-                            Result::Err(err) => {
-                                warn!("{}", t!("discovery.commandDiscovery.failedParseResource", line = line, err = err));
-                            }
-                        }
                     }
                 }
 
                 adapter_progress.write_increment(1);
+                drop(adapter_progress);
+                progress.write_increment(1);
                 debug!("{}", t!("discovery.commandDiscovery.adapterListedResources", adapter = adapter_name, count = adapter_resources_count));
             }
         }
