@@ -1,7 +1,7 @@
 {
   "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
   "type": "Microsoft.Registry.OpenContainerInitiative/Discover",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Discover DSC resource manifests in configured OCI registries.",
   "discover": {
     "network": true,

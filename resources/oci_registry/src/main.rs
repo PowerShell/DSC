@@ -128,12 +128,13 @@ async fn main() -> ExitCode {
                     print_json(&state)?;
                     print_json(&differences)
                 })
+            } else if set {
+                settings::set(&input).and_then(|(state, differences)| {
+                    print_json(&state)?;
+                    print_json(&differences)
+                })
             } else {
-                match if set {
-                    settings::set(&input)
-                } else {
-                    settings::get(&input)
-                } {
+                match settings::get(&input) {
                     Ok(mut state) => {
                         if export {
                             state.name = Some(t!("main.exportName").to_string());

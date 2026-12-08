@@ -25,7 +25,7 @@ Describe 'Discover extension tests' {
         $LASTEXITCODE | Should -Be 0
         $expected = @(
             @{ type = 'Microsoft.PowerShell/Discover'; version = '0.1.1' }
-            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.1.0' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.2.0' }
             if ($IsWindows) {
                 @{ type = 'Microsoft.Windows.Appx/Discover'; version = '0.1.0' }
             }

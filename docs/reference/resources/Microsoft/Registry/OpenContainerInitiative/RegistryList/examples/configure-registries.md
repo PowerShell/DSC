@@ -13,13 +13,13 @@ Run the following commands in PowerShell on any supported platform:
 
 ```powershell
 $settings = @{
-    registries = @(
-        @{ public = @{ location = 'registry.example.com' } }
-        @{ private = @{
+    registries = @{
+        public = @{ location = 'registry.example.com' }
+        private = @{
             location = 'private.example.com'
             authentication = @{ secretName = 'registry-token'; secretVault = 'registry-vault' }
-        } }
-    )
+        }
+    }
 }
 $settings | ConvertTo-Json -Depth 10 |
     dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
@@ -39,7 +39,7 @@ Run the following in an administrator session:
 @{
     scope = 'allUsers'
     policy = $true
-    registries = @(@{ corporate = @{ location = 'approved.example.com' } })
+    registries = @{ corporate = @{ location = 'approved.example.com' } }
 } | ConvertTo-Json -Depth 10 |
     dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
 ```
@@ -51,7 +51,7 @@ registries remain discoverable. To manage machine preferences instead, use the s
 ## Clear current-user preferences
 
 ```powershell
-'{"registries":[]}' |
+'{"registries":{}}' |
     dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
 ```
 

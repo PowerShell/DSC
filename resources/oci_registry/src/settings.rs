@@ -42,7 +42,7 @@ pub struct Registry {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    pub registries: Vec<BTreeMap<String, Registry>>,
+    pub registries: BTreeMap<String, Registry>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -56,37 +56,29 @@ pub struct RegistryList {
     #[serde(default)]
     pub policy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub registries: Option<Vec<BTreeMap<String, Registry>>>,
+    pub registries: Option<BTreeMap<String, Registry>>,
 }
 
 impl Settings {
     pub fn entries(&self) -> Result<BTreeMap<String, Registry>, String> {
-        let mut entries = BTreeMap::new();
-        for item in &self.registries {
-            if item.len() != 1 {
+        for (name, registry) in &self.registries {
+            if name.eq_ignore_ascii_case("local") {
+                return Err(t!("settings.reservedName", name = name).to_string());
+            }
+            if name.trim().is_empty()
+                || registry.authentication.as_ref().is_some_and(|auth| {
+                    auth.secret_name.trim().is_empty()
+                        || auth
+                            .secret_vault
+                            .as_ref()
+                            .is_some_and(|vault| vault.trim().is_empty())
+                })
+            {
                 return Err(t!("settings.invalid").to_string());
             }
-            for (name, registry) in item {
-                if name.eq_ignore_ascii_case("local") {
-                    return Err(t!("settings.reservedName", name = name).to_string());
-                }
-                if name.trim().is_empty()
-                    || entries.contains_key(name)
-                    || registry.authentication.as_ref().is_some_and(|auth| {
-                        auth.secret_name.trim().is_empty()
-                            || auth
-                                .secret_vault
-                                .as_ref()
-                                .is_some_and(|vault| vault.trim().is_empty())
-                    })
-                {
-                    return Err(t!("settings.invalid").to_string());
-                }
-                crate::oci::registry_url(&registry.location)?;
-                entries.insert(name.clone(), registry.clone());
-            }
+            crate::oci::registry_url(&registry.location)?;
         }
-        Ok(entries)
+        Ok(self.registries.clone())
     }
 }
 
@@ -211,14 +203,14 @@ fn validate_set_input(input: &RegistryList) -> Result<(PathBuf, Settings), Strin
     Ok((path, settings))
 }
 
-pub fn set(input: &RegistryList) -> Result<RegistryList, String> {
+pub fn set(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let (path, settings) = validate_set_input(input)?;
-    let current = get(input)?;
-    if current.registries.as_ref() == Some(&settings.registries) {
-        return Ok(current);
+    let (current, differences) = test(input)?;
+    if differences.is_empty() {
+        return Ok((current, differences));
     }
     write(&path, &settings, input.scope)?;
-    get(input)
+    Ok((get(input)?, differences))
 }
 
 pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
@@ -332,9 +324,9 @@ mod tests {
             .map(|name| dir.path().join(name))
             .collect();
         for (path, value) in paths.iter().zip([
-            json!({"registries":[{"shared":{"location":"machine.example"}},{"machine":{"location":"machine.example"}}]}),
-            json!({"registries":[{"shared":{"location":"user.example"}},{"user":{"location":"user.example"}}]}),
-            json!({"registries":[{"shared":{"location":"policy.example"}},{"policy":{"location":"policy.example"}}]}),
+            json!({"registries":{"shared":{"location":"machine.example"},"machine":{"location":"machine.example"}}}),
+            json!({"registries":{"shared":{"location":"user.example"},"user":{"location":"user.example"}}}),
+            json!({"registries":{"shared":{"location":"policy.example"},"policy":{"location":"policy.example"}}}),
         ]) {
             write(path, &settings(value), Scope::CurrentUser).unwrap();
         }
@@ -349,21 +341,38 @@ mod tests {
     #[test]
     fn validates_registry_shape_and_references() {
         for value in [
-            json!({"registries":[{}]}),
-            json!({"registries":[{"local":{"location":"example.com"}}]}),
-            json!({"registries":[{"a":{"location":"example.com"},"b":{"location":"example.com"}}]}),
-            json!({"registries":[{"a":{"location":"example.com"}},{"a":{"location":"other.example"}}]}),
-            json!({"registries":[{"a":{"location":"example.com","authentication":{"secretName":""}}}]}),
-            json!({"registries":[{"a":{"location":"https://user:password@example.com"}}]}),
+            json!({"registries":{"":{"location":"example.com"}}}),
+            json!({"registries":{"local":{"location":"example.com"}}}),
+            json!({"registries":{"a":{"location":"example.com","authentication":{"secretName":""}}}}),
+            json!({"registries":{"a":{"location":"https://user:password@example.com"}}}),
         ] {
             assert!(settings(value).entries().is_err());
         }
         assert!(
-            serde_json::from_value::<Settings>(json!({"registries":[{"a":{
+            serde_json::from_value::<Settings>(json!({"registries":{"a":{
                 "location":"example.com","authentication":{}
-            }}]}))
+            }}}))
             .is_err()
         );
+    }
+
+    #[test]
+    fn registry_map_schema_and_round_trip() {
+        let value = json!({"registries":{
+            "public":{"location":"example.com"},
+            "private":{"location":"private.example","authentication":{"secretName":"access"}}
+        }});
+        let input: RegistryList = serde_json::from_value(value.clone()).unwrap();
+        let registries = input.registries.unwrap();
+        assert_eq!(registries.len(), 2);
+        assert_eq!(registries["public"].location, "example.com");
+        assert_eq!(serde_json::to_value(Settings { registries }).unwrap(), value);
+        let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
+        assert_eq!(schema["properties"]["registries"]["type"], json!(["object", "null"]));
+        assert_eq!(schema["properties"]["registries"]["additionalProperties"]["$ref"], "#/$defs/Registry");
+        assert!(serde_json::from_value::<RegistryList>(json!({"registries":[]})).is_err());
+        assert!(serde_json::from_value::<Settings>(json!({"registries":[]})).is_err());
+        assert!(settings(json!({"registries":{}})).entries().unwrap().is_empty());
     }
 
     #[test]
@@ -372,7 +381,7 @@ mod tests {
         if get_security_context() == SecurityContext::Admin { return; }
         for policy in [false, true] {
             let input = RegistryList {
-                scope: Scope::AllUsers, policy, registries: Some(Vec::new()), ..RegistryList::default()
+                scope: Scope::AllUsers, policy, registries: Some(BTreeMap::new()), ..RegistryList::default()
             };
             let expected = t!("settings.elevated").to_string();
             assert_eq!(preview(&input).unwrap_err(), expected);
@@ -459,7 +468,7 @@ mod tests {
     fn parses_the_opened_file_instead_of_a_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
-        write(&path, &settings(json!({"registries":[{"original":{"location":"example.com"}}]})), Scope::CurrentUser).unwrap();
+        write(&path, &settings(json!({"registries":{"original":{"location":"example.com"}}})), Scope::CurrentUser).unwrap();
         let opened = fs::File::open(&path).unwrap();
         fs::rename(&path, dir.path().join("original.json")).unwrap();
         fs::write(&path, "{invalid-replacement").unwrap();
@@ -506,7 +515,7 @@ mod tests {
         assert!(read(&path).unwrap().registries.is_empty());
         write(
             &path,
-            &settings(json!({"registries":[{"a":{"location":"example.com"}}]})),
+            &settings(json!({"registries":{"a":{"location":"example.com"}}})),
             Scope::CurrentUser,
         )
         .unwrap();

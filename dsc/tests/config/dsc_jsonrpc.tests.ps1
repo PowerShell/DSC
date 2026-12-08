@@ -426,7 +426,10 @@ Describe 'JSON-RPC resource lifecycle' {
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
             type = 'Test/JsonRpcHybridWhatIf'
             version = '0.1.0'
-            jsonrpc = @{ executable = 'dsctest'; args = @('jsonrpc'); initializeTimeoutMS = 2000 }
+            jsonrpc = @{
+                executable = 'dsctest'; args = @('jsonrpc')
+                initializeTimeoutMS = 2000; shutdownTimeoutMS = 2000
+            }
             get = @{}
             test = @{ return = 'stateAndDiff' }
             set = @{
