@@ -232,10 +232,12 @@ and support files needed for execution, but DSC cannot infer arbitrary dynamic i
 interpreter startup behavior, downloaded code, or child processes launched by the resource.
 Those remain subject to OS execution controls and resource-specific controls.
 
-This design protects against unauthorized modifications to installed content and search-path
-substitution within these boundaries. It does not sandbox a trusted resource, guarantee benign
-behavior, or protect against an attacker able to change the effective trust policy or the running
-DSC process. An authorized publisher can still sign malicious code.
+This design rejects content and executable substitutions that violate the selected mode and
+binding. A `file` binding fixes executable identity by digest. `platform` verification and allowed
+platform trust in Windows `executable` mode do not bind a token to a particular binary or publisher;
+a different OS-trusted binary earlier on `PATH` can satisfy the gate. The design does not sandbox
+a trusted resource, guarantee benign behavior, or protect against an attacker able to change the
+effective trust policy or the running DSC process. An authorized publisher can still sign malicious code.
 Signatures also do not establish that a release is the latest or prevent rollback to a still
 authorized older release; version selection and any deployment rollback policy remain separate.
 
@@ -372,8 +374,13 @@ referenced blobs, including the implementation ZIP. The selected digest and orig
 are retained in an adjacent provenance record. These storage requirements extend, rather than
 silently redefine, the distribution RFC's unsigned cache design.
 
-The proposed evidence location is `<resource-directory>/.dsc-trust/`. Its provenance record has
-the following shape; values below are illustrative:
+The proposed evidence location is `<manifest-directory>/.dsc-trust/`, shared by manifests
+installed in the same package/version directory. Each manifest MUST have a provenance record
+named `.dsc-trust/<manifest-file-name>.provenance.json` relative to its directory, where
+`<manifest-file-name>` is the manifest's basename, including its extension. All records refer
+to the shared `oci` image layout, which MUST retain every referenced subject and blob.
+Acquisition and repair MUST preserve sibling records and their referenced evidence. Each record
+has the following shape; values below are illustrative:
 
 ```json
 {
@@ -505,6 +512,12 @@ the selected signature format's chain, algorithm, purpose, time, signature-expir
 requirements. An unauthenticated signing-time assertion cannot make an expired certificate valid.
 A verified timestamp or signing-authority scheme can establish the time evidence allowed by the
 relevant standard; it does not override explicit signature expiry or applicable revocation.
+
+For `notary.x509` signatures intended to remain usable after the signing certificate expires,
+publishers MUST include an RFC 3161 timestamp countersignature, and administrators MUST configure
+a trusted `tsa` store in the applicable Notary policy. Without this trusted timestamp, verification
+uses the current time and fails after leaf expiry even if the intermediate remains authorized.
+Acceptance tests MUST cover expired signing leaves with and without a trusted timestamp.
 
 `online` allows retrieval of chain and revocation evidence. A required check that cannot establish
 status fails with an indeterminate-revocation diagnostic; network failure is not a trusted result.
