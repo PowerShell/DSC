@@ -56,6 +56,11 @@ class TestClassResource : BaseTestClass
     {
     }
 
+    [string] WhatIf()
+    {
+        return 'What if'
+    }
+
     [bool] Test()
     {
         if (($this.Name -eq "TestClassResource1") -and ($this.Prop1 -eq "ValueForProp1"))
