@@ -3110,9 +3110,11 @@ function Build-DscDebPackage{
         $symlinkPath = Join-Path $debBuildRoot 'usr' 'bin' 'dsc-bicep-ext'
         New-Item -ItemType SymbolicLink -Path $symlinkPath -Target '/opt/dsc/dsc-bicep-ext' -Force > $null
 
+        $packageName = if ($productVersion.Contains('-')) { 'dsc-preview' } else { 'dsc' }
+
         # Read the control template and replace placeholders
         $controlTemplate = Get-Content "$PSScriptRoot/packaging/deb/control" -Raw
-        $controlContent = $controlTemplate.Replace('VERSION_PLACEHOLDER', $productVersion).Replace('ARCH_PLACEHOLDER', $debArch)
+        $controlContent = $controlTemplate.Replace('VERSION_PLACEHOLDER', $productVersion).Replace('ARCH_PLACEHOLDER', $debArch).Replace('NAME_PLACEHOLDER', $packageName)
         $controlFile = Join-Path $debBuildRoot 'DEBIAN' 'control'
         Set-Content -Path $controlFile -Value $controlContent
 
@@ -3430,9 +3432,11 @@ function Build-DscRpmPackage {
             }
         }
 
+        $packageName = if ($productVersion.Contains('-')) { 'dsc-preview' } else { 'dsc' }
+
         # Read the spec template and replace placeholders
         $specTemplate = Get-Content "$PSScriptRoot/packaging/rpm/dsc.spec" -Raw
-        $specContent = $specTemplate.Replace('VERSION_PLACEHOLDER', $productVersion.Replace('-','~')).Replace('ARCH_PLACEHOLDER', $rpmArch)
+        $specContent = $specTemplate.Replace('VERSION_PLACEHOLDER', $productVersion.Replace('-','~')).Replace('ARCH_PLACEHOLDER', $rpmArch).Replace('NAME_PLACEHOLDER', $packageName)
         $specFile = Join-Path $rpmBuildRoot 'SPECS' 'dsc.spec'
         Set-Content -Path $specFile -Value $specContent
 
