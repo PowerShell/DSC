@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/set.simple.json",
+  "title": "Set outcome for one instance",
+  "description": "Reports the before and after states for one resource instance.",
+  "type": "object",
+  "required": [
+    "beforeState",
+    "afterState"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "beforeState": {
+      "title": "State before the operation",
+      "description": "The state DSC reports for the instance before the operation.",
+      "type": "object"
+    },
+    "afterState": {
+      "title": "State after the operation",
+      "description": "The state DSC reports after an actual operation or predicts in what-if mode.",
+      "type": "object"
+    },
+    "changedProperties": {
+      "title": "Changed properties",
+      "description": "Optional list of property names reported as changed, or predicted to change in what-if mode. An empty array means no names were reported.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "title": "Changed property name",
+        "description": "The name of one property reported as changed or predicted to change.",
+        "type": "string"
+      }
+    }
+  }
+}

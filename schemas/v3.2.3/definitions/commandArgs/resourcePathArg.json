@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/resourcePathArg.json",
+  "title": "Resource path argument",
+  "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
+  "type": "object",
+  "required": [
+    "resourcePathArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "resourcePathArg": {
+      "title": "Resource path argument name",
+      "description": "The name of the command-line argument that accepts the resource path.",
+      "type": "string"
+    },
+    "includeQuotes": {
+      "title": "Include quotes around the resource path",
+      "description": "Whether DSC wraps the resource path in literal double quotes before passing it to the command.",
+      "type": "boolean",
+      "default": false,
+      "enum": [
+        true,
+        false
+      ]
+    }
+  }
+}
