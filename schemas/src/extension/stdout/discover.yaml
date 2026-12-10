@@ -34,8 +34,8 @@ properties:
       ***
 
       The absolute path to the manifest file DSC should load. A relative path
-      stops this extension's discovery operation with an error. If DSC cannot load the manifest,
-      discovery also stops with an error.
+      stops this extension's discovery operation with an error. If DSC cannot load the manifest at
+      an absolute path, it logs an informational message, skips that manifest, and continues discovery.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>#manifestPath
     type: string
