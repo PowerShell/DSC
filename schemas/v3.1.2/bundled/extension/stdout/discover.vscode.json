@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/stdout/discover.json",
+  "title": "Discover extension operation stdout",
+  "description": "One record emitted by an extension to tell DSC where to find a resource manifest.",
+  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nEach record tells DSC where to find a resource manifest. For the [discover][01] command, write one\nJSON object per stdout line with the absolute path in `manifestPath`. If no resources are found,\nwrite nothing to stdout and exit with code `0`; do not emit `[]` or a blank line.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/manifest/discover?view=dsc-3.0&preserve-view=true",
+  "type": "object",
+  "required": [
+    "manifestPath"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "manifestPath": {
+      "title": "DSC manifest path",
+      "description": "The absolute path to the manifest file DSC should load.",
+      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nThe absolute path to the manifest file DSC should load. A relative path\nstops this extension's discovery operation with an error. If DSC cannot load the manifest,\ndiscovery also stops with an error.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true#manifestPath",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {}
+}
