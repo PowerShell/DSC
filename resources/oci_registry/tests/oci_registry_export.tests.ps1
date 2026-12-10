@@ -10,7 +10,7 @@ Describe 'OCI Registry export' {
         $env:LOCALAPPDATA = $TestDrive
         $env:DSC_RESOURCE_PATH = Join-Path $TestDrive manifests
         New-Item -ItemType Directory -Path $env:DSC_RESOURCE_PATH -Force | Out-Null
-        Copy-Item "$PSScriptRoot\..\registry.dsc.resource.json" $env:DSC_RESOURCE_PATH
+        Copy-Item "$PSScriptRoot\..\oci_registry.dsc.resource.json" $env:DSC_RESOURCE_PATH
     }
     AfterEach {
         $env:HOME = $previousHome
