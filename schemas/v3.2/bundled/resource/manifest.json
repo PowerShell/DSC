@@ -22,6 +22,9 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
@@ -58,6 +61,9 @@
         "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.2.0/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
@@ -1484,6 +1490,16 @@
           "title": "Resource path argument name",
           "description": "The name of the command-line argument that accepts the resource path.",
           "type": "string"
+        },
+        "includeQuotes": {
+          "title": "Include quotes around the resource path",
+          "description": "Whether DSC wraps the resource path in literal double quotes before passing it to the command.",
+          "type": "boolean",
+          "default": false,
+          "enum": [
+            true,
+            false
+          ]
         }
       }
     },
@@ -1636,6 +1652,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/exist.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/exist.json"
                 },
                 {
@@ -1670,6 +1689,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/exist.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json"
@@ -1714,6 +1736,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/inDesiredState.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/inDesiredState.json"
                 },
                 {
@@ -1748,6 +1773,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/inDesiredState.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json"
@@ -1792,6 +1820,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/purge.json"
                 },
                 {
@@ -1828,6 +1859,9 @@
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json"
                 },
                 {
@@ -1857,6 +1891,9 @@
                       "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
                     },
                     {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/restartRequired.json"
+                    },
+                    {
                       "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json"
                     },
                     {
@@ -1864,6 +1901,9 @@
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/restartRequired.json"
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json"
@@ -1909,6 +1949,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/rebootRequested.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/rebootRequested.json"
                 },
                 {
@@ -1943,6 +1986,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/rebootRequested.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json"
