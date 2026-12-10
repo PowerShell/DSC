@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/definitions/commandArgs/jsonInputArg.json",
+  "title": "JSON input argument",
+  "description": "DSC passes the argument name followed by the input object as a separate argument containing compact JSON on one line. When no input is available, DSC omits both arguments unless mandatory is true.",
+  "type": "object",
+  "required": [
+    "jsonInputArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "jsonInputArg": {
+      "title": "JSON input argument name",
+      "description": "The argument name DSC passes immediately before the JSON input.",
+      "type": "string"
+    },
+    "mandatory": {
+      "title": "Mandatory argument",
+      "description": "Whether to pass the argument name followed by an empty string when no JSON input is available. The default is false: DSC omits both arguments.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

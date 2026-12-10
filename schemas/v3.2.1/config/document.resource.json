@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/config/document.resource.json",
+  "title": "DSC resource instance",
+  "description": "Defines an instance of a DSC resource in a configuration.",
+  "type": "object",
+  "required": [
+    "type",
+    "name"
+  ],
+  "properties": {
+    "type": {
+      "title": "Resource type",
+      "description": "The fully qualified name of the DSC resource to use, such as `Microsoft/OSInfo`.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/resourceType.json"
+    },
+    "name": {
+      "title": "Instance name",
+      "description": "The name that identifies this resource instance together with its resource type.",
+      "type": "string"
+    },
+    "dependsOn": {
+      "title": "Instance depends on",
+      "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each entry must be a `resourceId()` expression. The same expression string cannot appear twice in one `dependsOn` array.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^\\[resourceId\\(\\s*'\\w+(\\.\\w+){0,2}\\/\\w+'\\s*,\\s*'[a-zA-Z0-9 ]+'\\s*\\)\\]$"
+      }
+    },
+    "properties": {
+      "title": "Managed instance properties",
+      "description": "Holds the instance data for the resource named by `type`.",
+      "type": "object",
+      "unevaluatedProperties": true
+    },
+    "resources": {
+      "title": "Child resource instances",
+      "description": "Lists the child resource instances declared under this instance.",
+      "type": "array",
+      "items": {
+        "$ref": "#"
+      }
+    },
+    "requireVersion": {
+      "title": "Required resource version",
+      "description": "Specifies which versions of the resource named by `type` DSC can use for this instance.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/resourceVersionReq.json"
+    },
+    "metadata": {
+      "title": "Resource instance metadata",
+      "description": "Annotations about this resource instance rather than the configuration as a whole.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/config/document.metadata.json"
+    },
+    "executionInformation": {
+      "title": "Resource execution information",
+      "description": "Records details about DSC's processing of this instance, such as the operation, duration, and any reported restart targets.",
+      "readOnly": true,
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/config/executionInformation.json"
+    },
+    "directives": {
+      "title": "Resource instance directives",
+      "description": "Settings that control how DSC locates and runs this resource instance.",
+      "examples": [
+        {
+          "requireAdapter": "Microsoft.DSC/PowerShell",
+          "securityContext": "elevated"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "requireAdapter": {
+          "title": "Required adapter",
+          "description": "The fully qualified type name of the adapter required for this resource instance.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/resourceType.json"
+        },
+        "securityContext": {
+          "title": "Required security context",
+          "description": "The privileges required to run this resource instance.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/securityContext.json"
+        }
+      }
+    },
+    "copy": {
+      "title": "Resource copy loop",
+      "description": "Repeats this resource declaration for the specified number of iterations.",
+      "deprecated": true,
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/config/document.copy.json"
+    },
+    "condition": {
+      "title": "Resource processing condition",
+      "description": "A DSC expression that controls whether DSC processes this resource instance.",
+      "type": "string"
+    }
+  },
+  "unevaluatedProperties": false,
+  "allOf": [
+    {
+      "$comment": "Check for both spellings separately so an invalid value alone does not trigger the\nduplicate-name diagnostic.",
+      "not": {
+        "type": "object",
+        "required": [
+          "requireVersion",
+          "apiVersion"
+        ]
+      }
+    },
+    {
+      "oneOf": [
+        {
+          "$comment": "No version requirement is specified; both spellings are absent.",
+          "properties": {
+            "requireVersion": false,
+            "apiVersion": false
+          }
+        },
+        {
+          "$comment": "The recommended requireVersion property is present, so its apiVersion alias is forbidden.",
+          "required": [
+            "requireVersion"
+          ],
+          "properties": {
+            "apiVersion": false
+          }
+        },
+        {
+          "$comment": "The apiVersion alias uses the same version requirement schema and cannot accompany\nrequireVersion.",
+          "required": [
+            "apiVersion"
+          ],
+          "properties": {
+            "requireVersion": false,
+            "apiVersion": {
+              "title": "Alias for requireVersion",
+              "description": "An alternative spelling of `requireVersion` that constrains the resource version.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/resourceVersionReq.json"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "$comment": "Only a resource copy declaration can use an expression in place of a literal name.",
+      "if": {
+        "required": [
+          "copy"
+        ]
+      },
+      "then": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/instanceName.json"
+              },
+              {
+                "type": "string",
+                "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$"
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "name": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/instanceName.json"
+          }
+        }
+      }
+    }
+  ]
+}

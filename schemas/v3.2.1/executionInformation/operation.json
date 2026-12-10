@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/operation.json",
+  "title": "Operation",
+  "description": "Identifies the operation DSC ran for the configuration.",
+  "type": "string",
+  "enum": [
+    "get",
+    "set",
+    "test",
+    "export"
+  ]
+}

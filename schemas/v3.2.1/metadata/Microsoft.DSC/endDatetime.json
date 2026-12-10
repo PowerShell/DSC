@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/metadata/Microsoft.DSC/endDatetime.json",
+  "$comment": "The canonical schema for `endDatetime` is `executionInformation/endDatetime.yaml`. This reference preserves the original `metadata/Microsoft.DSC/endDatetime.yaml` URI for existing consumers.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/endDatetime.json"
+}
