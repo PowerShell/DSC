@@ -210,6 +210,9 @@
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
@@ -234,6 +237,9 @@
             "https://aka.ms/dsc/schemas/v3.2/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
             "https://aka.ms/dsc/schemas/v3.2.0/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
@@ -604,6 +610,16 @@
           "title": "Resource path argument name",
           "description": "The name of the command-line argument that accepts the resource path.",
           "type": "string"
+        },
+        "includeQuotes": {
+          "title": "Include quotes around the resource path",
+          "description": "Whether DSC wraps the resource path in literal double quotes before passing it to the command.",
+          "type": "boolean",
+          "default": false,
+          "enum": [
+            true,
+            false
+          ]
         }
       }
     },
