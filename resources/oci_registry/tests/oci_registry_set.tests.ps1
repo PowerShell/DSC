@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-Describe 'OCI RegistryList set' {
+Describe 'OCI Registry set' {
     BeforeEach {
         $previousHome = $env:HOME
         $previousLocal = $env:LOCALAPPDATA
@@ -11,8 +11,8 @@ Describe 'OCI RegistryList set' {
         $env:LOCALAPPDATA = $root
         $env:DSC_RESOURCE_PATH = Join-Path $root manifests
         New-Item -ItemType Directory -Path $env:DSC_RESOURCE_PATH -Force | Out-Null
-        Copy-Item "$PSScriptRoot\..\registrylist.dsc.resource.json" $env:DSC_RESOURCE_PATH
-        $resource = 'Microsoft.Registry.OpenContainerInitiative/RegistryList'
+        Copy-Item "$PSScriptRoot\..\registry.dsc.resource.json" $env:DSC_RESOURCE_PATH
+        $resource = 'Microsoft.Registry.OpenContainerInitiative/Registry'
     }
     AfterEach {
         $env:HOME = $previousHome
@@ -73,7 +73,7 @@ Describe 'OCI RegistryList set' {
         $actual.Count | Should -Be $result.afterState.registries.Count
         $actual.ContainsKey('private') | Should -BeFalse
     }
-    It 'previews RegistryList changes without writing settings' {
+    It 'previews Registry changes without writing settings' {
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(@{
