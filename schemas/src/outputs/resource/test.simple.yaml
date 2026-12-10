@@ -1,51 +1,63 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.simple.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.simple.yaml
 
-title: dsc resource test result (simple)
+title: Test findings for one instance
 description: >-
-  Describes the return data for a single DSC resource instance from the
-  `dsc resource test` command. This data is returned for instances that aren't
-  group resources, adapter resources, or nested inside a group or adapter
-  resource.
+  Compares desired and actual state for one instance without applying changes.
 
-  When you use `dsc resource test` for a group or adapter resource, the command
-  returns an array of full test result objects that include the name and
-  type for the nested instances.
-
+markdownDescription: |-
+  `dsc resource test` can return this object directly. It can also appear under `result` in a full
+  instance test result. Read `inDesiredState` for the overall finding and `differingProperties` for
+  the property names reported.
 type: object
 required:
   - desiredState
   - actualState
   - inDesiredState
   - differingProperties
+# Only the declared test response fields are serialized (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:116-133).
+unevaluatedProperties: false
 properties:
   desiredState:
     title: Desired state
     description: >-
-      This property always represents the desired state of the DSC resource
-      instance as specified to DSC.
+      The state DSC tested the instance against.
+    markdownDescription: |-
+      The state DSC tested the instance against. Compare it with `actualState`.
     type: object
   actualState:
     title: Actual state
     description: >-
-      This property always represents the current state of the DSC resource
-      instance as returned by its `test` method or, if the DSC resource doesn't
-      define the `test` method, by its `get` method. DSC validates this return
-      value against the DSC resource's schema.
+      The state reported for the instance.
+    markdownDescription: |-
+      A test command can return the actual state directly. If it declares no return format, DSC
+      invokes `get` after the test to obtain the state.
     type: object
   inDesiredState:
     title: Instance is in the desired state
     description: >-
-      This property indicates whether the instance is in the desired state.
+      The overall finding of the test for this instance.
+    markdownDescription: |-
+      Read this boolean for the overall test finding. `false` means the instance is not in its desired
+      state; it does not by itself mean the command failed. When a test command returns `state` or
+      `stateAndDiff`, a boolean `_inDesiredState` in the returned state takes precedence over whether
+      `differingProperties` is empty.
     type: boolean
   differingProperties:
     title: Differing properties
     description: >-
-      This property always represents the list of property names for the DSC
-      resource instance that aren't in the desired state. When this property
-      is an empty array, the instance is in the desired state.
+      Names of properties reported as different. An empty array means no property names were
+      reported.
+    markdownDescription: |-
+      An empty array (`[]`) means no property names were reported. Read `inDesiredState`, not the
+      array length, for the overall finding.
     type: array
     default: []
     items:
+      title: Differing property name
+      description: >-
+        The name of one property reported as different between desired and actual state.
+      markdownDescription: |-
+        The name of one property reported as different between `desiredState` and `actualState`.
       type: string

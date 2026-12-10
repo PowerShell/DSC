@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/adaptedresource/manifest.schema.yaml
+
+$comment: |-
+  This reference preserves the original URI for the adapted manifest's schema property. It points
+  to the whole property, not just the instance schema nested under embedded.
+
+# Forward to the open schema map, not just its embedded member (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:769).
+$ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml#/properties/schema

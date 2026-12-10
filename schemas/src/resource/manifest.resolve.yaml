@@ -4,36 +4,26 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/manifest.resolve.yaml
 
 title: Resolve method
 description: >-
-  Defines how DSC must call the DSC resource to resolve a nested configuration document from an
-  external source. Define this method for importer resources where the resource kind is set to
-  `importer`.
+  Defines how DSC calls an importer resource to resolve an external source into a nested DSC
+  configuration document. Specify the executable and at least one way to pass the importer's
+  instance data.
 
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC must call the DSC resource to resolve an external source to nested DSC
-  configuration document. Define this method for [importer resources][02] and set the [kind][03]
-  property in the manifest root to `importer`.
+  Defines how DSC calls an [importer resource][02] to resolve an external source into a nested DSC
+  configuration document. Set [kind][03] to `importer` in the resource manifest. Specify the
+  executable and at least one way to pass the importer's instance data: the `input` property, a
+  `jsonInputArg` entry in `args`, or both.
+
+  The command writes one JSON object to standard output. Its required `configuration` property
+  contains the resolved configuration document. Its optional `parameters` property maps parameter
+  names to their evaluated values, not to declarations of their types or defaults.
 
   For more information about the output DSC expects the resource to emit for this command, see
   [Resolve resource operation stdout][01].
-
-  DSC sends data to the command in three ways:
-
-  1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed
-     JSON object without spaces or newlines between the object properties.
-  1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment
-     variable for each property in the input data object, using the name and value of the property.
-  1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string
-     representing the data as a compressed JSON object to the specified argument.
-
-  If you don't define the `input` property and don't define a JSON input argument, DSC can't pass
-  the input JSON to the resource. You can only define one JSON input argument for a command.
-
-  You must define the `input` property, one JSON input argument in the `args` property array, or
-  both.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/resolve?<DOCS_VERSION_PIN>
@@ -46,7 +36,7 @@ required:
 properties:
   executable:
     $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -57,81 +47,88 @@ properties:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>#executable
   args:
-    $ref: /<PREFIX>/<VERSION>/definitions/commandArgs.yaml
-    markdownDescription: |
+    title: Executable Command Arguments
+    description: >-
+      The list of arguments to pass to the command, in order. Each item is a static string argument,
+      a JSON input argument, a resource path argument, or a resource type argument. String arguments
+      can repeat. Each other kind can appear at most once.
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines an array of strings to pass as arguments to the command. DSC passes the arguments to
-      the command in the order they're specified.
+      The list of arguments to pass to the command, in order. Each string is one literal argument,
+      even if it contains spaces. Literal arguments can repeat.
 
-      For example, the given the following definition:
+      You can use any combination of the following argument kinds, **at most once each**:
 
-      ```json
-      {
-        "executable": "myresource",
-        "args":       ["config", "resolve"]
-      }
-      ```
+      - `jsonInputArg`: DSC passes the argument name followed by the importer's instance data
+        as compact JSON on one line. If no instance data is available, DSC omits both arguments
+        unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.
+      - `resourcePathArg`: When the resource path is available, DSC passes the argument name
+        followed by the path. Otherwise, DSC omits both arguments.
+      - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
 
-      DSC invokes the command for the resource as:
-
-      ```bash
-      myresource config resolve
-      ```
-
-      If you want to pass the JSON object representing the property bag for a resource instance to
-      an argument, you can define a single item in the array as a JSON object. Indicate the name of
-      the argument with the `jsonInputArg` string property and whether the argument is mandatory
-      for the command with the `mandatory` boolean property.` When the `mandatory` property is
-      defined as `true`, DSC passes an empty string to the argument when no JSON input is
-      available. When the `mandatory` property is undefined or defined as `false`, DSC doesn't pass
-      the argument at all when no JSON input is available. The default value for the `mandatory`
-      property is `false`.
-
-      For example, given the following definition:
+      For example:
 
       ```json
       {
-        "executable": "myresource"
-        "args":       [
-          "config",
-          "resolve",
-          { "jsonInputArg": "--properties" }
-        ]
+        "executable": "myimporter",
+        "args": ["resolve", { "jsonInputArg": "--instance" }, { "resourceTypeArg": "--type" }]
       }
       ```
 
-      DSC invokes the command for the resource as:
-
-      ```bash
-      myresource config resolve --properties <JSON string of instance properties>
-      ```
+      DSC passes `--instance` followed by the instance data and `--type` followed by the resource
+      type. Only `--instance` carries the instance data.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>#args
+    # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:317-318).
+    type: array
+    # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:314-323).
+    items:
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+    # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:940-974).
+    allOf:
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The resolve command can define at most one jsonInputArg in args. Remove the extra
+          jsonInputArg entries.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The resolve command can define at most one resourcePathArg in args. Remove the extra
+          resourcePathArg entries.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The resolve command can define at most one resourceTypeArg in args. Remove the extra
+          resourceTypeArg entries.
   input:
+    description: >-
+      Defines how DSC should pass instance data to the command, either as environment variables or
+      JSON over stdin. If this property is omitted, the resolve command must receive the instance
+      data through a JSON input argument. If both are defined, DSC sends the data both ways.
     $ref: /<PREFIX>/<VERSION>/definitions/inputKind.yaml
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines how DSC should pass input to the command, either as environment variables or JSON
-      over `stdin`. This property is optional when you define an object in the `args` list. If
-      you define a JSON input argument and an `input`, DSC sends the JSON data both ways:
-
-      - If you define `input` as `env` and a JSON input argument, DSC sets an environment variable
-        for each property in the JSON input and passes the JSON input object as a string to the
-        defined argument.
-      - If you define `input` as `stdin` and a JSON input argument, DSC passes the JSON input over
-        stdin and as a string to the defined argument.
-      - If you define a JSON input argument without defining the `input` property, DSC only passes
-        the JSON input as a string to the defined argument.
-      
-      If you don't define the `input` property and don't define a JSON input argument, DSC can't
-      pass the input JSON to the resource. This makes the manifest invalid. You must define the
-      `input` property, a JSON input argument in the `args` property array, or both.
+      Set `input` to `stdin` to send the importer's instance data as compact JSON on standard input,
+      or to `env` to expose supported instance properties as environment variables. If you also
+      define `jsonInputArg`, DSC sends the data both ways. You can omit `input` only if `args`
+      includes a `jsonInputArg`.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>#input
 
@@ -141,46 +138,25 @@ properties:
 # support 2019-09 and later, we can simplify this to two schemas.
 #
 # We use long lines for error messages, which can't use Markdown.
-oneOf:
-  - # Resolve command with explicit input kind - when `input` is defined and `args` is only strings.
-    # This subschema never triggers an error in testing.
-    required: [input]
-    not:
-      properties: { args: { contains: { type: object } } } 
-  - # Resolve command with JSON input argument - when `input` isn't defined and `args` doesn't include
-    # a JSON input argument. Only raises an error when `args` has zero JSON input arguments or more
-    # than one.
-    not: { required: [input] }
-    properties:
-      args:
-        errorMessage: |-
-          The `resolve` command doesn't define either the `input` property or a JSON input argument, or it defines more than one JSON input argument. If you don't define the `input` property and don't define a JSON input argument, DSC can't pass the input JSON to the resource. You can only define one JSON input argument for a command.
 
-          You must define the `input` property, one JSON input argument in the `args` property array, or both. For more information, see:
+# v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:736-741).
+allOf:
+  - anyOf:
+      - required:
+          - input
+      - required:
+          - args
+        properties:
+          args:
+            contains:
+              $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+    errorMessage: >-
+      The resolve command must receive the instance data. Define input as stdin or env,
+      add a jsonInputArg entry to args, or use both.
 
-          <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>
-        contains:  { type: object }
-        minContains: 1
-        maxContains: 1
-  - # Resolve command with explicit input kind and JSON input argument - when `input` is defined and
-    # args includes a JSON input argument. Only raises an error when `input` is defined and `args`
-    # contains more than one JSON input argument.
-    required: [input]
-    properties:
-      args:
-        errorMessage: |-
-          You can only specify one JSON input argument for the `resolve` command. Remove the extra JSON input argument. When you use the JSON input argument, DSC sends the full JSON object as a string to the named argument.
-
-          For more information, see:
-
-          <DOCS_BASE_URL>/reference/schemas/resource/manifest/resolve?<DOCS_VERSION_PIN>
-        contains:  { type: object }
-        minContains: 1
-        maxContains: 1
-
-defaultSnippets: # VS Code only
+defaultSnippets:
   - label: ' Define without arguments'
-    markdownDescription: |
+    markdownDescription: |-
       Define the `resolve` command for the resource when no arguments are required and the JSON
       input is sent over stdin or as environment variables.
     body:

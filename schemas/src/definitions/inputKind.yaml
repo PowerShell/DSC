@@ -14,7 +14,9 @@ enum:
 # VS Code only
 # Don't define markdownDescription - each schema using this must define it, to link correctly.
 markdownEnumDescriptions:
-  - | # env
+  - |- # env
+      <!-- force a line break -->
+
       _Environment variables_
 
       > Indicates that the resource expects the properties of an instance to be specified as
@@ -37,7 +39,9 @@ markdownEnumDescriptions:
       >
       > If the resource needs to support complex properties with an `object` value or multi-type
       > arrays, set this to `stdin` instead.
-  - | # stdin
+  - |- # stdin
+      <!-- force a line break -->
+
       _JSON over `stdin`_
 
       > Indicates that the resource expects a JSON blob representing an instance from `stdin`.

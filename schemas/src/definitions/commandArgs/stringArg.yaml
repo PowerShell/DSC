@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed stringArg contract (lib/dsc-lib/src/dscresources/command_resource.rs:949-951).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+
+title: String argument
+description: >-
+  Any item in the argument array can be a string representing a static argument to pass to the
+  command.
+markdownDescription: |-
+  Any item in the argument array can be a string representing a static argument to pass to the
+  command.
+
+  DSC passes each string as one argument. For example, `["--name", "Example Resource"]` passes two
+  arguments: `--name` and `Example Resource`. An empty string (`""`) passes an empty argument.
+
+# DSC passes literal arguments unchanged, including empty strings
+# (lib/dsc-lib/src/dscresources/command_resource.rs:949-951).
+type: string

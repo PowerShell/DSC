@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized Operation contract (lib/dsc-lib/src/configure/config_doc.rs:44).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:44).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/operation.yaml
+
+title: Operation
+description: >-
+  Identifies the operation DSC ran for the configuration.
+markdownDescription: |-
+  Identifies the operation DSC ran for the configuration. For example, a set operation reports `set`
+  even in what-if mode. The `executionType` property distinguishes a preview from normal execution.
+
+type: string
+enum:
+  - get
+  - set
+  - test
+  - export
+markdownEnumDescriptions:
+  - |- # get
+      <!-- force a line break -->
+
+      Retrieve the current state of the resource instances in the configuration.
+  - |- # set
+      <!-- force a line break -->
+
+      Bring the resource instances into the desired state, or preview the changes
+      in what-if mode.
+  - |- # test
+      <!-- force a line break -->
+
+      Check whether the resource instances are in the desired state without changing them.
+  - |- # export
+      <!-- force a line break -->
+
+      Produce a configuration document from the resource instances' current state.

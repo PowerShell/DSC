@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ConfigDirective contract
+# (lib/dsc-lib/src/configure/config_doc.rs:223).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:223).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/directive.yaml
+
+title: Configuration directives
+description: >-
+  Settings that control resource discovery and specify what the configuration requires from DSC and
+  its environment.
+markdownDescription: |-
+  Settings that control resource discovery and specify what the configuration requires from DSC and
+  its environment. All three directives are optional. Omit `directives` or use `{}` when none are
+  needed. The published schema rejects unrecognized directive names.
+
+examples:
+  - version: '>=3.2.0, <3.3.0'
+  - resourceDiscovery: duringDeployment
+    securityContext: restricted
+
+type: object
+# Publish only the declared directives; Serde ignores unknown fields
+# (lib/dsc-lib/src/configure/config_doc.rs:220-233).
+unevaluatedProperties: false
+properties:
+  resourceDiscovery:
+    title: Resource discovery timing
+    description: >-
+      The point during a configuration operation when DSC discovers resources.
+    markdownDescription: |-
+      The point during a configuration operation when DSC discovers resources. With `preDeployment`
+      (the default), DSC discovers resources before deployment begins. `duringDeployment` defers
+      discovery until resources are needed.
+    $ref: /<PREFIX>/<VERSION>/directive/resourceDiscovery.yaml
+  securityContext:
+    title: Required security context
+    description: >-
+      The security context required to run the configuration.
+    markdownDescription: |-
+      The security context required to run the configuration. `current` accepts the caller's
+      existing context. `elevated` and `restricted` require the caller to already be in that
+      context; DSC does not change privileges.
+    $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+  version:
+    title: Required DSC version
+    description: >-
+      The semantic version requirement for DSC itself.
+    markdownDescription: |-
+      The semantic version requirement for DSC itself. For example, `>=3.2.0, <3.3.0` requires
+      DSC 3.2.0 or later, but below 3.3.0. It does not constrain resource versions or set the
+      configuration document's `contentVersion`.
+    $ref: /<PREFIX>/<VERSION>/definitions/semverRequirement.yaml

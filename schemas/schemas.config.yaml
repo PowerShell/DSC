@@ -1,7 +1,7 @@
 host:             https://raw.githubusercontent.com
 prefix:           PowerShell/DSC/main/schemas
-# Pin the released publication (v3.1.3 dsc/Cargo.toml:3).
-version:          v3.1.3
+# Pin the released publication (v3.2.0 dsc/Cargo.toml:3).
+version:          v3.2.0
 docs_base_url:    https://learn.microsoft.com/powershell/dsc
 docs_version_pin: view=dsc-3.0&preserve-view=true
 bundle_schemas:
@@ -17,6 +17,18 @@ bundle_schemas:
     OutputDirectory: bundled/resource
     OutputFormat:    ['Json', 'JsonVSCode']
 
+  # Adapted resource manifest bundle
+  - ConfigFilePath:  resource/adapted/manifest.json
+    Name:            manifest
+    OutputDirectory: bundled/resource/adapted
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  # Manifest list bundle
+  - ConfigFilePath:  manifests/list.json
+    Name:            list
+    OutputDirectory: bundled/manifests
+    OutputFormat:    ['Json', 'JsonVSCode']
+
   # Configuration document bundle
   - ConfigFilePath:  config/document.json
     Name:            document
@@ -27,6 +39,11 @@ bundle_schemas:
   - ConfigFilePath:  outputs/schema.json
     Name:            schema
     OutputDirectory: bundled/outputs
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  outputs/config/export.json
+    Name:            export
+    OutputDirectory: bundled/outputs/config
     OutputFormat:    ['Json', 'JsonVSCode']
 
   - ConfigFilePath:  outputs/config/get.json
@@ -49,6 +66,26 @@ bundle_schemas:
     OutputDirectory: bundled/outputs/extension
     OutputFormat:    ['Json', 'JsonVSCode']
 
+  - ConfigFilePath:  outputs/function/list.json
+    Name:            list
+    OutputDirectory: bundled/outputs/function
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  outputs/resource/delete.json
+    Name:            delete
+    OutputDirectory: bundled/outputs/resource
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  outputs/resource/delete.whatIf.json
+    Name:            delete.whatIf
+    OutputDirectory: bundled/outputs/resource
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  outputs/resource/export.json
+    Name:            export
+    OutputDirectory: bundled/outputs/resource
+    OutputFormat:    ['Json', 'JsonVSCode']
+
   - ConfigFilePath:  outputs/resource/get.json
     Name:            get
     OutputDirectory: bundled/outputs/resource
@@ -56,6 +93,11 @@ bundle_schemas:
 
   - ConfigFilePath:  outputs/resource/list.json
     Name:            list
+    OutputDirectory: bundled/outputs/resource
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  outputs/resource/resolve.json
+    Name:            resolve
     OutputDirectory: bundled/outputs/resource
     OutputFormat:    ['Json', 'JsonVSCode']
 
@@ -74,9 +116,19 @@ bundle_schemas:
     OutputDirectory: bundled/outputs/resource
     OutputFormat:    ['Json', 'JsonVSCode']
 
+  - ConfigFilePath:  outputs/resource/validate.json
+    Name:            validate
+    OutputDirectory: bundled/outputs/resource
+    OutputFormat:    ['Json', 'JsonVSCode']
+
   # stdout schema bundles
   - ConfigFilePath:  extension/stdout/discover.json
     Name:            discover
+    OutputDirectory: bundled/extension/stdout
+    OutputFormat:    ['Json', 'JsonVSCode']
+
+  - ConfigFilePath:  extension/stdout/secret.json
+    Name:            secret
     OutputDirectory: bundled/extension/stdout
     OutputFormat:    ['Json', 'JsonVSCode']
 

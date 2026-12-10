@@ -1,0 +1,111 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized UserFunctionDefinition contract
+# (lib/dsc-lib/src/configure/config_doc.rs:265).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:265).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/functions/user/definition.yaml
+
+title: User-defined function
+description: >-
+  Defines the parameters a function accepts and the value it returns.
+markdownDescription: |-
+  Defines the parameters a function accepts and the value it returns. Every function requires
+  `output`. Omit `parameters` or use `[]` for a function that takes no arguments.
+
+examples:
+  - parameters:
+      - name: displayName
+        type: string
+    output:
+      type: string
+      value: "[parameters('displayName')]"
+
+type: object
+required:
+  - output
+# Publish only the fields of UserFunctionDefinition; Serde ignores unknown fields
+# (lib/dsc-lib/src/configure/config_doc.rs:263-268).
+unevaluatedProperties: false
+properties:
+  output:
+    # Embed UserFunctionOutput (lib/dsc-lib/src/configure/config_doc.rs:279).
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $id: <HOST>/<PREFIX>/<VERSION>/definitions/functions/user/output.yaml
+
+    title: Function output
+    description: >-
+      The function's return type and the value it returns.
+    markdownDescription: |-
+      The function's return type and the value it returns. Declare both `type` and `value`.
+
+    type: object
+    required:
+      - type
+      - value
+    # Publish only the declared output fields (lib/dsc-lib/src/configure/config_doc.rs:277-282).
+    unevaluatedProperties: false
+    properties:
+      type:
+        title: Return type
+        description: >-
+          The DSC data type the function must return.
+        markdownDescription: |-
+          The DSC data type the function must return. This is the type of the evaluated result, not
+          the type of the text in `output.value`.
+        $ref: /<PREFIX>/<VERSION>/definitions/parameters/dataTypes.yaml
+      value:
+        title: Return value
+        description: >-
+          Literal text or a DSC expression that produces the return value.
+        markdownDescription: |-
+          Literal text or a DSC expression that produces the return value. Write this field as a
+          string. An expression can produce a non-string result, which must match `output.type`.
+        type: string
+  parameters:
+    title: Function parameters
+    description: >-
+      The function's parameter declarations, in call order.
+    markdownDescription: |-
+      The function's parameter declarations, in call order. The first argument supplies the first
+      parameter, the second supplies the second, and so on.
+    type: array
+    items:
+      # Embed UserFunctionParameter (lib/dsc-lib/src/configure/config_doc.rs:272).
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: <HOST>/<PREFIX>/<VERSION>/definitions/functions/user/parameter.yaml
+
+      title: Function parameter
+      description: >-
+        One named, typed parameter in the function signature.
+      markdownDescription: |-
+        One named, typed parameter in the function signature. Declare both `name` and `type`.
+        Function parameters do not define default values.
+
+      type: object
+      required:
+        - name
+        - type
+      # Function parameters do not define defaults or other options
+      # (lib/dsc-lib/src/configure/config_doc.rs:270-275).
+      unevaluatedProperties: false
+      properties:
+        name:
+          title: Parameter name
+          description: >-
+            The name used to read the argument inside the function.
+          markdownDescription: |-
+            The name used to read the argument inside the function. For a parameter named
+            `displayName`, use `[parameters('displayName')]`. Use distinct names; lower camel case
+            is a naming convention, not a validation rule.
+          type: string
+          # Reject accidental empty names; Rust accepts any String
+          # (lib/dsc-lib/src/configure/config_doc.rs:273).
+          minLength: 1
+        type:
+          title: Parameter type
+          description: >-
+            The DSC data type the caller must supply for this parameter.
+          markdownDescription: |-
+            The DSC data type the caller must supply for this parameter. The declaration describes
+            the argument's type; it does not supply the argument's value.
+          $ref: /<PREFIX>/<VERSION>/definitions/parameters/dataTypes.yaml

@@ -2,43 +2,113 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/outputs/extension/list.yaml
 
-title: dsc extension list result
+title: Extension list result
 description: >-
-  Describes the return data for a DSC extension instance from the
-  `dsc extension list` command.
+  Describes one extension discovered by dsc extension list.
+markdownDescription: |-
+  `dsc extension list` reports one record per matching extension. In JSON Lines output, each line
+  describes a discovered extension, not an invocation of it. DSC includes all ten fields, even when
+  a value is `null`.
 
 type: object
+# The CLI serializes every DscExtension field, including unset values
+# (v3.2.0 dsc/src/subcommand.rs:657; lib/dsc-lib/src/extensions/dscextension.rs:16-38).
+required:
+  - type
+  - version
+  - capabilities
+  - import
+  - path
+  - deprecation_message
+  - description
+  - directory
+  - author
+  - manifest
+# A list record contains only the serialized fields (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:16-38).
+unevaluatedProperties: false
 properties:
   type:
+    title: Extension type
+    description: >-
+      The fully qualified type name of the discovered extension.
+    markdownDescription: |-
+      `type` identifies the discovered extension by its fully qualified type name.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   version:
+    title: Extension version
+    description: >-
+      The semantic version of this extension release.
+    markdownDescription: |-
+      `version` identifies the extension release, not the DSC CLI version.
     $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
   capabilities:
+    title: Extension capabilities
+    description: >-
+      The operations the extension advertises.
+    markdownDescription: |-
+      Lists the operations advertised by the extension: `discover`, `secret`, or `import`.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionCapabilities.yaml
+  # Import settings may be null even when discovery reports the import capability
+  # (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:25; lib/dsc-lib/src/discovery/command_discovery.rs:848-858).
+  import:
+    title: Extension import settings
+    description: >-
+      The import command and the file extensions it handles, or null if no settings are available.
+    markdownDescription: |-
+      When `import` is an object, read `import.fileExtensions` for the suffixes the command handles.
+      A `null` value means DSC has no usable import settings. DSC 3.2.0 can still report the
+      `import` capability if the manifest declares an import command with an empty suffix list.
+    anyOf:
+      - $ref: /<PREFIX>/<VERSION>/extension/manifest.import.yaml
+      - type: 'null'
+  # The list record serializes this nullable string without renaming it to camelCase
+  # (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:16-19,28-29).
+  deprecation_message:
+    title: Extension deprecation message
+    description: >-
+      The extension author's deprecation message, or null if none was provided.
+    markdownDescription: |-
+      Read `deprecation_message` for the author's guidance, including a replacement if one is
+      recommended. The list record uses `deprecation_message`; the nested manifest uses
+      `deprecationMessage`.
+    type: [string, 'null']
   description:
     title: Extension description
     description: >-
-      A short synopsis of the DSC extension's purpose.
+      A short summary of the extension's purpose, or null if none was reported.
+    markdownDescription: |-
+      `description` summarizes what the extension does. A `null` value means no description was
+      reported.
     # Should this include a maximum length or a pattern that forbids newlines?
-    type: string
+    # An unreported description serializes as null (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:30-31).
+    type: [string, 'null']
   path:
-    title: Path
+    title: Extension manifest path
     description: >-
-      Indicates the path to the DSC extension on the file system.
+      The path to the manifest DSC loaded.
+    markdownDescription: |-
+      `path` identifies the manifest DSC loaded, not an operation's executable.
     type: string
   directory:
-    title: Directory
+    title: Extension manifest directory
     description: >-
-      Indicates the path to the folder containing the DSC extension on the file
-      system.
+      The directory containing the extension manifest.
+    markdownDescription: |-
+      `directory` is the folder containing the manifest identified by `path`.
     type: string
   author:
-    title: Author
+    title: Extension author
     description: >-
-      Indicates the name of the person or organization that developed and
-      maintains the DSC extension.
+      The person or organization credited with the extension, or null if no author was reported.
+    markdownDescription: |-
+      A `null` value means the list record does not identify an author.
     type:
       - string
       - 'null'
   manifest:
+    title: Extension manifest
+    description: >-
+      The extension manifest DSC loaded during discovery.
+    markdownDescription: |-
+      The manifest describes the extension's operations, not the result of running them.
     $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml

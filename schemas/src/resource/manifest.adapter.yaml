@@ -6,38 +6,34 @@ title: Adapter
 description: >-
   Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to
   manage resources that don't have their own manifests with DSC.
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
 
-  Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to
-  manage resources that don't have their own manifests with DSC.
-
-  For `kind: adapter`, the manifest must define `adapter`, `get`, and `set`. A direct `test`
-  command is optional. If you omit it, DSC uses `get` to compare the current state with the
-  desired state.
+  Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage
+  resources that don't have their own manifests with DSC.
 
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>
 
 type: object
+# v3.2.0: publish the reviewed required rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:325).
 required:
   - list
-  - config
 properties:
   list:
     title: List Command
     description: >-
       Defines how DSC must call the DSC resource adapter to list its supported DSC resources.
-    markdownDescription: | # VS Code only
+    markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
       Defines how DSC must call the DSC resource adapter to list its supported DSC resources.
 
-      For more information about the output DSC expects from the resource for this command,
-      see [List resource operation stdout][01].
+      For more information about the output DSC expects from the resource for this command, see
+      [List resource operation stdout][01].
 
       [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#list
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/list?<DOCS_VERSION_PIN>
@@ -47,7 +43,7 @@ properties:
     properties:
       executable:
         $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
-        markdownDescription: |
+        markdownDescription: |-
           ***
           [_Online Documentation_][01]
           ***
@@ -65,12 +61,13 @@ properties:
         description: >-
           Defines the list of arguments to pass to the command to return the list of supported DSC
           resources.
-        markdownDescription: |
+        markdownDescription: |-
           ***
           [_Online Documentation_][01]
           ***
 
-          Defines an array of strings to pass as arguments to the command. DSC passes the arguments to
+          Defines an array of strings to pass as arguments to the command. DSC passes the arguments
+          to
           the command in the order they're specified.
 
           For example, the given the following definition:
@@ -100,7 +97,7 @@ properties:
       - full
       - sequence
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -111,18 +108,42 @@ properties:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#config
     markdownEnumDescriptions:
-      - | # full
+      - |- # full
+          <!-- force a line break -->
+
           _Full and unprocessed config as a JSON blob_
 
           > Indicates that the adapter expects a JSON blob containing the full and unprocessed
           > configuration as a single JSON blob over `stdin`.
-      - | # sequence
+      - |- # sequence
+          <!-- force a line break -->
+
           _Resource instances as JSON Lines_
 
           > Indicates that the adapter expects each resource's configuration as a [JSON Line][01]
           > over `stdin`.
 
           [01]: https://jsonlines.org/
+  # v3.2.0: publish the reviewed inputKind rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:325).
+  inputKind:
+    type: string
+    enum:
+      - full
+      - sequence
+      - single
+    markdownEnumDescriptions:
+      - |- # full
+          <!-- force a line break -->
+
+          The adapter accepts full unprocessed configuration.
+      - |- # sequence
+          <!-- force a line break -->
+
+          The adapter accepts configuration as a sequence.
+      - |- # single
+          <!-- force a line break -->
+
+          The adapter accepts a single resource input.
 
 examples:
   - config: full
@@ -135,9 +156,16 @@ examples:
         - -Command
         - ./powershellgroup.resource.ps1 List
 
-defaultSnippets: # VS Code only
+# v3.2.0: publish the reviewed oneOf rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:329).
+oneOf:
+  - required:
+      - config
+  - required:
+      - inputKind
+
+defaultSnippets:
   - label: ' Define without arguments'
-    markdownDescription: |
+    markdownDescription: |-
       Define the adapter config kind and `list` command for the resource when no arguments are
       required.
     body:
@@ -146,7 +174,7 @@ defaultSnippets: # VS Code only
         executable: ${2:executable_name}
 
   - label: ' Define with arguments'
-    markdownDescription: |
+    markdownDescription: |-
       Define the adapter config kind and `list` command for the resource when at least one
       argument is required.
     body:

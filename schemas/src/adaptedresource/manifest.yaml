@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/adaptedresource/manifest.yaml
+
+$comment: |-
+  This reference preserves the original adapted resource manifest URI. Use resource/adapted/manifest
+  for new references.
+
+# Keep the historical URI for the same adapted manifest (v3.2.0 lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:28-58).
+$ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml

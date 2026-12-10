@@ -27,15 +27,16 @@ properties:
   manifestPath:
     title: DSC manifest path
     description: >-
-      The absolute path to the manifest file DSC should load.
+      The absolute path to the manifest file DSC should load to discover resources.
     markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      The absolute path to the manifest file DSC should load. A relative path
-      stops this extension's discovery operation with an error. If DSC cannot load the manifest at
-      an absolute path, it logs an informational message, skips that manifest, and continues discovery.
+      The absolute path to the manifest file DSC should load to discover resources. A relative path
+      stops this extension's discovery operation with an error. If the path is absolute but DSC
+      cannot load the manifest, it logs the failure and continues with the next record. DSC
+      registers resources found this way, not extensions.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>#manifestPath
     type: string

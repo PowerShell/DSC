@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed jsonInputArg contract (lib/dsc-lib/src/dscresources/command_resource.rs:952-958).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+
+title: JSON input argument
+description: >-
+  DSC passes the argument name followed by the input object as a separate argument containing
+  compact JSON on one line. When no input is available, DSC omits both arguments unless mandatory is
+  true.
+markdownDescription: |-
+  DSC passes the argument name followed by the input object as a separate argument containing
+  compact JSON on one line. For example, with `{"jsonInputArg":"--input"}` and an input object whose
+  `name` is `Example Resource`, the command receives two arguments: `--input` and
+  `{"name":"Example Resource"}`.
+
+  When no input is available, DSC omits both arguments by default. If `mandatory` is `true`, DSC
+  passes the named argument followed by an empty string instead.
+
+  For resource commands that support the `input` property, the JSON input argument works
+  independently of that property:
+
+  - With `input: stdin`, the command also receives the JSON on standard input.
+  - With `input: env`, the command also receives the input object's properties as environment
+    variables, subject to the value types supported by `env`.
+  - Without `input`, the command receives the JSON only through the argument.
+
+type: object
+required:
+  - jsonInputArg
+unevaluatedProperties: false
+properties:
+  jsonInputArg:
+    title: JSON input argument name
+    description: >-
+      The argument name DSC passes immediately before the JSON input.
+    markdownDescription: |-
+      The argument name DSC passes immediately before the JSON input, for example `--input`.
+    type: string
+  mandatory:
+    title: Mandatory argument
+    description: >-
+      Whether to pass the argument name followed by an empty string when no JSON input is available.
+      The default is false: DSC omits both arguments.
+    markdownDescription: |-
+      Whether to pass the argument name followed by an empty string when no JSON input is available.
+      The default is `false`: DSC omits both arguments.
+    # Omit for false; only true forces an empty input argument
+    # (lib/dsc-lib/src/dscresources/command_resource.rs:952-958).
+    type: boolean
+    default: false

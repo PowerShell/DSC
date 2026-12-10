@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:214).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/duration.yaml
+
+$comment: |-
+  JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only
+  whole seconds. DSC reports fractional seconds, so applying that format would reject values
+  such as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and
+  `-PT0.000000001S`.
+
+  The expanded pattern below uses named groups and line breaks for readability:
+
+  ```regex
+  ^
+  (?:
+    (?<zero>P0D)
+    |
+    (?<sign>-)?
+    (?<timePrefix>PT)
+    (?<wholeSeconds>[0-9]+)
+    (?<fraction>\.[0-9]{1,9})?
+    (?<unit>S)
+  )
+  $
+  ```
+
+  - `^` and `$` anchor both alternatives to the start and end of the string.
+  - `zero` matches `P0D`, the value DSC emits for zero elapsed time.
+  - `sign` allows a leading minus sign only in the seconds alternative.
+  - `timePrefix` matches the literal `PT` that introduces the time component.
+  - `wholeSeconds` requires one or more digits before the fraction or unit, even for values below
+    one second.
+  - `fraction` optionally matches a decimal point followed by one to nine digits.
+  - `unit` matches the final `S` for seconds.
+
+title: Duration
+description: >-
+  DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S
+  represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with
+  a minus sign.
+markdownDescription: |-
+  DSC reports elapsed time in seconds, with up to nine fractional digits. For example, `PT0.611216S`
+  represents 0.611216 seconds. DSC emits `P0D` for zero duration and prefixes a negative duration
+  with a minus sign.
+
+type:   string
+# DSC serializes chrono's signed TimeDelta (lib/dsc-lib/src/configure/config_doc.rs:214).
+pattern: '^(?:P0D|-?PT[0-9]+(?:\.[0-9]{1,9})?S)$'
+patternErrorMessage: >-
+  Use P0D or a duration in seconds such as PT12S, PT0.611216S, or -PT0.5S.
+  A fractional part, if present, must have 1 to 9 digits.

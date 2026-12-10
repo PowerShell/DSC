@@ -4,31 +4,23 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/manifest.export.yaml
 
 title: Export Method
 description: >-
-  Defines how DSC must call the DSC resource to get the current state of every instance.
-markdownDescription: | # VS Code only
+  Defines how DSC calls the resource to enumerate its instances and retrieve their current state.
+  Only executable is required. An export command can run without receiving instance data.
+markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC must call the DSC resource to get the current state of every instance.
+  Defines how DSC calls the resource to enumerate its instances and retrieve their current state.
+  Only `executable` is required. An `export` command can run without receiving instance data.
+
+  Write one JSON object per line to standard output. Each object represents the current state of one
+  instance and must conform to the resource's instance schema. If there are no instances to export,
+  write nothing to standard output; do not write `[]`. DSC collects the objects into the
+  `actualState` array of the export result.
 
   For more information about the output DSC expects the resource to emit for this command, see
   [Export resource operation stdout][01].
-
-  DSC sends data to the command in three ways:
-
-  1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed
-     JSON object without spaces or newlines between the object properties.
-  1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment
-     variable for each property in the input data object, using the name and value of the property.
-  1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string
-     representing the data as a compressed JSON object to the specified argument.
-
-  If you don't define the `input` property and don't define a JSON input argument, DSC can't pass
-  the input JSON to the resource. You can only define one JSON input argument for a command.
-
-  You must define the `input` property, one JSON input argument in the `args` property array, or
-  both.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/export?<DOCS_VERSION_PIN>
@@ -39,7 +31,7 @@ required:
 properties:
   executable:
     $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -50,83 +42,106 @@ properties:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>#executable
   args:
-    $ref: /<PREFIX>/<VERSION>/definitions/commandArgs.yaml
-    markdownDescription: |
+    title: Executable Command Arguments
+    description: >-
+      The list of arguments to pass to the command, in order. Each item is a static string argument,
+      a JSON input argument, a resource path argument, or a resource type argument. String arguments
+      can repeat. Each other kind can appear at most once.
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines an array of strings to pass as arguments to the command. DSC passes the arguments to
-      the command in the order they're specified.
+      The list of arguments to pass to the command, in order. Each string is one literal argument,
+      even if it contains spaces. Literal arguments can repeat.
 
-      For example, the given the following definition:
+      You can use any combination of the following argument kinds, **at most once each**:
 
-      ```json
-      {
-        "executable": "myresource",
-        "args":       ["config", "export"],
-      }
-      ```
+      - `jsonInputArg`: DSC passes the argument name followed by the instance data as compact
+        JSON on one line. If no instance data is available, DSC omits both arguments unless
+        `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.
+      - `resourcePathArg`: When the resource path is available, DSC passes the argument name
+        followed by the path. Otherwise, DSC omits both arguments.
+      - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
 
-      DSC invokes the command for the resource as:
-
-      ```bash
-      myresource config export
-      ```
-
-      If you want to pass the JSON object representing the property bag for a resource instance to
-      an argument, you can define a single item in the array as a JSON object. Indicate the name of
-      the argument with the `jsonInputArg` string property and whether the argument is mandatory
-      for the command with the `mandatory` boolean property.` When the `mandatory` property is
-      defined as `true`, DSC passes an empty string to the argument when no JSON input is
-      available. When the `mandatory` property is undefined or defined as `false`, DSC doesn't pass
-      the argument at all when no JSON input is available. The default value for the `mandatory`
-      property is `false`.
-
-      For example, given the following definition:
+      For example, the `Microsoft/Process` resource enumerates instances without receiving instance
+      data:
 
       ```json
       {
-        "executable": "myresource"
-        "args":       [
-          "config",
-          "export",
-          { "jsonInputArg": "--properties" }
-        ]
+        "executable": "process",
+        "args": ["list"]
       }
-      ```
-
-      DSC invokes the command for the resource as:
-
-      ```bash
-      myresource config export --properties <JSON string of instance properties>
       ```
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>#args
+    # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:303-304).
+    type: array
+    # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:300-312).
+    items:
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+    # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:940-974).
+    allOf:
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The export command can define at most one jsonInputArg in args. Remove the extra
+          jsonInputArg entries.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The export command can define at most one resourcePathArg in args. Remove the extra
+          resourcePathArg entries.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The export command can define at most one resourceTypeArg in args. Remove the extra
+          resourceTypeArg entries.
   input:
+    description: >-
+      Defines how DSC should pass available instance data to the command, either as environment
+      variables or JSON over stdin. If you also define jsonInputArg, DSC sends the data both ways.
+      If you omit both `input` and `jsonInputArg`, DSC runs the command without passing instance
+      data. It does not default to stdin.
     $ref: /<PREFIX>/<VERSION>/definitions/inputKind.yaml
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines how DSC should pass input to the command, either as environment variables or JSON
-      over `stdin`. This property is optional when you define an object in the `args` list. If
-      you define a JSON input argument and an `input`, DSC sends the JSON data both ways:
-
-      - If you define `input` as `env` and a JSON input argument, DSC sets an environment variable
-        for each property in the JSON input and passes the JSON input object as a string to the
-        defined argument.
-      - If you define `input` as `stdin` and a JSON input argument, DSC passes the JSON input over
-        stdin and as a string to the defined argument.
-      - If you define a JSON input argument without defining the `input` property, DSC only passes
-        the JSON input as a string to the defined argument.
-      
-      If you don't define the `input` property and don't define a JSON input argument, DSC can't
-      pass the input JSON to the resource. This makes the manifest invalid. You must define the
-      `input` property, a JSON input argument in the `args` property array, or both.
+      Set `input` to `stdin` to send available instance data as compact JSON on standard input, or
+      to `env` to expose supported instance properties as environment variables. If you also define
+      `jsonInputArg`, DSC sends the data both ways. If you define neither, DSC still runs the export
+      command and passes any other arguments you defined.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>#input
+  # v3.2.0: publish the reviewed requireSecurityContext rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:307-309).
+  requireSecurityContext:
+    title: Required security context for export
+    description: >-
+      Specifies the privileges DSC requires before running the export command. If omitted, DSC
+      accepts the calling process's current privileges.
+    markdownDescription: |-
+      DSC checks the calling process's privileges before running the `export` command; it does not
+      change them. If the requirement is not met, DSC reports an error without running the command.
+
+      - `current`: Allow either an elevated or a restricted process, as when the property is
+        omitted.
+      - `elevated`: Require an elevated session on Windows or root privileges on non-Windows
+        systems.
+      - `restricted`: Require a non-elevated session on Windows or a non-root account on
+        non-Windows systems.
+    $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
 
 # Need to use a oneOf with three possibilities because YAML extension in VS Code doesn't understand
 # minContains - so we can't use a single if/else/then. Note that JSON, but not YAML, will fail when
@@ -134,46 +149,10 @@ properties:
 # support 2019-09 and later, we can simplify this to two schemas.
 #
 # We use long lines for error messages, which can't use Markdown.
-oneOf:
-  - # Export command with explicit input kind - when `input` is defined and `args` is only strings.
-    # This subschema never triggers an error in testing.
-    required: [input]
-    not:
-      properties: { args: { contains: { type: object } } } 
-  - # Export command with JSON input argument - when `input` isn't defined and `args` doesn't include
-    # a JSON input argument. Only raises an error when `args` has zero JSON input arguments or more
-    # than one.
-    not: { required: [input] }
-    properties:
-      args:
-        errorMessage: |-
-          The `export` command doesn't define either the `input` property or a JSON input argument, or it defines more than one JSON input argument. If you don't define the `input` property and don't define a JSON input argument, DSC can't pass the input JSON to the resource. You can only define one JSON input argument for a command.
 
-          You must define the `input` property, one JSON input argument in the `args` property array, or both. For more information, see:
-
-          <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>
-        contains:  { type: object }
-        minContains: 1
-        maxContains: 1
-  - # Export command with explicit input kind and JSON input argument - when `input` is defined and
-    # args includes a JSON input argument. Only raises an error when `input` is defined and `args`
-    # contains more than one JSON input argument.
-    required: [input]
-    properties:
-      args:
-        errorMessage: |-
-          You can only specify one JSON input argument for the `export` command. Remove the extra JSON input argument. When you use the JSON input argument, DSC sends the full JSON object as a string to the named argument.
-
-          For more information, see:
-
-          <DOCS_BASE_URL>/reference/schemas/resource/manifest/export?<DOCS_VERSION_PIN>
-        contains:  { type: object }
-        minContains: 1
-        maxContains: 1
-
-defaultSnippets: # VS Code only
+defaultSnippets:
   - label: ' Define without arguments'
-    markdownDescription: |
+    markdownDescription: |-
       Define the `export` command for the resource when no arguments are required and the JSON
       input is sent over stdin or as environment variables.
     body:

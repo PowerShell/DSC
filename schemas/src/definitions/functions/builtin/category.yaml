@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/functions/builtin/category.yaml
+
+title: Built-in function category
+description: >-
+  A category that describes what a built-in DSC function does. A function can belong to more than
+  one category.
+markdownDescription: |-
+  In `dsc function list` output, the `category` array lists the categories a built-in function
+  belongs to. For example, `filter` belongs to both `Array` and `Lambda` because it uses a lambda
+  expression to select items from an array.
+
+# The record uses variant names, not Display labels such as CIDR (v3.2.0 lib/dsc-lib/src/functions/mod.rs:387-408).
+type: string
+enum:
+  - Array
+  - Cidr
+  - Comparison
+  - Date
+  - Deployment
+  - Lambda
+  - Logical
+  - Numeric
+  - Object
+  - Resource
+  - String
+  - System
+markdownEnumDescriptions:
+  - |- # Array
+    Works with arrays, for example by selecting or transforming their items.
+  - |- # Cidr
+    Works with IP address ranges in CIDR notation, for example by calculating a host address or subnet.
+  - |- # Comparison
+    Compares values, for example to determine whether they are equal.
+  - |- # Date
+    Works with dates and times, for example by returning the current UTC time.
+  - |- # Deployment
+    Accesses configuration data or execution context, such as parameters and variables.
+  - |- # Lambda
+    Defines or uses lambda expressions, or accesses their variables.
+  - |- # Logical
+    Evaluates logical conditions, for example by combining or negating Boolean values.
+  - |- # Numeric
+    Performs calculations on numbers.
+  - |- # Object
+    Works with objects and their properties.
+  - |- # Resource
+    Identifies or references a DSC resource instance.
+  - |- # String
+    Works with text, for example by combining or splitting strings.
+  - |- # System
+    Accesses the execution environment, for example by reading an environment variable or locating an executable.

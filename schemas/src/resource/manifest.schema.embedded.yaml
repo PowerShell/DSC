@@ -1,0 +1,477 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# Constrain embedded resource instance schemas for authoring (v3.2.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:186-193).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/resource/manifest.schema.embedded.yaml
+
+title: Embedded Instance Schema
+description: >-
+  Defines the JSON Schema DSC must use to validate a JSON blob representing an instance of the DSC
+  resource.
+markdownDescription: |-
+  ***
+  [_Online Documentation_][01]
+  ***
+
+  Defines the JSON Schema DSC must use to validate a JSON blob representing an instance of the DSC
+  resource.
+
+  [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/embedded?<DOCS_VERSION_PIN>
+
+type: object
+required:
+  - $schema
+  - type
+  - properties
+properties:
+  $schema:
+    # Ensures the DSC resource always uses a schema we can understand
+    title: DSC resource instance schema dialect
+    description: >-
+      Defines which dialect of JSON Schema the DSC resource is using to validate instances.
+    type: string
+    format: uri-reference
+    enum:
+      - https://json-schema.org/draft/2020-12/schema
+      - https://json-schema.org/draft/2019-09/schema
+      - http://json-schema.org/draft-07/schema#
+    markdownDescription: |-
+      ***
+      [_Online Documentation_][01]
+      ***
+
+      Here `$schema` selects the JSON Schema dialect used to describe resource instances, not the
+      DSC release used to validate the manifest. Set `type` to `object` and define at least one
+      entry in `properties`.
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/embedded?<DOCS_VERSION_PIN>#schema
+    markdownEnumDescriptions:
+      - |- # https://json-schema.org/draft/2020-12/schema
+          <!-- force a line break -->
+
+          _Draft 2020-12 (recommended)_
+
+          > Indicates that the resource instance schema adheres to
+          > [JSON Schema Draft 2020-12][01].
+          >
+          > This is the latest published draft of JSON Schema and is the draft future drafts
+          > will be most compatible with.
+
+          [01]: https://json-schema.org/specification-links.html#2020-12
+      - |- # https://json-schema.org/draft/2019-09/schema
+          <!-- force a line break -->
+
+          _Draft 2019-09_
+
+          > Indicates that the resource instance schema adheres to
+          > [JSON Schema Draft 2019-09][01].
+          >
+          > This is the previous published draft of JSON Schema. It's mostly compatible with
+          > 2020-12, but less extensible and can't be bundled.
+
+          [01]: https://json-schema.org/specification-links.html#draft-2019-09-formerly-known-as-draft-8
+      - |- # http://json-schema.org/draft-07/schema#
+          <!-- force a line break -->
+
+          _Draft 07_
+
+          > Indicates that the resource instance schema adheres to [JSON Schema Draft 07][01].
+          >
+          > This is an older published draft of JSON Schema. It's widely used, but incompatible
+          > with 2019-09 and later. It's less expressive, extensible, maintainable, and isn't
+          > recommended for new schema definitions.
+
+          [01]: https://json-schema.org/specification-links.html#draft-7
+  type:
+    title: Instance Type
+    description: >-
+      Defines the JSON type for an instance of the DSC resource. DSC resource instances always have
+      the `object` type.
+    # Ensures the DSC resource is always an object
+    const: object
+    markdownDescription: |-
+      ***
+      [_Online Documentation_][01]
+      ***
+
+      Defines the JSON type for an instance of the DSC resource. DSC resource instances always have
+      the `object` type.
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/embedded?<DOCS_VERSION_PIN>#type
+  $id:
+    title: DSC resource instance schema ID
+    description: >-
+      Defines the unique ID for the DSC resource's instance schema. If the instance schema is
+      published to its own public URI, set this keyword to that URI.
+    # Currently optional - maybe we should require this?
+    type: string
+    format: uri-reference
+    markdownDescription: |-
+      ***
+      [_Online Documentation_][01]
+      ***
+
+      Defines the unique ID for the DSC resource's instance schema. If the instance schema is
+      published to its own public URI, set this keyword to that URI.
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/property?<DOCS_VERSION_PIN>#id
+
+  properties:
+    # Defines the property validation - requires authors to specify at
+    # least one property, ensures all unevaluated properties are of a kind
+    # we can understand, and makes the standard properties available to
+    # manifest authors.
+    title: Instance Properties
+    description: >-
+      Defines the properties that DSC can retrieve and manage for the resource's instances. This
+      keyword must define at least one property as a key-value pair. The key is the property's name.
+      The value is a subschema that validates the property.
+    markdownDescription: |-
+      ***
+      [_Online Documentation_][01]
+      ***
+
+      Defines the properties that DSC can retrieve and manage for the resource's instances. This
+      keyword must define at least one property as a key-value pair. The key is the property's name.
+      The value is a subschema that validates the property.
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/property?<DOCS_VERSION_PIN>#properties
+    type: object
+    minProperties: 1
+    unevaluatedProperties:
+      anyOf:
+        - $ref: https://json-schema.org/draft/2020-12/schema
+        - $ref: https://json-schema.org/draft/2019-09/schema
+        - $ref: http://json-schema.org/draft-07/schema#
+      defaultSnippets:
+        - label: ' Define a property'
+          markdownDescription: |-
+            Define a new property for the resource instance schema.
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        ${3|boolean,string,integer,number,array,object,null|}
+
+        - label: ' Define a property (boolean)'
+          markdownDescription: |-
+            Define a new [boolean][01] property for the resource instance schema, requiring the
+            value to be either `true` or `false`.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/boolean.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        boolean
+
+        - label: ' Define a property (string)'
+          markdownDescription: |-
+            Define a new [string][01] property for the resource instance schema, requiring the
+            value to be a blob of text.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/string.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        string
+
+        - label: ' Define a property (integer)'
+          markdownDescription: |-
+            Define a new [integer][01] property for the resource instance schema, requiring the
+            value to be a number without a fractional part.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/numeric.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        integer
+
+        - label: ' Define a property (number)'
+          markdownDescription: |-
+            Define a new [number][01] property for the resource instance schema, requiring the
+            value to be a number that may include a fractional part.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/numeric.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        number
+
+        - label: ' Define a property (array)'
+          markdownDescription: |-
+            Define a new [array][01] property for the resource instance schema, requiring the
+            value to be a list of values.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/array.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        array
+            items:
+              type: ${3|boolean,string,integer,number,array,object,null|}
+
+        - label: ' Define a property (object)'
+          markdownDescription: |-
+            Define a new [object][01] property for the resource instance schema, requiring the
+            value to be a set of key-value pairs.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/object.html
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            type:        object
+            properties:
+              ${3:propertyName}:
+                title:       ${4:propertyTitle}
+                description: ${5:explanation of property purpose and usage}
+                type:        ${6|string,integer,number,array,object,null|}
+
+        - label: ' Define a property (enum)'
+          markdownDescription: |-
+            Define a new [enum][01] property for the resource instance schema that only accepts
+            a defined set of values.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/generic.html#enumerated-values
+          body:
+            title:       ${1:property title}
+            description: ${2:explanation of property purpose and usage}
+            enum:
+              - ^${3:"first value"}
+              - ^${4:"second value"}
+
+        - label: ' Define a property (const)'
+          markdownDescription: |-
+            Define a new [const][01] property for the resource instance schema that only
+            accepts a specific value.
+
+            [01]: https://json-schema.org/understanding-json-schema/reference/generic.html#constant-values
+          body:
+            title:        ${1:property title}
+            description:  ${2:explanation of property purpose and usage}
+            const:       ^${3:"constant value"}
+
+    properties:
+      # Retain earlier property references and accept both hosts for v3.2 and v3.2.0
+      # (v3.2.0 dsc/Cargo.toml:3).
+      _exist:
+        title: 'Standard Property: _exist'
+        description: >-
+          Indicates that the DSC resource uses the standard `_exist` property to specify whether an
+          instance should exist as a boolean value that defaults to `true`.
+        enum:
+          - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/exist.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/exist.yaml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/exist.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.2/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/exist.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/exist.yaml:3).
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/exist.json
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][01]
+          ***
+
+          Indicates that the resource can enforce whether instances exist, handling whether an
+          instance should be added, updated, or removed during a set operation. The default value is
+          `true`.
+
+          Resources that define this property declare that the implementation adheres to the
+          following behavior contract:
+
+          1. When the desired state for `_exist` is `true`, the resource expects the instance
+             to exist. If it doesn't exist, the resource creates or adds the instance during
+             the set operation.
+          1. When the desired state for `_exist` is `false`, the resource expects the instance
+             to not exist. If it does exist, the resource deletes or removes the instance
+             during the set operation.
+
+          [01]: <DOCS_BASE_URL>/reference/schemas/resource/properties/exist?<DOCS_VERSION_PIN>
+      # Retain earlier property references and accept both hosts for v3.2 and v3.2.0
+      # (v3.2.0 dsc/Cargo.toml:3).
+      _inDesiredState:
+        title: 'Standard Property: _inDesiredState'
+        description: >-
+          Indicates that the DSC resource returns this value for it's own `test` method. This
+          read-only property is mandatory when the manifest defines the `test` property. It
+          shouldn't be included if the DSC resource relies on DSC's synthetic testing.
+        enum:
+          - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/inDesiredState.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/inDesiredState.yaml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/inDesiredState.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.2/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/inDesiredState.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/inDesiredState.yaml:3).
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/inDesiredState.json
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][01]
+          ***
+
+          Indicates that the DSC resource returns this value for it's own `test` method. This
+          property is mandatory when the manifest defines the `test` property. It shouldn't be
+          included if the DSC resource relies on DSC's synthetic testing.
+
+          [01]: <DOCS_BASE_URL>/reference/schemas/resource/properties/indesiredstate?<DOCS_VERSION_PIN>
+      # Retain earlier property references and accept both hosts for v3.2 and v3.2.0
+      # (v3.2.0 dsc/Cargo.toml:3).
+      _purge:
+        title: 'Standard Property: _purge'
+        description: >-
+          Indicates that the DSC resource uses the standard `_purge` property to specify whether the
+          DSC resource should remove all non-specified members when it manages an array of members
+          or values.
+        enum:
+          - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/purge.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/purge.yaml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/purge.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.2/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/purge.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/purge.yaml:3).
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/purge.json
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][01]
+          ***
+
+          Indicates that the DSC resource uses the standard `_purge` property to specify whether the
+          DSC resource should remove all non-specified members when it manages an array of members
+          or values.
+
+          [01]: <DOCS_BASE_URL>/reference/schemas/resource/properties/purge?<DOCS_VERSION_PIN>
+      _restartRequired:
+        title: 'Standard property: _restartRequired'
+        description: >-
+          Declares the restart targets that the resource can report to DSC. Prefer the canonical
+          $ref. DSC 3.2.0 also accepts an inline array declaration, as used by the shipped DISM
+          resources.
+        anyOf:
+          # New in v3.2.0; earlier releases did not publish this canonical property.
+          - enum:
+              - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/restartRequired.json
+              - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json
+              - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/restartRequired.json
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json
+          # The v3.2.0 DISM resources declare this array inline
+          # (resources/dism_dsc/optionalfeature.dsc.resource.json:54).
+          - type: object
+            required: [type]
+            properties:
+              type: {const: array}
+      # Retain earlier property references and accept both hosts for v3.2 and v3.2.0
+      # (v3.2.0 dsc/Cargo.toml:3).
+      _rebootRequested:
+        title: 'Standard property: _rebootRequested'
+        description: >-
+          Indicates whether a resource instance requires a reboot after a set operation. To use
+          DSC's built-in reboot notification processing, resources must define this property in
+          their manifest.
+        enum:
+          - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/rebootRequested.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/rebootRequested.yaml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/rebootRequested.json
+          - $ref: https://aka.ms/dsc/schemas/v3.0.2/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/rebootRequested.json
+          # Also accept the published minor and patch references
+          # (schemas/src/resource/properties/rebootRequested.yaml:3).
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/rebootRequested.json
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][01]
+          ***
+
+          Indicates that the DSC resource uses the standard `_rebootRequested` property to report
+          whether the machine should be rebooted after the `set` method executes.
+
+          [01]: <DOCS_BASE_URL>/reference/schemas/resource/properties/rebootrequested?<DOCS_VERSION_PIN>
+    defaultSnippets:
+      - label: ' Define an instance property'
+        markdownDescription: |-
+          Define a property for the resource instance schema.
+        body:
+          ${1:propertyName}:
+            title:       ${2:property title}
+            description: ${3:explanation of property purpose and usage}
+            type:        ${4|string,integer,number,array,object,null|}

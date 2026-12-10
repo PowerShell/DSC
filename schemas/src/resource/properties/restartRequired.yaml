@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# Publish the read-only collection of reported restart targets (v3.2.0 lib/dsc-lib/src/configure/mod.rs:334-339).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/resource/properties/restartRequired.yaml
+
+title: Restart Required
+description: >-
+  Lists the systems, services, or processes that a resource reports need to restart. DSC collects
+  these targets in execution information; the property does not perform a restart. In a resource
+  instance schema, reference this canonical property rather than redefining it.
+markdownDescription: |-
+  ***
+  [_Online Documentation_][00]
+  ***
+
+  The `_restartRequired` property lists the systems, services, or processes that a resource reports
+  need to restart. Report each target only once. DSC collects these targets in execution
+  information; it does not restart them.
+
+  In the resource instance schema, define `_restartRequired` with a `$ref` to this canonical
+  property schema. Do not copy or extend its definition.
+
+  ```yaml
+  properties:
+    _restartRequired:
+      $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json
+  ```
+
+  [00]: <DOCS_BASE_URL>/reference/schemas/resource/properties/overview?<DOCS_VERSION_PIN>
+
+examples:
+  - - system: mySystem
+    - service: sshd
+    - process: {name: myProcess, id: 1234}
+
+readOnly: true
+# DSC reads _restartRequired as Vec<RestartRequired> (lib/dsc-lib/src/configure/mod.rs:334-339).
+type: array
+# A resource should report each target only once; the engine collects entries without deduplicating
+# them (lib/dsc-lib/src/configure/mod.rs:334-339).
+uniqueItems: true
+items:
+  $ref: /<PREFIX>/<VERSION>/definitions/restartRequired.yaml

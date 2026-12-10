@@ -4,14 +4,19 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/stdout/delete.yaml
 
 title: Delete resource operation stdout
 description: >-
-  DSC does not expect the **Delete** operation for a resource to return any JSON to stdout.
-markdownDescription: | # VS Code only
-  ***
-  [_Online Documentation_][00]
-  ***
+  Describes stdout for actual delete and native delete what-if operations.
+markdownDescription: |-
+  For an actual delete, DSC does not read a result from stdout. The schema's `null` branch
+  represents no result; it is not an instruction to print `null`. For native what-if, write
+  one delete result object. Write `{}` if there is no metadata to report; empty stdout and
+  literal `null` are not valid native what-if results. For synthetic what-if, DSC calls test
+  instead of the delete executable.
 
-  DSC does not expect the **Delete** operation for a resource to return any JSON to stdout.
+  [Online documentation][00]
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/delete?<DOCS_VERSION_PIN>
-
-type: 'null'
+# Actual delete ignores stdout; native what-if reads a DeleteResult
+# (v3.2.0 lib/dsc-lib/src/dscresources/command_resource.rs:526-545).
+anyOf:
+  - type: 'null'
+  - $ref: /<PREFIX>/<VERSION>/outputs/resource/delete.yaml

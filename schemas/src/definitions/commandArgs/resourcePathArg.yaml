@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed resourcePathArg contract (lib/dsc-lib/src/dscresources/command_resource.rs:964-968).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+
+title: Resource path argument
+# DSC passes both the argument name and the path, or neither
+# (lib/dsc-lib/src/dscresources/command_resource.rs:964-968).
+description: >-
+  When the resource path is available, DSC passes the argument name followed by the path. Otherwise,
+  DSC omits both arguments.
+markdownDescription: |-
+  Specify the argument name, not the path itself. For example, with
+  `{"resourcePathArg":"--resource-path"}`, DSC passes `--resource-path` followed by the resource
+  path as a separate argument. A path containing spaces is still one argument.
+
+  If no resource path is available, DSC passes neither the argument name nor a path. It does not
+  substitute an empty string.
+
+type: object
+required:
+  - resourcePathArg
+unevaluatedProperties: false
+properties:
+  resourcePathArg:
+    title: Resource path argument name
+    description: >-
+      The name of the command-line argument that accepts the resource path.
+    markdownDescription: |-
+      The name of the command-line argument that accepts the resource path, for example
+      `--resource-path`.
+    type: string

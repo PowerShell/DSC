@@ -6,81 +6,87 @@ title: List resource operation stdout
 description: >-
   Defines the representation of an adapted resource in DSC. DSC expects every JSON Line emitted to
   stdout for the **List** operation to adhere to this schema.
-markdownDescription: | # VS Code only
-  ***
-  [_Online Documentation_][00]
-  ***
+markdownDescription: |-
+  Write one adapted resource record per line, not an array of records. Include `type`, `kind`,
+  `version`, `capabilities`, `path`, `directory`, and `requireAdapter`. Set `requireAdapter`
+  to your adapter's fully qualified type name. DSC skips a record if that field is missing or
+  `null`. You do not need to emit every field that `dsc resource list` later prints.
 
-  Defines the representation of an adapted resource in DSC. DSC expects every JSON Line emitted to
-  stdout for the **List** operation to adhere to this schema.
-
-  DSC includes the following adapter resources:
-
-  - `Microsoft.DSC/PowerShell` run PowerShell and enables you to use PowerShell DSC (PSDSC)
-    resources implemented as PowerShell classes in DSC.
-  - `Microsoft.Windows/WindowsPowerShell` runs Windows PowerShell and enables you to use any
-    available PSDSC resources in DSC. This adapter is only available when you install DSC on
-    Windows.
-  - `Microsoft.Windows/WMI` enables you to use WMI classes as resources in DSC. This adapter is
-    only available when you install DSC on Windows.
+  [Online documentation][00]
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/list?<DOCS_VERSION_PIN>
-
-type: object
+# Recurse into DscResource, not the stdout root: discovery requires requireAdapter
+# only on the emitted line, not on nested target records
+# (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:412-419).
+$ref: '#/$defs/dscResource'
 required:
-  - type
-  - kind
-  - version
-  - capabilities
-  - path
-  - directory
-  - implementedAs
-  - properties
   - requireAdapter
 properties:
-  type:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
-  kind:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
-  version:
-    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
-  capabilities:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
-  path:
-    title: Path
-    description: >-
-      Indicates the path to the adapted resource on the file system.
-    type: string
-  directory:
-    title: Directory
-    description: >-
-      Indicates the path to the folder containing the adapted resource on the file system.
-  implementedAs:
-    title: Custom implementation name
-    description: >-
-      Indicates that the adapted resource uses a custom implementation. The name can be used to
-      distinguish between different implementations for the adapted resources.
-    type: string
-  author:
-    title: Author
-    description: >-
-      Indicates the name of the person or organization that developed and maintains the adapted
-      Resource.
-    type:
-      - string
-      - 'null'
-    pattern: ^\w+( \w+)*
-  properties:
-    title: Properties
-    description: >-
-      Defines the adapted resource's property names.
-    type: array
-    items:
-      type: string
-      pattern: ^\w+$
   requireAdapter:
     title: Required adapter
     description: >-
       Defines the fully qualified type name of the adapter that the adapted resource depends on. An
       adapter should always set this value to its own fully qualified resource type name.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+
+$defs:
+  # DscResource deserializes six non-Option fields and rejects unknown keys; adapter
+  # stdout need not include the fields the CLI later serializes as null
+  # (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:29-64).
+  dscResource:
+    type: object
+    required: [type, kind, version, capabilities, path, directory]
+    unevaluatedProperties: false
+    properties:
+      type:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+      kind:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
+      version:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
+      capabilities:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
+      path:
+        title: Path
+        description: >-
+          Indicates the path to the adapted resource on the file system.
+        type: string
+      directory:
+        title: Directory
+        description: >-
+          Indicates the path to the folder containing the adapted resource on the file system.
+        type: string
+      # Use the same nonrecursive field shapes for input and output, without requiring
+      # every optional key on input (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:42-63).
+      implementedAs:
+        title: Custom implementation name
+        description: >-
+          A string names the custom implementation. If omitted or null, this field does not
+          identify a custom implementation.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/implementedAs
+      author:
+        title: Author
+        description: >-
+          Indicates the name of the person or organization that developed and maintains the adapted
+          Resource.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/author
+      properties:
+        title: Properties
+        description: >-
+          Defines the adapted resource's property names.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/properties
+      description:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/description
+      deprecationMessage:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/deprecationMessage
+      requireAdapter:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/requireAdapter
+      schema:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/schema
+      manifest:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/manifest
+      # Nested targets deserialize as DscResource too (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:60-61).
+      targetResource:
+        anyOf:
+          - type: 'null'
+          - $ref: '#/$defs/dscResource'

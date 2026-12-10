@@ -50,16 +50,21 @@ properties:
   args:
     title: Discovery command arguments
     description: >-
-      DSC passes these arguments to the discovery command in the order listed.
+      The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.
     markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      DSC passes these arguments to the discovery command in the order listed.
-      Omit `args` or use `[]` when the command needs no arguments.
+      DSC uses these ordered command-line arguments to ask the extension for resource manifest
+      paths. Omit `args` or use `[]` when the command needs no arguments. Each structured kind may
+      appear once; different kinds may appear together.
 
       - A literal string is passed unchanged as one argument and may repeat.
+      - `resourceTypeArg` passes the flag followed by the extension's own fully qualified type
+        name, not the type of a discovered resource.
+      - `resourcePathArg` passes nothing: discovery has no resource path, so DSC omits the flag
+        and its value.
       - `jsonInputArg` passes nothing by default because discovery supplies no instance data.
         With `mandatory: true`, DSC passes the flag followed by an empty string, not `{}`.
 
@@ -79,8 +84,41 @@ properties:
       ```
 
       [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
-    # Strings and jsonInputArg use the shared v3.1.1 argument schema (discover.rs:9-14).
-    $ref: /<PREFIX>/<VERSION>/definitions/commandArgs.yaml
+    # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/extensions/discover.rs:37).
+    type: array
+    # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/extensions/discover.rs:33-38; lib/dsc-lib/src/dscresources/resource_manifest.rs:104-125).
+    items:
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+    # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:946-976).
+    allOf:
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        $comment: The JSON input argument is optional and may appear once.
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The discover command defines multiple JSON input arguments. Keep only one 'jsonInputArg'
+          entry in 'args'.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
+        $comment: The resource path argument is optional and may appear once.
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The discover command defines multiple resource path arguments. Keep only one
+          'resourcePathArg' entry in 'args'.
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+        $comment: The resource type argument is optional and may appear once.
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The discover command defines multiple resource type arguments. Keep only one
+          'resourceTypeArg' entry in 'args'.
 
 defaultSnippets:
   - label: ' Define without arguments'

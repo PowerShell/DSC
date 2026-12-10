@@ -3,22 +3,29 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/definitions/resourceType.yaml
 
 title: DSC resource fully qualified type name
-description: |
+description: >-
   The namespaced name of the DSC resource, using the syntax:
+
 
   <owner>[.<group>][.<area>][.<subarea>]/<name>
 
+
   For example:
 
+
   - Microsoft/OSInfo
+
   - Microsoft.SqlServer/Database
+
   - Microsoft.SqlServer.Database/User
 
 type: string
-pattern: ^\w+(\.\w+){0,3}\/\w+$
+# v3.2.0: apply the reviewed pattern rule (lib/dsc-lib/src/types/fully_qualified_type_name.rs:138).
+# v3.2.0 FullyQualifiedTypeName validation (lib/dsc-lib/src/types/fully_qualified_type_name.rs:138).
+pattern: ^\w+(\.\w+)*\/\w+$
 
 # VS Code only
-markdownDescription: |
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
@@ -36,7 +43,7 @@ markdownDescription: |
   - `Microsoft.SqlServer.Database/User`
 
   [01]: <DOCS_BASE_URL>/reference/schemas/definitions/resourcetype?<DOCS_VERSION_PIN>
-patternErrorMessage: |
+patternErrorMessage: |-
   Invalid type name. Valid resource type names always define an owner and a name separated by a
   slash, like `Microsoft/OSInfo`. Type names may optionally include the group, area, and subarea
   segments to namespace the resource under the owner, like `Microsoft.Windows/Registry`.

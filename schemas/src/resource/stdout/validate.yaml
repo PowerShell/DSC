@@ -5,20 +5,16 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/stdout/validate.yaml
 title: Validate resource operation stdout
 description: >-
   Defines the JSON DSC expects a resource to emit to stdout for the **Validate** operation.
-markdownDescription: | # VS Code only
-  ***
-  [_Online Documentation_][00]
-  ***
+markdownDescription: |-
+  For the **Validate** operation, write one JSON object to stdout. Set `valid` to indicate
+  whether the supplied instance data is valid for this resource. Use `reason` when you have an
+  explanation to share with the caller.
 
-  Defines the JSON DSC expects a resource to emit to stdout for the **Validate** operation.
-
-  DSC expects the resource to return a JSON object that indicates whether the instance is valid and
-  optionally a string indicating how the resource is invalid.
+  [Online documentation][00]
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/validate?<DOCS_VERSION_PIN>
-
-type: object
-required: [valid]
+# The entire stream is parsed as one ValidateResult (v3.2.0 lib/dsc-lib/src/dscresources/command_resource.rs:581).
+$ref: /<PREFIX>/<VERSION>/outputs/resource/validate.yaml
 properties:
   valid:
     title: Instance validity
@@ -36,14 +32,12 @@ properties:
   reason:
     title: Reason instance is invalid
     description: >-
-      Describes how and why the instance is invalid for the resource.
+      An optional explanation of the validation outcome.
     markdownDescription: |-
-      ***
-      [_Online Documentation_][00]
-      ***
+      Use `reason` to explain the validation outcome. When `valid` is `false`, describe what
+      is invalid so the caller can correct the instance data. A reason is optional for either
+      outcome. If there is no explanation, omit `reason` rather than writing `null`.
 
-      Describes how and why the instance is invalid for the resource. Always define this property
-      in the output object when `valid` is `false`. Don't define this property in the output object
-      when `valid` is `true`.
+      [Online documentation][00]
 
       [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/validate?<DOCS_VERSION_PIN>#reason

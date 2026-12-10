@@ -15,12 +15,13 @@ markdownDescription: |-
 
 type: object
 # The CLI serializes the whole DscResource, including unset Option fields
-# (v3.1.1 dsc/src/subcommand.rs:769; dsc_lib/src/dscresources/dscresource.rs:16-46).
+# (v3.2.0 dsc/src/subcommand.rs:860; lib/dsc-lib/src/dscresources/dscresource.rs:29-64).
 required:
   - type
   - kind
   - version
   - capabilities
+  - deprecationMessage
   - path
   - description
   - directory
@@ -28,9 +29,11 @@ required:
   - author
   - properties
   - requireAdapter
+  - schema
+  - targetResource
   - manifest
 # Only the serialized fields above exist; there is no registry in this release
-# (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:16-46).
+# (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:29-64).
 unevaluatedProperties: false
 properties:
   type:
@@ -59,7 +62,10 @@ properties:
       The version of the discovered resource.
     markdownDescription: |-
       `version` identifies this resource release, not the DSC CLI version or a version requirement.
-    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+      DSC supports semantic versions and, for compatibility, date versions.
+    # ResourceVersion can serialize as a semantic version or a date
+    # (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:39; lib/dsc-lib/src/types/resource_version.rs:170).
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
   capabilities:
     title: Resource capabilities
     description: >-
@@ -70,6 +76,15 @@ properties:
       For example, `set` indicates support for applying desired state; `setHandlesExist` indicates
       that the set operation handles `_exist` directly.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
+  # An unset deprecation message serializes as null (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:42-43).
+  deprecationMessage:
+    title: Resource deprecation message
+    description: >-
+      The resource author's deprecation message, or null if none was provided.
+    markdownDescription: |-
+      DSC warns when the deprecated resource is used. Read `deprecationMessage` for the author's
+      guidance, including a replacement if one is recommended.
+    type: [string, 'null']
   description:
     title: Resource description
     description: >-
@@ -99,11 +114,11 @@ properties:
   implementedAs:
     title: Implemented as
     description: >-
-      Reports how DSC implements the resource.
+      A string names the custom implementation. A null value means the implementation is unknown
+      from this field.
     markdownDescription: |-
-      Reports how DSC implements the resource.
-
-      A string names the custom implementation. A `null` value identifies a command-based resource.
+      A string names the custom implementation. DSC 3.2.0 reports `null` both for command-based
+      resources and when no implementation is specified.
     # The untagged Command unit emits null; Custom emits its string payload
     # (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:69-76).
     oneOf:
@@ -121,13 +136,12 @@ properties:
     # Only the Test* resources seem to have this field populated.
     title: Properties
     description: >-
-      The instance property names reported during discovery.
+      The instance property names reported during discovery, or null if no list was reported.
     markdownDescription: |-
-      The instance property names reported during discovery.
-
-      An empty array (`[]`) means the reported list contains no names.
-    # Vec<String> serializes as an array, even when empty (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:39-40).
-    type: array
+      `null` means no list was reported; `[]` means a list was reported with no names. Entries are
+      property names, not values. For validation details, see `schema` when it is available.
+    # An unreported list is null; a reported list may be empty (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:55).
+    type: [array, 'null']
     items:
       title: Resource property name
       description: >-
@@ -152,6 +166,27 @@ properties:
     anyOf:
       - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
       - type: 'null'
+  # Discovery carries an open schema map or null (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:58-59).
+  schema:
+    title: Resource instance schema
+    description: >-
+      Schema information for instances of this resource type, or null if none was reported.
+    markdownDescription: |-
+      For a resource discovered from an adapted manifest, DSC copies the manifest's `schema` object
+      here. It describes instance data, not the structure of the list record.
+    type: [object, 'null']
+  # A target is another complete discovery record, not instance state; no target serializes as null
+  # (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:60-61).
+  targetResource:
+    title: Adapter target resource
+    description: >-
+      The resource record for the target of an adapter operation, or null if no target is set.
+    markdownDescription: |-
+      When DSC invokes an adapter on behalf of another resource, `targetResource` identifies that
+      resource. A non-null value is a complete resource list record, not the target instance's state.
+    anyOf:
+      - type: 'null'
+      - $ref: '#'
   manifest:
     title: Resource manifest
     description: >-

@@ -2,36 +2,49 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/definitions/semver.yaml
 
+markdownDescription: |-
+  Specify all three numbers as `MAJOR.MINOR.PATCH`, for example `1.0.0`. Don't include a comparison
+  operator or wildcard: this value identifies one version, not a range.
+
+  Append a prerelease suffix with `-` and build metadata with `+`.
+  When both are present, the prerelease comes first, as in `1.0.0-rc.1+ci.123`.
+  See [Semantic Versioning](https://semver.org/) for the full syntax.
+examples:
+  - '1.0.0'
+  - '1.0.0-rc.1'
+  - '1.0.0+ci.123'
+  - '1.0.0-rc.1+ci.123'
 type: string
-title: Semantic Version
-description: |
-  A valid semantic version (semver) string.
+title: Semantic version
+description: >-
+  A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build
+  metadata, or both.
+# v3.2.0: apply the reviewed pattern rule (lib/dsc-lib/src/types/semantic_version.rs:297).
+# v3.2.0 SemanticVersion validation (lib/dsc-lib/src/types/semantic_version.rs:297).
+pattern:
+  ^(?<major>(?:0|[1-9]\d*))\.(?<minor>(?:0|[1-9]\d*))\.(?<patch>(?:0|[1-9]\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
+patternErrorMessage: >-
+  Specify a complete semantic version such as '1.0.0' or '1.0.0-rc.1+ci.123'.
+  Include major, minor, and patch numbers without a comparison operator.
 
-  For reference, see https://semver.org/
-pattern: >-
-  ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
-patternErrorMessage: | # VS Code only
-  Invalid value, must be a semantic version like `<major>.<minor>.<patch>`, such as `1.2.3`.
-
-  The value may also include pre-release version information and build metadata.
-
-$comment: |
-  A valid semantic version ([semver][01]) string.
-
-  This value uses the [suggested regular expression][02] to validate whether the string is valid
-  semver. This is the same pattern, made multi-line for easier readability:
+$comment: |-
+  The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without
+  spaces to recover the schema's pattern.
 
   ```regex
-  ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)
-  (?:-(
-    (?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)
-    (?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))
-  *))?
-  (?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
+  ^(?<major>(?:0|[1-9]\d*))
+  \.(?<minor>(?:0|[1-9]\d*))
+  \.(?<patch>(?:0|[1-9]\d*))
+  (?:-(?<prerelease>(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*)
+  (?:\.(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?
+  (?:\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
   ```
 
-  The first line matches the `major.minor.patch` components of the version. The middle lines match
-  the pre-release components. The last line matches the build metadata component.
+  - `major` captures the first version number. Like `minor` and `patch`, it must not have leading
+    zeros.
+  - `minor` captures the second version number, after the first dot.
+  - `patch` captures the third version number, after the second dot.
+  - `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.
+  - `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.
 
-  [01]: https://semver.org/
-  [02]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string
+  [01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string
