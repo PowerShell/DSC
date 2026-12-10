@@ -29,6 +29,9 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
@@ -40,7 +43,10 @@
         "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1.1/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json"
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.vscode.json"
       ]
     },
     "type": {
