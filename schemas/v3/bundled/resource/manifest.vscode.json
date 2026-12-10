@@ -23,6 +23,9 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
@@ -65,6 +68,9 @@
         "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.2.2/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
@@ -116,6 +122,9 @@
         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
@@ -158,6 +167,9 @@
         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.3` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2.2` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
@@ -2608,6 +2620,9 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/exist.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/exist.json"
                             },
                             {
@@ -2648,6 +2663,9 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/exist.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/exist.json"
@@ -2699,6 +2717,9 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/inDesiredState.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/inDesiredState.json"
                             },
                             {
@@ -2739,6 +2760,9 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/inDesiredState.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/inDesiredState.json"
@@ -2790,6 +2814,9 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/purge.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/purge.json"
                             },
                             {
@@ -2832,6 +2859,9 @@
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
                             },
                             {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/purge.json"
+                            },
+                            {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/purge.json"
                             },
                             {
@@ -2868,6 +2898,9 @@
                                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
                                 },
                                 {
+                                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/restartRequired.json"
+                                },
+                                {
                                   "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/restartRequired.json"
                                 },
                                 {
@@ -2881,6 +2914,9 @@
                                 },
                                 {
                                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                                },
+                                {
+                                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/restartRequired.json"
                                 },
                                 {
                                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/restartRequired.json"
@@ -2932,6 +2968,9 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/rebootRequested.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/rebootRequested.json"
                             },
                             {
@@ -2972,6 +3011,9 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/rebootRequested.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/rebootRequested.json"
