@@ -9,6 +9,7 @@
     "kind",
     "version",
     "capabilities",
+    "deprecationMessage",
     "path",
     "description",
     "directory",
@@ -16,6 +17,8 @@
     "author",
     "properties",
     "requireAdapter",
+    "schema",
+    "targetResource",
     "manifest"
   ],
   "unevaluatedProperties": false,
@@ -33,12 +36,20 @@
     "version": {
       "title": "Resource version",
       "description": "The version of the discovered resource.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceVersion.json"
     },
     "capabilities": {
       "title": "Resource capabilities",
       "description": "Lists the operations and behaviors DSC reports for the resource.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceCapabilities.json"
+    },
+    "deprecationMessage": {
+      "title": "Resource deprecation message",
+      "description": "The resource author's deprecation message, or null if none was provided.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "description": {
       "title": "Resource description",
@@ -60,7 +71,7 @@
     },
     "implementedAs": {
       "title": "Implemented as",
-      "description": "Reports how DSC implements the resource.",
+      "description": "A string names the custom implementation. A null value means the implementation is unknown from this field.",
       "oneOf": [
         {
           "type": "null"
@@ -80,8 +91,11 @@
     },
     "properties": {
       "title": "Properties",
-      "description": "The instance property names reported during discovery.",
-      "type": "array",
+      "description": "The instance property names reported during discovery, or null if no list was reported.",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "title": "Resource property name",
         "description": "The name of one instance property reported for this resource type.",
@@ -98,6 +112,26 @@
         },
         {
           "type": "null"
+        }
+      ]
+    },
+    "schema": {
+      "title": "Resource instance schema",
+      "description": "Schema information for instances of this resource type, or null if none was reported.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "targetResource": {
+      "title": "Adapter target resource",
+      "description": "The resource record for the target of an adapter operation, or null if no target is set.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#"
         }
       ]
     },

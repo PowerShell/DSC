@@ -5,8 +5,7 @@
   "description": "Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage resources that don't have their own manifests with DSC.",
   "type": "object",
   "required": [
-    "list",
-    "config"
+    "list"
   ],
   "properties": {
     "list": {
@@ -38,6 +37,14 @@
         "full",
         "sequence"
       ]
+    },
+    "inputKind": {
+      "type": "string",
+      "enum": [
+        "full",
+        "sequence",
+        "single"
+      ]
     }
   },
   "examples": [
@@ -53,6 +60,18 @@
           "./powershellgroup.resource.ps1 List"
         ]
       }
+    }
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "config"
+      ]
+    },
+    {
+      "required": [
+        "inputKind"
+      ]
     }
   ]
 }

@@ -14,8 +14,50 @@
     },
     "args": {
       "title": "Discovery command arguments",
-      "description": "DSC passes these arguments to the discovery command in the order listed.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json"
+      "description": "The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          "$comment": "The JSON input argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          "$comment": "The resource path argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "$comment": "The resource type argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
     }
   }
 }

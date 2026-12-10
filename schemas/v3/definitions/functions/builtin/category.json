@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/functions/builtin/category.json",
+  "title": "Built-in function category",
+  "description": "A category that describes what a built-in DSC function does. A function can belong to more than one category.",
+  "type": "string",
+  "enum": [
+    "Array",
+    "Cidr",
+    "Comparison",
+    "Date",
+    "Deployment",
+    "Lambda",
+    "Logical",
+    "Numeric",
+    "Object",
+    "Resource",
+    "String",
+    "System"
+  ]
+}

@@ -6,12 +6,12 @@
   "oneOf": [
     {
       "title": "state output",
-      "description": "When a resource defines `whatIf.return` in its manifest as `state` or `stateAndDiff`, DSC expects the resource to emit a JSON Line to stdout representing the predicted actual state of the resource instance after the **Set** operation changes the system.",
+      "description": "When the selected return format is `state` or `stateAndDiff`, write the predicted instance state as a JSON object.",
       "type": "object"
     },
     {
       "title": "diff output",
-      "description": "When a command resource defines `whatIf.return` in its manifest as `stateAndDiff`, DSC expects the resource to emit a second JSON Line to stdout representing the names of the resource properties that the operation changed on the system.",
+      "description": "When the selected return format is `stateAndDiff`, write an array of distinct property names predicted to change on the second line, after the predicted state.",
       "type": "array",
       "uniqueItems": true,
       "items": {

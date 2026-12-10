@@ -7,5 +7,5 @@
     "state",
     "stateAndDiff"
   ],
-  "$comment": "While the enumeration for return kind is the same for the `set` and `test`\nmethod, the way it changes the behavior of the command isn't. The description\nkeyword isn't included here because the respective schemas for those methods\ndocument the behavior themselves."
+  "$comment": "While the enumeration for return kind is the same for the `set` and `test` method, the way it\nchanges the behavior of the command isn't. The description keyword isn't included here because the\nrespective schemas for those methods document the behavior themselves."
 }

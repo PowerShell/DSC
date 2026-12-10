@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json",
+  "title": "Import method",
+  "description": "Defines how DSC calls an extension to import a file. Specify the executable and the file extensions it accepts. Use args to pass the file path to the command.",
+  "type": "object",
+  "required": [
+    "fileExtensions",
+    "executable"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The ordered command-line arguments DSC passes to the import executable.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "$comment": "The file path argument is optional and may occur once; literal arguments may repeat.",
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "fileExtensions": {
+      "title": "Supported file extensions",
+      "description": "One or more distinct file suffixes that select this import command.",
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "output": {
+      "title": "Import output expression",
+      "description": "An optional DSC expression evaluated with the command's standard output as its input. If omitted, DSC returns the command output unchanged. If the command writes nothing to standard output, the import fails.",
+      "type": "string"
+    }
+  }
+}

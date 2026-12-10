@@ -12,56 +12,59 @@
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
     },
     "args": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json"
-    },
-    "input": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
-    }
-  },
-  "oneOf": [
-    {
-      "required": [
-        "input"
-      ],
-      "not": {
-        "properties": {
-          "args": {
-            "contains": {
-              "type": "object"
-            }
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
           }
-        }
-      }
-    },
-    {
-      "not": {
-        "required": [
-          "input"
         ]
       },
-      "properties": {
-        "args": {
+      "allOf": [
+        {
           "contains": {
-            "type": "object"
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
           },
           "minContains": 0,
           "maxContains": 1
         }
-      }
+      ]
     },
-    {
-      "required": [
-        "input"
-      ],
-      "properties": {
-        "args": {
-          "contains": {
-            "type": "object"
-          },
-          "minContains": 1,
-          "maxContains": 1
+    "input": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
+    },
+    "requireSecurityContext": {
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+        },
+        {
+          "type": "null"
         }
-      }
+      ]
     }
-  ]
+  }
 }
