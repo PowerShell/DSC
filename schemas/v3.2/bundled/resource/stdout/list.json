@@ -358,6 +358,9 @@
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
@@ -400,6 +403,9 @@
             "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
             "https://aka.ms/dsc/schemas/v3.2.2/resource/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.json",
             "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
@@ -1926,6 +1932,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/exist.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/exist.json"
                 },
                 {
@@ -1966,6 +1975,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/exist.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/exist.json"
@@ -2016,6 +2028,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/inDesiredState.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/inDesiredState.json"
                 },
                 {
@@ -2056,6 +2071,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/inDesiredState.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/inDesiredState.json"
@@ -2106,6 +2124,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/purge.json"
                 },
                 {
@@ -2148,6 +2169,9 @@
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/purge.json"
                 },
                 {
@@ -2183,6 +2207,9 @@
                       "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
                     },
                     {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/restartRequired.json"
+                    },
+                    {
                       "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/restartRequired.json"
                     },
                     {
@@ -2196,6 +2223,9 @@
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/restartRequired.json"
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/restartRequired.json"
@@ -2247,6 +2277,9 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/rebootRequested.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/rebootRequested.json"
                 },
                 {
@@ -2287,6 +2320,9 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/rebootRequested.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/rebootRequested.json"
