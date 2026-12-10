@@ -13,7 +13,7 @@
     "manifestPath": {
       "title": "DSC manifest path",
       "description": "The absolute path to the manifest file DSC should load.",
-      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nThe absolute path to the manifest file DSC should load. A relative path\nstops this extension's discovery operation with an error. If DSC cannot load the manifest,\ndiscovery also stops with an error.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true#manifestPath",
+      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nThe absolute path to the manifest file DSC should load. A relative path\nstops this extension's discovery operation with an error. If DSC cannot load the manifest at\nan absolute path, it logs an informational message, skips that manifest, and continues discovery.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true#manifestPath",
       "type": "string",
       "minLength": 1
     }
