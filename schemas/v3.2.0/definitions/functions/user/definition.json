@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/functions/user/definition.json",
+  "title": "User-defined function",
+  "description": "Defines the parameters a function accepts and the value it returns.",
+  "examples": [
+    {
+      "parameters": [
+        {
+          "name": "displayName",
+          "type": "string"
+        }
+      ],
+      "output": {
+        "type": "string",
+        "value": "[parameters('displayName')]"
+      }
+    }
+  ],
+  "type": "object",
+  "required": [
+    "output"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/functions/user/output.json",
+      "title": "Function output",
+      "description": "The function's return type and the value it returns.",
+      "type": "object",
+      "required": [
+        "type",
+        "value"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "type": {
+          "title": "Return type",
+          "description": "The DSC data type the function must return.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+        },
+        "value": {
+          "title": "Return value",
+          "description": "Literal text or a DSC expression that produces the return value.",
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "title": "Function parameters",
+      "description": "The function's parameter declarations, in call order.",
+      "type": "array",
+      "items": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/functions/user/parameter.json",
+        "title": "Function parameter",
+        "description": "One named, typed parameter in the function signature.",
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "unevaluatedProperties": false,
+        "properties": {
+          "name": {
+            "title": "Parameter name",
+            "description": "The name used to read the argument inside the function.",
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "title": "Parameter type",
+            "description": "The DSC data type the caller must supply for this parameter.",
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+          }
+        }
+      }
+    }
+  }
+}

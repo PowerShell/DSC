@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/resolve.json",
+  "title": "Resource resolve result",
+  "description": "A resolved DSC configuration document and any evaluated parameter values.",
+  "type": "object",
+  "required": [
+    "configuration"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "configuration": {
+      "title": "Resolved configuration",
+      "description": "The configuration document returned by the resolve operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/config/document.json"
+    },
+    "parameters": {
+      "title": "Resolved parameter values",
+      "description": "Maps parameter names to their evaluated values, not to the declarations that define their types or defaults.",
+      "examples": [
+        {
+          "environment": "production",
+          "retryCount": 3
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/validValueTypes.json"
+      }
+    }
+  }
+}
