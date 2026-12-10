@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/stdout/test.json",
+  "title": "Test resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Test** operation.",
+  "oneOf": [
+    {
+      "title": "state output",
+      "description": "With `state` or `stateAndDiff`, write the actual instance state first. If supplied, a boolean `_inDesiredState` determines the finding. Without an explicit return format, DSC gets the actual state from get.",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "With `stateAndDiff`, write an array of distinct differing property names on the second line. The array can be empty; its length does not override a boolean `_inDesiredState` in the state object.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ]
+}

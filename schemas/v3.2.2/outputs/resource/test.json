@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/outputs/resource/test.json",
+  "title": "Resource test response",
+  "description": "The response from dsc resource test is either the test findings for one resource instance or an array of nested instance test results.",
+  "anyOf": [
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/outputs/resource/test.simple.json",
+      "title": "Test findings for one instance",
+      "description": "Reports the desired and actual state, whether they match, and the differing properties."
+    },
+    {
+      "title": "Nested instance test results",
+      "description": "A full test result for each nested instance reported by a group or adapter.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/outputs/resource/test.full.json",
+        "title": "Resource instance test result",
+        "description": "Identifies one nested resource instance and reports its test findings."
+      }
+    }
+  ]
+}
