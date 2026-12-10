@@ -187,7 +187,7 @@ outputs:
         Remove-Item -LiteralPath (Join-Path $TestDrive 'old.dsc.document.json')
     }
 
-    It 'executes a <Extension> resource file as a normal configuration with matching schemas <Matching>' -ForEach @(
+    It 'executes a <Extension> file as a configuration and resource with matching property names <Matching>' -ForEach @(
         @{ Extension = 'json'; Matching = $true }
         @{ Extension = 'yaml'; Matching = $true }
         @{ Extension = 'yml'; Matching = $true }
@@ -241,18 +241,34 @@ outputs:
             }
         }
         $operationCount = @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG).Count
-        if (-not $Matching) {
-            $env:DSC_RESTRICTED_PATH = $TestDrive
-        }
-        $resource = dsc resource get -r Test/Standalone 2> $errorPath | ConvertFrom-Json
+        $resource = dsc resource get -r Test/Standalone -i '{"publicValue":"supplied"}' 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount ($operationCount + 1)
         if ($Matching) {
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
             $resource.actualState.publicValue | Should -BeExactly 'desired'
         } else {
+            $resource.actualState.different | Should -Be 8
+            @($resource.actualState.PSObject.Properties.Name) | Should -Be @('different')
+            $schema = dsc resource schema -r Test/Standalone | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $schema.properties.publicValue.writeOnly | Should -BeTrue
+            $schema.properties.different.readOnly | Should -BeTrue
+            $null = dsc resource get -r Test/Standalone -i '{"different":8}' 2> $errorPath
             $LASTEXITCODE | Should -Not -Be 0
-            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
-            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount $operationCount
+            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'Invalid parameters for configuration resource'
+            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount ($operationCount + 1)
         }
+    }
+
+    It 'rejects shared property names with mismatched types before executing children' {
+        $definition.outputs.publicValue = @{ type = 'int'; value = "[length(parameters('publicValue'))]" }
+        Save-ConfigResourceDefinition $definition
+        $env:DSC_RESTRICTED_PATH = $TestDrive
+        $errorPath = Join-Path $TestDrive 'mismatched-types.log'
+        $null = dsc resource get -r Test/ConfigResource 2> $errorPath
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
     It 'lists the tagged example as a resource and executes it in both modes' {

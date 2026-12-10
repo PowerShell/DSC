@@ -1,6 +1,6 @@
 ---
 description: Author reusable DSC resources as parameterized configuration documents.
-ms.date: 12/03/2026
+ms.date: 12/10/2026
 ms.topic: reference
 title: DSC configuration resource schema reference
 ---
@@ -29,7 +29,7 @@ ordinary configuration schema don't accept `manifest`; command-resource manifest
 
 The same file can also run directly with `dsc config get`, `set`, `test`, or `validate --file <path>`.
 In this mode, DSC processes the nested configuration normally. The manifest's operation list and
-the resource-only requirement for matching parameter/output schemas don't apply.
+the resource-only requirement for matching types on shared parameter/output names don't apply.
 
 ## Manifest
 
@@ -48,11 +48,14 @@ resource actually invokes. The first implementation doesn't support export, dele
 or what-if for configuration resources. These requests fail before the resource invokes its children.
 
 Don't declare `schema` in the manifest. DSC infers the resource's JSON Schema from `parameters` and
-`outputs`. Both declarations must have the same property names and types when the file is used as a
-resource; mismatches are errors before child operations run. DSC maps `int` to JSON Schema `integer`,
-`bool` to `boolean`, and secure types to their underlying type with `writeOnly: true`. Object and
-array declarations don't infer nested property or item types. Output copy loops infer arrays of their
-declared item type and must also match the input schema.
+`outputs`. Parameter-only names become write-only properties (`writeOnly: true`); non-secure
+output-only names become read-only properties (`readOnly: true`). Names declared in both must have
+matching types when the file is used as a resource; mismatches are errors before child operations run.
+DSC maps `int` to JSON Schema `integer`, `bool` to `boolean`, and secure parameters to their underlying
+type with `writeOnly: true`. Secure output-only names are omitted from the public schema because
+secure outputs are skipped. Object and array declarations don't infer nested property or item types.
+Output copy loops infer arrays of their declared item type and must match the input schema only when
+they share a parameter name.
 
 Parameter defaults and constraints retain their normal input-binding behavior; they aren't output
 constraints or part of structural schema matching. Conditional outputs may omit properties. These
@@ -107,9 +110,9 @@ retain their existing behavior.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
   aggregates every child test result, even if the public outputs don't expose the drift.
 
-Resource inputs and outputs have matching declared schemas, but DSC doesn't compare input parameters
-directly to the public output object to decide compliance. Parent `reference()` reads output
-properties directly.
+Resource properties shared by inputs and outputs have matching declared types, but DSC doesn't
+compare input parameters directly to the public output object to decide compliance. Parent
+`reference()` reads output properties directly, including read-only properties.
 Parent `stateChanged()` retains aggregate child changes, including changes hidden by public outputs.
 Restart requirements flow through execution information, not extra public state properties.
 Groups preserve child compliance and restart requirements across subprocess boundaries.

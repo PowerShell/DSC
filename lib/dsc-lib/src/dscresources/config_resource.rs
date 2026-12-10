@@ -131,7 +131,9 @@ impl ConfigResource {
         let parameters: Map<String, Value> = self.configuration.parameters.iter().flat_map(|parameters|
             parameters.iter().map(|(name, parameter)| (name.clone(), property_schema(&parameter.parameter_type)))).collect();
         let outputs: Map<String, Value> = self.configuration.outputs.iter().flat_map(|outputs|
-            outputs.iter().map(|(name, output)| {
+            // Secure outputs are skipped at runtime; retain shared names only to validate their types.
+            outputs.iter().filter(|(name, output)| parameters.contains_key(*name)
+                || secure_parameter_key(&output.r#type).is_none()).map(|(name, output)| {
                 let schema = property_schema(&output.r#type);
                 let schema = if matches!(output.value_or_copy, ValueOrCopy::Copy(_)) {
                     json!({"type": "array", "items": schema})
@@ -677,6 +679,25 @@ mod tests {
         let config = dsc_resource.config_resource.as_ref().unwrap();
         assert!(config.validate_input(r#"{"computed": 1}"#).is_err());
         assert!(config.validate_input(r#"{"text": "a", "input": "b"}"#).is_ok());
+    }
+
+    #[test]
+    fn config_resource_schema_omits_output_only_secure_properties() {
+        for kind in ["secureString", "secureObject"] {
+            for output in [
+                json!({"type": kind, "value": "secret"}),
+                json!({"type": kind, "copy": {"name": "secrets", "count": 1}}),
+            ] {
+                let mut definition = definition();
+                definition["outputs"]["secret"] = output;
+                let resource = resource(definition).unwrap();
+                let schema: Value = serde_json::from_str(&resource.schema(&Context::new()).unwrap()).unwrap();
+                assert_eq!(schema["properties"], json!({"text": {"type": "string"}}));
+                assert!(resource.validate(r#"{"secret":"input"}"#, &Context::new()).is_err());
+                let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
+                assert_eq!(result.actual_state, json!({"text": "default"}));
+            }
+        }
     }
 
     #[test]
