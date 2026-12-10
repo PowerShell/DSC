@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 3
+$script:CurrentCacheSchemaVersion = 4
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -699,7 +699,7 @@ function GetClassBasedCapabilities ($functionMemberAst) {
             'Get' { $capabilities.Add('get') }
             'Set' { $capabilities.Add('set') }
             'Test' { $capabilities.Add('test') }
-            'WhatIf' { $capabilities.Add('whatIf') }
+            'WhatIf' { $capabilities.Add('setWhatIf') }
             'SetHandlesExist' { $capabilities.Add('setHandlesExist') }
             'Delete' { $capabilities.Add('delete') }
             'Export' { $capabilities.Add('export') }

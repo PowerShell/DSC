@@ -29,8 +29,12 @@ Describe 'PowerShell adapter resource tests' {
         $LASTEXITCODE | Should -Be 0
         $resources = $r | ConvertFrom-Json
         ($resources | Where-Object { $_.Type -eq 'TestClassResource/TestClassResource' }).Count | Should -Be 1
-        ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities | Should -BeIn @('get', 'set', 'test', 'export')
+        $capabilities = ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities
+        $capabilities | Should -Contain 'setWhatIf'
+        $capabilities | Should -Not -Contain 'whatIf'
+        $capabilities | Should -BeIn @('get', 'set', 'test', 'export', 'setWhatIf')
         ($resources | Where-Object -Property type -EQ 'TestClassResource/NoExport').capabilities | Should -BeIn @('get', 'set', 'test')
+        ($resources | Where-Object -Property type -EQ 'TestClassResource/NoExport').capabilities | Should -Not -Contain 'setWhatIf'
     }
 
     It 'Get works on class-based resource' {
@@ -145,14 +149,17 @@ Describe 'PowerShell adapter resource tests' {
             }
         }
         $cache = Get-Content -Raw $cacheFilePath | ConvertFrom-Json
-        $cache.CacheSchemaVersion = 0
+        $cache.CacheSchemaVersion = 3
+        $entry = $cache.ResourceCache | Where-Object { $_.DscResourceInfo.ResourceType -eq 'TestClassResource' }
+        $entry.DscResourceInfo.Capabilities = @('get', 'set', 'test', 'export', 'whatIf')
         $jsonCache = $cache | ConvertTo-Json -Depth 90
         New-Item -Force -Path $cacheFilePath -Value $jsonCache -Type File | Out-Null
 
         # verify that a new PS Cache version results in cache rebuid
-        dsc -l debug resource list '*' -a Microsoft.DSC/PowerShell 2> $TestDrive/tracing.txt
+        $resources = dsc -l debug resource list '*' -a Microsoft.DSC/PowerShell 2> $TestDrive/tracing.txt | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         "$TestDrive/tracing.txt" | Should -FileContentMatchExactly 'Incompatible version of cache in file'
+        ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities | Should -Contain 'setWhatIf'
     }
 
     It 'Verify that removing a module results in cache rebuid' {

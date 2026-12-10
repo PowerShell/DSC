@@ -95,6 +95,10 @@ class PSClassResource {
         }
     }
 
+    [string] WhatIf() {
+        return 'What if'
+    }
+
     static [PSClassResource[]] Export()
     {
         $resultList = [System.Collections.Generic.List[PSClassResource]]::new()
@@ -469,7 +473,10 @@ $out | Should -BeNullOrEmpty
     $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path "$testdrive/error.log" -Raw | Out-String)
     $out.type | Should -Contain 'PSClassResource/PSClassResource' -Because ($out.type | Out-String)
     $out | Where-Object -Property type -EQ PSClassResource/PSClassResource | Select-Object -ExpandProperty implementedAs | Should -Be 1
-    ($out | Where-Object -Property type -EQ 'PSClassResource/PSClassResource').capabilities | Should -BeIn @('get', 'test', 'set', 'export')
+    $capabilities = ($out | Where-Object -Property type -EQ 'PSClassResource/PSClassResource').capabilities
+    $capabilities | Should -Contain 'setWhatIf'
+    $capabilities | Should -Not -Contain 'whatIf'
+    $capabilities | Should -BeIn @('get', 'test', 'set', 'export', 'setWhatIf')
   }
 
   It 'Get works with class-based PS DSC resources' {
