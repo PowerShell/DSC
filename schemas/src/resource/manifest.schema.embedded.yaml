@@ -266,6 +266,8 @@ properties:
           - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/exist.json
           - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/exist.json
           - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json
+          # Accept the exact v3.2.1 property URI on both hosts (v3.2.1 dsc/Cargo.toml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.2.1/resource/properties/exist.json
           - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/exist.json
           - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/exist.json
           - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/exist.json
@@ -280,6 +282,7 @@ properties:
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/exist.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/exist.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/exist.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/exist.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/exist.json
@@ -323,6 +326,8 @@ properties:
           - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/inDesiredState.json
           - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/inDesiredState.json
           - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json
+          # Accept the exact v3.2.1 property URI on both hosts (v3.2.1 dsc/Cargo.toml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.2.1/resource/properties/inDesiredState.json
           - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/inDesiredState.json
           - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/inDesiredState.json
           - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/inDesiredState.json
@@ -337,6 +342,7 @@ properties:
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/inDesiredState.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/inDesiredState.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/inDesiredState.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/inDesiredState.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/inDesiredState.json
@@ -370,6 +376,8 @@ properties:
           - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/purge.json
           - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/purge.json
           - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json
+          # Accept the exact v3.2.1 property URI on both hosts (v3.2.1 dsc/Cargo.toml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.2.1/resource/properties/purge.json
           - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/purge.json
           - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/purge.json
           - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/purge.json
@@ -384,6 +392,7 @@ properties:
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/purge.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/purge.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/purge.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/purge.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/purge.json
@@ -410,9 +419,12 @@ properties:
           - enum:
               - $ref: https://aka.ms/dsc/schemas/v3/resource/properties/restartRequired.json
               - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json
+              # Accept the exact v3.2.1 property URI on both hosts (v3.2.1 dsc/Cargo.toml:3).
+              - $ref: https://aka.ms/dsc/schemas/v3.2.1/resource/properties/restartRequired.json
               - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/restartRequired.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/restartRequired.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json
           # The v3.2.0 DISM resources declare this array inline
           # (resources/dism_dsc/optionalfeature.dsc.resource.json:54).
@@ -438,6 +450,8 @@ properties:
           - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/rebootRequested.json
           - $ref: https://aka.ms/dsc/schemas/v3.1.3/resource/properties/rebootRequested.json
           - $ref: https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json
+          # Accept the exact v3.2.1 property URI on both hosts (v3.2.1 dsc/Cargo.toml:3).
+          - $ref: https://aka.ms/dsc/schemas/v3.2.1/resource/properties/rebootRequested.json
           - $ref: https://aka.ms/dsc/schemas/v3.2.0/resource/properties/rebootRequested.json
           - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/rebootRequested.json
           - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/rebootRequested.json
@@ -452,6 +466,7 @@ properties:
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/rebootRequested.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/rebootRequested.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json
+          - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/rebootRequested.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/rebootRequested.json
           - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/rebootRequested.json

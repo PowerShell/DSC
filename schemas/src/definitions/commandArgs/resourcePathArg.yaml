@@ -30,3 +30,31 @@ properties:
       The name of the command-line argument that accepts the resource path, for example
       `--resource-path`.
     type: string
+  # v3.2.1: both ResourcePath variants default includeQuotes to false
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:117-122,146-151).
+  includeQuotes:
+    title: Include quotes around the resource path
+    description: >-
+      Whether DSC wraps the resource path in literal double quotes before passing it to the command.
+    markdownDescription: |-
+      `includeQuotes` controls whether DSC includes literal double quotes around the resource path
+      it passes to the command. The path is one argument either way, even when it contains spaces.
+
+      Set `includeQuotes` to `true` only when the command expects the quote characters as part of
+      the path argument. Omit the field or set it to `false` to pass the path unchanged.
+    type: boolean
+    default: false
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          DSC wraps the path in literal double quotes. Use `true` when the command expects the
+          quote characters to be part of the argument value.
+      - |- # false
+          <!-- force a line break -->
+
+          DSC passes the path unchanged. A path containing spaces is still one argument. This is
+          the default when `includeQuotes` is omitted.
