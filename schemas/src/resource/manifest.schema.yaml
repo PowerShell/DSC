@@ -32,10 +32,9 @@ properties:
           [_Online Documentation_][01]
           ***
 
-          Defines the name of the command to run. The value must be the name of a command discoverable
-          in the system's `PATH` environment variable or the full path to the command. A file extension
-          is only required when the command isn't recognizable by the operating system as an
-          executable.
+          Defines the name of the command to run. Specify a command name, an absolute path, or a
+          path relative to the resource manifest's directory. If DSC cannot find the executable
+          using `PATH`, it checks for it relative to that directory.
 
           [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/property?<DOCS_VERSION_PIN>#executable
       args:
@@ -351,6 +350,8 @@ properties:
               - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/exist.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/exist.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/exist.json
               - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/exist.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/exist.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/exist.json
@@ -360,6 +361,8 @@ properties:
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/exist.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/exist.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/exist.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/exist.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/exist.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/exist.json
@@ -397,6 +400,8 @@ properties:
               - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/inDesiredState.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/inDesiredState.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/inDesiredState.json
               - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/inDesiredState.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/inDesiredState.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/inDesiredState.json
@@ -406,6 +411,8 @@ properties:
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/inDesiredState.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/inDesiredState.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/inDesiredState.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/inDesiredState.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/inDesiredState.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/inDesiredState.json
@@ -433,6 +440,8 @@ properties:
               - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/purge.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/purge.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/purge.json
               - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/purge.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/purge.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/purge.json
@@ -442,6 +451,8 @@ properties:
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/purge.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/purge.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/purge.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/purge.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/purge.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/purge.json
@@ -469,6 +480,8 @@ properties:
               - $ref: https://aka.ms/dsc/schemas/v3.1.0/resource/properties/rebootRequested.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://aka.ms/dsc/schemas/v3.1.1/resource/properties/rebootRequested.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://aka.ms/dsc/schemas/v3.1.2/resource/properties/rebootRequested.json
               - $ref: https://aka.ms/dsc/schemas/v3.0/resource/properties/rebootRequested.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.0/resource/properties/rebootRequested.json
               - $ref: https://aka.ms/dsc/schemas/v3.0.1/resource/properties/rebootRequested.json
@@ -478,6 +491,8 @@ properties:
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/rebootRequested.json
               # Accept the published patch URI as embedded schema data (schemas/schemas.config.yaml:4).
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/rebootRequested.json
+              # Accept the literal property URI for the pinned release (v3.1.2 dsc/Cargo.toml:3).
+              - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/rebootRequested.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/rebootRequested.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/rebootRequested.json
               - $ref: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/rebootRequested.json

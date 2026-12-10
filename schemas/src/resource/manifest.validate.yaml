@@ -47,10 +47,9 @@ properties:
       [_Online Documentation_][01]
       ***
 
-      Defines the name of the command to run. The value must be the name of a command discoverable
-      in the system's `PATH` environment variable or the full path to the command. A file extension
-      is only required when the command isn't recognizable by the operating system as an
-      executable.
+      Defines the name of the command to run. Specify a command name, an absolute path, or a path
+      relative to the resource manifest's directory. If DSC cannot find the executable using `PATH`,
+      it checks for it relative to that directory.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/validate?<DOCS_VERSION_PIN>#executable
   args:
