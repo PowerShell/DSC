@@ -138,9 +138,27 @@ impl ConfigResource {
                 } else { schema };
                 (name.clone(), schema)
             })).collect();
-        if parameters != outputs {
-            return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", resource = self.manifest.type_name).to_string()));
+        // Names only in `parameters` are write-only; names only in `outputs` are read-only.
+        let mut properties = Map::new();
+        for (name, schema) in &parameters {
+            match outputs.get(name) {
+                Some(output) if output == schema => { properties.insert(name.clone(), schema.clone()); },
+                Some(_) => return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", resource = self.manifest.type_name).to_string())),
+                None => {
+                    let mut schema = schema.clone();
+                    schema["writeOnly"] = json!(true);
+                    properties.insert(name.clone(), schema);
+                },
+            }
         }
+        for (name, schema) in &outputs {
+            if !parameters.contains_key(name) {
+                let mut schema = schema.clone();
+                schema["readOnly"] = json!(true);
+                properties.insert(name.clone(), schema);
+            }
+        }
+        let parameters = properties;
         // Defaults and constraints govern input binding; conditional outputs can omit properties.
         Ok(json!({"type": "object", "properties": parameters, "additionalProperties": false}))
     }
@@ -597,10 +615,8 @@ mod tests {
             json!({"manifest": {"operations": ["get", "get"]}}),
             json!({"manifest": {"operations": ["export"]}}),
             json!({"manifest": {"schema": {"type": "object"}}}),
-            json!({"parameters": {"different": {"type": "string"}}}),
             json!({"outputs": {"text": {"type": "int", "value": "[length('a')]"}}}),
-            json!({"outputs": {"text": {"type": "string", "value": "value"}, "extra": {"type": "bool", "value": "[true()]"}}}),
-            json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}}),
+            json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}, "parameters": {"text": {"type": "string"}}}),
             json!({"outputs": {}}),
             json!({"outputs": {"secret": {"type": "secureString", "value": "secret"}}}),
             json!({"unexpected": true}),
@@ -646,6 +662,21 @@ mod tests {
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({}));
         assert_eq!(output_diff(&json!({"removed": 1}), &json!({"added": 1})), vec!["added", "removed"]);
+    }
+
+    #[test]
+    fn config_resource_read_only_and_write_only_properties() {
+        let mut definition = definition();
+        definition["parameters"]["input"] = json!({"type": "string", "defaultValue": "x"});
+        definition["outputs"]["computed"] = json!({"type": "int", "value": "[length('a')]"});
+        let dsc_resource = resource(definition).unwrap();
+        let schema: Value = serde_json::from_str(&dsc_resource.schema(&Context::new()).unwrap()).unwrap();
+        assert_eq!(schema["properties"]["input"], json!({"type": "string", "writeOnly": true}));
+        assert_eq!(schema["properties"]["computed"], json!({"type": "integer", "readOnly": true}));
+        assert_eq!(schema["properties"]["text"], json!({"type": "string"}));
+        let config = dsc_resource.config_resource.as_ref().unwrap();
+        assert!(config.validate_input(r#"{"computed": 1}"#).is_err());
+        assert!(config.validate_input(r#"{"text": "a", "input": "b"}"#).is_ok());
     }
 
     #[test]
