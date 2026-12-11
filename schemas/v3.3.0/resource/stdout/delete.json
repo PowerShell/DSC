@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/stdout/delete.json",
+  "title": "Delete resource operation stdout",
+  "description": "Describes stdout for actual delete and native delete what-if operations.",
+  "anyOf": [
+    {
+      "type": "null"
+    },
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/outputs/resource/delete.json"
+    }
+  ]
+}

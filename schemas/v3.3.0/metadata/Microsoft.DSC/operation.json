@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/metadata/Microsoft.DSC/operation.json",
+  "$comment": "The canonical schema for `operation` is `executionInformation/operation.yaml`. This reference preserves the original `metadata/Microsoft.DSC/operation.yaml` URI for existing consumers.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/operation.json"
+}

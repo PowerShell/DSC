@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.function.json",
+  "title": "User-defined function namespace",
+  "description": "Groups user-defined functions under a namespace used in DSC expressions.",
+  "examples": [
+    {
+      "namespace": "greetings",
+      "members": {
+        "hello": {
+          "output": {
+            "type": "string",
+            "value": "Hello"
+          }
+        }
+      }
+    }
+  ],
+  "type": "object",
+  "required": [
+    "namespace",
+    "members"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "members": {
+      "title": "Functions in the namespace",
+      "description": "Maps each function name in the namespace to its definition.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9]+$"
+      },
+      "unevaluatedProperties": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/definition.json"
+      },
+      "type": "object"
+    },
+    "namespace": {
+      "title": "Function namespace",
+      "description": "The name before the dot in a user-defined function call.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    }
+  }
+}
