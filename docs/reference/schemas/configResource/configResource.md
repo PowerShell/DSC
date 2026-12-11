@@ -54,8 +54,9 @@ matching types when the file is used as a resource; mismatches are errors before
 DSC maps `int` to JSON Schema `integer`, `bool` to `boolean`, and secure parameters to their underlying
 type with `writeOnly: true`. Secure output-only names are omitted from the public schema because
 secure outputs are skipped. Object and array declarations don't infer nested property or item types.
-Output copy loops infer arrays of their declared item type and must match the input schema only when
-they share a parameter name.
+Output copy loops aren't supported and are skipped at runtime. Output-only copy names are omitted
+from the public schema. A copy declaration sharing a parameter name still participates in structural
+type matching as an array of its declared item type.
 
 Parameter defaults and constraints retain their normal input-binding behavior; they aren't output
 constraints or part of structural schema matching. Conditional outputs may omit properties. These
@@ -108,7 +109,9 @@ retain their existing behavior.
   `afterState`. Compliant pretests preserve observed-only properties in both views.
   `changedProperties` lists changed public output names.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
-  aggregates every child test result, even if the public outputs don't expose the drift.
+  aggregates every child test result, even if the public outputs don't expose the drift. Read-only
+  outputs appear only in `actualState`; DSC doesn't evaluate them against child desired state or
+  include them in `diffProperties`.
 
 Resource properties shared by inputs and outputs have matching declared types, but DSC doesn't
 compare input parameters directly to the public output object to decide compliance. Parent

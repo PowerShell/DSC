@@ -131,9 +131,10 @@ impl ConfigResource {
         let parameters: Map<String, Value> = self.configuration.parameters.iter().flat_map(|parameters|
             parameters.iter().map(|(name, parameter)| (name.clone(), property_schema(&parameter.parameter_type)))).collect();
         let outputs: Map<String, Value> = self.configuration.outputs.iter().flat_map(|outputs|
-            // Secure outputs are skipped at runtime; retain shared names only to validate their types.
+            // Skipped outputs have no public state; retain shared names only to validate their types.
             outputs.iter().filter(|(name, output)| parameters.contains_key(*name)
-                || secure_parameter_key(&output.r#type).is_none()).map(|(name, output)| {
+                || (secure_parameter_key(&output.r#type).is_none()
+                    && matches!(output.value_or_copy, ValueOrCopy::Value(_)))).map(|(name, output)| {
                 let schema = property_schema(&output.r#type);
                 let schema = if matches!(output.value_or_copy, ValueOrCopy::Copy(_)) {
                     json!({"type": "array", "items": schema})
@@ -145,7 +146,7 @@ impl ConfigResource {
         for (name, schema) in &parameters {
             match outputs.get(name) {
                 Some(output) if output == schema => { properties.insert(name.clone(), schema.clone()); },
-                Some(_) => return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", resource = self.manifest.type_name).to_string())),
+                Some(_) => return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", property = name, resource = self.manifest.type_name).to_string())),
                 None => {
                     let mut schema = schema.clone();
                     schema["writeOnly"] = json!(true);
@@ -349,9 +350,10 @@ impl ConfigResource {
             config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
         }
         config.context.outputs.clear();
-        config.process_output()?;
+        config.process_parameter_outputs()?;
         let desired_state = Self::outputs(&config)?;
-        let diff_properties = output_diff(&desired_state, &actual_state);
+        let diff_properties = output_diff(&desired_state, &actual_state).into_iter()
+            .filter(|name| config.context.parameters.contains_key(name)).collect();
         let in_desired_state = result.results.iter().all(|child| get_in_desired_state(&child.result));
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
@@ -682,12 +684,15 @@ mod tests {
     }
 
     #[test]
-    fn config_resource_schema_omits_output_only_secure_properties() {
-        for kind in ["secureString", "secureObject"] {
+    fn config_resource_schema_omits_skipped_output_only_properties() {
+        for kind in ["string", "secureString", "secureObject"] {
             for output in [
                 json!({"type": kind, "value": "secret"}),
                 json!({"type": kind, "copy": {"name": "secrets", "count": 1}}),
             ] {
+                if kind == "string" && output.get("value").is_some() {
+                    continue;
+                }
                 let mut definition = definition();
                 definition["outputs"]["secret"] = output;
                 let resource = resource(definition).unwrap();
@@ -730,7 +735,9 @@ mod tests {
         for (parameter_type, output_type) in [("string", "int"), ("string", "secureString"), ("object", "secureObject")] {
             definition["parameters"]["text"]["type"] = json!(parameter_type);
             definition["outputs"]["text"]["type"] = json!(output_type);
-            assert!(resource(definition.clone()).is_err());
+            let error = resource(definition.clone()).unwrap_err().to_string();
+            assert!(error.contains("Property 'text'"), "{error}");
+            assert!(error.contains("must have the same type in parameters and outputs"), "{error}");
         }
     }
 

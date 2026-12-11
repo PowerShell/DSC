@@ -267,7 +267,8 @@ outputs:
         $errorPath = Join-Path $TestDrive 'mismatched-types.log'
         $null = dsc resource get -r Test/ConfigResource 2> $errorPath
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
+        Get-Content -LiteralPath $errorPath -Raw |
+            Should -Match "Property 'publicValue'.*must have the same type in parameters and outputs"
         Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
@@ -316,6 +317,27 @@ outputs:
         $LASTEXITCODE | Should -Be 0
         $result.outputs.value | Should -BeExactly 'updated'
         @($result.results[0].result.afterState.PSObject.Properties.Name) | Should -Be @('publicValue')
+    }
+
+    It 'tests child-derived read-only outputs without evaluating them against desired state' {
+        $definition.resources[0].properties = @{}
+        $definition.outputs.publicValue.value = 'public'
+        $definition.outputs.computed = @{
+            type = 'string'
+            value = "[reference(resourceId('Test/ConfigResourceChild', 'child')).value]"
+        }
+        Save-ConfigResourceDefinition $definition
+        $get = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $get.actualState.computed | Should -BeExactly 'initial'
+        $errorFile = Join-Path $TestDrive 'read-only-test.log'
+        $result = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.inDesiredState | Should -BeTrue
+        $result.actualState.computed | Should -BeExactly 'initial'
+        @($result.desiredState.PSObject.Properties.Name) | Should -Be @('publicValue')
+        $result.desiredState.publicValue | Should -BeExactly 'public'
+        $result.diffProperties | Should -BeNullOrEmpty
     }
 
     It 'projects conditional outputs independently for before and after state' {
@@ -833,6 +855,31 @@ Get-Content -LiteralPath $ResponsePath
             $errors.Contains($secret) | Should -BeFalse
         } finally {
             $env:DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET = $previousSecret
+        }
+    }
+
+    It 'skips output-only secure values and conditions without logging at <Level>' -ForEach @(
+        @{ Level = 'debug' }
+        @{ Level = 'trace' }
+    ) {
+        $secret = 'output_only_fixture_secret'
+        $definition.resources = @()
+        $definition.outputs.publicValue.value = 'public'
+        foreach ($kind in 'secureString', 'secureObject') {
+            $definition.outputs[$kind] = @{
+                type = $kind
+                condition = "[equals('$secret', '$secret')]"
+                value = $secret
+            }
+        }
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'secure-output.log'
+        foreach ($operation in 'get', 'set', 'test') {
+            $result = dsc -l $Level resource $operation -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0
+            $result | Should -Not -Match $secret
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $errors | Should -Not -Match $secret
         }
     }
 
