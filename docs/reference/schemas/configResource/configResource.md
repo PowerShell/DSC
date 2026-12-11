@@ -62,6 +62,12 @@ Parameter defaults and constraints retain their normal input-binding behavior; t
 constraints or part of structural schema matching. Conditional outputs may omit properties. These
 resource-contract restrictions don't apply when running the file as an ordinary configuration.
 
+Consumers can supply only properties declared in `parameters`. A read-only output isn't an accepted
+input, even though it appears in the inferred schema. To expose an input in public state, declare a
+non-secure output with the same name and type; declaring a parameter alone doesn't return its value.
+Don't add `readOnly` or `writeOnly` fields to parameter or output declarations. DSC infers these
+annotations from the declarations.
+
 ## Inputs and defaults
 
 Consumer properties bind to parameters of the same name. DSC evaluates consumer expressions in the
@@ -113,7 +119,7 @@ retain their existing behavior.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
   aggregates every child test result, even if the public outputs don't expose the drift. Read-only
   outputs appear only in `actualState`; DSC doesn't evaluate them against child desired state or
-  include them in `diffProperties`.
+  include them in `differingProperties`.
 
 Resource properties shared by inputs and outputs have matching declared types, but DSC doesn't
 compare input parameters directly to the public output object to decide compliance. Parent
@@ -134,7 +140,9 @@ and operation; normal result objects don't include child result trees. Child fai
 As with ordinary configurations, execution isn't transactional: a later failure doesn't roll back
 resources already applied.
 
-## Example
+## Examples
+
+### Discover and invoke a configuration resource
 
 The repository includes a reusable greeting at
 `dsc\examples\config-resources\greeting.dsc.configResource.yaml` and a consumer at
@@ -151,6 +159,67 @@ dsc config get --file .\dsc\examples\config-resources\greeting.dsc.configResourc
 
 The consumer reads `greeting` with
 `[reference(resourceId('Example/Greeting', 'greeting')).greeting]`, which returns `Hello, DSC!`.
+
+### Expose input-only, shared, and computed properties
+
+Save the following definition as `message.dsc.configResource.json` in a resource search directory.
+The example requires the debug Echo resource.
+
+```json
+{
+  "$schema": "https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.json",
+  "manifest": {
+    "type": "Example/Message",
+    "version": "1.0.0",
+    "operations": ["get", "set", "test"]
+  },
+  "parameters": {
+    "prefix": { "type": "string", "defaultValue": "Hello, " },
+    "message": { "type": "string", "defaultValue": "DSC!" }
+  },
+  "resources": [
+    {
+      "name": "message",
+      "type": "Microsoft.DSC.Debug/Echo",
+      "properties": { "output": "[parameters('message')]" }
+    }
+  ],
+  "outputs": {
+    "message": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output]"
+    },
+    "renderedMessage": {
+      "type": "string",
+      "value": "[concat(parameters('prefix'), reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output)]"
+    }
+  }
+}
+```
+
+Inspect the inferred schema with `dsc resource schema -r Example/Message`:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "prefix": { "type": "string", "writeOnly": true },
+    "message": { "type": "string" },
+    "renderedMessage": { "type": "string", "readOnly": true }
+  },
+  "additionalProperties": false
+}
+```
+
+With the defaults, `dsc resource get -r Example/Message` returns `message: "DSC!"` and
+`renderedMessage: "Hello, DSC!"` in `actualState`, but doesn't return `prefix`. Consumers can override
+`prefix` and `message`, not `renderedMessage`.
+
+For `dsc resource test -r Example/Message`, `renderedMessage` appears in `actualState` only. DSC
+doesn't evaluate that output against the child's desired state or report it in `differingProperties`.
+The shared `message` output is projected for both desired and actual state, while child test results
+determine `inDesiredState`. An input-only property such as `prefix` doesn't itself appear in either
+public state projection.
 
 [01]: ../config/document.md
 [02]: ../config/output.md
