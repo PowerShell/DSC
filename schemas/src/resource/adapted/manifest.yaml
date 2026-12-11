@@ -10,8 +10,9 @@ description: >-
   Describes a resource that DSC discovers through this manifest and operates through the specified
   adapter.
 markdownDescription: |-
-  DSC uses this manifest to discover a resource and its capabilities. The `requireAdapter` property
-  identifies the adapter that DSC uses to operate the resource.
+  Describes a resource that DSC discovers through this manifest and operates through the specified
+  adapter. `requireAdapter` identifies the adapter. Use `path` to point to a resource on disk or
+  `content` to provide its adapter-specific data inline.
 
   The `$schema` property identifies the schema for this manifest. The `schema` property describes
   the data for an instance of the resource.
@@ -23,31 +24,35 @@ required:
   - kind
   - version
   - capabilities
-  - path
   - requireAdapter
   - schema
 # Reject unknown fields after composed schemas run
 # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:18).
 unevaluatedProperties: false
 properties:
-  # Use adapted manifest URIs rather than the ordinary resource URIs from the Rust annotation
-  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:33).
   $schema:
     title: Adapted manifest schema
     description: >-
-      The published URI of the adapted resource manifest schema this document follows.
+      The published URI of the schema that validates this adapted resource manifest. It does not
+      validate resource instances.
     markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      The `$schema` property is required. It identifies the schema for validating the adapted
-      resource manifest, not the schema for validating instances of the resource.
+      The published URI of the schema that validates this adapted resource manifest. It does not
+      validate resource instances.
 
-      Use either the full GitHub URI or the shorter `aka.ms` URI. For DSC 3.2.3, use `v3.2.3` to pin
-      this release, `v3.2` to follow the latest schema in the minor version, or `v3` to follow the
+      The `$schema` property is required.
+
+      Use either the full GitHub URI or the shorter `aka.ms` URI. For DSC 3.3.0, use `v3.3.0` to pin
+      this release, `v3.3` to follow the latest schema in the minor version, or `v3` to follow the
       major version. For more information about schema URIs and versioning, see
       [DSC JSON Schema URIs][01].
+
+      DSC warns when an adapted manifest uses a recognized command resource manifest URI or the
+      legacy `https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json` URI. Use the
+      `resource/adapted/manifest` path instead.
 
       Each version has three schema forms:
 
@@ -74,837 +79,1550 @@ properties:
 
       [00]: <DOCS_BASE_URL>/reference/schemas/schema-uris?<DOCS_VERSION_PIN>
       [01]: <DOCS_BASE_URL>/reference/schemas/schema-uris?<DOCS_VERSION_PIN>
-    # Preserve the legacy selector used by tools/dsctest/adaptedTest.dsc.adaptedResource.json:2.
-    enum:
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json
-      # Include the legacy adaptedresource path in patch selectors (v3.2.3 dsc/Cargo.toml:3).
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/adaptedresource/manifest.json
-      # Include the legacy adaptedresource path in patch selectors (v3.2.2 dsc/Cargo.toml:3).
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json
-      # Include the legacy adaptedresource path in patch selectors (v3.2.1 dsc/Cargo.toml:3).
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json
-      - https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json
-      - https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json
-      - https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json
-      # Publish the same patch selectors on aka.ms (v3.2.3 dsc/Cargo.toml:3).
-      - https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2.3/adaptedresource/manifest.json
-      # Publish the same patch selectors on aka.ms (v3.2.2 dsc/Cargo.toml:3).
-      - https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json
-      # Publish the same patch selectors on aka.ms (v3.2.1 dsc/Cargo.toml:3).
-      - https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
-      - https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json
-      - https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
-    markdownEnumDescriptions:
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the canonical non-bundled schema. When it's used for validation, the validating
-          > client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the bundled schema. When it's used for validation, the validating client only needs
-          > to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
-          > it includes additional definitions that provide contextual help and snippets that the
-          > others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
-          > do not support this model may report errors or produce unexpected results.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the canonical non-bundled schema. When it's used for validation, the validating
-          > client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the bundled schema. When it's used for validation, the validating client only needs
-          > to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
-          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
-          > it includes additional definitions that provide contextual help and snippets that the
-          > others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - |- # https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3` bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-      - |- # https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a minor version folder. If you pin to a minor version
-          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
-          > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements or
-          > new features, you need to update the URI whenever a new minor version is released.
-      - |- # https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
-          > do not support this model may report errors or produce unexpected results.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.3/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.3` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.2` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.1` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - |- # https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json
-          <!-- force a line break -->
-
-          > #### `v3.2.0` non-bundled, legacy URI
-          >
-          > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
-          > new manifests.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `vNext` non-bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `vNext` bundled, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `vNext` enhanced authoring, canonical URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-      - |- # https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `vNext` non-bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-      - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json
-          <!-- force a line break -->
-
-          > #### `vNext` bundled, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client only
-          > needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-      - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
-          <!-- force a line break -->
-
-          > #### `vNext` enhanced authoring, short URI
-          >
-          > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and snippets
-          > that the others don't include.
-          >
-          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-          > how DSC validates the manifest at runtime.
-          >
-          > This URI follows the development schema. Use a release version URI to pin the manifest
-          > to a published DSC release.
-    format: uri
     type: string
+    format: uri
+    # v3.3.0: discovery warns for recognized command manifest URIs and one shipped legacy URI
+    # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:122-154).
+    oneOf:
+      - enum:
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.3/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.3/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.3/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.3/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.3.0/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.3.0/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.3/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json
+          - https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
+        markdownEnumDescriptions:
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the canonical non-bundled schema. When it's used for validation, the validating
+              > client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the bundled schema. When it's used for validation, the validating client only needs
+              > to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+              > it includes additional definitions that provide contextual help and snippets that the
+              > others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3` enhanced authoring, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.3` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the canonical non-bundled schema. When it's used for validation, the validating
+              > client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the bundled schema. When it's used for validation, the validating client only needs
+              > to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3` schema. This URL points
+              > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+              > it includes additional definitions that provide contextual help and snippets that the
+              > others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a major version folder. If you pin to a major version
+              > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+              > can use those schemas until you want or need to migrate to a new major version of DSC.
+          - |- # https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3` enhanced authoring, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+          - |- # https://aka.ms/dsc/schemas/v3.3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.3` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.3.0/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.3.0` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.3.0/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.3.0` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a minor version folder. If you pin to a minor version
+              > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+              > to a minor version folder enables you to take advantage of fixes to the schemas without
+              > continually updating your schema URIs. However, to take advantage of any improvements or
+              > new features, you need to update the URI whenever a new minor version is released.
+          - |- # https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+              > do not support this model may report errors or produce unexpected results.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.3` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.3` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.2` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.2` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.1` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.1` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `v3.2.0` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI is for the schemas in a full semantic version folder. If you pin to a full
+              > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+              > However, to take advantage of any improvements or fixes to the schemas, you need to
+              > update the URI with each release.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              > #### `v3.2.0` non-bundled, legacy URI
+              >
+              > Accepted for compatibility with existing manifests. Use `resource/adapted/manifest` for
+              > new manifests.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `vNext` non-bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `vNext` bundled, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `vNext` enhanced authoring, canonical URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+          - |- # https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `vNext` non-bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the canonical non-bundled schema. When it's used for validation, the
+              > validating client needs to retrieve this schema and every schema it references.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+          - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json
+              <!-- force a line break -->
+
+              > #### `vNext` bundled, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the bundled schema. When it's used for validation, the validating client only
+              > needs to retrieve this schema.
+              >
+              > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+              > still validate the document when it uses this schema, other tools may error or behave in
+              > unexpected ways.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+          - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json
+              <!-- force a line break -->
+
+              > #### `vNext` enhanced authoring, short URI
+              >
+              > Indicates that the adapted resource manifest adheres to the `vNext` schema. This URL
+              > points to the enhanced authoring schema. This schema is much larger than the other
+              > schemas, as it includes additional definitions that provide contextual help and snippets
+              > that the others don't include.
+              >
+              > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+              > how DSC validates the manifest at runtime.
+              >
+              > This URI follows the development schema. Use a release version URI to pin the manifest
+              > to a published DSC release.
+      - deprecated: true
+        deprecationMessage: >-
+          Use an adapted manifest schema URI, such as
+          https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json.
+        enum:
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.2/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.1/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.2.0/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.1/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.1.3/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.1.2/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.1.1/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.1.0/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.0/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.0.2/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.0.1/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/v3.0.0/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.vscode.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+          - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.vscode.json
+          - https://aka.ms/dsc/schemas/vNext/resource/manifest.json
+          - https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.json
+          - https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.vscode.json
+        markdownEnumDescriptions:
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.3/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.2/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.1/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.0/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json` instead.
+          - |- # https://aka.ms/dsc/schemas/vNext/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json` instead.
+          - |- # https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.vscode.json
+              <!-- force a line break -->
+
+              Deprecated for adapted manifests. Use `https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json` instead.
   # Optional strings are omitted, not null. The v3.2.0 serializer still emits null for
   # author, condition, and description
   # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:43-53).
@@ -955,7 +1673,72 @@ properties:
     description: >-
       Indicates the path to the adapted resource on the file system. DSC resolves a relative path
       from the directory containing this manifest. The resolved path must exist.
+    markdownDescription: |-
+      Indicates the path to the adapted resource on the file system. DSC resolves a relative path
+      from the directory containing this manifest. The resolved path must exist. Use `content`
+      instead when supplying the resource data inline.
     type: string
+  # v3.3.0: AdaptedPathOrContent allows inline adapter payloads instead of a path
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:20-26,109-111).
+  content:
+    title: Inline adapted resource data
+    description: >-
+      Supplies adapter-specific data for the resource instead of pointing to a file.
+    markdownDescription: |-
+      Supplies adapter-specific data for the resource instead of pointing to a file. Use a JSON
+      object with the properties your adapter expects. Unlike `manifestContent` in extension
+      discovery output, this field holds only the adapter's data, not the entire manifest.
+    type: object
+  # v3.3.0: optional get settings
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:92-95).
+  get:
+    title: Get operation settings
+    description: >-
+      Defines the security requirement for retrieving the state of an instance of this resource.
+    markdownDescription: |-
+      Defines the security requirement for retrieving the state of an instance of this resource.
+      Omit `get` or use `{}` to inherit the adapter's get requirement.
+    $ref: '#/$defs/operation'
+  # v3.3.0: optional set settings
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:96-97).
+  set:
+    title: Set operation settings
+    description: >-
+      Defines the security requirement for applying the desired state of this resource.
+    markdownDescription: |-
+      Defines the security requirement for applying the desired state of this resource. Omit `set`
+      or use `{}` to inherit the adapter's set requirement.
+    $ref: '#/$defs/operation'
+  # v3.3.0: optional delete settings
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:98-99).
+  delete:
+    title: Delete operation settings
+    description: >-
+      Defines the security requirement for deleting an instance of this resource.
+    markdownDescription: |-
+      Defines the security requirement for deleting an instance of this resource. Omit `delete`
+      or use `{}` to inherit the adapter's delete requirement.
+    $ref: '#/$defs/operation'
+  # v3.3.0: optional test settings
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:100-101).
+  test:
+    title: Test operation settings
+    description: >-
+      Defines the security requirement for testing whether an instance is in its desired state.
+    markdownDescription: |-
+      Defines the security requirement for testing whether an instance is in its desired state.
+      Omit `test` or use `{}` to inherit the adapter's test requirement.
+    $ref: '#/$defs/operation'
+  # v3.3.0: optional export settings
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:102-103).
+  export:
+    title: Export operation settings
+    description: >-
+      Defines the security requirement for exporting instances of this resource.
+    markdownDescription: |-
+      Defines the security requirement for exporting instances of this resource. Omit `export`
+      or use `{}` to inherit the adapter's export requirement.
+    $ref: '#/$defs/operation'
   requireAdapter:
     title: Required adapter
     description: >-
@@ -992,3 +1775,30 @@ properties:
     description: >-
       The version of the adapted resource, not the version of its adapter or of DSC.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
+
+# v3.3.0: the manifest flattens exactly one AdaptedPathOrContent variant
+# (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:20-26,109-111).
+allOf:
+  - $comment: >-
+      DSC expects the adapted resource manifest to identify a file with path or supply the
+      adapter's data inline with content, but not both.
+    oneOf:
+      - required: [path]
+      - required: [content]
+
+$defs:
+  # v3.3.0: each operation object carries an optional requireSecurityContext field and
+  # rejects unknown keys (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:28-61).
+  operation:
+    type: object
+    unevaluatedProperties: false
+    properties:
+      requireSecurityContext:
+        title: Required security context
+        description: >-
+          Specifies the privileges DSC requires of the caller for this operation.
+        markdownDescription: |-
+          Specifies the privileges DSC requires of the caller for this operation. Omit the field
+          to inherit the adapter's requirement. Set it to `current` to accept the caller's existing
+          privilege level instead. DSC checks privileges; it does not change them.
+        $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml

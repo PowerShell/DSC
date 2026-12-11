@@ -4,18 +4,19 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
 
 title: Resource path argument
-# DSC passes both the argument name and the path, or neither
-# (lib/dsc-lib/src/dscresources/command_resource.rs:964-968).
+# v3.3.0: both processors pass the path stored on the resource record, even for an inline manifest
+# (lib/dsc-lib/src/dscresources/command_resource.rs:1047-1053,1126-1132;
+# lib/dsc-lib/src/discovery/command_discovery.rs:670,677).
 description: >-
-  When the resource path is available, DSC passes the argument name followed by the path. Otherwise,
-  DSC omits both arguments.
+  DSC passes the flag followed by the discovered resource's path value, which need not name a file.
 markdownDescription: |-
-  Specify the argument name, not the path itself. For example, with
-  `{"resourcePathArg":"--resource-path"}`, DSC passes `--resource-path` followed by the resource
-  path as a separate argument. A path containing spaces is still one argument.
+  Specify the flag name, not the path. For example, `{"resourcePathArg":"--resource-path"}` tells
+  DSC to pass `--resource-path` followed by the resource's path value as one separate argument,
+  even when it contains spaces.
 
-  If no resource path is available, DSC passes neither the argument name nor a path. It does not
-  substitute an empty string.
+  If a discovery extension supplies an adapted manifest inline and the manifest specifies
+  `content`, the path value can be the literal string `manifest content`. It is not the inline JSON
+  object. Use `adaptedContentArg` to pass that object.
 
 type: object
 required:

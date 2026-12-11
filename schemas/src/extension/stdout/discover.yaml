@@ -4,24 +4,29 @@ $id:     <HOST>/<PREFIX>/<VERSION>/extension/stdout/discover.yaml
 
 title: Discover extension operation stdout
 description: >-
-  One record emitted by an extension to tell DSC where to find a resource manifest.
+  One record emitted by an extension to provide a manifest by path or by value.
 markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Each record tells DSC where to find a resource manifest. For the [discover][01] command, write one
-  JSON object per stdout line with the absolute path in `manifestPath`. If no resources are found,
-  write nothing to stdout and exit with code `0`; do not emit `[]` or a blank line.
+  One record emitted by an extension to provide a manifest by path or by value.
+
+  For the [discover][01] command, write one JSON object per stdout line. Use `manifestPath` to
+  point DSC to a file, or `manifestContent` to supply the manifest object directly. You can mix
+  the two forms in the same discovery run, but each line must contain exactly one of the two fields.
+  If no resources are found, write nothing to stdout and exit with code `0`; do not emit `[]` or
+  a blank line.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
 
 type: object
-# Only path records exist in v3.1.1 (dsc_lib/src/extensions/discover.rs:16-20).
-required:
-  - manifestPath
-# Describe canonical stdout, not extra fields ignored by the v3.1.1 reader (discover.rs:16-20).
+# v3.3.0: DiscoverResult flattens one ManifestKind variant
+# (lib/dsc-lib/src/extensions/discover.rs:42-61).
+oneOf:
+  - required: [manifestPath]
+  - required: [manifestContent]
 unevaluatedProperties: false
 properties:
   manifestPath:
@@ -41,5 +46,23 @@ properties:
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>#manifestPath
     type: string
     # An empty path cannot pass the host's absolute-path check
-    # (v3.1.1 dsc_lib/src/extensions/dscextension.rs:109-118).
+    # (v3.3.0 lib/dsc-lib/src/extensions/discover.rs:134-137).
     minLength: 1
+  # v3.3.0: inline discovery uses load_manifest_content, which tries these four contracts
+  # (lib/dsc-lib/src/extensions/discover.rs:124-132; lib/dsc-lib/src/discovery/command_discovery.rs:664-686).
+  manifestContent:
+    title: Inline DSC manifest
+    description: >-
+      The manifest object DSC should load directly instead of reading a file.
+    markdownDescription: |-
+      The manifest object DSC should load directly instead of reading a file. Supply an adapted
+      resource manifest, command resource manifest, extension manifest, or manifest list. Use the
+      JSON object itself, not a string containing JSON.
+
+      Discovery registers only resources from the manifest. An extension manifest, whether
+      supplied directly or in a list, does not register another extension.
+    anyOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/manifests/list.yaml

@@ -4,11 +4,16 @@ $id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/delete.yaml
 
 title: Resource delete result
 description: >-
-  The result a resource returns for a native delete what-if operation.
+  When a resource simulates a delete, dsc resource delete --what-if writes a result object.
+  A successful actual delete writes no result object to stdout.
 markdownDescription: |-
-  A native delete what-if operation can return `{}` when it has no metadata to report. An actual
-  delete writes no result object. If DSC simulates what-if rather than using native support, the CLI
-  logs a message instead of writing this object.
+  When a resource simulates a delete, `dsc resource delete --what-if` writes a result object.
+  A successful actual delete writes no result object to stdout.
+
+  The result's `_metadata.whatIf` property can describe what the resource would change. If the
+  result has no metadata, DSC writes `{}`. If DSC simulates the delete itself instead of using
+  the resource's simulation, it writes no result object.
+
 examples:
   - {}
   - _metadata:

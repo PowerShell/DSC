@@ -14,6 +14,9 @@ markdownDescription: |-
   Defines how DSC calls the resource to enumerate its instances and retrieve their current state.
   Only `executable` is required. An `export` command can run without receiving instance data.
 
+  Use `schema` to define a separate schema for filter input, or set `supportsFiltering` to `false`
+  if the resource can only export unfiltered results.
+
   Write one JSON object per line to standard output. Each object represents the current state of one
   instance and must conform to the resource's instance schema. If there are no instances to export,
   write nothing to standard output; do not write `[]`. DSC collects the objects into the
@@ -60,9 +63,18 @@ properties:
       - `jsonInputArg`: DSC passes the argument name followed by the instance data as compact
         JSON on one line. If no instance data is available, DSC omits both arguments unless
         `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.
-      - `resourcePathArg`: When the resource path is available, DSC passes the argument name
-        followed by the path. Otherwise, DSC omits both arguments.
+      - `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline
+        manifest, this can be `manifest content` rather than a filename.
       - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
+      - `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's
+        `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest
+        has no inline content, DSC passes the flag alone.
+      - `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,
+        `{"resourceVersionArg": "--resource-version"}` passes `--resource-version` and `1.2.3` as
+        separate arguments when the resource version is `1.2.3`.
+
+      You can use these two argument kinds together, but each can appear at most once, even if the
+      flag names differ. Neither passes instance input.
 
       For example, the `Microsoft/Process` resource enumerates instances without receiving instance
       data:
@@ -84,8 +96,30 @@ properties:
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+        # v3.3.0: accept the adaptedContentArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        # v3.3.0: accept the resourceVersionArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
     # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:940-974).
     allOf:
+      # v3.3.0 authoring rule: limit adaptedContentArg to one entry per list
+      # (variant: lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The export command can define at most one adaptedContentArg in args. Remove the extra
+          adaptedContentArg entries.
+      # v3.3.0 authoring rule: limit resourceVersionArg to one entry per list
+      # (variant: lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The export command can define at most one resourceVersionArg in args. Remove the extra
+          resourceVersionArg entries.
       - contains:
           $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         minContains: 0
@@ -149,6 +183,77 @@ properties:
 # support 2019-09 and later, we can simplify this to two schemas.
 #
 # We use long lines for error messages, which can't use Markdown.
+
+  # v3.3.0: ExportSchemaKind selects one source for the export filter schema
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:253-272).
+  schema:
+    title: Export filter schema
+    description: >-
+      Defines the schema DSC uses to validate filter input to the export operation.
+    markdownDescription: |-
+      Defines the schema DSC uses to validate filter input to the export operation. Supply the schema
+      directly with `embedded`, or use `command` to retrieve it. This schema does not describe the
+      resource instances returned by `export`.
+    type: object
+    unevaluatedProperties: false
+    properties:
+      command:
+        title: Export filter schema command
+        description: >-
+          Defines the command DSC runs to retrieve the export filter schema.
+        markdownDescription: |-
+          Defines the command DSC runs to retrieve the export filter schema. Write the JSON Schema
+          to standard output.
+        $ref: /<PREFIX>/<VERSION>/resource/manifest.schema.yaml#/properties/command
+      # Use the authored embedded schema shape for filter input, not the export output contract
+      # (v3.3.0 lib/dsc-lib/src/dscresources/command_resource.rs:638-677).
+      embedded:
+        title: Embedded export filter schema
+        description: >-
+          Defines the export filter schema directly in the manifest.
+        markdownDescription: |-
+          Defines the export filter schema directly in the manifest. DSC validates export input
+          against this schema instead of the resource's instance schema. Define the properties and
+          constraints the filter needs, including any you want to retain from the instance schema.
+          For example, a filter can accept wildcards in a path that must be literal for other
+          operations.
+        $ref: /<PREFIX>/<VERSION>/resource/manifest.schema.embedded.yaml
+    allOf:
+      - $comment: DSC expects one source for the export filter schema, not both.
+        oneOf:
+          - required: [command]
+          - required: [embedded]
+        errorMessage: 'Specify exactly one source for the export filter schema: command or embedded.'
+  # v3.3.0: SupportsFiltering carries a boolean, not null
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:397-400).
+  supportsFiltering:
+    title: Export supports filtering
+    description: >-
+      Indicates whether the resource accepts filter input when exporting instances.
+    markdownDescription: |-
+      Indicates whether the resource accepts filter input when exporting instances. Set this to
+      `false` for a resource that can only export unfiltered results. To define a separate filter
+      schema, omit this field and use `schema` instead.
+    type: boolean
+    enum: [true, false]
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          DSC checks filter input with the resource's `validate` method if present, or its instance
+          schema otherwise. This also applies when both `supportsFiltering` and `schema` are omitted.
+      - |- # false
+          <!-- force a line break -->
+
+          DSC rejects filter input. The resource can still export instances without a filter.
+
+# v3.3.0: the flattened export filter declaration is optional but its variants are exclusive
+# (lib/dsc-lib/src/dscresources/resource_manifest.rs:397-400,418-419).
+allOf:
+  - $comment: DSC accepts a dedicated export filter schema or a filtering flag, but not both.
+    not:
+      required: [schema, supportsFiltering]
+    errorMessage: Specify either schema or supportsFiltering for export, not both.
 
 defaultSnippets:
   - label: ' Define without arguments'

@@ -50,4 +50,5 @@ properties:
       The semantic version requirement for DSC itself. For example, `>=3.2.0, <3.3.0` requires
       DSC 3.2.0 or later, but below 3.3.0. It does not constrain resource versions or set the
       configuration document's `contentVersion`.
-    $ref: /<PREFIX>/<VERSION>/definitions/semverRequirement.yaml
+    # v3.3.0: use the renamed schema (lib/dsc-lib/src/types/semantic_version_req.rs:404).
+    $ref: /<PREFIX>/<VERSION>/definitions/semverReq.yaml

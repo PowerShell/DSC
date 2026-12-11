@@ -98,6 +98,18 @@ properties:
           oneOf:
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+            # v3.3.0: accept the resourceVersionArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:214-218).
+            - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
+        allOf:
+          # v3.3.0 authoring rule: limit resourceVersionArg to one entry per list
+          # (variant: lib/dsc-lib/src/dscresources/resource_manifest.rs:214-218).
+          - contains:
+              $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
+            minContains: 0
+            maxContains: 1
+            errorMessage: >-
+              The schema command can define at most one resourceVersionArg in args. Remove the extra
+              resourceVersionArg entries.
         title: Command arguments
         description: >-
           Defines the list of arguments to pass to the command to return the JSON Schema for the
@@ -107,8 +119,11 @@ properties:
           [_Online Documentation_][01]
           ***
 
-          DSC passes arguments in the order specified. A string is passed unchanged. For a
-          `resourceTypeArg` object, DSC passes the named argument followed by the resource type.
+          DSC passes arguments in the order listed. Each string is one literal argument. For
+          `resourceTypeArg`, DSC passes the flag followed by the resource type. For
+          `resourceVersionArg`, DSC passes the flag followed by the resource's version. Use
+          `resourceVersionArg` at most once. Schema commands do not accept `adaptedContentArg` or
+          `jsonInputArg`.
 
           For example, given the following definition:
 

@@ -13,30 +13,36 @@ markdownDescription: |-
   a summary rather than the full object.
 
 examples:
-  - category: [Array, String]
+  # v3.3.0 concat metadata and English text: lib/dsc-lib/src/functions/concat.rs:17-30
+  # and lib/dsc-lib/locales/en-us.toml:385-388.
+  - category: [array, string]
     name: concat
     description: Concatenates two or more strings or arrays
+    syntax: concat( <string | array>, <string | array>, ... )
+    constraints: All arguments must be of the same type (all strings or all arrays)
     minArgs: 2
     maxArgs: 18446744073709551615
     acceptedArgOrderedTypes:
-      - [String, Array]
-      - [String, Array]
-    remainingArgAcceptedTypes: [String, Array]
-    returnTypes: [String, Array]
+      - [string, array]
+      - [string, array]
+    remainingArgAcceptedTypes: [string, array]
+    returnTypes: [string, array]
 
-# The CLI serializes one FunctionDefinition at a time (v3.2.0 dsc/src/subcommand.rs:749-751).
+# The CLI serializes one FunctionDefinition at a time (v3.3.0 dsc/src/subcommand.rs:759-765).
 type: object
-# All eight fields serialize, including None as null (v3.2.0 lib/dsc-lib/src/functions/mod.rs:364-382).
+# All ten fields serialize, including None as null (v3.3.0 lib/dsc-lib/src/functions/mod.rs:387-403).
 required:
   - category
   - name
   - description
+  - syntax
+  - constraints
   - minArgs
   - maxArgs
   - acceptedArgOrderedTypes
   - remainingArgAcceptedTypes
   - returnTypes
-# Only the declared fields are part of the list record (v3.2.0 lib/dsc-lib/src/functions/mod.rs:366-382).
+# Only the declared fields are part of the list record (v3.3.0 lib/dsc-lib/src/functions/mod.rs:387-403).
 unevaluatedProperties: false
 properties:
   # A function can belong to multiple categories (v3.2.0 lib/dsc-lib/src/functions/mod.rs:369).
@@ -58,6 +64,31 @@ properties:
     description: >-
       A short, localized summary of what the function does.
     type: string
+  # v3.3.0: the dispatcher copies syntax text and optional constraints into the serialized record
+  # (lib/dsc-lib/src/functions/mod.rs:358-368,391-392).
+  syntax:
+    title: Function syntax
+    description: >-
+      Shows how to call the function, including the order of its arguments.
+    markdownDescription: |-
+      Shows how to call the function, including the order of its arguments. For example, in
+      `concat( <string | array>, <string | array>, ... )`, the first two arguments are required
+      and `...` means the call can take more arguments.
+    type: string
+  constraints:
+    title: Function constraints
+    description: >-
+      Describes restrictions on how the function can be called. DSC returns null when no constraints
+      are listed.
+    markdownDescription: |-
+      Describes restrictions on how the function can be called. DSC returns `null` when no constraints
+      are listed.
+
+      For example, `concat` accepts strings or arrays, but a single call can't mix the two.
+      For `add`, the field is present and `null`.
+    oneOf:
+      - type: string
+      - type: 'null'
   # Both argument counts are unsigned (v3.2.0 lib/dsc-lib/src/functions/mod.rs:372-375).
   minArgs:
     title: Minimum argument count
@@ -82,9 +113,10 @@ properties:
     description: >-
       Each inner array lists the types accepted at one argument position, starting with the first.
     markdownDescription: |-
-      Each inner array lists the types accepted at one argument position. For `concat`, the first two
-      positions each list `["String", "Array"]`. These alternatives cannot be mixed: pass either
-      strings throughout or arrays of strings throughout.
+      Each inner array lists the types accepted at one argument position, starting with the first.
+      For `concat`, the first two positions each list `["string", "array"]`. This doesn't mean the
+      types can be mixed: `concat` accepts either strings throughout or arrays of strings
+      throughout.
     type: array
     items:
       type: array
@@ -97,9 +129,11 @@ properties:
       Lists the types accepted after the ordered argument positions. DSC returns null when no
       additional argument types are declared.
     markdownDescription: |-
-      For `concat`, the third and subsequent arguments accept `String` or `Array`. For `filter`,
-      DSC returns `null` because no additional argument types are declared. In both cases the field
-      is present.
+      Lists the types accepted after the ordered argument positions. DSC returns `null` when no
+      additional argument types are declared.
+
+      For `concat`, the third and subsequent arguments accept `string` or `array`.
+      For `filter`, the field is present and `null`.
     type: [array, 'null']
     items:
       $ref: /<PREFIX>/<VERSION>/definitions/functions/builtin/argKind.yaml

@@ -73,9 +73,18 @@ properties:
       - `jsonInputArg`: DSC passes the argument name followed by the desired instance data as
         compact JSON on one line. If no instance data is available, DSC omits both arguments
         unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.
-      - `resourcePathArg`: When the resource path is available, DSC passes the argument name
-        followed by the path. Otherwise, DSC omits both arguments.
+      - `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline
+        manifest, this can be `manifest content` rather than a filename.
       - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
+      - `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's
+        `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest
+        has no inline content, DSC passes the flag alone.
+      - `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,
+        `{"resourceVersionArg": "--resource-version"}` passes `--resource-version` and `1.2.3` as
+        separate arguments when the resource version is `1.2.3`.
+
+      You can use these two argument kinds together, but each can appear at most once, even if the
+      flag names differ. Neither passes instance input.
 
       For example, given the following definition:
 
@@ -106,8 +115,30 @@ properties:
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+        # v3.3.0: accept the adaptedContentArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        # v3.3.0: accept the resourceVersionArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
     # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:940-974).
     allOf:
+      # v3.3.0 authoring rule: limit adaptedContentArg to one entry per list
+      # (variant: lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The test command can define at most one adaptedContentArg in args. Remove the extra
+          adaptedContentArg entries.
+      # v3.3.0 authoring rule: limit resourceVersionArg to one entry per list
+      # (variant: lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
+      - contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The test command can define at most one resourceVersionArg in args. Remove the extra
+          resourceVersionArg entries.
       - contains:
           $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         minContains: 0

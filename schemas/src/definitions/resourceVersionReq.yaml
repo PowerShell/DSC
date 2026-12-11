@@ -25,7 +25,8 @@ examples:
   - '2026-01-15-rc'
 
 anyOf:
-  - $ref: /<PREFIX>/<VERSION>/definitions/semverRequirement.yaml
+  # v3.3.0: use the renamed schema (lib/dsc-lib/src/types/semantic_version_req.rs:404).
+  - $ref: /<PREFIX>/<VERSION>/definitions/semverReq.yaml
   - $ref: /<PREFIX>/<VERSION>/definitions/dateVersion.yaml
     deprecated: true
     deprecationMessage: >-

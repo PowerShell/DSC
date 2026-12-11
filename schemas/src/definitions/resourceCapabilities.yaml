@@ -39,9 +39,12 @@ items:
     - get
     - set
     - setHandlesExist
-    - whatIf
+    # v3.3.0: set simulation has its own capability (lib/dsc-lib/src/dscresources/dscresource.rs:110-111).
+    - setWhatIf
     - test
     - delete
+    # v3.3.0: delete simulation is independent of set (lib/dsc-lib/src/dscresources/dscresource.rs:116-117).
+    - deleteWhatIf
     - export
     - resolve
   markdownEnumDescriptions:
@@ -114,20 +117,19 @@ items:
         [03]: <DOCS_BASE_URL>/concepts/resources/operations?<DOCS_VERSION_PIN>#delete-operation
         [04]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/set?<DOCS_VERSION_PIN>#handlesexist
 
-    - |- # whatIf
+    - |- # setWhatIf
         <!-- force a line break -->
 
         ***
         [_Online Documentation_][00]
         ***
 
-        The resource advertises that it can predict changes directly. For command resources, DSC can
-        use a `whatIfArg` in [`set.args`][01] or the deprecated standalone [whatIf][02] method. DSC
-        3.2.0 command resource discovery doesn't report `whatIf` for either mechanism. Its absence
-        from a list record doesn't mean DSC will synthesize the prediction.
+        The resource can predict what a set operation would change without applying it. DSC reports
+        `setWhatIf` for a command resource when its manifest declares a `whatIfArg` in
+        [`set.args`][01] or defines the deprecated standalone [`whatIf` method][02].
 
         <!-- Link reference definitions -->
-        [00]: <DOCS_BASE_URL>/reference/schemas/definitions/resourceCapabilities?<DOCS_VERSION_PIN>#whatif
+        [00]: <DOCS_BASE_URL>/reference/schemas/definitions/resourceCapabilities?<DOCS_VERSION_PIN>
         [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/set?<DOCS_VERSION_PIN>#args
         [02]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/whatif?<DOCS_VERSION_PIN>
 
@@ -208,6 +210,21 @@ items:
         [03]: <DOCS_BASE_URL>/reference/schemas/resource/properties/exist?<DOCS_VERSION_PIN>
         [04]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>
 
+
+    - |- # deleteWhatIf
+        <!-- force a line break -->
+
+        ***
+        [_Online Documentation_][00]
+        ***
+
+        The resource can predict what a delete operation would remove without deleting it. DSC
+        reports `deleteWhatIf` for a command resource when its manifest declares a `whatIfArg` in
+        [`delete.args`][01].
+
+        <!-- Link reference definitions -->
+        [00]: <DOCS_BASE_URL>/reference/schemas/definitions/resourceCapabilities?<DOCS_VERSION_PIN>
+        [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>#args
 
     - |- # export
         <!-- force a line break -->

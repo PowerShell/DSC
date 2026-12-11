@@ -6,32 +6,48 @@ title: Built-in function value type
 description: >-
   The name of a type that a built-in DSC function accepts as an argument or can return.
 markdownDescription: |-
-  In `dsc function list` output, these names identify the types a built-in function accepts or can
-  return. For example, `"Boolean"` means the value is `true` or `false`; the function metadata
+  The name of a type that a built-in DSC function accepts as an argument or can return.
+
+  For example, `"boolean"` means the value is `true` or `false`; the function metadata
   contains the type name, not the value itself.
 
-# Serde emits variant names as strings, including 'Null' (v3.2.0 lib/dsc-lib/src/functions/mod.rs:103-111).
 type: string
+# v3.3.0: Serde emits camelCase type names, including the string 'null'
+# (lib/dsc-lib/src/functions/mod.rs:106-120).
 enum:
-  - Array
-  - Boolean
-  - Lambda
-  - 'Null'
-  - Number
-  - Object
-  - String
+  - array
+  - boolean
+  - lambda
+  - 'null'
+  - number
+  - object
+  - string
 markdownEnumDescriptions:
-  - |- # Array
-    An ordered list of values, such as `["east", "west"]`.
-  - |- # Boolean
-    A logical value: `true` or `false`.
-  - |- # Lambda
-    A DSC lambda expression that a function can evaluate.
-  - |- # Null
-    The JSON value `null`. In function metadata, this type is named `"Null"`.
-  - |- # Number
-    A numeric value, such as `42`.
-  - |- # Object
-    A collection of named properties and their values, such as `{"enabled":true}`.
-  - |- # String
-    A text value, such as `"east"`.
+  - |- # array
+      <!-- force a line break -->
+
+      An ordered list of values, such as `["east", "west"]`.
+  - |- # boolean
+      <!-- force a line break -->
+
+      A logical value: `true` or `false`.
+  - |- # lambda
+      <!-- force a line break -->
+
+      A DSC lambda expression that a function can evaluate.
+  - |- # null
+      <!-- force a line break -->
+
+      The JSON value `null`. In function metadata, this type is named `"null"`.
+  - |- # number
+      <!-- force a line break -->
+
+      A numeric value, such as `42`.
+  - |- # object
+      <!-- force a line break -->
+
+      A collection of named properties and their values, such as `{"enabled":true}`.
+  - |- # string
+      <!-- force a line break -->
+
+      A text value, such as `"east"`.

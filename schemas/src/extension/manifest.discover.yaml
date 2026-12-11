@@ -4,13 +4,13 @@ $id:     <HOST>/<PREFIX>/<VERSION>/extension/manifest.discover.yaml
 
 title: Discover operation command
 description: >-
-  Defines how DSC must call the DSC extension to discover the paths to resource manifests.
+  Defines how DSC calls the extension to discover resource manifests.
 markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC must call the DSC extension to discover the paths to resource manifests. An
+  Defines how DSC calls the extension to discover resource manifests. An
   extension that defines this field in its manifest has the `discover` capability.
 
   By default, DSC only discovers resource manifests in the `PATH` environment variable. If the
@@ -46,79 +46,88 @@ properties:
       `PATH`, it checks for it relative to that directory.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#executable
-  # Optional historical ArgKind list (v3.1.1 dsc_lib/src/extensions/discover.rs:9-14).
   args:
     title: Discovery command arguments
     description: >-
-      The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.
+      DSC passes these arguments to the discovery command in the order listed.
     markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
-      DSC uses these ordered command-line arguments to ask the extension for resource manifest
-      paths. Omit `args` or use `[]` when the command needs no arguments. Each structured kind may
-      appear once; different kinds may appear together.
+      DSC passes these arguments to the discovery command in the order listed.
+
+      Omit `args` or use `[]` when the command needs no arguments.
 
       - A literal string is passed unchanged as one argument and may repeat.
-      - `resourceTypeArg` passes the flag followed by the extension's own fully qualified type
-        name, not the type of a discovered resource.
-      - `resourcePathArg` passes nothing: discovery has no resource path, so DSC omits the flag
-        and its value.
-      - `jsonInputArg` passes nothing by default because discovery supplies no instance data.
-        With `mandatory: true`, DSC passes the flag followed by an empty string, not `{}`.
+      - An `extensionsArg` object passes the flag followed by DSC's comma-separated list of
+        recognized manifest filename suffixes. Specify this object at most once.
 
       For example, given this definition:
 
       ```json
       {
         "executable": "myextension",
-        "args":       ["discover", "--all"]
+        "args":       ["discover", { "extensionsArg": "--extensions" }]
       }
       ```
 
-      DSC invokes the extension command as:
+      DSC passes `discover`, `--extensions`, and the entire suffix list as three arguments.
 
-      ```bash
-      myextension discover --all
-      ```
-
-      [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
+      [00]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
     # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/extensions/discover.rs:37).
     type: array
-    # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/extensions/discover.rs:33-38; lib/dsc-lib/src/dscresources/resource_manifest.rs:104-125).
+    # v3.3.0: DiscoverArgKind accepts literal strings and an extensions-list flag, not resource
+    # method argument objects (lib/dsc-lib/src/extensions/discover.rs:66-76).
     items:
       oneOf:
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
-        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
-        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
-        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
-    # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:946-976).
-    allOf:
-      - contains:
-          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
-        $comment: The JSON input argument is optional and may appear once.
-        minContains: 0
-        maxContains: 1
-        errorMessage: >-
-          The discover command defines multiple JSON input arguments. Keep only one 'jsonInputArg'
-          entry in 'args'.
-      - contains:
-          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
-        $comment: The resource path argument is optional and may appear once.
-        minContains: 0
-        maxContains: 1
-        errorMessage: >-
-          The discover command defines multiple resource path arguments. Keep only one
-          'resourcePathArg' entry in 'args'.
-      - contains:
-          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
-        $comment: The resource type argument is optional and may appear once.
-        minContains: 0
-        maxContains: 1
-        errorMessage: >-
-          The discover command defines multiple resource type arguments. Keep only one
-          'resourceTypeArg' entry in 'args'.
+        - type: object
+          required: [extensionsArg]
+          unevaluatedProperties: false
+          properties:
+            extensionsArg:
+              title: Manifest extensions argument name
+              description: >-
+                The command-line flag that accepts the list of manifest filename suffixes.
+              markdownDescription: |-
+                The command-line flag that accepts the list of manifest filename suffixes.
+
+                For example, with `extensionsArg: --extensions`, DSC passes `--extensions` as one
+                argument and the comma-separated suffix list as the next.
+              type: string
+            # v3.3.0: quoting is optional and defaults to false (lib/dsc-lib/src/extensions/discover.rs:72-74).
+            includeQuotes:
+              title: Include quotes around the suffix list
+              description: >-
+                Whether DSC wraps the suffix list in literal double quotes.
+              markdownDescription: |-
+                Whether DSC wraps the suffix list in literal double quotes.
+
+                The list is one argument either way. Omit `includeQuotes` or set it to `false` to
+                pass the list without quotes. Set it to `true` only if the command expects the quote
+                characters as part of the argument value.
+              type: boolean
+              default: false
+              enum: [true, false]
+              markdownEnumDescriptions:
+                - |- # true
+                    <!-- force a line break -->
+
+                    DSC wraps the suffix list in literal double quotes.
+                - |- # false
+                    <!-- force a line break -->
+
+                    DSC passes the suffix list without quotes. This is the default.
+    # v3.3.0 authoring rule: request the extensions list at most once per command
+    # (argument construction: lib/dsc-lib/src/extensions/discover.rs:177-188).
+    contains:
+      type: object
+      required: [extensionsArg]
+    minContains: 0
+    maxContains: 1
+    errorMessage:
+      maxContains: Keep only one 'extensionsArg' entry in the discover command's 'args' array.
 
 defaultSnippets:
   - label: ' Define without arguments'
