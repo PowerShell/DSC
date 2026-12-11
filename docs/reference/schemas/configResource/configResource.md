@@ -88,7 +88,8 @@ caller's environment. Nested configuration resources are supported, and recursiv
 ## Outputs and operation results
 
 Define at least one non-secure value [output][02]. Secure outputs are skipped according to the existing
-configuration rules. Public outputs must not contain secure transport values. Conditional outputs
+configuration rules and their definitions are omitted from resource listings. Public outputs must not
+contain secure transport values. Conditional outputs
 can be omitted; if all conditions are false, the public state is an empty object.
 
 Secure values can be forwarded intact to resources without exposing their contents in DSC trace logs.

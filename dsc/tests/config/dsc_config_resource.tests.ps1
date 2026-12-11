@@ -337,7 +337,8 @@ outputs:
         $result.actualState.computed | Should -BeExactly 'initial'
         @($result.desiredState.PSObject.Properties.Name) | Should -Be @('publicValue')
         $result.desiredState.publicValue | Should -BeExactly 'public'
-        $result.diffProperties | Should -BeNullOrEmpty
+        $result.PSObject.Properties.Name | Should -Contain 'differingProperties'
+        $result.differingProperties | Should -BeNullOrEmpty
     }
 
     It 'projects conditional outputs independently for before and after state' {
@@ -874,6 +875,18 @@ Get-Content -LiteralPath $ResponsePath
         }
         Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'secure-output.log'
+        foreach ($format in 'json', 'yaml') {
+            $listing = dsc -l $Level resource list Test/ConfigResource --output-format $format 2> $errorFile | Out-String
+            $LASTEXITCODE | Should -Be 0
+            $listing | Should -Not -Match $secret
+            $listing | Should -Match 'publicValue'
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $errors | Should -Not -Match $secret
+            if ($format -eq 'json') {
+                $listed = $listing | ConvertFrom-Json
+                @($listed.configResource.outputs.PSObject.Properties.Name) | Should -Be @('publicValue')
+            }
+        }
         foreach ($operation in 'get', 'set', 'test') {
             $result = dsc -l $Level resource $operation -r Test/ConfigResource -i '{}' 2> $errorFile
             $LASTEXITCODE | Should -Be 0

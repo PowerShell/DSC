@@ -12,7 +12,7 @@ use crate::{
     DscError,
     configure::{
         Configurator, invoke_property_expressions, validate_parameter_type,
-        config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
+        config_doc::{Configuration, DataType, ExecutionKind, Output, ValueOrCopy},
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
@@ -73,6 +73,11 @@ pub struct ConfigResource {
 }
 
 impl ConfigResource {
+    fn is_public_output(output: &Output) -> bool {
+        !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
+            && matches!(output.value_or_copy, ValueOrCopy::Value(_))
+    }
+
     fn config_resource_schema(schema: &mut Schema) {
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
             properties.insert("$schema".to_string(),
@@ -91,9 +96,7 @@ impl ConfigResource {
         if !Self::is_recognized_schema_uri(&self.configuration.schema)
             || self.manifest.operations.is_empty()
             || self.manifest.operations.iter().enumerate().any(|(i, op)| self.manifest.operations[..i].contains(op))
-            || !self.configuration.outputs.as_ref().is_some_and(|outputs| outputs.values().any(|output|
-                !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
-                    && matches!(output.value_or_copy, ValueOrCopy::Value(_))))
+            || !self.configuration.outputs.as_ref().is_some_and(|outputs| outputs.values().any(Self::is_public_output))
         {
             return Err(DscError::InvalidManifest(t!("configResource.invalidDefinition").to_string()));
         }
@@ -133,8 +136,7 @@ impl ConfigResource {
         let outputs: Map<String, Value> = self.configuration.outputs.iter().flat_map(|outputs|
             // Skipped outputs have no public state; retain shared names only to validate their types.
             outputs.iter().filter(|(name, output)| parameters.contains_key(*name)
-                || (secure_parameter_key(&output.r#type).is_none()
-                    && matches!(output.value_or_copy, ValueOrCopy::Value(_)))).map(|(name, output)| {
+                || Self::is_public_output(output)).map(|(name, output)| {
                 let schema = property_schema(&output.r#type);
                 let schema = if matches!(output.value_or_copy, ValueOrCopy::Copy(_)) {
                     json!({"type": "array", "items": schema})
