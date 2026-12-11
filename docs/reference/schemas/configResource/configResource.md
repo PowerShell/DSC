@@ -70,6 +70,7 @@ configuration scope. A supplied literal string that looks like an expression isn
 
 Existing parameter types, constraints, default values, and secure-value handling apply. After binding
 parameters and their defaults, DSC validates their declared types and constraints.
+Resource listings omit secure parameter defaults and allowed values without changing input binding.
 Secure parameter constraints apply to the unwrapped value for both defaults and explicitly supplied
 inputs; DSC retains the secure wrapper for storage and forwarding.
 Unknown parameter names, missing required parameters, and validation failures are errors before any

@@ -859,13 +859,22 @@ Get-Content -LiteralPath $ResponsePath
         }
     }
 
-    It 'skips output-only secure values and conditions without logging at <Level>' -ForEach @(
+    It 'omits secure listing values and skips secure outputs without logging at <Level>' -ForEach @(
         @{ Level = 'debug' }
         @{ Level = 'trace' }
     ) {
         $secret = 'output_only_fixture_secret'
         $definition.resources = @()
         $definition.outputs.publicValue.value = 'public'
+        $definition.parameters.secretInput = @{
+            type = 'secureString'
+            defaultValue = $secret
+            allowedValues = @($secret)
+        }
+        $definition.parameters.settingsInput = @{
+            type = 'secureObject'
+            defaultValue = @{ token = $secret }
+        }
         foreach ($kind in 'secureString', 'secureObject') {
             $definition.outputs[$kind] = @{
                 type = $kind
@@ -885,11 +894,18 @@ Get-Content -LiteralPath $ResponsePath
             if ($format -eq 'json') {
                 $listed = $listing | ConvertFrom-Json
                 @($listed.configResource.outputs.PSObject.Properties.Name) | Should -Be @('publicValue')
+                foreach ($name in 'secretInput', 'settingsInput') {
+                    $listed.configResource.parameters.$name.PSObject.Properties.Name | Should -Not -Contain 'defaultValue'
+                    $listed.configResource.parameters.$name.PSObject.Properties.Name | Should -Not -Contain 'allowedValues'
+                }
+                $listed.configResource.parameters.secretInput.type | Should -BeExactly 'secureString'
+                $listed.configResource.parameters.settingsInput.type | Should -BeExactly 'secureObject'
+                $listed.configResource.parameters.publicValue.defaultValue | Should -BeExactly 'desired'
             }
         }
         foreach ($operation in 'get', 'set', 'test') {
             $result = dsc -l $Level resource $operation -r Test/ConfigResource -i '{}' 2> $errorFile
-            $LASTEXITCODE | Should -Be 0
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $result | Should -Not -Match $secret
             $errors = Get-Content -LiteralPath $errorFile -Raw
             $errors | Should -Not -Match $secret
