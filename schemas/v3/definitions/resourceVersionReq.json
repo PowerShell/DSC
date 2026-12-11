@@ -10,7 +10,7 @@
   ],
   "anyOf": [
     {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json"
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json"
     },
     {
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/dateVersion.json",

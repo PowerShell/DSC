@@ -7,30 +7,32 @@
   "examples": [
     {
       "category": [
-        "Array",
-        "String"
+        "array",
+        "string"
       ],
       "name": "concat",
       "description": "Concatenates two or more strings or arrays",
+      "syntax": "concat( <string | array>, <string | array>, ... )",
+      "constraints": "All arguments must be of the same type (all strings or all arrays)",
       "minArgs": 2,
       "maxArgs": 18446744073709551615,
       "acceptedArgOrderedTypes": [
         [
-          "String",
-          "Array"
+          "string",
+          "array"
         ],
         [
-          "String",
-          "Array"
+          "string",
+          "array"
         ]
       ],
       "remainingArgAcceptedTypes": [
-        "String",
-        "Array"
+        "string",
+        "array"
       ],
       "returnTypes": [
-        "String",
-        "Array"
+        "string",
+        "array"
       ]
     }
   ],
@@ -39,6 +41,8 @@
     "category",
     "name",
     "description",
+    "syntax",
+    "constraints",
     "minArgs",
     "maxArgs",
     "acceptedArgOrderedTypes",
@@ -65,6 +69,25 @@
       "description": "A short, localized summary of what the function does.",
       "type": "string"
     },
+    "syntax": {
+      "title": "Function syntax",
+      "description": "Shows how to call the function, including the order of its arguments.",
+      "markdownDescription": "Shows how to call the function, including the order of its arguments. For example, in\n`concat( <string | array>, <string | array>, ... )`, the first two arguments are required\nand `...` means the call can take more arguments.",
+      "type": "string"
+    },
+    "constraints": {
+      "title": "Function constraints",
+      "description": "Describes restrictions on how the function can be called. DSC returns null when no constraints are listed.",
+      "markdownDescription": "Describes restrictions on how the function can be called. DSC returns `null` when no constraints\nare listed.\n\nFor example, `concat` accepts strings or arrays, but a single call can't mix the two.\nFor `add`, the field is present and `null`.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "minArgs": {
       "title": "Minimum argument count",
       "description": "The fewest arguments the function accepts.",
@@ -82,7 +105,7 @@
     "acceptedArgOrderedTypes": {
       "title": "Accepted types by argument position",
       "description": "Each inner array lists the types accepted at one argument position, starting with the first.",
-      "markdownDescription": "Each inner array lists the types accepted at one argument position. For `concat`, the first two\npositions each list `[\"String\", \"Array\"]`. These alternatives cannot be mixed: pass either\nstrings throughout or arrays of strings throughout.",
+      "markdownDescription": "Each inner array lists the types accepted at one argument position, starting with the first.\nFor `concat`, the first two positions each list `[\"string\", \"array\"]`. This doesn't mean the\ntypes can be mixed: `concat` accepts either strings throughout or arrays of strings\nthroughout.",
       "type": "array",
       "items": {
         "type": "array",
@@ -94,7 +117,7 @@
     "remainingArgAcceptedTypes": {
       "title": "Accepted types for additional arguments",
       "description": "Lists the types accepted after the ordered argument positions. DSC returns null when no additional argument types are declared.",
-      "markdownDescription": "For `concat`, the third and subsequent arguments accept `String` or `Array`. For `filter`,\nDSC returns `null` because no additional argument types are declared. In both cases the field\nis present.",
+      "markdownDescription": "Lists the types accepted after the ordered argument positions. DSC returns `null` when no\nadditional argument types are declared.\n\nFor `concat`, the third and subsequent arguments accept `string` or `array`.\nFor `filter`, the field is present and `null`.",
       "type": [
         "array",
         "null"
@@ -126,60 +149,60 @@
                       "$schema": "https://json-schema.org/draft/2020-12/schema",
                       "title": "Built-in function category",
                       "description": "A category that describes what a built-in DSC function does. A function can belong to more than one category.",
-                      "markdownDescription": "In `dsc function list` output, the `category` array lists the categories a built-in function\nbelongs to. For example, `filter` belongs to both `Array` and `Lambda` because it uses a lambda\nexpression to select items from an array.",
+                      "markdownDescription": "A category that describes what a built-in DSC function does. A function can belong to more than\none category.\n\nFor example, `filter` belongs to both `array` and `lambda` because it uses a lambda\nexpression to select items from an array.",
                       "type": "string",
                       "enum": [
-                        "Array",
-                        "Cidr",
-                        "Comparison",
-                        "Date",
-                        "Deployment",
-                        "Lambda",
-                        "Logical",
-                        "Numeric",
-                        "Object",
-                        "Resource",
-                        "String",
-                        "System"
+                        "array",
+                        "cidr",
+                        "comparison",
+                        "date",
+                        "deployment",
+                        "lambda",
+                        "logical",
+                        "numeric",
+                        "object",
+                        "resource",
+                        "string",
+                        "system"
                       ],
                       "markdownEnumDescriptions": [
-                        "Works with arrays, for example by selecting or transforming their items.",
-                        "Works with IP address ranges in CIDR notation, for example by calculating a host address or subnet.",
-                        "Compares values, for example to determine whether they are equal.",
-                        "Works with dates and times, for example by returning the current UTC time.",
-                        "Accesses configuration data or execution context, such as parameters and variables.",
-                        "Defines or uses lambda expressions, or accesses their variables.",
-                        "Evaluates logical conditions, for example by combining or negating Boolean values.",
-                        "Performs calculations on numbers.",
-                        "Works with objects and their properties.",
-                        "Identifies or references a DSC resource instance.",
-                        "Works with text, for example by combining or splitting strings.",
-                        "Accesses the execution environment, for example by reading an environment variable or locating an executable."
+                        "<!-- force a line break -->\n\nWorks with arrays, for example by selecting or transforming their items.",
+                        "<!-- force a line break -->\n\nWorks with IP address ranges in CIDR notation, for example by calculating\na host address or subnet.",
+                        "<!-- force a line break -->\n\nCompares values, for example to determine whether they are equal.",
+                        "<!-- force a line break -->\n\nWorks with dates and times, for example by returning the current UTC time.",
+                        "<!-- force a line break -->\n\nAccesses configuration data or execution context, such as parameters and variables.",
+                        "<!-- force a line break -->\n\nDefines or uses lambda expressions, or accesses their variables.",
+                        "<!-- force a line break -->\n\nEvaluates logical conditions, for example by combining or negating Boolean values.",
+                        "<!-- force a line break -->\n\nPerforms calculations on numbers.",
+                        "<!-- force a line break -->\n\nWorks with objects and their properties.",
+                        "<!-- force a line break -->\n\nIdentifies or references a DSC resource instance.",
+                        "<!-- force a line break -->\n\nWorks with text, for example by combining or splitting strings.",
+                        "<!-- force a line break -->\n\nAccesses the execution environment, for example by reading an environment variable\nor locating an executable."
                       ]
                     },
                     "argKind.json": {
                       "$schema": "https://json-schema.org/draft/2020-12/schema",
                       "title": "Built-in function value type",
                       "description": "The name of a type that a built-in DSC function accepts as an argument or can return.",
-                      "markdownDescription": "In `dsc function list` output, these names identify the types a built-in function accepts or can\nreturn. For example, `\"Boolean\"` means the value is `true` or `false`; the function metadata\ncontains the type name, not the value itself.",
+                      "markdownDescription": "The name of a type that a built-in DSC function accepts as an argument or can return.\n\nFor example, `\"boolean\"` means the value is `true` or `false`; the function metadata\ncontains the type name, not the value itself.",
                       "type": "string",
                       "enum": [
-                        "Array",
-                        "Boolean",
-                        "Lambda",
-                        "Null",
-                        "Number",
-                        "Object",
-                        "String"
+                        "array",
+                        "boolean",
+                        "lambda",
+                        "null",
+                        "number",
+                        "object",
+                        "string"
                       ],
                       "markdownEnumDescriptions": [
-                        "An ordered list of values, such as `[\"east\", \"west\"]`.",
-                        "A logical value: `true` or `false`.",
-                        "A DSC lambda expression that a function can evaluate.",
-                        "The JSON value `null`. In function metadata, this type is named `\"Null\"`.",
-                        "A numeric value, such as `42`.",
-                        "A collection of named properties and their values, such as `{\"enabled\":true}`.",
-                        "A text value, such as `\"east\"`."
+                        "<!-- force a line break -->\n\nAn ordered list of values, such as `[\"east\", \"west\"]`.",
+                        "<!-- force a line break -->\n\nA logical value: `true` or `false`.",
+                        "<!-- force a line break -->\n\nA DSC lambda expression that a function can evaluate.",
+                        "<!-- force a line break -->\n\nThe JSON value `null`. In function metadata, this type is named `\"null\"`.",
+                        "<!-- force a line break -->\n\nA numeric value, such as `42`.",
+                        "<!-- force a line break -->\n\nA collection of named properties and their values, such as `{\"enabled\":true}`.",
+                        "<!-- force a line break -->\n\nA text value, such as `\"east\"`."
                       ]
                     }
                   }

@@ -6,30 +6,32 @@
   "examples": [
     {
       "category": [
-        "Array",
-        "String"
+        "array",
+        "string"
       ],
       "name": "concat",
       "description": "Concatenates two or more strings or arrays",
+      "syntax": "concat( <string | array>, <string | array>, ... )",
+      "constraints": "All arguments must be of the same type (all strings or all arrays)",
       "minArgs": 2,
       "maxArgs": 18446744073709551615,
       "acceptedArgOrderedTypes": [
         [
-          "String",
-          "Array"
+          "string",
+          "array"
         ],
         [
-          "String",
-          "Array"
+          "string",
+          "array"
         ]
       ],
       "remainingArgAcceptedTypes": [
-        "String",
-        "Array"
+        "string",
+        "array"
       ],
       "returnTypes": [
-        "String",
-        "Array"
+        "string",
+        "array"
       ]
     }
   ],
@@ -38,6 +40,8 @@
     "category",
     "name",
     "description",
+    "syntax",
+    "constraints",
     "minArgs",
     "maxArgs",
     "acceptedArgOrderedTypes",
@@ -63,6 +67,23 @@
       "title": "Function description",
       "description": "A short, localized summary of what the function does.",
       "type": "string"
+    },
+    "syntax": {
+      "title": "Function syntax",
+      "description": "Shows how to call the function, including the order of its arguments.",
+      "type": "string"
+    },
+    "constraints": {
+      "title": "Function constraints",
+      "description": "Describes restrictions on how the function can be called. DSC returns null when no constraints are listed.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "minArgs": {
       "title": "Minimum argument count",

@@ -16,7 +16,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/delete.json",
       "title": "Resource delete result",
-      "description": "The result a resource returns for a native delete what-if operation.",
+      "description": "When a resource simulates a delete, dsc resource delete --what-if writes a result object. A successful actual delete writes no result object to stdout.",
       "examples": [
         {},
         {

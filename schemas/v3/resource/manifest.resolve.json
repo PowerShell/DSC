@@ -28,10 +28,30 @@
           },
           {
             "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
           }
         ]
       },
       "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
         {
           "contains": {
             "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"

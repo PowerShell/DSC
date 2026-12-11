@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json",
   "title": "Resource path argument",
-  "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
+  "description": "DSC passes the flag followed by the discovered resource's path value, which need not name a file.",
   "type": "object",
   "required": [
     "resourcePathArg"

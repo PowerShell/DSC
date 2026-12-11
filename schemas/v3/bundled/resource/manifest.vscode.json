@@ -20,6 +20,12 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
@@ -65,6 +71,12 @@
         "https://aka.ms/dsc/schemas/v3/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
@@ -119,6 +131,12 @@
         "<!-- force a line break -->\n\n> #### `v3` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> canonical non-bundled schema. When it's used for validation, the validating client needs\n> to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
         "<!-- force a line break -->\n\n> #### `v3` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
         "<!-- force a line break -->\n\n> #### `v3` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3.3` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` bundled, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, canonical URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
@@ -164,6 +182,12 @@
         "<!-- force a line break -->\n\n> #### `v3` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> canonical non-bundled schema. When it's used for validation, the validating client needs\n> to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
         "<!-- force a line break -->\n\n> #### `v3` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
         "<!-- force a line break -->\n\n> #### `v3` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3` schema. This URL points to the\n> enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3.3` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.3.0` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.3.0` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` bundled, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, short URI\n>\n> Indicates that the resource manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
@@ -866,6 +890,54 @@
                   "type": "string"
                 },
                 "commandArgs": {
+                  "adaptedContentArg.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "Adapted resource content argument",
+                    "description": "Passes inline adapter-specific data from the adapted resource manifest to the command.",
+                    "markdownDescription": "DSC passes the flag followed by the adapted resource manifest's `content` object as one compact\nJSON argument. An empty object produces `{}`. If the manifest has no inline content, DSC passes\nthe flag alone.\n\nThis is data about the adapted resource, not the instance input passed by `jsonInputArg`.",
+                    "examples": [
+                      {
+                        "adaptedContentArg": "--adapted-resource"
+                      }
+                    ],
+                    "type": "object",
+                    "required": [
+                      "adaptedContentArg"
+                    ],
+                    "unevaluatedProperties": false,
+                    "properties": {
+                      "adaptedContentArg": {
+                        "title": "Adapted content flag name",
+                        "description": "The command-line flag that accepts the adapted resource's inline content.",
+                        "markdownDescription": "Specify the flag name, such as `--adapted-resource`, not the JSON object itself. DSC supplies\nthe object when the adapted resource manifest includes `content`.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "resourceVersionArg.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "Resource version argument",
+                    "description": "Passes the resource's version to the command as a named argument.",
+                    "markdownDescription": "DSC passes the flag followed by the resource's version. For example, if the resource version is\n`1.2.3`, `{\"resourceVersionArg\": \"--resource-version\"}` passes two arguments: `--resource-version`\nand `1.2.3`. This is the resource's version, not the DSC CLI version or a version requirement.",
+                    "examples": [
+                      {
+                        "resourceVersionArg": "--resource-version"
+                      }
+                    ],
+                    "type": "object",
+                    "required": [
+                      "resourceVersionArg"
+                    ],
+                    "unevaluatedProperties": false,
+                    "properties": {
+                      "resourceVersionArg": {
+                        "title": "Resource version flag name",
+                        "description": "The command-line flag that accepts the resource version.",
+                        "markdownDescription": "Specify the flag name, such as `--resource-version`, not a version number. DSC supplies the\nresource's version as the next argument.",
+                        "type": "string"
+                      }
+                    }
+                  },
                   "jsonInputArg.json": {
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
                     "title": "JSON input argument",
@@ -895,8 +967,8 @@
                   "resourcePathArg.json": {
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
                     "title": "Resource path argument",
-                    "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
-                    "markdownDescription": "Specify the argument name, not the path itself. For example, with\n`{\"resourcePathArg\":\"--resource-path\"}`, DSC passes `--resource-path` followed by the resource\npath as a separate argument. A path containing spaces is still one argument.\n\nIf no resource path is available, DSC passes neither the argument name nor a path. It does not\nsubstitute an empty string.",
+                    "description": "DSC passes the flag followed by the discovered resource's path value, which need not name a file.",
+                    "markdownDescription": "Specify the flag name, not the path. For example, `{\"resourcePathArg\":\"--resource-path\"}` tells\nDSC to pass `--resource-path` followed by the resource's path value as one separate argument,\neven when it contains spaces.\n\nIf a discovery extension supplies an adapted manifest inline and the manifest specifies\n`content`, the path value can be the literal string `manifest content`. It is not the inline JSON\nobject. Use `adaptedContentArg` to pass that object.",
                     "type": "object",
                     "required": [
                       "resourcePathArg"
@@ -1013,7 +1085,7 @@
                       "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the name of the command to run. Specify a command name, an absolute path, or a path\nrelative to the resource manifest's directory. If DSC cannot find the executable using `PATH`,\nit checks for it relative to that directory.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/get?view=dsc-3.0&preserve-view=true#executable"
                     },
                     "args": {
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the arguments DSC passes to the command, in the order listed. Each string is one\nliteral argument, even if it contains spaces. Literal arguments can repeat.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"config\", \"get\"]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config get\n```\n\nYou can also use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data as compact JSON\n  on one line. If no instance data is available, DSC omits both arguments unless `mandatory`\n  is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n\nThe limit applies to the kind, not the argument name. For example, `jsonInputArg` and\n`resourceTypeArg` can appear together, but two `jsonInputArg` entries cannot, even if one is\nnamed `--input` and the other `--data`.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\n    \"config\",\n    \"get\",\n    { \"jsonInputArg\": \"--properties\" }\n  ]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config get --properties <JSON string of instance properties>\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/get?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the arguments DSC passes to the command, in the order listed. Each string is one\nliteral argument, even if it contains spaces. Literal arguments can repeat.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"config\", \"get\"]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config get\n```\n\nYou can also use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data as compact JSON\n  on one line. If no instance data is available, DSC omits both arguments unless `mandatory`\n  is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nThe limit applies to the kind, not the argument name. For example, `jsonInputArg` and\n`resourceTypeArg` can appear together, but two `jsonInputArg` entries cannot, even if one is\nnamed `--input` and the other `--data`.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\n    \"config\",\n    \"get\",\n    { \"jsonInputArg\": \"--properties\" }\n  ]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config get --properties <JSON string of instance properties>\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/get?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1028,10 +1100,32 @@
                           },
                           {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The get command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The get command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1125,7 +1219,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: Indicates that the `set` command supports what-if operations. During a what-if\n  operation, DSC passes the specified string as one argument so the resource can report what\n  it would change without making the change. During an actual set operation, DSC omits it.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\": [\"set\", { \"jsonInputArg\": \"--instance\" }, { \"whatIfArg\": \"--what-if\" }]\n}\n```\n\nDSC passes `--instance` followed by the desired instance data in both modes. Only the what-if\ninvocation also receives `--what-if`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: Indicates that the `set` command supports what-if operations. During a what-if\n  operation, DSC passes the specified string as one argument so the resource can report what\n  it would change without making the change. During an actual set operation, DSC omits it.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\": [\"set\", { \"jsonInputArg\": \"--instance\" }, { \"whatIfArg\": \"--what-if\" }]\n}\n```\n\nDSC passes `--instance` followed by the desired instance data in both modes. Only the what-if\ninvocation also receives `--what-if`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1142,11 +1236,33 @@
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
                           },
                           {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The set command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The set command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1305,7 +1421,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. String arguments can repeat. Each supported non-string argument kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: DSC passes the specified string as one argument. This is optional on a\n  dedicated what-if command: DSC has already selected it for what-if execution. The flag\n  does not carry instance data.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: DSC passes the specified string as one argument. This is optional on a\n  dedicated what-if command: DSC has already selected it for what-if execution. The flag\n  does not carry instance data.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1322,11 +1438,33 @@
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
                           },
                           {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The whatIf command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The whatIf command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1502,7 +1640,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"config\", \"test\"],\n  \"input\":      \"stdin\"\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config test\n```\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\n    \"config\",\n    \"test\",\n    { \"jsonInputArg\": \"--properties\" }\n  ]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config test --properties <JSON string of instance properties>\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/test?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"config\", \"test\"],\n  \"input\":      \"stdin\"\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config test\n```\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the desired instance data as\n  compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\n    \"config\",\n    \"test\",\n    { \"jsonInputArg\": \"--properties\" }\n  ]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource config test --properties <JSON string of instance properties>\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/test?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1517,10 +1655,32 @@
                           },
                           {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The test command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The test command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1648,7 +1808,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data identifying\n  what to delete as compact JSON on one line. If no instance data is available, DSC omits\n  both arguments unless `mandatory` is `true`. In that case, DSC passes the name followed\n  by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: Indicates that the `delete` command supports what-if operations. DSC passes\n  the specified string as one argument only during a what-if operation.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\": [\"delete\", { \"jsonInputArg\": \"--instance\" }, { \"whatIfArg\": \"--what-if\" }]\n}\n```\n\nDSC passes `--instance` followed by the instance data in both modes. Only the what-if\ninvocation also receives `--what-if`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/delete?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data identifying\n  what to delete as compact JSON on one line. If no instance data is available, DSC omits\n  both arguments unless `mandatory` is `true`. In that case, DSC passes the name followed\n  by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `whatIfArg`: Indicates that the `delete` command supports what-if operations. DSC passes\n  the specified string as one argument only during a what-if operation.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\": [\"delete\", { \"jsonInputArg\": \"--instance\" }, { \"whatIfArg\": \"--what-if\" }]\n}\n```\n\nDSC passes `--instance` followed by the instance data in both modes. Only the what-if\ninvocation also receives `--what-if`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/delete?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1665,11 +1825,33 @@
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
                           },
                           {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The delete command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The delete command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1779,7 +1961,7 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "title": "Export Method",
                   "description": "Defines how DSC calls the resource to enumerate its instances and retrieve their current state. Only executable is required. An export command can run without receiving instance data.",
-                  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC calls the resource to enumerate its instances and retrieve their current state.\nOnly `executable` is required. An `export` command can run without receiving instance data.\n\nWrite one JSON object per line to standard output. Each object represents the current state of one\ninstance and must conform to the resource's instance schema. If there are no instances to export,\nwrite nothing to standard output; do not write `[]`. DSC collects the objects into the\n`actualState` array of the export result.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Export resource operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/export?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true",
+                  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC calls the resource to enumerate its instances and retrieve their current state.\nOnly `executable` is required. An `export` command can run without receiving instance data.\n\nUse `schema` to define a separate schema for filter input, or set `supportsFiltering` to `false`\nif the resource can only export unfiltered results.\n\nWrite one JSON object per line to standard output. Each object represents the current state of one\ninstance and must conform to the resource's instance schema. If there are no instances to export,\nwrite nothing to standard output; do not write `[]`. DSC collects the objects into the\n`actualState` array of the export result.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Export resource operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/export?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true",
                   "type": "object",
                   "required": [
                     "executable"
@@ -1792,7 +1974,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data as compact\n  JSON on one line. If no instance data is available, DSC omits both arguments unless\n  `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n\nFor example, the `Microsoft/Process` resource enumerates instances without receiving instance\ndata:\n\n```json\n{\n  \"executable\": \"process\",\n  \"args\": [\"list\"]\n}\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/export?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data as compact\n  JSON on one line. If no instance data is available, DSC omits both arguments unless\n  `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example, the `Microsoft/Process` resource enumerates instances without receiving instance\ndata:\n\n```json\n{\n  \"executable\": \"process\",\n  \"args\": [\"list\"]\n}\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/export?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1807,10 +1989,32 @@
                           },
                           {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The export command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The export command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1847,8 +2051,73 @@
                       "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
                       "markdownDescription": "DSC checks the calling process's privileges before running the `export` command; it does not\nchange them. If the requirement is not met, DSC reports an error without running the command.\n\n- `current`: Allow either an elevated or a restricted process, as when the property is\n  omitted.\n- `elevated`: Require an elevated session on Windows or root privileges on non-Windows\n  systems.\n- `restricted`: Require a non-elevated session on Windows or a non-root account on\n  non-Windows systems.",
                       "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+                    },
+                    "schema": {
+                      "title": "Export filter schema",
+                      "description": "Defines the schema DSC uses to validate filter input to the export operation.",
+                      "markdownDescription": "Defines the schema DSC uses to validate filter input to the export operation. Supply the schema\ndirectly with `embedded`, or use `command` to retrieve it. This schema does not describe the\nresource instances returned by `export`.",
+                      "type": "object",
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "command": {
+                          "title": "Export filter schema command",
+                          "description": "Defines the command DSC runs to retrieve the export filter schema.",
+                          "markdownDescription": "Defines the command DSC runs to retrieve the export filter schema. Write the JSON Schema\nto standard output.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json/properties/command"
+                        },
+                        "embedded": {
+                          "title": "Embedded export filter schema",
+                          "description": "Defines the export filter schema directly in the manifest.",
+                          "markdownDescription": "Defines the export filter schema directly in the manifest. DSC validates export input\nagainst this schema instead of the resource's instance schema. Define the properties and\nconstraints the filter needs, including any you want to retain from the instance schema.\nFor example, a filter can accept wildcards in a path that must be literal for other\noperations.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.embedded.json"
+                        }
+                      },
+                      "allOf": [
+                        {
+                          "$comment": "DSC expects one source for the export filter schema, not both.",
+                          "oneOf": [
+                            {
+                              "required": [
+                                "command"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "embedded"
+                              ]
+                            }
+                          ],
+                          "errorMessage": "Specify exactly one source for the export filter schema: command or embedded."
+                        }
+                      ]
+                    },
+                    "supportsFiltering": {
+                      "title": "Export supports filtering",
+                      "description": "Indicates whether the resource accepts filter input when exporting instances.",
+                      "markdownDescription": "Indicates whether the resource accepts filter input when exporting instances. Set this to\n`false` for a resource that can only export unfiltered results. To define a separate filter\nschema, omit this field and use `schema` instead.",
+                      "type": "boolean",
+                      "enum": [
+                        true,
+                        false
+                      ],
+                      "markdownEnumDescriptions": [
+                        "<!-- force a line break -->\n\nDSC checks filter input with the resource's `validate` method if present, or its instance\nschema otherwise. This also applies when both `supportsFiltering` and `schema` are omitted.",
+                        "<!-- force a line break -->\n\nDSC rejects filter input. The resource can still export instances without a filter."
+                      ]
                     }
                   },
+                  "allOf": [
+                    {
+                      "$comment": "DSC accepts a dedicated export filter schema or a filtering flag, but not both.",
+                      "not": {
+                        "required": [
+                          "schema",
+                          "supportsFiltering"
+                        ]
+                      },
+                      "errorMessage": "Specify either schema or supportsFiltering for export, not both."
+                    }
+                  ],
                   "defaultSnippets": [
                     {
                       "label": " Define without arguments",
@@ -1901,7 +2170,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data to validate\n  as compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myadapter\",\n  \"args\": [\"validate\"],\n  \"input\": \"stdin\"\n}\n```\n\nDSC runs `myadapter validate` and sends the instance data on standard input because the\nmanifest specifies `\"input\": \"stdin\"`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/validate?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the instance data to validate\n  as compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myadapter\",\n  \"args\": [\"validate\"],\n  \"input\": \"stdin\"\n}\n```\n\nDSC runs `myadapter validate` and sends the instance data on standard input because the\nmanifest specifies `\"input\": \"stdin\"`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/validate?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -1916,10 +2185,32 @@
                           },
                           {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The validate command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The validate command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -2028,7 +2319,7 @@
                     "args": {
                       "title": "Executable Command Arguments",
                       "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the importer's instance data\n  as compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: When the resource path is available, DSC passes the argument name\n  followed by the path. Otherwise, DSC omits both arguments.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myimporter\",\n  \"args\": [\"resolve\", { \"jsonInputArg\": \"--instance\" }, { \"resourceTypeArg\": \"--type\" }]\n}\n```\n\nDSC passes `--instance` followed by the instance data and `--type` followed by the resource\ntype. Only `--instance` carries the instance data.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/resolve?view=dsc-3.0&preserve-view=true#args",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe list of arguments to pass to the command, in order. Each string is one literal argument,\neven if it contains spaces. Literal arguments can repeat.\n\nYou can use any combination of the following argument kinds, **at most once each**:\n\n- `jsonInputArg`: DSC passes the argument name followed by the importer's instance data\n  as compact JSON on one line. If no instance data is available, DSC omits both arguments\n  unless `mandatory` is `true`. In that case, DSC passes the name followed by an empty string.\n- `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline\n  manifest, this can be `manifest content` rather than a filename.\n- `resourceTypeArg`: DSC passes the argument name followed by the resource type.\n- `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's\n  `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest\n  has no inline content, DSC passes the flag alone.\n- `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,\n  `{\"resourceVersionArg\": \"--resource-version\"}` passes `--resource-version` and `1.2.3` as\n  separate arguments when the resource version is `1.2.3`.\n\nYou can use these two argument kinds together, but each can appear at most once, even if the\nflag names differ. Neither passes instance input.\n\nFor example:\n\n```json\n{\n  \"executable\": \"myimporter\",\n  \"args\": [\"resolve\", { \"jsonInputArg\": \"--instance\" }, { \"resourceTypeArg\": \"--type\" }]\n}\n```\n\nDSC passes `--instance` followed by the instance data and `--type` followed by the resource\ntype. Only `--instance` carries the instance data.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/resolve?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -2043,10 +2334,32 @@
                           },
                           {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                           }
                         ]
                       },
                       "allOf": [
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The resolve command can define at most one adaptedContentArg in args. Remove the extra adaptedContentArg entries."
+                        },
+                        {
+                          "contains": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                          },
+                          "minContains": 0,
+                          "maxContains": 1,
+                          "errorMessage": "The resolve command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                        },
                         {
                           "contains": {
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -2142,16 +2455,13 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "title": "Adapter",
                   "description": "Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage resources that don't have their own manifests with DSC.",
-                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage\nresources that don't have their own manifests with DSC.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/adapter?view=dsc-3.0&preserve-view=true",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage\nresources that don't have their own manifests with DSC.\n\nThe `list` command is optional. Omit it if the adapter does not provide a command to list the\nresources it supports.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/adapter?view=dsc-3.0&preserve-view=true",
                   "type": "object",
-                  "required": [
-                    "list"
-                  ],
                   "properties": {
                     "list": {
                       "title": "List Command",
-                      "description": "Defines how DSC must call the DSC resource adapter to list its supported DSC resources.",
-                      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource adapter to list its supported DSC resources.\n\nFor more information about the output DSC expects from the resource for this command, see\n[List resource operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/adapter?view=dsc-3.0&preserve-view=true#list\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/list?view=dsc-3.0&preserve-view=true",
+                      "description": "Defines how DSC calls the adapter to list the resources it supports.",
+                      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nIf the adapter provides a list command, specify its `executable` here. If you omit `list`,\nDSC does not invoke a list command for this adapter.\n\nFor more information about the output DSC expects from the resource for this command, see\n[List resource operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/adapter?view=dsc-3.0&preserve-view=true#list\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/list?view=dsc-3.0&preserve-view=true",
                       "type": "object",
                       "required": [
                         "executable"
@@ -2201,6 +2511,9 @@
                     }
                   },
                   "examples": [
+                    {
+                      "inputKind": "single"
+                    },
                     {
                       "config": "full",
                       "list": {
@@ -2350,12 +2663,25 @@
                               },
                               {
                                 "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                              },
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                               }
                             ]
                           },
+                          "allOf": [
+                            {
+                              "contains": {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                              },
+                              "minContains": 0,
+                              "maxContains": 1,
+                              "errorMessage": "The schema command can define at most one resourceVersionArg in args. Remove the extra resourceVersionArg entries."
+                            }
+                          ],
                           "title": "Command arguments",
                           "description": "Defines the list of arguments to pass to the command to return the JSON Schema for the resource.",
-                          "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC passes arguments in the order specified. A string is passed unchanged. For a\n`resourceTypeArg` object, DSC passes the named argument followed by the resource type.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"schema\", \"show\"]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource schema show\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/property?view=dsc-3.0&preserve-view=true#args"
+                          "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC passes arguments in the order listed. Each string is one literal argument. For\n`resourceTypeArg`, DSC passes the flag followed by the resource type. For\n`resourceVersionArg`, DSC passes the flag followed by the resource's version. Use\n`resourceVersionArg` at most once. Schema commands do not accept `adaptedContentArg` or\n`jsonInputArg`.\n\nFor example, given the following definition:\n\n```json\n{\n  \"executable\": \"myresource\",\n  \"args\":       [\"schema\", \"show\"]\n}\n```\n\nDSC invokes the command for the resource as:\n\n```bash\nmyresource schema show\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/property?view=dsc-3.0&preserve-view=true#args"
                         }
                       },
                       "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC resource to get the JSON Schema for validating a JSON blob\nrepresenting an instance of the DSC resource.\n\nFor more information about the output DSC expects the resource to emit for this command, see\n[Schema resource command stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/property?view=dsc-3.0&preserve-view=true#command\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/schema?view=dsc-3.0&preserve-view=true",
@@ -2620,6 +2946,12 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/exist.json"
+                            },
+                            {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/exist.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/exist.json"
                             },
                             {
@@ -2663,6 +2995,12 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/exist.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/exist.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/exist.json"
@@ -2717,6 +3055,12 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/inDesiredState.json"
+                            },
+                            {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/inDesiredState.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/inDesiredState.json"
                             },
                             {
@@ -2760,6 +3104,12 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/inDesiredState.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/inDesiredState.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/inDesiredState.json"
@@ -2814,6 +3164,12 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/purge.json"
+                            },
+                            {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/purge.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/purge.json"
                             },
                             {
@@ -2859,6 +3215,12 @@
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
                             },
                             {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/purge.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/purge.json"
+                            },
+                            {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/purge.json"
                             },
                             {
@@ -2898,6 +3260,12 @@
                                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
                                 },
                                 {
+                                  "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/restartRequired.json"
+                                },
+                                {
+                                  "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/restartRequired.json"
+                                },
+                                {
                                   "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/restartRequired.json"
                                 },
                                 {
@@ -2914,6 +3282,12 @@
                                 },
                                 {
                                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                                },
+                                {
+                                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/restartRequired.json"
+                                },
+                                {
+                                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/restartRequired.json"
                                 },
                                 {
                                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/restartRequired.json"
@@ -2968,6 +3342,12 @@
                               "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
                             },
                             {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/rebootRequested.json"
+                            },
+                            {
+                              "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/rebootRequested.json"
+                            },
+                            {
                               "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/rebootRequested.json"
                             },
                             {
@@ -3011,6 +3391,12 @@
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/rebootRequested.json"
+                            },
+                            {
+                              "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/rebootRequested.json"
                             },
                             {
                               "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/rebootRequested.json"

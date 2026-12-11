@@ -14,9 +14,10 @@
       "get",
       "set",
       "setHandlesExist",
-      "whatIf",
+      "setWhatIf",
       "test",
       "delete",
+      "deleteWhatIf",
       "export",
       "resolve"
     ]

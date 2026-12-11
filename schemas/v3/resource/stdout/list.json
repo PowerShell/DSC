@@ -41,12 +41,12 @@
         },
         "path": {
           "title": "Path",
-          "description": "Indicates the path to the adapted resource on the file system.",
+          "description": "The path the adapter reports for the adapted resource.",
           "type": "string"
         },
         "directory": {
           "title": "Directory",
-          "description": "Indicates the path to the folder containing the adapted resource on the file system.",
+          "description": "The directory the adapter reports for the adapted resource.",
           "type": "string"
         },
         "implementedAs": {
@@ -77,7 +77,167 @@
           "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/properties/schema"
         },
         "manifest": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/properties/manifest"
+          "title": "Command resource manifest",
+          "description": "The command resource manifest for this record. Omit the field or use null if no command manifest is available.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/commandManifest",
+              "unevaluatedProperties": false,
+              "properties": {
+                "tags": {
+                  "description": "Lists the resource's search tags."
+                },
+                "exitCodes": {
+                  "description": "Maps command exit codes to their descriptions.",
+                  "oneOf": [
+                    {
+                      "const": {}
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json"
+                    }
+                  ]
+                },
+                "get": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/getMethod"
+                    }
+                  ]
+                },
+                "set": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/setMethod"
+                    }
+                  ]
+                },
+                "whatIf": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/setMethod"
+                    }
+                  ]
+                },
+                "delete": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/methodWithInstanceInput"
+                    }
+                  ]
+                },
+                "test": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/testMethod"
+                    }
+                  ]
+                },
+                "validate": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/inputCommand"
+                    }
+                  ]
+                },
+                "resolve": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/inputCommand"
+                    }
+                  ]
+                },
+                "export": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/exportMethod"
+                    }
+                  ]
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/instanceSchema"
+                    }
+                  ]
+                },
+                "adapter": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/adapter",
+                      "properties": {
+                        "config": {
+                          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.adapter.json#/properties/inputKind"
+                        }
+                      },
+                      "oneOf": [
+                        {
+                          "required": [
+                            "inputKind"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "config"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "adaptedManifest": {
+          "title": "Adapted resource manifest",
+          "description": "The adapted resource manifest for this record. Omit the field or use null if no manifest is available.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/$defs/adaptedManifest"
+            }
+          ]
+        },
+        "adaptedContent": {
+          "title": "Inline adapted resource data",
+          "description": "The inline data for this adapted resource. Omit the field or use null when no inline data is available.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/list.json#/properties/adaptedContent"
         },
         "targetResource": {
           "anyOf": [

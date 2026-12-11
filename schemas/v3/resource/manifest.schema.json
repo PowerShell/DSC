@@ -94,9 +94,21 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ],
           "title": "Command arguments",
           "description": "Defines the list of arguments to pass to the command to return the JSON Schema for the resource."
         }

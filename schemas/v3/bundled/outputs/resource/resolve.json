@@ -50,6 +50,12 @@
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.vscode.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/config/document.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.vscode.json",
@@ -95,6 +101,12 @@
             "https://aka.ms/dsc/schemas/v3/config/document.json",
             "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
             "https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.vscode.json",
             "https://aka.ms/dsc/schemas/v3.2/config/document.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.json",
             "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.vscode.json",
@@ -741,7 +753,7 @@
         "version": {
           "title": "Required DSC version",
           "description": "The semantic version requirement for DSC itself.",
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json"
         }
       }
     },
@@ -949,7 +961,7 @@
       ],
       "anyOf": [
         {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json"
         },
         {
           "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/dateVersion.json",
@@ -1037,9 +1049,9 @@
       "pattern": "^[a-zA-Z0-9 ]+$",
       "minLength": 1
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json",
       "title": "Semantic version requirement",
       "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
       "examples": [

@@ -492,7 +492,7 @@
                   ],
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json"
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json"
                     },
                     {
                       "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/dateVersion.json",
@@ -511,11 +511,11 @@
                   "patternErrorMessage": "Invalid value for instance name. An instance name must be a non-empty string containing only\nletters, numbers, and spaces.",
                   "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the short, human-readable name for a DSC resource instance. This property must be unique\nwithin a DSC configuration document. If any resource instances share the same name, DSC raises an\nerror.\n\nThe instance name must be a non-empty string containing only letters, numbers, and spaces.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#name"
                 },
-                "semverRequirement.json": {
+                "semverReq.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "title": "Semantic version requirement",
                   "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
-                  "markdownDescription": "Start each comparison with `=`, `>`, `>=`, `<`, `<=`, `^`, or `~`.\nTo select one version, write `=1.2.3`, not `1.2.3`. To select a range,\nseparate comparisons with commas. For example, `>=1.2.3, <2.0.0`\nmatches `1.2.3` and `1.9.0`, but not `2.0.0`.\n\nUse `*`, not `x` or `X`, for a wildcard, as in `=1.2.*`. A prerelease\nsuffix requires a full major.minor.patch version, as in `=1.2.3-rc.1`.\nDon't include build metadata such as `+build` in a requirement.",
+                  "markdownDescription": "Specifies which semantic versions match. Each comparison requires an explicit operator. When\ncomparisons are separated by commas, a version must satisfy all of them.\n\nStart each comparison with `=`, `>`, `>=`, `<`, `<=`, `^`, or `~`.\nTo select one version, write `=1.2.3`, not `1.2.3`. To select a range,\nseparate comparisons with commas. For example, `>=1.2.3, <2.0.0`\nmatches `1.2.3` and `1.9.0`, but not `2.0.0`.\n\nUse `*`, not `x` or `X`, for a wildcard, as in `=1.2.*`. A prerelease\nsuffix requires a full major.minor.patch version, as in `=1.2.3-rc.1`.\nDon't include build metadata such as `+build` in a requirement.",
                   "examples": [
                     "=1.2.3",
                     ">=1.2.3, <2.0.0",

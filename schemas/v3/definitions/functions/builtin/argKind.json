@@ -5,12 +5,12 @@
   "description": "The name of a type that a built-in DSC function accepts as an argument or can return.",
   "type": "string",
   "enum": [
-    "Array",
-    "Boolean",
-    "Lambda",
-    "Null",
-    "Number",
-    "Object",
-    "String"
+    "array",
+    "boolean",
+    "lambda",
+    "null",
+    "number",
+    "object",
+    "string"
   ]
 }

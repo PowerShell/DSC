@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json",
   "title": "Discover operation command",
-  "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
+  "description": "Defines how DSC calls the extension to discover resource manifests.",
   "type": "object",
   "required": [
     "executable"
@@ -14,7 +14,7 @@
     },
     "args": {
       "title": "Discovery command arguments",
-      "description": "The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.",
+      "description": "DSC passes these arguments to the discovery command in the order listed.",
       "type": "array",
       "items": {
         "oneOf": [
@@ -22,42 +22,39 @@
             "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
           },
           {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
-          },
-          {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
-          },
-          {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+            "type": "object",
+            "required": [
+              "extensionsArg"
+            ],
+            "unevaluatedProperties": false,
+            "properties": {
+              "extensionsArg": {
+                "title": "Manifest extensions argument name",
+                "description": "The command-line flag that accepts the list of manifest filename suffixes.",
+                "type": "string"
+              },
+              "includeQuotes": {
+                "title": "Include quotes around the suffix list",
+                "description": "Whether DSC wraps the suffix list in literal double quotes.",
+                "type": "boolean",
+                "default": false,
+                "enum": [
+                  true,
+                  false
+                ]
+              }
+            }
           }
         ]
       },
-      "allOf": [
-        {
-          "contains": {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
-          },
-          "$comment": "The JSON input argument is optional and may appear once.",
-          "minContains": 0,
-          "maxContains": 1
-        },
-        {
-          "contains": {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
-          },
-          "$comment": "The resource path argument is optional and may appear once.",
-          "minContains": 0,
-          "maxContains": 1
-        },
-        {
-          "contains": {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
-          },
-          "$comment": "The resource type argument is optional and may appear once.",
-          "minContains": 0,
-          "maxContains": 1
-        }
-      ]
+      "contains": {
+        "type": "object",
+        "required": [
+          "extensionsArg"
+        ]
+      },
+      "minContains": 0,
+      "maxContains": 1
     }
   }
 }

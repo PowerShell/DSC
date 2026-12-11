@@ -19,7 +19,9 @@
     "requireAdapter",
     "schema",
     "targetResource",
-    "manifest"
+    "manifest",
+    "adaptedManifest",
+    "adaptedContent"
   ],
   "unevaluatedProperties": false,
   "properties": {
@@ -61,12 +63,12 @@
     },
     "path": {
       "title": "Path",
-      "description": "Indicates the path to the DSC resource on the file system.",
+      "description": "The path DSC reports for the discovered resource. It does not always identify a file on disk.",
       "type": "string"
     },
     "directory": {
       "title": "Directory",
-      "description": "Indicates the path to the folder containing the DSC resource on the file system.",
+      "description": "The directory DSC reports for the discovered resource.",
       "type": "string"
     },
     "implementedAs": {
@@ -140,10 +142,1006 @@
       "description": "The command resource manifest DSC loaded, or null when the record includes no command manifest.",
       "oneOf": [
         {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json"
+          "type": "null"
         },
         {
+          "$ref": "#/$defs/commandManifest",
+          "required": [
+            "get"
+          ],
+          "unevaluatedProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "metadata": {
+              "type": "object"
+            },
+            "condition": {
+              "type": "string"
+            },
+            "deprecationMessage": {
+              "type": "string"
+            },
+            "tags": {
+              "description": "Lists the resource's search tags.",
+              "minItems": 1
+            },
+            "exitCodes": {
+              "description": "Maps command exit codes to their descriptions.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json"
+            },
+            "get": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/getMethod",
+                  "required": [
+                    "args"
+                  ],
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "args": {
+                      "$ref": "#/$defs/reportedArgs"
+                    },
+                    "input": {
+                      "type": "string"
+                    },
+                    "requireSecurityContext": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            },
+            "set": {
+              "$ref": "#/$defs/reportedSetMethod"
+            },
+            "whatIf": {
+              "$ref": "#/$defs/reportedSetMethod"
+            },
+            "delete": {
+              "$ref": "#/$defs/methodWithInstanceInput",
+              "required": [
+                "args",
+                "input"
+              ],
+              "unevaluatedProperties": false,
+              "properties": {
+                "args": {
+                  "$ref": "#/$defs/reportedArgs"
+                },
+                "requireSecurityContext": {
+                  "type": "string"
+                }
+              }
+            },
+            "test": {
+              "$ref": "#/$defs/testMethod",
+              "required": [
+                "args",
+                "input"
+              ],
+              "unevaluatedProperties": false,
+              "properties": {
+                "args": {
+                  "$ref": "#/$defs/reportedArgs"
+                },
+                "return": {
+                  "type": "string"
+                },
+                "requireSecurityContext": {
+                  "type": "string"
+                }
+              }
+            },
+            "validate": {
+              "$ref": "#/$defs/reportedInputCommand"
+            },
+            "resolve": {
+              "$ref": "#/$defs/reportedInputCommand"
+            },
+            "export": {
+              "$ref": "#/$defs/exportMethod",
+              "required": [
+                "args",
+                "input"
+              ],
+              "unevaluatedProperties": false,
+              "properties": {
+                "args": {
+                  "$ref": "#/$defs/reportedArgs"
+                },
+                "requireSecurityContext": {
+                  "type": "string"
+                },
+                "schema": {
+                  "properties": {
+                    "command": {
+                      "$ref": "#/$defs/reportedSchemaCommand"
+                    }
+                  }
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/$defs/instanceSchema",
+              "properties": {
+                "command": {
+                  "$ref": "#/$defs/reportedSchemaCommand"
+                }
+              }
+            },
+            "adapter": {
+              "$ref": "#/$defs/adapter",
+              "required": [
+                "inputKind",
+                "list"
+              ],
+              "unevaluatedProperties": false,
+              "properties": {
+                "list": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/listMethod",
+                      "required": [
+                        "args"
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "adaptedManifest": {
+      "title": "Discovered adapted resource manifest",
+      "description": "The adapted manifest DSC loaded for the resource, or null if none is available.",
+      "oneOf": [
+        {
           "type": "null"
+        },
+        {
+          "$ref": "#/$defs/adaptedManifest",
+          "required": [
+            "get",
+            "set",
+            "delete",
+            "test",
+            "export",
+            "condition",
+            "description",
+            "author"
+          ],
+          "properties": {
+            "deprecationMessage": {
+              "type": "string"
+            },
+            "get": {
+              "required": [
+                "requireSecurityContext"
+              ]
+            },
+            "set": {
+              "required": [
+                "requireSecurityContext"
+              ]
+            },
+            "delete": {
+              "required": [
+                "requireSecurityContext"
+              ]
+            },
+            "test": {
+              "required": [
+                "requireSecurityContext"
+              ]
+            },
+            "export": {
+              "required": [
+                "requireSecurityContext"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "adaptedContent": {
+      "title": "Inline adapted resource data",
+      "description": "The adapter-specific data copied from the adapted manifest's content field, when available.",
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "commandManifest": {
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "version"
+      ],
+      "properties": {
+        "$schema": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json#/properties/$schema"
+        },
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceVersion.json"
+        },
+        "kind": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json"
+            }
+          ]
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json#/properties/description"
+            }
+          ]
+        },
+        "metadata": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json#/properties/metadata"
+        },
+        "condition": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json#/properties/condition"
+        },
+        "deprecationMessage": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.json#/properties/deprecationMessage"
+        },
+        "tags": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/tags.json"
+        },
+        "whatIf": {
+          "if": {
+            "type": "object"
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "return"
+                ],
+                "properties": {
+                  "return": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "whatIfReturns"
+                ],
+                "properties": {
+                  "whatIfReturns": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "resource",
+                  "adapter",
+                  "group"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "get"
+            ],
+            "properties": {
+              "get": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "adapter"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "set",
+              "adapter"
+            ],
+            "properties": {
+              "set": {
+                "type": "object"
+              },
+              "adapter": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "exporter",
+                  "importer"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "get": {
+                "type": "null"
+              },
+              "set": {
+                "type": "null"
+              },
+              "adapter": {
+                "type": "null"
+              },
+              "delete": false,
+              "test": false,
+              "validate": false,
+              "whatIf": false
+            },
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "exporter"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "export"
+              ],
+              "properties": {
+                "export": {
+                  "type": "object"
+                },
+                "resolve": false
+              }
+            },
+            "else": {
+              "required": [
+                "resolve"
+              ],
+              "properties": {
+                "resolve": {
+                  "type": "object"
+                },
+                "export": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "commandMethod": {
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "input": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
+            }
+          ]
+        }
+      }
+    },
+    "nullableSecurityContext": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+        }
+      ]
+    },
+    "getMethod": {
+      "$ref": "#/$defs/commandMethod",
+      "properties": {
+        "args": {
+          "$ref": "#/$defs/getArgs"
+        },
+        "requireSecurityContext": {
+          "$ref": "#/$defs/nullableSecurityContext"
+        }
+      }
+    },
+    "exportMethod": {
+      "$ref": "#/$defs/getMethod",
+      "properties": {
+        "supportsFiltering": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.export.json#/properties/supportsFiltering"
+        },
+        "schema": {
+          "title": "Export filter schema",
+          "description": "Defines the schema DSC uses to validate filter input to the export operation.",
+          "type": "object",
+          "unevaluatedProperties": false,
+          "properties": {
+            "command": {
+              "title": "Export filter schema command",
+              "description": "Defines the command DSC runs to retrieve the export filter schema.",
+              "$ref": "#/$defs/schemaCommand"
+            },
+            "embedded": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.export.json#/properties/schema/properties/embedded"
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "command"
+              ]
+            },
+            {
+              "required": [
+                "embedded"
+              ]
+            }
+          ]
+        }
+      },
+      "not": {
+        "required": [
+          "schema",
+          "supportsFiltering"
+        ]
+      }
+    },
+    "instanceSchema": {
+      "title": "Instance Schema",
+      "description": "Describes how DSC obtains the JSON Schema for instances of this resource.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "command": {
+          "title": "Instance Schema Command",
+          "description": "Identifies the command DSC runs to retrieve the resource's instance schema.",
+          "$ref": "#/$defs/schemaCommand"
+        },
+        "embedded": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.embedded.json"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "required": [
+            "embedded"
+          ]
+        }
+      ]
+    },
+    "schemaCommand": {
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "args": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json#/properties/command/properties/args"
+            }
+          ]
+        }
+      }
+    },
+    "reportedSchemaCommand": {
+      "$ref": "#/$defs/schemaCommand",
+      "required": [
+        "args"
+      ],
+      "unevaluatedProperties": false
+    },
+    "getArgs": {
+      "$ref": "#/$defs/methodArgs",
+      "items": {
+        "not": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
+        }
+      }
+    },
+    "inputMethod": {
+      "$ref": "#/$defs/commandMethod",
+      "anyOf": [
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "input": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
+            }
+          }
+        },
+        {
+          "required": [
+            "args"
+          ],
+          "properties": {
+            "args": {
+              "type": "array",
+              "contains": {
+                "$ref": "#/$defs/jsonArg"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "methodWithInstanceInput": {
+      "$ref": "#/$defs/inputMethod",
+      "properties": {
+        "args": {
+          "$ref": "#/$defs/methodArgs"
+        },
+        "requireSecurityContext": {
+          "$ref": "#/$defs/nullableSecurityContext"
+        }
+      }
+    },
+    "inputCommand": {
+      "$ref": "#/$defs/inputMethod",
+      "properties": {
+        "args": {
+          "$ref": "#/$defs/getArgs"
+        }
+      }
+    },
+    "testMethod": {
+      "$ref": "#/$defs/inputCommand",
+      "properties": {
+        "return": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.test.json#/properties/return"
+            }
+          ]
+        },
+        "requireSecurityContext": {
+          "$ref": "#/$defs/nullableSecurityContext"
+        }
+      }
+    },
+    "reportedInputCommand": {
+      "$ref": "#/$defs/inputCommand",
+      "required": [
+        "args",
+        "input"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "args": {
+          "$ref": "#/$defs/reportedArgs"
+        }
+      }
+    },
+    "setMethod": {
+      "$ref": "#/$defs/methodWithInstanceInput",
+      "properties": {
+        "implementsPretest": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.set.json#/properties/implementsPretest"
+            }
+          ]
+        },
+        "handlesExist": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.set.json#/properties/handlesExist"
+            }
+          ]
+        },
+        "return": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.set.json#/properties/return"
+            }
+          ]
+        },
+        "whatIfReturns": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.set.json#/properties/whatIfReturns"
+            }
+          ]
+        }
+      }
+    },
+    "reportedSetMethod": {
+      "$ref": "#/$defs/setMethod",
+      "required": [
+        "args",
+        "input"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "args": {
+          "$ref": "#/$defs/reportedArgs"
+        },
+        "implementsPretest": {
+          "type": "boolean"
+        },
+        "handlesExist": {
+          "type": "boolean"
+        },
+        "return": {
+          "type": "string"
+        },
+        "whatIfReturns": {
+          "type": "string"
+        },
+        "requireSecurityContext": {
+          "type": "string"
+        }
+      }
+    },
+    "jsonArg": {
+      "type": "object",
+      "required": [
+        "jsonInputArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "jsonInputArg": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json#/properties/jsonInputArg"
+        },
+        "mandatory": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "methodArgs": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "#/$defs/jsonArg"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "#/$defs/jsonArg"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        }
+      ]
+    },
+    "reportedArgs": {
+      "items": {
+        "dependentRequired": {
+          "jsonInputArg": [
+            "mandatory"
+          ],
+          "resourcePathArg": [
+            "includeQuotes"
+          ]
+        }
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "properties": {
+        "inputKind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.adapter.json#/properties/inputKind"
+        },
+        "list": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/listMethod"
+            }
+          ]
+        }
+      }
+    },
+    "listMethod": {
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "args": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.adapter.json#/properties/list/properties/args"
+            }
+          ]
+        }
+      }
+    },
+    "adaptedManifest": {
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "kind",
+        "version",
+        "capabilities",
+        "requireAdapter",
+        "schema"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "$schema": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/$schema"
+        },
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+        },
+        "kind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceVersion.json"
+        },
+        "capabilities": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceCapabilities.json"
+        },
+        "requireAdapter": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+        },
+        "schema": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/schema"
+        },
+        "path": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/path"
+        },
+        "content": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/content"
+        },
+        "deprecationMessage": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/deprecationMessage"
+            }
+          ]
+        },
+        "author": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/author"
+            }
+          ]
+        },
+        "description": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/description"
+            }
+          ]
+        },
+        "condition": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json#/properties/condition"
+            }
+          ]
+        },
+        "get": {
+          "$ref": "#/$defs/adaptedOperation"
+        },
+        "set": {
+          "$ref": "#/$defs/adaptedOperation"
+        },
+        "delete": {
+          "$ref": "#/$defs/adaptedOperation"
+        },
+        "test": {
+          "$ref": "#/$defs/adaptedOperation"
+        },
+        "export": {
+          "$ref": "#/$defs/adaptedOperation"
+        }
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "path"
+              ]
+            },
+            {
+              "required": [
+                "content"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "adaptedOperation": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "properties": {
+            "requireSecurityContext": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+                }
+              ]
+            }
+          }
         }
       ]
     }

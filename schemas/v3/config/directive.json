@@ -28,7 +28,7 @@
     "version": {
       "title": "Required DSC version",
       "description": "The semantic version requirement for DSC itself.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverRequirement.json"
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semverReq.json"
     }
   }
 }

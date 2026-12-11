@@ -185,85 +185,6 @@
                     "description": "Any item in the argument array can be a string representing a static argument to pass to the command.",
                     "markdownDescription": "Any item in the argument array can be a string representing a static argument to pass to the\ncommand.\n\nDSC passes each string as one argument. For example, `[\"--name\", \"Example Resource\"]` passes two\narguments: `--name` and `Example Resource`. An empty string (`\"\"`) passes an empty argument.",
                     "type": "string"
-                  },
-                  "jsonInputArg.json": {
-                    "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "title": "JSON input argument",
-                    "description": "DSC passes the argument name followed by the input object as a separate argument containing compact JSON on one line. When no input is available, DSC omits both arguments unless mandatory is true.",
-                    "markdownDescription": "DSC passes the argument name followed by the input object as a separate argument containing\ncompact JSON on one line. For example, with `{\"jsonInputArg\":\"--input\"}` and an input object whose\n`name` is `Example Resource`, the command receives two arguments: `--input` and\n`{\"name\":\"Example Resource\"}`.\n\nWhen no input is available, DSC omits both arguments by default. If `mandatory` is `true`, DSC\npasses the named argument followed by an empty string instead.\n\nFor resource commands that support the `input` property, the JSON input argument works\nindependently of that property:\n\n- With `input: stdin`, the command also receives the JSON on standard input.\n- With `input: env`, the command also receives the input object's properties as environment\n  variables, subject to the value types supported by `env`.\n- Without `input`, the command receives the JSON only through the argument.",
-                    "type": "object",
-                    "required": [
-                      "jsonInputArg"
-                    ],
-                    "unevaluatedProperties": false,
-                    "properties": {
-                      "jsonInputArg": {
-                        "title": "JSON input argument name",
-                        "description": "The argument name DSC passes immediately before the JSON input.",
-                        "markdownDescription": "The argument name DSC passes immediately before the JSON input, for example `--input`.",
-                        "type": "string"
-                      },
-                      "mandatory": {
-                        "title": "Mandatory argument",
-                        "description": "Whether to pass the argument name followed by an empty string when no JSON input is available. The default is false: DSC omits both arguments.",
-                        "markdownDescription": "Whether to pass the argument name followed by an empty string when no JSON input is available.\nThe default is `false`: DSC omits both arguments.",
-                        "type": "boolean",
-                        "default": false
-                      }
-                    }
-                  },
-                  "resourcePathArg.json": {
-                    "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "title": "Resource path argument",
-                    "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
-                    "markdownDescription": "Specify the argument name, not the path itself. For example, with\n`{\"resourcePathArg\":\"--resource-path\"}`, DSC passes `--resource-path` followed by the resource\npath as a separate argument. A path containing spaces is still one argument.\n\nIf no resource path is available, DSC passes neither the argument name nor a path. It does not\nsubstitute an empty string.",
-                    "type": "object",
-                    "required": [
-                      "resourcePathArg"
-                    ],
-                    "unevaluatedProperties": false,
-                    "properties": {
-                      "resourcePathArg": {
-                        "title": "Resource path argument name",
-                        "description": "The name of the command-line argument that accepts the resource path.",
-                        "markdownDescription": "The name of the command-line argument that accepts the resource path, for example\n`--resource-path`.",
-                        "type": "string"
-                      },
-                      "includeQuotes": {
-                        "title": "Include quotes around the resource path",
-                        "description": "Whether DSC wraps the resource path in literal double quotes before passing it to the command.",
-                        "markdownDescription": "`includeQuotes` controls whether DSC includes literal double quotes around the resource path\nit passes to the command. The path is one argument either way, even when it contains spaces.\n\nSet `includeQuotes` to `true` only when the command expects the quote characters as part of\nthe path argument. Omit the field or set it to `false` to pass the path unchanged.",
-                        "type": "boolean",
-                        "default": false,
-                        "enum": [
-                          true,
-                          false
-                        ],
-                        "markdownEnumDescriptions": [
-                          "<!-- force a line break -->\n\nDSC wraps the path in literal double quotes. Use `true` when the command expects the\nquote characters to be part of the argument value.",
-                          "<!-- force a line break -->\n\nDSC passes the path unchanged. A path containing spaces is still one argument. This is\nthe default when `includeQuotes` is omitted."
-                        ]
-                      }
-                    }
-                  },
-                  "resourceTypeArg.json": {
-                    "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "title": "Resource type argument",
-                    "description": "DSC passes the argument name followed by the fully qualified type name as a separate argument.",
-                    "markdownDescription": "Specify the argument name, not the type name itself. For example, with\n`{\"resourceTypeArg\":\"-ResourceType\"}`, an adapter handling `Contoso/Example` receives two\narguments: `-ResourceType` and `Contoso/Example`.\n\nFor a resource operation, DSC passes the resource type. For an extension's discovery command, DSC\npasses the extension's own type name.",
-                    "type": "object",
-                    "required": [
-                      "resourceTypeArg"
-                    ],
-                    "unevaluatedProperties": false,
-                    "properties": {
-                      "resourceTypeArg": {
-                        "title": "Resource type argument name",
-                        "description": "The name of the command-line argument that accepts the type name, for example -ResourceType.",
-                        "markdownDescription": "The name of the command-line argument that accepts the type name, for example `-ResourceType`.",
-                        "type": "string"
-                      }
-                    }
                   }
                 },
                 "tags.json": {
@@ -422,6 +343,12 @@
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.json",
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.json",
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.vscode.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/extension/manifest.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.vscode.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/extension/manifest.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.json",
+                        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.json",
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.json",
                         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.vscode.json",
@@ -455,6 +382,12 @@
                         "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
                         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
                         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
+                        "https://aka.ms/dsc/schemas/v3.3/extension/manifest.json",
+                        "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.json",
+                        "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.vscode.json",
+                        "https://aka.ms/dsc/schemas/v3.3.0/extension/manifest.json",
+                        "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.json",
+                        "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
                         "https://aka.ms/dsc/schemas/v3.2/extension/manifest.json",
                         "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.json",
                         "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.vscode.json",
@@ -497,6 +430,12 @@
                         "<!-- force a line break -->\n\n> #### `v3` non-bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> canonical non-bundled schema. When it's used for validation, the validating client needs\n> to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
                         "<!-- force a line break -->\n\n> #### `v3` bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
                         "<!-- force a line break -->\n\n> #### `v3` enhanced authoring, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` non-bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` enhanced authoring, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` non-bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` enhanced authoring, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
                         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
                         "<!-- force a line break -->\n\n> #### `v3.2` bundled, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
                         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, canonical URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
@@ -530,6 +469,12 @@
                         "<!-- force a line break -->\n\n> #### `v3` non-bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> canonical non-bundled schema. When it's used for validation, the validating client needs\n> to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
                         "<!-- force a line break -->\n\n> #### `v3` bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
                         "<!-- force a line break -->\n\n> #### `v3` enhanced authoring, short URI\n>\n> Indicates that the extension manifest adheres to the `v3` schema. This URL points to the\n> enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` non-bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3` enhanced authoring, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.3`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` non-bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that\n> do not support this model may report errors or produce unexpected results.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+                        "<!-- force a line break -->\n\n> #### `v3.3.0` enhanced authoring, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.3.0` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
                         "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
                         "<!-- force a line break -->\n\n> #### `v3.2` bundled, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
                         "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, short URI\n>\n> Indicates that the extension manifest adheres to the `v3.2` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the manifest at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
@@ -656,8 +601,8 @@
                 "manifest.discover.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "title": "Discover operation command",
-                  "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
-                  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC must call the DSC extension to discover the paths to resource manifests. An\nextension that defines this field in its manifest has the `discover` capability.\n\nBy default, DSC only discovers resource manifests in the `PATH` environment variable. If the\n`DSC_RESOURCE_PATH` environment variable is defined, DSC searches those paths for resource\nmanifests instead.\n\nIf initial discovery finds any extension manifests that have the `discover` capability, DSC uses\nthose extensions to discover resources that aren't available in `PATH` or `DSC_RESOURCE_PATH`.\n\nFor more information about the output DSC expects the extension to emit for this command, see\n[Discover extension operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/manifest/discover?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true",
+                  "description": "Defines how DSC calls the extension to discover resource manifests.",
+                  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines how DSC calls the extension to discover resource manifests. An\nextension that defines this field in its manifest has the `discover` capability.\n\nBy default, DSC only discovers resource manifests in the `PATH` environment variable. If the\n`DSC_RESOURCE_PATH` environment variable is defined, DSC searches those paths for resource\nmanifests instead.\n\nIf initial discovery finds any extension manifests that have the `discover` capability, DSC uses\nthose extensions to discover resources that aren't available in `PATH` or `DSC_RESOURCE_PATH`.\n\nFor more information about the output DSC expects the extension to emit for this command, see\n[Discover extension operation stdout][01].\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/manifest/discover?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/stdout/discover?view=dsc-3.0&preserve-view=true",
                   "type": "object",
                   "required": [
                     "executable"
@@ -670,8 +615,8 @@
                     },
                     "args": {
                       "title": "Discovery command arguments",
-                      "description": "The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.",
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC uses these ordered command-line arguments to ask the extension for resource manifest\npaths. Omit `args` or use `[]` when the command needs no arguments. Each structured kind may\nappear once; different kinds may appear together.\n\n- A literal string is passed unchanged as one argument and may repeat.\n- `resourceTypeArg` passes the flag followed by the extension's own fully qualified type\n  name, not the type of a discovered resource.\n- `resourcePathArg` passes nothing: discovery has no resource path, so DSC omits the flag\n  and its value.\n- `jsonInputArg` passes nothing by default because discovery supplies no instance data.\n  With `mandatory: true`, DSC passes the flag followed by an empty string, not `{}`.\n\nFor example, given this definition:\n\n```json\n{\n  \"executable\": \"myextension\",\n  \"args\":       [\"discover\", \"--all\"]\n}\n```\n\nDSC invokes the extension command as:\n\n```bash\nmyextension discover --all\n```\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/manifest/discover?view=dsc-3.0&preserve-view=true#args",
+                      "description": "DSC passes these arguments to the discovery command in the order listed.",
+                      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC passes these arguments to the discovery command in the order listed.\n\nOmit `args` or use `[]` when the command needs no arguments.\n\n- A literal string is passed unchanged as one argument and may repeat.\n- An `extensionsArg` object passes the flag followed by DSC's comma-separated list of\n  recognized manifest filename suffixes. Specify this object at most once.\n\nFor example, given this definition:\n\n```json\n{\n  \"executable\": \"myextension\",\n  \"args\":       [\"discover\", { \"extensionsArg\": \"--extensions\" }]\n}\n```\n\nDSC passes `discover`, `--extensions`, and the entire suffix list as three arguments.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/extension/manifest/discover?view=dsc-3.0&preserve-view=true#args",
                       "type": "array",
                       "items": {
                         "oneOf": [
@@ -679,45 +624,48 @@
                             "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
                           },
                           {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
-                          },
-                          {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
-                          },
-                          {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                            "type": "object",
+                            "required": [
+                              "extensionsArg"
+                            ],
+                            "unevaluatedProperties": false,
+                            "properties": {
+                              "extensionsArg": {
+                                "title": "Manifest extensions argument name",
+                                "description": "The command-line flag that accepts the list of manifest filename suffixes.",
+                                "markdownDescription": "The command-line flag that accepts the list of manifest filename suffixes.\n\nFor example, with `extensionsArg: --extensions`, DSC passes `--extensions` as one\nargument and the comma-separated suffix list as the next.",
+                                "type": "string"
+                              },
+                              "includeQuotes": {
+                                "title": "Include quotes around the suffix list",
+                                "description": "Whether DSC wraps the suffix list in literal double quotes.",
+                                "markdownDescription": "Whether DSC wraps the suffix list in literal double quotes.\n\nThe list is one argument either way. Omit `includeQuotes` or set it to `false` to\npass the list without quotes. Set it to `true` only if the command expects the quote\ncharacters as part of the argument value.",
+                                "type": "boolean",
+                                "default": false,
+                                "enum": [
+                                  true,
+                                  false
+                                ],
+                                "markdownEnumDescriptions": [
+                                  "<!-- force a line break -->\n\nDSC wraps the suffix list in literal double quotes.",
+                                  "<!-- force a line break -->\n\nDSC passes the suffix list without quotes. This is the default."
+                                ]
+                              }
+                            }
                           }
                         ]
                       },
-                      "allOf": [
-                        {
-                          "contains": {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
-                          },
-                          "$comment": "The JSON input argument is optional and may appear once.",
-                          "minContains": 0,
-                          "maxContains": 1,
-                          "errorMessage": "The discover command defines multiple JSON input arguments. Keep only one 'jsonInputArg' entry in 'args'."
-                        },
-                        {
-                          "contains": {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
-                          },
-                          "$comment": "The resource path argument is optional and may appear once.",
-                          "minContains": 0,
-                          "maxContains": 1,
-                          "errorMessage": "The discover command defines multiple resource path arguments. Keep only one 'resourcePathArg' entry in 'args'."
-                        },
-                        {
-                          "contains": {
-                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
-                          },
-                          "$comment": "The resource type argument is optional and may appear once.",
-                          "minContains": 0,
-                          "maxContains": 1,
-                          "errorMessage": "The discover command defines multiple resource type arguments. Keep only one 'resourceTypeArg' entry in 'args'."
-                        }
-                      ]
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "extensionsArg"
+                        ]
+                      },
+                      "minContains": 0,
+                      "maxContains": 1,
+                      "errorMessage": {
+                        "maxContains": "Keep only one 'extensionsArg' entry in the discover command's 'args' array."
+                      }
                     }
                   },
                   "defaultSnippets": [

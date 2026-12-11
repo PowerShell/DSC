@@ -19,6 +19,12 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
@@ -64,6 +70,12 @@
         "https://aka.ms/dsc/schemas/v3/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
@@ -456,10 +468,30 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -530,11 +562,31 @@
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
               },
               {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -653,11 +705,31 @@
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
               },
               {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -789,10 +861,30 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -887,11 +979,31 @@
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
               },
               {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -986,10 +1098,30 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1021,8 +1153,63 @@
           "title": "Required security context for export",
           "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
           "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+        },
+        "schema": {
+          "title": "Export filter schema",
+          "description": "Defines the schema DSC uses to validate filter input to the export operation.",
+          "type": "object",
+          "unevaluatedProperties": false,
+          "properties": {
+            "command": {
+              "title": "Export filter schema command",
+              "description": "Defines the command DSC runs to retrieve the export filter schema.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json#/properties/command"
+            },
+            "embedded": {
+              "title": "Embedded export filter schema",
+              "description": "Defines the export filter schema directly in the manifest.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.embedded.json"
+            }
+          },
+          "allOf": [
+            {
+              "$comment": "DSC expects one source for the export filter schema, not both.",
+              "oneOf": [
+                {
+                  "required": [
+                    "command"
+                  ]
+                },
+                {
+                  "required": [
+                    "embedded"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "supportsFiltering": {
+          "title": "Export supports filtering",
+          "description": "Indicates whether the resource accepts filter input when exporting instances.",
+          "type": "boolean",
+          "enum": [
+            true,
+            false
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "$comment": "DSC accepts a dedicated export filter schema or a filtering flag, but not both.",
+          "not": {
+            "required": [
+              "schema",
+              "supportsFiltering"
+            ]
+          }
+        }
+      ]
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.validate.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1054,10 +1241,30 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1140,10 +1347,30 @@
               },
               {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
               }
             ]
           },
           "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
             {
               "contains": {
                 "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -1202,13 +1429,10 @@
       "title": "Adapter",
       "description": "Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage resources that don't have their own manifests with DSC.",
       "type": "object",
-      "required": [
-        "list"
-      ],
       "properties": {
         "list": {
           "title": "List Command",
-          "description": "Defines how DSC must call the DSC resource adapter to list its supported DSC resources.",
+          "description": "Defines how DSC calls the adapter to list the resources it supports.",
           "type": "object",
           "required": [
             "executable"
@@ -1246,6 +1470,9 @@
         }
       },
       "examples": [
+        {
+          "inputKind": "single"
+        },
         {
           "config": "full",
           "list": {
@@ -1397,9 +1624,21 @@
                   },
                   {
                     "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+                  },
+                  {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
                   }
                 ]
               },
+              "allOf": [
+                {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+                  },
+                  "minContains": 0,
+                  "maxContains": 1
+                }
+              ],
               "title": "Command arguments",
               "description": "Defines the list of arguments to pass to the command to return the JSON Schema for the resource."
             }
@@ -1491,7 +1730,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json",
       "title": "Resource path argument",
-      "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
+      "description": "DSC passes the flag followed by the discovered resource's path value, which need not name a file.",
       "type": "object",
       "required": [
         "resourcePathArg"
@@ -1529,6 +1768,52 @@
         "resourceTypeArg": {
           "title": "Resource type argument name",
           "description": "The name of the command-line argument that accepts the type name, for example -ResourceType.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json",
+      "title": "Adapted resource content argument",
+      "description": "Passes inline adapter-specific data from the adapted resource manifest to the command.",
+      "examples": [
+        {
+          "adaptedContentArg": "--adapted-resource"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "adaptedContentArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "adaptedContentArg": {
+          "title": "Adapted content flag name",
+          "description": "The command-line flag that accepts the adapted resource's inline content.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json",
+      "title": "Resource version argument",
+      "description": "Passes the resource's version to the command as a named argument.",
+      "examples": [
+        {
+          "resourceVersionArg": "--resource-version"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "resourceVersionArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "resourceVersionArg": {
+          "title": "Resource version flag name",
+          "description": "The command-line flag that accepts the resource version.",
           "type": "string"
         }
       }
@@ -1664,6 +1949,12 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/exist.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/exist.json"
                 },
                 {
@@ -1707,6 +1998,12 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/exist.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/exist.json"
@@ -1760,6 +2057,12 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/inDesiredState.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/inDesiredState.json"
                 },
                 {
@@ -1803,6 +2106,12 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/inDesiredState.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/inDesiredState.json"
@@ -1856,6 +2165,12 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/purge.json"
                 },
                 {
@@ -1901,6 +2216,12 @@
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
                 },
                 {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/purge.json"
+                },
+                {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/purge.json"
                 },
                 {
@@ -1939,6 +2260,12 @@
                       "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
                     },
                     {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/restartRequired.json"
+                    },
+                    {
                       "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/restartRequired.json"
                     },
                     {
@@ -1955,6 +2282,12 @@
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/restartRequired.json"
                     },
                     {
                       "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/restartRequired.json"
@@ -2009,6 +2342,12 @@
                   "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
                 },
                 {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.3.0/resource/properties/rebootRequested.json"
+                },
+                {
                   "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/rebootRequested.json"
                 },
                 {
@@ -2052,6 +2391,12 @@
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/rebootRequested.json"
                 },
                 {
                   "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/rebootRequested.json"

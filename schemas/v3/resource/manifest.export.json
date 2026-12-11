@@ -28,10 +28,30 @@
           },
           {
             "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
           }
         ]
       },
       "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
         {
           "contains": {
             "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
@@ -63,6 +83,61 @@
       "title": "Required security context for export",
       "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+    },
+    "schema": {
+      "title": "Export filter schema",
+      "description": "Defines the schema DSC uses to validate filter input to the export operation.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "command": {
+          "title": "Export filter schema command",
+          "description": "Defines the command DSC runs to retrieve the export filter schema.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json#/properties/command"
+        },
+        "embedded": {
+          "title": "Embedded export filter schema",
+          "description": "Defines the export filter schema directly in the manifest.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.embedded.json"
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "DSC expects one source for the export filter schema, not both.",
+          "oneOf": [
+            {
+              "required": [
+                "command"
+              ]
+            },
+            {
+              "required": [
+                "embedded"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "supportsFiltering": {
+      "title": "Export supports filtering",
+      "description": "Indicates whether the resource accepts filter input when exporting instances.",
+      "type": "boolean",
+      "enum": [
+        true,
+        false
+      ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "$comment": "DSC accepts a dedicated export filter schema or a filtering flag, but not both.",
+      "not": {
+        "required": [
+          "schema",
+          "supportsFiltering"
+        ]
+      }
+    }
+  ]
 }
