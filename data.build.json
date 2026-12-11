@@ -7,7 +7,7 @@
     "Linux": [
       "oci_registry",
       "oci_registry.dsc.extension.json",
-      "registrylist.dsc.resource.json",
+      "oci_registry.dsc.resource.json",
       "dsc",
       "dsc_default.settings.json",
       "dsc.settings.json",
@@ -40,7 +40,7 @@
     "macOS": [
       "oci_registry",
       "oci_registry.dsc.extension.json",
-      "registrylist.dsc.resource.json",
+      "oci_registry.dsc.resource.json",
       "dsc",
       "dsc_default.settings.json",
       "dsc.settings.json",
@@ -73,7 +73,7 @@
     "Windows": [
       "oci_registry.exe",
       "oci_registry.dsc.extension.json",
-      "registrylist.dsc.resource.json",
+      "oci_registry.dsc.resource.json",
       "csp.dsc.resource.json",
       "appx.dsc.extension.json",
       "appx-discover.ps1",

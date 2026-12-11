@@ -1,11 +1,11 @@
 ---
-description: Microsoft.Registry.OpenContainerInitiative/RegistryList resource reference documentation
+description: Microsoft.Registry.OpenContainerInitiative/Registry resource reference documentation
 ms.date:     11/22/2026
 ms.topic:    reference
-title:       Microsoft.Registry.OpenContainerInitiative/RegistryList
+title:       Microsoft.Registry.OpenContainerInitiative/Registry
 ---
 
-# Microsoft.Registry.OpenContainerInitiative/RegistryList
+# Microsoft.Registry.OpenContainerInitiative/Registry
 
 ## Synopsis
 
@@ -25,7 +25,7 @@ Author     : Microsoft Corporation
 ```yaml
 resources:
   - name: Configure registry discovery
-    type: Microsoft.Registry.OpenContainerInitiative/RegistryList
+    type: Microsoft.Registry.OpenContainerInitiative/Registry
     properties:
       # Required for set; replaces the entire selected list.
       registries:
@@ -335,7 +335,7 @@ The optional nonempty vault name. If omitted, the host resolves the secret witho
 ## Instance validating schema
 
 The resource provides its schema through its manifest's schema command. Retrieve the full schema
-with `dsc resource schema -r Microsoft.Registry.OpenContainerInitiative/RegistryList`.
+with `dsc resource schema -r Microsoft.Registry.OpenContainerInitiative/Registry`.
 The following equivalent structure omits descriptive schema metadata:
 
 ```json

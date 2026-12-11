@@ -22,7 +22,7 @@ $settings = @{
     }
 }
 $settings | ConvertTo-Json -Depth 10 |
-    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
+    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/Registry -f -
 
 dsc resource list
 ```
@@ -41,7 +41,7 @@ Run the following in an administrator session:
     policy = $true
     registries = @{ corporate = @{ location = 'approved.example.com' } }
 } | ConvertTo-Json -Depth 10 |
-    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
+    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/Registry -f -
 ```
 
 An entry named `corporate` in either preference file cannot override this policy. Distinct user
@@ -52,7 +52,7 @@ registries remain discoverable. To manage machine preferences instead, use the s
 
 ```powershell
 '{"registries":{}}' |
-    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f -
+    dsc resource set -r Microsoft.Registry.OpenContainerInitiative/Registry -f -
 ```
 
 Machine preferences and machine policy remain unchanged.

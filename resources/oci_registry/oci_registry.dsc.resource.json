@@ -1,6 +1,6 @@
 {
   "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
-  "type": "Microsoft.Registry.OpenContainerInitiative/RegistryList",
+  "type": "Microsoft.Registry.OpenContainerInitiative/Registry",
   "version": "0.2.0",
   "author": "Microsoft Corporation",
   "tags": ["OCI"],
