@@ -537,7 +537,7 @@ impl RpcProcess {
         )?;
         let mut process = RpcProcess::spawn(&extension.type_name, Some(&extension.directory), rpc, context, manifest.exit_codes, operation == "secret")?;
         process.deadline = deadline;
-        process.reverse_requests = operation == "discover";
+        process.reverse_requests = matches!(operation, "discover" | "install");
         process.initialize(rpc, context)?;
         let result = process.request("dsc_invoke", Some(params), process.request_timeout, Some(context));
         let cleanup = process.shutdown();

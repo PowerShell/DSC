@@ -357,6 +357,8 @@ pub enum SchemaType {
     ConfigurationTestResult,
     DscResource,
     ExtensionDiscoverResult,
+    ExtensionInstallRequest,
+    ExtensionInstallResult,
     ExtensionManifest,
     FunctionDefinition,
     GetResult,

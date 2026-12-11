@@ -9,7 +9,8 @@ title:       Microsoft.Registry.OpenContainerInitiative/RegistryList
 
 ## Synopsis
 
-Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Discover`.
+Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Discover` and
+`Microsoft.Registry.OpenContainerInitiative/Installer`.
 
 ## Metadata
 
@@ -125,8 +126,10 @@ Listing metadata comes exclusively from the index's top-level annotations:
   `com.microsoft.dsc.publisher` provides the author.
 
 The extension does **not** retrieve platform manifests, JSON DSC resource manifests, schemas, or
-implementation ZIPs. It does not install packages or modify resource search paths. Resources still
-need their implementations installed before invocation or schema lookup.
+implementation ZIPs. It does not install packages or modify resource search paths. When invocation
+selects an uninstalled resource, DSC calls `Microsoft.Registry.OpenContainerInitiative/Installer`
+to acquire and load its manifest and implementation in the per-user cache. Schema-only lookups
+don't trigger installation.
 
 Index downloads enforce an 8 MiB limit while streaming, including responses without a declared
 size. Malformed metadata and oversized

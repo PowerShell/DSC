@@ -64,6 +64,9 @@ pub struct DscResource {
     /// The registry friendly name, or `local` for a resource on the filesystem.
     #[serde(default = "local_registry")]
     pub registry: Option<String>,
+    /// The install extension for an uninstalled registry resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<FullyQualifiedTypeName>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -176,6 +179,7 @@ impl DscResource {
             implemented_as: Some(ImplementedAs::Command),
             author: None,
             registry: local_registry(),
+            installer: None,
             properties: None,
             require_adapter: None,
             schema: None,
@@ -186,7 +190,7 @@ impl DscResource {
         }
     }
 
-    fn ensure_available(&self) -> Result<(), DscError> {
+    fn ensure_available(&self) -> Result<Option<std::fs::File>, DscError> {
         if let Some(registry) = self.registry.as_deref()
             && registry != "local" && self.path.is_none() {
             return Err(DscError::Operation(t!(
@@ -195,7 +199,7 @@ impl DscResource {
                 registry = registry
             ).to_string()));
         }
-        Ok(())
+        crate::cache::use_resource(self.path.as_deref())
     }
 
     fn create_config_for_adapter(self, adapter: &FullyQualifiedTypeName, input: &str, context: &Context) -> Result<Configurator, DscError> {
@@ -387,7 +391,7 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.get(self, filter, context);
         }
@@ -413,7 +417,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.set(self, desired, skip_test, context);
         }
@@ -439,7 +443,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.test(self, expected, context);
         }
@@ -507,7 +511,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -533,7 +537,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             config_resource.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
@@ -557,7 +561,11 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
-        if let Err(error) = self.ensure_available() {
+        let availability = self.ensure_available();
+        if let Err(error) = availability {
+            if self.path.is_some() {
+                return Err(error);
+            }
             if let Some(SchemaKind::Embedded(schema)) = self.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref()) {
                 return Ok(serde_json::to_string(schema)?);
             }
@@ -568,6 +576,7 @@ impl ResourceInvoke for DscResource {
             }
             return Err(error);
         }
+        let _cache_lease = availability?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
@@ -601,7 +610,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -620,7 +629,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }

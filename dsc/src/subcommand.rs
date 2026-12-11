@@ -809,6 +809,7 @@ fn list_extensions(dsc: &mut DscManager, extension_name: &TypeNameFilter, format
                 (ExtensionCapability::Discover, "d"),
                 (ExtensionCapability::Secret, "s"),
                 (ExtensionCapability::Import, "i"),
+                (ExtensionCapability::Install, "n"),
             ];
             let mut capabilities = "-".repeat(capability_types.len());
 

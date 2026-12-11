@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/extension/stdout/install.json",
+  "title": "Install extension result",
+  "description": "Identifies the installed resource manifest inside the user resource cache.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestPath"
+  ],
+  "properties": {
+    "manifestPath": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

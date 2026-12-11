@@ -11,6 +11,7 @@ use resources::resource_invoke::ResourceInvoke;
 use rust_i18n::i18n;
 
 pub mod actions;
+pub mod cache;
 pub mod configure;
 pub mod discovery;
 pub mod dscerror;

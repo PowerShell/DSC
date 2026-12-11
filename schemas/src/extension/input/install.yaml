@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/extension/input/install.yaml
+title: Install extension request
+description: Identifies the exact resource version and registered registry to install from.
+type: object
+additionalProperties: false
+required: [type, version, registry]
+properties:
+  type:
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+  version:
+    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+  registry:
+    type: string
+    minLength: 1

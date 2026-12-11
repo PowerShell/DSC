@@ -5,6 +5,10 @@
       "brew.dsc.resource.sh"
     ],
     "Linux": [
+      "dsc_cache",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry",
       "oci_registry.dsc.extension.json",
       "registrylist.dsc.resource.json",
@@ -38,6 +42,10 @@
       "y2j"
     ],
     "macOS": [
+      "dsc_cache",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry",
       "oci_registry.dsc.extension.json",
       "registrylist.dsc.resource.json",
@@ -71,6 +79,10 @@
       "y2j"
     ],
     "Windows": [
+      "dsc_cache.exe",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry.exe",
       "oci_registry.dsc.extension.json",
       "registrylist.dsc.resource.json",

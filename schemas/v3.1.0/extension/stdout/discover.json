@@ -13,6 +13,10 @@
       "title": "DSC manifest path",
       "description": "Defines the absolute path to a DSC resource manifest on the system.",
       "type": "string"
+    },
+    "installer": {
+      "description": "The install extension for an uninstalled registry resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.0/definitions/extensionType.json"
     }
   }
 }

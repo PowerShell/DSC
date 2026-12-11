@@ -1,0 +1,84 @@
+---
+description: Microsoft.Registry.OpenContainerInitiative/Installer extension reference
+ms.date: 12/10/2026
+ms.topic: reference
+title: Microsoft.Registry.OpenContainerInitiative/Installer
+---
+
+# Microsoft.Registry.OpenContainerInitiative/Installer
+
+The Installer extension installs resources advertised by
+`Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
+binary and the registries configured with
+[`Microsoft.Registry.OpenContainerInitiative/RegistryList`][01].
+Its version is `0.2.0`.
+
+## Deployment
+
+Resource invocation first searches local resources, cached installations, and installed adapters.
+When only remote metadata satisfies the requested type, version, and adapter requirements,
+DSC invokes the associated Installer extension before loading and invoking the resource.
+Listing resources remains metadata-only and never installs them. Schema-only lookups don't
+install resources.
+
+The install request identifies the resource's full `type`, exact `version`, and registry friendly
+name. Only registered registries are accepted. Private registries use the same `secret.get`
+callback and secret references as discovery; credentials aren't stored in the cache.
+The installer uses the existing OCI repository and tag discovery to locate the implementation
+package rather than inferring a package name from the resource type. Multiple packages advertising
+the same requested identity are an error.
+
+The installer selects the host platform's child descriptor, downloads the child manifest by
+digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,
+and implementation ZIP. It rejects mismatched identities, unsafe filenames, archive traversal,
+links, embedded DSC manifests in implementation ZIPs, and oversized downloads or expanded archives.
+Downloads and extraction complete in staging before the installation becomes visible. Existing
+versions aren't overwritten.
+
+## Cache
+
+The cache follows the registry extension RFC:
+
+- Windows: `%APPDATA%\dsc\cache`
+- Linux and macOS: `$HOME/.config/dsc/cache`
+
+Resources use the layout:
+
+```text
+resource/<package>-<registry-url-sha256>/<namespace>/<resource-name>/<version>/
+```
+
+The package comes from the OCI repository and ZIP filename. A registry URL hash makes the package
+directory unique across registries. The namespace and resource name are separate directory
+components for types such as `Microsoft.Windows/Registry`. Each installation contains the
+resource manifest alongside its implementation files.
+
+The built-in [`Microsoft.DSC.Cache/Discover`][02] extension discovers cached resources on
+subsequent invocations, including when the registry is unavailable. It also performs configurable
+age- and size-based cleanup using per-version last-used timestamps recorded by DSC.
+Automatic installation and implicit cache discovery are disabled when `resourcePath.restricted`
+is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
+
+## Protocol
+
+The extension uses a private JSON-RPC connection started with `oci_registry install`.
+DSC sends:
+
+```json
+{
+  "operation": "install",
+  "input": {
+    "type": "Microsoft.Windows/Registry",
+    "version": "1.0.0",
+    "registry": "production"
+  },
+  "cache": "C:\\Users\\example\\AppData\\Roaming\\dsc\\cache"
+}
+```
+
+The result is an object containing `manifestPath`, the absolute path to the installed resource
+manifest. DSC validates its cache location and identity before using it. Failures are JSON-RPC
+errors, not successful empty results.
+
+[01]: ../../../../../resources/Microsoft/Registry/OpenContainerInitiative/RegistryList/index.md
+[02]: ../../../DSC/Cache/Discover/index.md

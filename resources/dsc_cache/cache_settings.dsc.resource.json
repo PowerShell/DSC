@@ -1,0 +1,29 @@
+{
+  "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+  "type": "Microsoft.DSC.Cache/Settings",
+  "version": "0.1.0",
+  "description": "Manage per-user DSC cache age and size cleanup limits.",
+  "author": "Microsoft Corporation",
+  "get": {
+    "executable": "dsc_cache",
+    "args": ["get", {"jsonInputArg": "--input", "mandatory": false}]
+  },
+  "set": {
+    "executable": "dsc_cache",
+    "args": ["set", {"jsonInputArg": "--input", "mandatory": true}],
+    "implementsPretest": false,
+    "return": "state"
+  },
+  "exitCodes": {
+    "0": "Success",
+    "1": "Invalid arguments",
+    "2": "Invalid settings input",
+    "3": "Cache or settings operation failed"
+  },
+  "schema": {
+    "command": {
+      "executable": "dsc_cache",
+      "args": ["schema"]
+    }
+  }
+}

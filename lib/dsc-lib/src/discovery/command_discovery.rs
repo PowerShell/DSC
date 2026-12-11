@@ -108,6 +108,42 @@ impl CommandDiscovery {
     #[must_use]
     pub fn get_extensions(&self) -> DiscoveryExtensionCache { locked_clone!(EXTENSIONS) }
 
+    fn install_resources(&self, resources: &mut DiscoveryCache) -> Result<(), DscError> {
+        let mut context = Context::new();
+        context.extensions = loaded_extensions();
+        for versions in resources.values_mut() {
+            for candidate in versions {
+                let Some(resource) = candidate.as_dsc_resource() else { continue };
+                let Some(installer) = resource.installer.as_ref().filter(|_| resource.path.is_none()) else { continue };
+                if global_settings::get_or_init().resolved().resource_path.restricted.value {
+                    return Err(DscError::Extension(t!("extensions.install.restricted").to_string()));
+                }
+                let extension = context.extensions.iter().find(|extension|
+                    extension.type_name == *installer && extension.capabilities.contains(&ExtensionCapability::Install))
+                    .ok_or_else(|| DscError::Extension(t!("extensions.install.installerNotFound",
+                        installer = installer, resource = resource.type_name).to_string()))?;
+                let request = crate::extensions::install::InstallRequest {
+                    type_name: resource.type_name.clone(),
+                    version: resource.version.clone(),
+                    registry: resource.registry.clone().ok_or_else(||
+                        DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?,
+                };
+                let installed = extension.install(&request, &context)?;
+                if installed.require_adapter != resource.require_adapter {
+                    return Err(DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()));
+                }
+                let installed: Box<dyn ResourceInvoke> = Box::new(installed);
+                insert_resource(&mut RESOURCES.write().unwrap(), installed.clone());
+                insert_resource(&mut FILESYSTEM_RESOURCES.write().unwrap(), installed.clone());
+                if installed.kind() == crate::discovery::ResourceKind::Adapter {
+                    insert_resource(&mut ADAPTERS.write().unwrap(), installed.clone());
+                }
+                *candidate = installed;
+            }
+        }
+        Ok(())
+    }
+
     fn discover_extensions(
         &mut self,
         _filter: &TypeNameFilter,
@@ -137,6 +173,10 @@ impl CommandDiscovery {
         let mut resources = if network { locked_clone!(NETWORK_RESOURCES) } else { locked_clone!(FILESYSTEM_RESOURCES) };
         let mut discovered_network_extensions = Vec::new();
         for extension in &context.extensions {
+            if extension.type_name.eq_ignore_ascii_case("Microsoft.DSC.Cache/Discover")
+                && global_settings::get_or_init().resolved().resource_path.restricted.value {
+                continue;
+            }
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
                     resources.iter().any(|resource| matches_resource(resource.as_ref(), filter))))) {
@@ -170,6 +210,9 @@ impl CommandDiscovery {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
                         trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
+                        if !network && resource.kind == Kind::Adapter && resource.path.is_some() {
+                            insert_resource(&mut ADAPTERS.write().unwrap(), Box::new(resource.clone()));
+                        }
                         insert_resource(&mut resources, Box::new(resource));
                     },
                     ImportedManifest::Action(action) => {
@@ -666,6 +709,7 @@ impl ResourceDiscovery for CommandDiscovery {
                 let mut adapter_resources_count = 0;
                 // invoke the list command
                 if let Some(list_command) = &manifest.adapter.clone().unwrap().list {
+                    let _cache_lease = crate::cache::use_resource(adapter.path.as_deref())?;
                     match invoke_command(&list_command.executable, list_command.args.clone(), None, adapter.directory.as_deref(), None, manifest.exit_codes.as_ref()) {
                         Ok((0, stdout, _)) => {
                             for line in stdout.lines() {
@@ -842,6 +886,7 @@ impl ResourceDiscovery for CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.foundNonAdapterResources", count = found_resources.len()));
 
         if required_resources.values().all(|&v| v) {
+            self.install_resources(&mut found_resources)?;
             return Ok(found_resources);
         }
 
@@ -928,6 +973,7 @@ impl ResourceDiscovery for CommandDiscovery {
             }
         }
 
+        self.install_resources(&mut found_resources)?;
         Ok(found_resources)
     }
 
@@ -1485,6 +1531,17 @@ fn load_extension_manifest(path: Option<&Path>, manifest: &ExtensionManifest) ->
         };
         verify_executable(&manifest.r#type, "secret", executable, parent);
         capabilities.push(dscextension::Capability::Secret);
+    }
+    if let Some(install) = &manifest.install {
+        let executable = match install {
+            crate::extensions::jsonrpc::ExtensionMethod::Command(command) => {
+                command.validate()?;
+                &command.executable
+            },
+            crate::extensions::jsonrpc::ExtensionMethod::JsonRpc { jsonrpc } => &jsonrpc.executable,
+        };
+        verify_executable(&manifest.r#type, "install", executable, parent);
+        capabilities.push(dscextension::Capability::Install);
     }
     let import = if let Some(import) = &manifest.import {
         verify_executable(&manifest.r#type, "import", &import.executable, parent);

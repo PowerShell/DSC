@@ -27,6 +27,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = [
@@ -55,7 +56,6 @@ registry = { workspace = true }
 windows = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
 serde_yaml = { workspace = true }
 # Helps review complex comparisons, like schemas
 pretty_assertions = { workspace = true }

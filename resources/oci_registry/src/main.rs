@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 mod oci;
+mod install;
 mod rpc;
 mod settings;
 
@@ -29,6 +30,7 @@ struct Args {
 #[derive(Subcommand)]
 enum Operation {
     Discover,
+    Install,
     Schema,
     Get {
         #[arg(long, help = t!("main.input").to_string())]
@@ -75,7 +77,7 @@ async fn main() -> ExitCode {
         }
     };
     let result = match args.operation {
-        Operation::Discover => rpc::serve(&mut io::stdin().lock(), &mut io::stdout().lock()).await,
+        Operation::Discover | Operation::Install => rpc::serve(&mut io::stdin().lock(), &mut io::stdout().lock()).await,
         Operation::Schema => print_json(&schemars::schema_for!(settings::RegistryList)),
         operation => {
             let export = matches!(&operation, Operation::Export { .. });

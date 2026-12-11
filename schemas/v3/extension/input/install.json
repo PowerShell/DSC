@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/input/install.json",
+  "title": "Install extension request",
+  "description": "Identifies the exact resource version and registered registry to install from.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "version",
+    "registry"
+  ],
+  "properties": {
+    "type": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+    },
+    "version": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+    },
+    "registry": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

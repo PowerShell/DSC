@@ -71,6 +71,44 @@ pub async fn serve(input: &mut impl BufRead, output: &mut impl Write) -> Result<
     .await
 }
 
+fn registry_token(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    authentication: Option<&Authentication>,
+    secret_service: bool,
+    callback_id: &mut u64,
+) -> Result<Option<String>, String> {
+    match authentication {
+        Some(_) if !secret_service => Err(t!("rpc.secretUnavailable").to_string()),
+        Some(auth) => {
+            *callback_id += 1;
+            secret(input, output, auth, *callback_id).map(Some)
+        },
+        None => Ok(None),
+    }
+}
+
+async fn invoke_install(
+    params: &Value,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    registries: BTreeMap<String, Registry>,
+    secret_service: bool,
+    callback_id: &mut u64,
+) -> Result<Value, String> {
+    let install: crate::install::Request = serde_json::from_value(params["input"].clone())
+        .map_err(|_| t!("rpc.invalid").to_string())?;
+    let cache: std::path::PathBuf = serde_json::from_value(params["cache"].clone())
+        .map_err(|_| t!("rpc.invalid").to_string())?;
+    let registry = registries.get(&install.registry)
+        .ok_or_else(|| t!("install.registry").to_string())?;
+    let token = registry_token(input, output, registry.authentication.as_ref(), secret_service, callback_id)?;
+    let result = crate::install::install(&registry.location, token.as_deref(), &install, &cache).await
+        .map_err(|error| token.as_deref().filter(|token| !token.is_empty())
+            .map_or_else(|| error.clone(), |token| error.replace(token, "[redacted]")))?;
+    serde_json::to_value(result).map_err(|error| error.to_string())
+}
+
 async fn serve_with_settings(
     input: &mut impl BufRead,
     output: &mut impl Write,
@@ -99,7 +137,7 @@ async fn serve_with_settings(
                 secret_service = request["params"]["hostServices"]
                     .as_array()
                     .is_some_and(|services| services.iter().any(|service| service == "secret.get"));
-                Ok(json!({"protocolVersion": 1, "operations": ["discover"]}))
+                Ok(json!({"protocolVersion": 1, "operations": ["discover", "install"]}))
             }
             "dsc_invoke"
                 if initialized
@@ -111,16 +149,8 @@ async fn serve_with_settings(
                     Err(error) => Err(error),
                     Ok(registries) => {
                         for (name, registry) in registries {
-                            let token = match &registry.authentication {
-                                Some(_) if !secret_service => {
-                                    Err(t!("rpc.secretUnavailable").to_string())
-                                }
-                                Some(auth) => {
-                                    callback_id += 1;
-                                    secret(input, output, auth, callback_id).map(Some)
-                                }
-                                None => Ok(None),
-                            };
+                            let token = registry_token(input, output, registry.authentication.as_ref(),
+                                secret_service, &mut callback_id);
                             let discovered = match token {
                                 Ok(token) => {
                                     crate::oci::discover(&registry.location, token.as_deref(), |repository, tag, error| {
@@ -140,7 +170,8 @@ async fn serve_with_settings(
                             };
                             match discovered {
                                 Ok(manifests) => results.extend(manifests.into_iter().map(|manifest|
-                                    json!({"resourceMetadata": manifest, "registry": name}))),
+                                    json!({"resourceMetadata": manifest, "registry": name,
+                                        "installer": "Microsoft.Registry.OpenContainerInitiative/Installer"}))),
                                 Err(error) => {
                                     writeln!(diagnostics, "{}", json!({
                                         "warn": t!("rpc.operation", registry = name, error = error).to_string()
@@ -150,6 +181,15 @@ async fn serve_with_settings(
                         }
                         Ok(Value::Array(results))
                     }
+                }
+            }
+            "dsc_invoke"
+                if initialized && !shutting_down && request["params"]["operation"] == "install" =>
+            {
+                match read_settings() {
+                    Ok(registries) => invoke_install(&request["params"], input, output,
+                        registries, secret_service, &mut callback_id).await,
+                    Err(error) => Err(error),
                 }
             }
             "shutdown" if initialized && !shutting_down => {
@@ -173,6 +213,80 @@ mod tests {
     use super::*;
     use crate::oci::tests::{RegistryServer, routes};
     use std::io::Cursor;
+
+    #[tokio::test]
+    async fn install_uses_registered_registry_and_reverse_secret_authentication() {
+        use crate::install::tests::{install_routes, test_archive};
+        for authenticated in [false, true] {
+            let token = "private-installer-token";
+            let server = RegistryServer::new(install_routes(test_archive("implementation")),
+                authenticated.then_some(token));
+            let cache = tempfile::tempdir().unwrap();
+            let registry = Registry {
+                location: server.url.clone(),
+                authentication: authenticated.then(|| Authentication {
+                    secret_name: "access".into(), secret_vault: Some("registry-vault".into()),
+                }),
+            };
+            let mut requests = vec![
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{
+                    "operation":"install", "cache":cache.path(),
+                    "input":{"type":"Test.Oci/Example","version":"1.0.0","registry":"production"}
+                }}),
+            ];
+            if authenticated {
+                requests.push(json!({"jsonrpc":"2.0","id":"oci-secret-1","result":{"secureString":token}}));
+            }
+            requests.extend([
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ]);
+            let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            serve_with_settings(&mut input, &mut output, &mut Vec::new(),
+                || Ok(BTreeMap::from([("production".into(), registry.clone())]))).await.unwrap();
+            let output = String::from_utf8(output).unwrap();
+            assert!(!output.contains(token));
+            let messages: Vec<Value> = output.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+            let result = messages.iter().find(|message| message["id"] == 2).unwrap();
+            assert!(result.get("error").is_none(), "{result}");
+            assert!(std::path::Path::new(result["result"]["manifestPath"].as_str().unwrap()).is_file());
+            if authenticated {
+                let callback = messages.iter().find(|message| message["method"] == "secret.get").unwrap();
+                assert_eq!(callback["params"], json!({"name":"access","vault":"registry-vault"}));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn install_does_not_contact_unregistered_registries_or_bypass_missing_secret_service() {
+        for registered in [false, true] {
+            let server = RegistryServer::new(routes(false), None);
+            let registry = Registry {
+                location: server.url.clone(),
+                authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+            };
+            let mut requests = Cursor::new([
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{
+                    "operation":"install", "cache":std::env::temp_dir(),
+                    "input":{"type":"Test.Oci/Example","version":"1.0.0","registry":"production"}
+                }}),
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ].iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            serve_with_settings(&mut requests, &mut output, &mut Vec::new(), || Ok(if registered {
+                BTreeMap::from([("production".into(), registry.clone())])
+            } else { BTreeMap::new() })).await.unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let response = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|response| response["id"] == 2).unwrap();
+            assert_eq!(response["error"]["code"], -32001);
+            assert!(server.requests.lock().unwrap().is_empty());
+        }
+    }
 
     #[tokio::test]
     async fn redacts_credentials_reflected_in_catalog_and_tag_warnings() {

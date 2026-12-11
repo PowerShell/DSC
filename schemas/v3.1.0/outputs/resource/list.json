@@ -92,6 +92,10 @@
     },
     "manifest": {
       "$ref": "/PowerShell/DSC/main/schemas/v3.1.0/resource/manifest.json"
+    },
+    "installer": {
+      "description": "The install extension for an uninstalled registry resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.0/definitions/extensionType.json"
     }
   }
 }

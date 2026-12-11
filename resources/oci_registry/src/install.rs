@@ -1,0 +1,517 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+use crate::oci::{self, ARTIFACT, IMAGE};
+use oci_client::{
+    Client, Reference, RegistryOperation,
+    client::{ClientConfig, ClientProtocol},
+    secrets::RegistryAuth,
+};
+use rust_i18n::t;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{Read, Seek, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const MANIFEST_LIMIT: u64 = 1024 * 1024;
+const ZIP_LIMIT: u64 = 256 * 1024 * 1024;
+const EXPANDED_LIMIT: u64 = 1024 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    #[serde(rename = "type")]
+    pub type_name: String,
+    pub version: String,
+    pub registry: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Installed {
+    pub manifest_path: PathBuf,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct CacheMetadata {
+    zip_digest: String,
+}
+
+fn invalid() -> String {
+    t!("install.invalid").to_string()
+}
+
+fn io_error(error: impl std::fmt::Display) -> String {
+    t!("install.io", error = error).to_string()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdef";
+    bytes.iter().flat_map(|byte| [
+        char::from(DIGITS[usize::from(byte >> 4)]),
+        char::from(DIGITS[usize::from(byte & 15)]),
+    ]).collect()
+}
+
+fn component(value: &str) -> bool {
+    !value.is_empty()
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        && !value.ends_with('.')
+        && !matches!(value.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" |
+            "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" |
+            "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+}
+
+fn title(descriptor: &Value) -> Result<&str, String> {
+    descriptor["annotations"]["org.opencontainers.image.title"].as_str()
+        .filter(|name| component(name)).ok_or_else(invalid)
+}
+
+fn validate_descriptor(descriptor: &Value, limit: u64) -> Result<u64, String> {
+    if !oci::descriptor_valid(descriptor) {
+        return Err(invalid());
+    }
+    descriptor["size"].as_u64().filter(|size| *size <= limit).ok_or_else(invalid)
+}
+
+async fn download(
+    http: &reqwest::Client,
+    base: &reqwest::Url,
+    reference: &Reference,
+    token: Option<&str>,
+    descriptor: &Value,
+    output: &mut (impl Write + Seek),
+) -> Result<(), String> {
+    let (blob, limit) = match descriptor["mediaType"].as_str() {
+        Some(IMAGE) => (false, 8 * 1024 * 1024),
+        Some("application/json") => (true, MANIFEST_LIMIT),
+        Some("application/zip") => (true, ZIP_LIMIT),
+        _ => return Err(invalid()),
+    };
+    let size = validate_descriptor(descriptor, limit)?;
+    let digest = descriptor["digest"].as_str().ok_or_else(invalid)?;
+    let mut url = base.clone();
+    url.path_segments_mut().map_err(|()| invalid())?.clear().push("v2")
+        .extend(reference.repository().split('/'))
+        .push(if blob { "blobs" } else { "manifests" }).push(digest);
+    let mut redirects = 0;
+    let mut response = loop {
+        let mut request = http.get(url.clone());
+        if !blob {
+            request = request.header(reqwest::header::ACCEPT, IMAGE);
+        }
+        // Never forward registry credentials to a blob storage redirect.
+        if url.origin() == base.origin()
+            && let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        let response = request.send().await.map_err(|_| t!("oci.transport").to_string())?;
+        if blob && response.status().is_redirection() && redirects < 5 {
+            let location = response.headers().get(reqwest::header::LOCATION)
+                .and_then(|location| location.to_str().ok()).ok_or_else(invalid)?;
+            let next = url.join(location).map_err(|_| invalid())?;
+            if !next.username().is_empty() || next.password().is_some()
+                || !(next.scheme() == "https" || next.origin() == base.origin()) {
+                return Err(invalid());
+            }
+            url = next;
+            redirects += 1;
+            continue;
+        }
+        break response;
+    };
+    if !response.status().is_success()
+        || response.content_length().is_some_and(|length| length != size) {
+        return Err(t!("install.integrity").to_string());
+    }
+    let mut length = 0_u64;
+    let mut hash = Sha256::new();
+    while let Some(bytes) = response.chunk().await.map_err(|_| t!("oci.transport").to_string())? {
+        length += bytes.len() as u64;
+        if length > size {
+            return Err(t!("install.integrity").to_string());
+        }
+        output.write_all(&bytes).map_err(io_error)?;
+        hash.update(&bytes);
+    }
+    if length != size || format!("sha256:{}", hex(&hash.finalize())) != digest {
+        return Err(t!("install.integrity").to_string());
+    }
+    output.rewind().map_err(io_error)
+}
+
+fn manifest_filename(manifest: &Value, request: &Request) -> Result<String, String> {
+    if !manifest["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
+        || manifest["version"] != request.version {
+        return Err(invalid());
+    }
+    let slug = request.type_name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
+    Ok(format!("{slug}{}", if manifest.get("requireAdapter").is_some_and(|value| !value.is_null()) {
+        ".dsc.adaptedResource.json"
+    } else {
+        ".dsc.resource.json"
+    }))
+}
+
+fn implementation_manifest(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["resource", "adaptedresource", "configresource", "manifests", "action", "extension"].iter().any(|kind|
+        ["json", "yaml", "yml"].iter().any(|format| name.ends_with(&format!(".dsc.{kind}.{format}"))))
+}
+
+fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(zip).map_err(io_error)?;
+    if archive.len() > 4096 {
+        return Err(invalid());
+    }
+    let mut names = BTreeSet::new();
+    let mut total = 0_u64;
+    // Validate every entry before decompressing or writing any of them.
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).map_err(io_error)?;
+        let name = entry.name().trim_end_matches('/');
+        if name.split('/').any(|part| !component(part))
+            || implementation_manifest(name)
+            || entry.enclosed_name().is_none()
+            || entry.unix_mode().is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
+            || (entry.is_dir() && entry.size() != 0)
+            || !names.insert(name.to_ascii_lowercase())
+            || entry.size() > ZIP_LIMIT {
+            return Err(invalid());
+        }
+        total = total.checked_add(entry.size()).ok_or_else(invalid)?;
+        if total > EXPANDED_LIMIT {
+            return Err(invalid());
+        }
+    }
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(io_error)?;
+        let path = directory.join(entry.enclosed_name().ok_or_else(invalid)?);
+        if entry.is_dir() {
+            fs::create_dir_all(&path).map_err(io_error)?;
+            continue;
+        }
+        fs::create_dir_all(path.parent().ok_or_else(invalid)?).map_err(io_error)?;
+        let mut file = File::options().write(true).create_new(true).open(&path).map_err(io_error)?;
+        let size = entry.size();
+        let copied = std::io::copy(&mut (&mut entry).take(size + 1), &mut file).map_err(io_error)?;
+        if copied != size {
+            return Err(t!("install.integrity").to_string());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(entry.unix_mode().unwrap_or(0o644) & 0o777))
+                .map_err(io_error)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_path(path: &Path) -> Result<(), String> {
+    for ancestor in path.ancestors() {
+        match fs::symlink_metadata(ancestor) {
+            Ok(metadata) if metadata.is_symlink() || !metadata.is_dir() => return Err(invalid()),
+            Ok(metadata) => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if metadata.file_attributes() & 0x400 != 0 {
+                        return Err(invalid());
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = metadata;
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(io_error(error)),
+        }
+    }
+    Ok(())
+}
+
+fn cached_manifest(destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Option<Installed>, String> {
+    check_path(destination)?;
+    if !destination.exists() {
+        return Ok(None);
+    }
+    let path = destination.join(filename);
+    let metadata = fs::symlink_metadata(&path).map_err(io_error)?;
+    if !metadata.is_file() || metadata.is_symlink() || fs::read(&path).map_err(io_error)? != manifest {
+        return Err(t!("install.integrity").to_string());
+    }
+    let metadata: CacheMetadata = serde_json::from_slice(
+        &fs::read(destination.join(".dsc-install.json")).map_err(io_error)?
+    ).map_err(|_| invalid())?;
+    if metadata.zip_digest != zip_digest {
+        return Err(t!("install.integrity").to_string());
+    }
+    Ok(Some(Installed { manifest_path: path }))
+}
+
+pub async fn install(location: &str, token: Option<&str>, request: &Request, cache: &Path) -> Result<Installed, String> {
+    let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
+    if !cache.is_absolute() || !component(namespace) || !component(resource)
+        || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
+        return Err(invalid());
+    }
+    let mut artifacts = oci::discover_artifacts(location, token, |_, _, error| Err(error.to_string())).await?
+        .into_iter().filter(|artifact|
+            artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
+                && artifact.metadata["version"] == request.version);
+    let artifact = artifacts.next().ok_or_else(|| t!("install.notFound").to_string())?;
+    if artifacts.next().is_some() {
+        return Err(t!("install.ambiguous").to_string());
+    }
+    if token.is_some_and(|token| !token.is_empty()
+        && (artifact.reference.to_string().contains(token) || artifact.descriptor.to_string().contains(token))) {
+        return Err(t!("oci.credentialMetadata").to_string());
+    }
+    let base = oci::registry_url(location)?;
+    let http = oci::http_client()?;
+    let client = Client::new(ClientConfig {
+        protocol: if base.scheme() == "http" { ClientProtocol::Http } else { ClientProtocol::Https },
+        read_timeout: Some(Duration::from_secs(30)),
+        connect_timeout: Some(Duration::from_secs(10)),
+        ..Default::default()
+    });
+    let auth = token.map_or(RegistryAuth::Anonymous, |token| RegistryAuth::Bearer(token.to_string()));
+    let repository_token = client.auth(&artifact.reference, &auth, RegistryOperation::Pull).await
+        .map_err(|_| t!("oci.transport").to_string())?;
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    download(&http, &base, &artifact.reference, repository_token.as_deref(),
+        &artifact.descriptor, &mut bytes).await?;
+    let document: Value = serde_json::from_slice(bytes.get_ref()).map_err(|_| invalid())?;
+    if token.is_some_and(|token| !token.is_empty() && document.to_string().contains(token)) {
+        return Err(t!("oci.credentialMetadata").to_string());
+    }
+    let (name, version) = oci::identity(&document)?;
+    if !name.eq_ignore_ascii_case(&request.type_name) || version != request.version
+        || document["mediaType"] != IMAGE || document["artifactType"] != ARTIFACT {
+        return Err(invalid());
+    }
+    let layers = document["layers"].as_array().ok_or_else(invalid)?;
+    let layer = |media_type: &str| -> Result<&Value, String> {
+        let mut matches = layers.iter().filter(|layer| layer["mediaType"] == media_type);
+        let result = matches.next().ok_or_else(invalid)?;
+        if matches.next().is_some() { return Err(invalid()); }
+        Ok(result)
+    };
+    let resource_layer = layer("application/json")?;
+    let zip_layer = layer("application/zip")?;
+    validate_descriptor(resource_layer, MANIFEST_LIMIT)?;
+    validate_descriptor(zip_layer, ZIP_LIMIT)?;
+    for descriptor in [resource_layer, zip_layer] {
+        if descriptor["annotations"]["com.microsoft.dsc.resource.id"] != name
+            || descriptor["annotations"]["com.microsoft.dsc.resource.version"] != version {
+            return Err(invalid());
+        }
+    }
+    let zip_title = title(zip_layer)?;
+    let package = zip_title.strip_suffix(".zip").filter(|package| component(package)).ok_or_else(invalid)?;
+    if !artifact.reference.repository().strip_prefix("dsc/resource/")
+        .is_some_and(|repository| repository.eq_ignore_ascii_case(package)) {
+        return Err(invalid());
+    }
+    let mut manifest = std::io::Cursor::new(Vec::new());
+    download(&http, &base, &artifact.reference, repository_token.as_deref(),
+        resource_layer, &mut manifest).await?;
+    let content: Value = serde_json::from_slice(manifest.get_ref()).map_err(|_| invalid())?;
+    let filename = manifest_filename(&content, request)?;
+    if title(resource_layer)? != filename
+        || token.is_some_and(|token| !token.is_empty()
+            && String::from_utf8_lossy(manifest.get_ref()).contains(token)) {
+        return Err(invalid());
+    }
+    // A package can come from different registries; isolate their cache entries.
+    let origin = hex(&Sha256::digest(base.as_str().as_bytes()));
+    let destination = cache.join("resource").join(format!("{package}-{origin}"))
+        .join(namespace).join(resource).join(&request.version);
+    let zip_digest = zip_layer["digest"].as_str().ok_or_else(invalid)?;
+    if let Some(installed) = cached_manifest(&destination, &filename, manifest.get_ref(), zip_digest)? {
+        return Ok(installed);
+    }
+    check_path(cache)?;
+    fs::create_dir_all(cache).map_err(io_error)?;
+    let staging = tempfile::Builder::new().prefix(".install-").tempdir_in(cache).map_err(io_error)?;
+    let mut zip = tempfile::tempfile_in(cache).map_err(io_error)?;
+    download(&http, &base, &artifact.reference, repository_token.as_deref(),
+        zip_layer, &mut zip).await?;
+    extract(&mut zip, staging.path())?;
+    publish(staging.path(), &destination, &filename, manifest.get_ref(), zip_digest)
+}
+
+fn publish(staging: &Path, destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Installed, String> {
+    fs::write(staging.join(filename), manifest).map_err(io_error)?;
+    let metadata = CacheMetadata { zip_digest: zip_digest.to_string() };
+    let metadata = serde_json::to_vec(&metadata).map_err(io_error)?;
+    fs::write(staging.join(".dsc-install.json"), &metadata).map_err(io_error)?;
+    let parent = destination.parent().ok_or_else(invalid)?;
+    check_path(parent)?;
+    fs::create_dir_all(parent).map_err(io_error)?;
+    check_path(parent)?;
+    // A failed download or extraction never exposes a partially installed resource.
+    match fs::rename(staging, destination) {
+        Ok(()) => {},
+        Err(error) if destination.is_dir() =>
+            return cached_manifest(destination, filename, manifest, zip_digest)?.ok_or_else(|| io_error(error)),
+        Err(error) => return Err(io_error(error)),
+    }
+    Ok(Installed { manifest_path: destination.join(filename) })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::oci::tests::{RegistryServer, routes};
+    use serde_json::json;
+    use std::{collections::BTreeMap, io::Cursor};
+    use zip::write::SimpleFileOptions;
+
+    pub(crate) fn test_archive(name: &str) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file(name, SimpleFileOptions::default().unix_permissions(0o755)).unwrap();
+        writer.write_all(b"implementation").unwrap();
+        writer.finish().unwrap().into_inner()
+    }
+
+    pub(crate) fn descriptor(bytes: &[u8], media: &str, filename: Option<&str>) -> Value {
+        let mut value = json!({
+            "mediaType":media, "digest":format!("sha256:{}", hex(&Sha256::digest(bytes))), "size":bytes.len()
+        });
+        if let Some(filename) = filename {
+            value["annotations"] = json!({
+                "org.opencontainers.image.title": filename,
+                "com.microsoft.dsc.resource.id":"Test.Oci/Example",
+                "com.microsoft.dsc.resource.version":"1.0.0"
+            });
+        }
+        value
+    }
+
+    pub(crate) fn install_routes(zip: Vec<u8>) -> BTreeMap<String, (String, Vec<u8>)> {
+        let mut routes = routes(false);
+        let manifest = serde_json::to_vec(&json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type":"Test.Oci/Example", "version":"1.0.0",
+            "get":{"executable":"implementation"},
+            "schema":{"embedded":{"type":"object"}}
+        })).unwrap();
+        let resource = descriptor(&manifest, "application/json", Some("example.dsc.resource.json"));
+        let implementation = descriptor(&zip, "application/zip", Some("Test.Oci.zip"));
+        let index_route = routes.get_mut("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap();
+        let mut index: Value = serde_json::from_slice(&index_route.1).unwrap();
+        let child = serde_json::to_vec(&json!({
+            "schemaVersion":2, "mediaType":IMAGE, "artifactType":ARTIFACT,
+            "annotations": index["annotations"],
+            "layers":[implementation, resource]
+        })).unwrap();
+        let mut child_descriptor = descriptor(&child, IMAGE, None);
+        child_descriptor["platform"] = index["manifests"][0]["platform"].clone();
+        index["manifests"] = json!([child_descriptor]);
+        index_route.1 = serde_json::to_vec(&index).unwrap();
+        for (operation, descriptor, bytes) in [
+            ("manifests", &child_descriptor, child),
+            ("blobs", &resource, manifest),
+            ("blobs", &implementation, zip),
+        ] {
+            routes.insert(format!("/v2/dsc/resource/test.oci/{operation}/{}", descriptor["digest"].as_str().unwrap()),
+                (format!("Content-Type: {}\r\n", descriptor["mediaType"].as_str().unwrap()), bytes));
+        }
+        routes
+    }
+
+    fn request() -> Request {
+        Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into() }
+    }
+
+    #[tokio::test]
+    async fn install_downloads_verified_layers_and_preserves_existing_versions() {
+        for token in [None, Some("private-registry-token")] {
+            let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), token);
+            let cache = tempfile::tempdir().unwrap();
+            let installed = install(&server.url, token, &request(), cache.path()).await.unwrap();
+            assert!(installed.manifest_path.starts_with(cache.path().join("resource")));
+            let directory = installed.manifest_path.parent().unwrap();
+            assert!(directory.ends_with(Path::new("Test.Oci").join("Example").join("1.0.0")));
+            assert_eq!(fs::read(directory.join("bin").join("implementation")).unwrap(), b"implementation");
+            let manifest: Value = serde_json::from_slice(&fs::read(&installed.manifest_path).unwrap()).unwrap();
+            assert_eq!(manifest["type"], "Test.Oci/Example");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(fs::metadata(directory.join("bin/implementation")).unwrap().permissions().mode() & 0o777, 0o755);
+            }
+            fs::create_dir(directory.parent().unwrap().join("2.0.0")).unwrap();
+            let blobs = server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count();
+            assert_eq!(blobs, 2);
+            let repeated = install(&server.url, token, &request(), cache.path()).await.unwrap();
+            assert_eq!(repeated.manifest_path, installed.manifest_path);
+            assert!(directory.parent().unwrap().join("2.0.0").is_dir());
+            assert_eq!(server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count(), blobs + 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_rejects_digest_mismatches_without_exposing_partial_installs() {
+        for media in [IMAGE, "application/json", "application/zip"] {
+            let mut routes = install_routes(test_archive("implementation"));
+            let (_, bytes) = routes.iter_mut().find(|(path, (headers, _))|
+                path.contains(if media == IMAGE { "/manifests/sha256:" } else { "/blobs/" })
+                    && headers.contains(media)).unwrap().1;
+            bytes[0] ^= 1;
+            let server = RegistryServer::new(routes, None);
+            let cache = tempfile::tempdir().unwrap();
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+            assert!(!cache.path().join("resource").exists());
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_rejects_unsafe_archives_and_manifest_smuggling() {
+        for name in ["../escape", "/absolute", "C:/escape", "bin\\escape",
+            "bin/hidden.dsc.resource.json", "hidden.dsc.extension.yaml", "CON", "trailing."] {
+            let server = RegistryServer::new(install_routes(test_archive(name)), None);
+            let cache = tempfile::tempdir().unwrap();
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{name}");
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn install_refuses_identity_mismatches_and_oversized_layers_before_downloading() {
+        for mismatch in [false, true] {
+            let mut routes = install_routes(test_archive("implementation"));
+            let child_path = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+            let mut child: Value = serde_json::from_slice(&routes[&child_path].1).unwrap();
+            if mismatch {
+                child["annotations"]["com.microsoft.dsc.resource.id"] = json!("Other/Resource");
+            } else {
+                child["layers"][0]["size"] = json!(ZIP_LIMIT + 1);
+            }
+            let bytes = serde_json::to_vec(&child).unwrap();
+            let mut index: Value = serde_json::from_slice(&routes["/v2/dsc/resource/test.oci/manifests/example-1.0.0"].1).unwrap();
+            let mut child_descriptor = descriptor(&bytes, IMAGE, None);
+            child_descriptor["platform"] = index["manifests"][0]["platform"].clone();
+            index["manifests"] = json!([child_descriptor]);
+            routes.get_mut("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap().1 = serde_json::to_vec(&index).unwrap();
+            routes.insert(format!("/v2/dsc/resource/test.oci/manifests/{}", child_descriptor["digest"].as_str().unwrap()),
+                (format!("Content-Type: {IMAGE}\r\n"), bytes));
+            let server = RegistryServer::new(routes, None);
+            let cache = tempfile::tempdir().unwrap();
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+            assert!(!server.requests.lock().unwrap().iter().any(|path| path.contains("/blobs/")));
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+        }
+    }
+}

@@ -35,6 +35,7 @@ use dsc_lib::{
         discover::DiscoverResult,
         dscextension::Capability,
         extension_manifest::ExtensionManifest,
+        install::{InstallRequest, InstallResult},
     },
     functions::FunctionDefinition,
     resources::invoke_result::{GetResult, ResolveResult, SetResult, TestResult},
@@ -191,6 +192,8 @@ pub fn get_schema(schema: SchemaType) -> Schema {
         SchemaType::ExtensionManifest => {
             repo_schema::<ExtensionManifest>()
         },
+        SchemaType::ExtensionInstallRequest => repo_schema::<InstallRequest>(),
+        SchemaType::ExtensionInstallResult => repo_schema::<InstallResult>(),
         SchemaType::FunctionDefinition => {
             repo_schema::<FunctionDefinition>()
         },

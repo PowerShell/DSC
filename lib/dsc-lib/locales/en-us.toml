@@ -1,5 +1,12 @@
 _version = 1
 
+[extensions.install]
+invalidArgs = "Install commands must define a nonempty executable and exactly one inputArg and one cacheArg"
+cachePath = "Cannot determine an absolute user cache path from %{variable}"
+invalidResult = "Installer did not return a matching resource manifest inside the resource cache for '%{resource}'"
+installerNotFound = "Install extension '%{installer}' for resource '%{resource}' was not found"
+restricted = "Automatic resource installation is disabled when resourcePath.restricted is true"
+
 [configResource]
 invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
 schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
@@ -1198,3 +1205,7 @@ preservedCopy = "Property preservation cannot be combined with resource copy loo
 invalidCopyCount = "Copy count must be a nonnegative integer."
 includeCycle = "Recursive configuration include: %{chain}"
 nestedResources = "The resources field on a resource instance cannot be resolved statically; use a built-in Group."
+
+[cache]
+invalidPath = "Unsafe or invalid DSC cache path: %{path}"
+invalidEntry = "Leaving invalid cache entry '%{path}' untouched: %{error}"

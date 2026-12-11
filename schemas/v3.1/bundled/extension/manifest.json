@@ -87,6 +87,145 @@
           "3": "JSON serialization failed"
         }
       ]
+    },
+    "install": {
+      "anyOf": [
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "Install operation command",
+          "description": "Defines how DSC invokes an extension to install an artifact into the user cache.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "executable",
+            "args"
+          ],
+          "properties": {
+            "executable": {
+              "type": "string",
+              "minLength": 1
+            },
+            "args": {
+              "type": "array",
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "inputArg"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "cacheArg"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                }
+              ],
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "inputArg"
+                    ],
+                    "properties": {
+                      "inputArg": {
+                        "type": "string",
+                        "description": "Argument receiving the JSON install request."
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "cacheArg"
+                    ],
+                    "properties": {
+                      "cacheArg": {
+                        "type": "string",
+                        "description": "Argument receiving the absolute user cache root."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "title": "JSON-RPC extension operation",
+          "description": "Invokes an extension operation over a private JSON-RPC connection.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jsonrpc"
+          ],
+          "properties": {
+            "jsonrpc": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "executable"
+              ],
+              "properties": {
+                "executable": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "args": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "initializeTimeoutMS": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 1
+                },
+                "requestTimeoutMS": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "shutdownTimeoutMS": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
