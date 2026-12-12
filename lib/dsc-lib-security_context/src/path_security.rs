@@ -15,19 +15,28 @@ pub fn has_user_directory_permissions(path: &Path, ancestor: bool) -> bool {
         && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
 }
 
-/// Check that a cached payload contains only user-owned regular files and
-/// directories without group or other write access. Links are never trusted.
+/// Check that a cached payload contains only trusted regular files and
+/// directories without write access for other users. Links are never trusted.
 #[must_use]
-#[cfg(unix)]
 pub fn has_user_tree_permissions(path: &Path) -> bool {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     let mut pending = vec![path.to_path_buf()];
     while let Some(path) = pending.pop() {
         let Ok(metadata) = std::fs::symlink_metadata(&path) else { return false };
-        if (!metadata.is_dir() && !metadata.is_file())
-            || metadata.uid() != nix::unistd::Uid::effective().as_raw()
-            || metadata.mode() & 0o022 != 0 {
+        if !metadata.is_dir() && !metadata.is_file() {
             return false;
+        }
+        #[cfg(unix)]
+        if metadata.uid() != nix::unistd::Uid::effective().as_raw() || metadata.mode() & 0o022 != 0 {
+            return false;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if metadata.file_attributes() & 0x400 != 0 || !windows_security::has_user_permissions(&path, false) {
+                return false;
+            }
         }
         if metadata.is_dir() {
             let Ok(entries) = std::fs::read_dir(path) else { return false };
@@ -101,7 +110,7 @@ mod windows_security {
         trusted
     }
 
-    pub(super) fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
+    fn path_has_permissions(path: &Path, ancestor: bool, trusted: impl Fn(PSID) -> bool) -> bool {
         let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
         let mut owner = PSID(ptr::null_mut());
@@ -111,7 +120,47 @@ mod windows_security {
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
             Some(&mut owner), None, Some(&mut dacl), None, &mut descriptor.0,
         ) };
-        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, ancestor)
+        result.is_ok() && descriptor_has_permissions(owner, dacl, ancestor, trusted)
+    }
+
+    pub(super) fn has_admin_permissions(path: &Path, ancestor: bool) -> bool {
+        path_has_permissions(path, ancestor, trusted_sid)
+    }
+
+    fn current_user_sid() -> Option<Vec<usize>> {
+        use windows::Win32::{
+            Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER},
+            Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
+            System::Threading::{GetCurrentProcess, OpenProcessToken},
+        };
+        struct Token(HANDLE);
+        impl Drop for Token {
+            fn drop(&mut self) {
+                unsafe { let _ = CloseHandle(self.0); }
+            }
+        }
+        let mut token = Token(HANDLE::default());
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token.0) }.ok()?;
+        let mut required = 0;
+        let sizing = unsafe { GetTokenInformation(token.0, TokenUser, None, 0, &mut required) };
+        if !matches!(sizing, Err(error) if error.code() == ERROR_INSUFFICIENT_BUFFER.into())
+            || (required as usize) < std::mem::size_of::<TOKEN_USER>() {
+            return None;
+        }
+        // The aligned buffer owns TOKEN_USER and the SID to which it points.
+        let mut buffer = vec![0_usize; (required as usize).div_ceil(std::mem::size_of::<usize>())];
+        unsafe {
+            GetTokenInformation(token.0, TokenUser, Some(buffer.as_mut_ptr().cast()), required, &mut required)
+        }.ok()?;
+        Some(buffer)
+    }
+
+    pub(super) fn has_user_permissions(path: &Path, ancestor: bool) -> bool {
+        use windows::Win32::Security::{EqualSid, TOKEN_USER};
+        let Some(buffer) = current_user_sid() else { return false };
+        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+        path_has_permissions(path, ancestor, |sid|
+            trusted_sid(sid) || (!sid.0.is_null() && unsafe { EqualSid(sid, user.User.Sid).is_ok() }))
     }
 
     pub(super) fn has_admin_file_permissions(file: &std::fs::File) -> bool {
@@ -124,11 +173,11 @@ mod windows_security {
             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
             Some(&mut owner), None, Some(&mut dacl), None, Some(&mut descriptor.0),
         ) };
-        result.is_ok() && descriptor_has_admin_permissions(owner, dacl, false)
+        result.is_ok() && descriptor_has_permissions(owner, dacl, false, trusted_sid)
     }
 
-    fn descriptor_has_admin_permissions(owner: PSID, dacl: *mut ACL, ancestor: bool) -> bool {
-        if dacl.is_null() || !trusted_sid(owner) { return false; }
+    fn descriptor_has_permissions(owner: PSID, dacl: *mut ACL, ancestor: bool, trusted: impl Fn(PSID) -> bool) -> bool {
+        if dacl.is_null() || !trusted(owner) { return false; }
         const DELETE_CHILD: u32 = 0x0040;
         const WRITE_CONTENT: u32 = 0x0116;
         const CHANGE_SECURITY_OR_DELETE: u32 = 0x000d_0000;
@@ -151,7 +200,7 @@ mod windows_security {
             }
             let ace = unsafe { &*ace_ptr.cast::<ACCESS_ALLOWED_ACE>() };
             if ace.Mask & write_mask == 0 { continue; }
-            if header.AceType != 0 || !trusted_sid(PSID((&raw const ace.SidStart).cast_mut().cast())) {
+            if header.AceType != 0 || !trusted(PSID((&raw const ace.SidStart).cast_mut().cast())) {
                 return false;
             }
         }
@@ -171,6 +220,50 @@ mod windows_security {
             PCWSTR(sddl.as_ptr()), 1, &mut descriptor.0, None,
         ) }.map_err(std::io::Error::other)?;
         Ok(descriptor)
+    }
+
+    #[test]
+    fn user_cache_permissions_reject_foreign_owners_and_writers() {
+        use windows::Win32::Security::{
+            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            EqualSid, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, TOKEN_USER,
+        };
+        let buffer = current_user_sid().unwrap();
+        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
+        let mut text = PWSTR::null();
+        unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.unwrap();
+        let current = unsafe { text.to_string() }.unwrap();
+        unsafe { let _ = LocalFree(Some(HLOCAL(text.0.cast()))); }
+        for (owner, access, ancestor, expected) in [
+            (current.as_str(), "FR", false, true),
+            ("BA", "FR", false, true),
+            ("AU", "FR", false, false),
+            (current.as_str(), "FW", false, false),
+            (current.as_str(), "WD", false, false),
+            (current.as_str(), "WO", false, false),
+            (current.as_str(), "SD", false, false),
+            (current.as_str(), "0x4", true, true),
+            (current.as_str(), "0x40", true, false),
+            (current.as_str(), "NULL", false, false),
+        ] {
+            let dacl = if access == "NULL" { "NO_ACCESS_CONTROL".to_string() } else {
+                format!("P(A;;FA;;;{current})(A;;FA;;;SY)(A;;FA;;;BA)(A;;{access};;;BU)")
+            };
+            let sddl: Vec<_> = format!("O:{owner}G:BAD:{dacl}").encode_utf16().chain(Some(0)).collect();
+            let mut descriptor = Descriptor(PSECURITY_DESCRIPTOR(ptr::null_mut()));
+            let mut owner = PSID(ptr::null_mut());
+            let mut dacl = ptr::null_mut();
+            let mut present = false.into();
+            let mut defaulted = false.into();
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), 1, &mut descriptor.0, None).unwrap();
+                GetSecurityDescriptorOwner(descriptor.0, &mut owner, &mut defaulted).unwrap();
+                GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted).unwrap();
+            }
+            assert_eq!(descriptor_has_permissions(owner, dacl, ancestor, |sid|
+                trusted_sid(sid) || (!sid.0.is_null() && unsafe { EqualSid(sid, user.User.Sid).is_ok() })),
+                expected, "{access}, ancestor: {ancestor}");
+        }
     }
 
     #[test]
@@ -198,11 +291,19 @@ mod windows_security {
                 GetAce(dacl, 2, &mut user_ace).unwrap();
                 (*user_ace.cast::<windows::Win32::Security::ACE_HEADER>()).AceType = ace_type;
             }
-            assert_eq!(descriptor_has_admin_permissions(owner, dacl, false),
+            assert_eq!(descriptor_has_permissions(owner, dacl, false, trusted_sid),
                 access == "FR" && ace_type != 255, "{ace_type}: {access}");
         }
         }
     }
+}
+
+/// Checks current-user or privileged ownership and excludes other Windows writers.
+#[must_use]
+#[cfg(windows)]
+pub fn has_user_directory_permissions(path: &Path, ancestor: bool) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
+        && windows_security::has_user_permissions(path, ancestor)
 }
 
 /// Checks ownership and permissions for administrator-controlled settings paths.

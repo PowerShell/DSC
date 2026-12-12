@@ -250,7 +250,6 @@ fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
                         return Err(invalid());
                     }
                 }
-                #[cfg(unix)]
                 if !dsc_lib_security_context::has_user_directory_permissions(ancestor, false) {
                     return Err(invalid());
                 }
@@ -262,7 +261,6 @@ fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
         }
         if ancestor == boundary { break; }
     }
-    #[cfg(unix)]
     for ancestor in boundary.ancestors().skip(1) {
         if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, true) {
             return Err(invalid());
@@ -287,7 +285,6 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
     if !destination.exists() {
         return Ok(None);
     }
-    #[cfg(unix)]
     if !dsc_lib_security_context::has_user_tree_permissions(destination) {
         return Err(invalid());
     }
@@ -420,9 +417,9 @@ fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, man
         for path in [staging.join(filename), staging.join(".dsc-install.json")] {
             fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(io_error)?;
         }
-        if !dsc_lib_security_context::has_user_tree_permissions(staging) {
-            return Err(invalid());
-        }
+    }
+    if !dsc_lib_security_context::has_user_tree_permissions(staging) {
+        return Err(invalid());
     }
     let parent = destination.parent().ok_or_else(invalid)?;
     check_path(parent, cache)?;
@@ -715,6 +712,39 @@ pub(crate) mod tests {
         let cache = tempfile::tempdir().unwrap();
         assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
         assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn install_rejects_other_windows_writers_before_reuse_or_publication() {
+        for target in ["root", "version", "nested", "payload"] {
+            let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), None);
+            let cache = tempfile::tempdir().unwrap();
+            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            let directory = installed.manifest_path.parent().unwrap();
+            let nested = directory.join("bin");
+            let payload = nested.join("implementation");
+            let path = match target {
+                "root" => cache.path(),
+                "version" => directory,
+                "nested" => &nested,
+                _ => &payload,
+            };
+            let output = std::process::Command::new("icacls.exe")
+                .arg(path).args(["/grant", "*S-1-1-0:M", "/Q"]).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{target}");
+        }
+        let cache = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir_in(cache.path()).unwrap();
+        let payload = staging.path().join("implementation");
+        fs::write(&payload, "implementation").unwrap();
+        let output = std::process::Command::new("icacls.exe")
+            .arg(payload).args(["/grant", "*S-1-1-0:M", "/Q"]).output().unwrap();
+        assert!(output.status.success());
+        let destination = cache.path().join("resource/package/Test.Oci/Example/1.0.0");
+        assert!(publish(cache.path(), staging.path(), &destination, "example.dsc.resource.json", b"{}", "digest").is_err());
+        assert!(!destination.exists());
     }
 
     #[test]

@@ -119,13 +119,14 @@ impl BicepExtension for BicepExtensionService {
             .map_err(|e| Status::invalid_argument(e.to_string()))?;
 
         let mut dsc = DscManager::new();
+        dsc.set_execution_type(ExecutionKind::WhatIf);
         let Some(resource) = dsc
             .find_resource(&DiscoveryFilter::new(
                 &type_name,
                 version_req,
                 None,
             ))
-            .unwrap_or(None)
+            .map_err(|error| Status::aborted(error.to_string()))?
         else {
             return Err(Status::not_found(
                 t!("dscerror.resourceNotFound").to_string(),
@@ -531,4 +532,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn preview_does_not_install_advertised_remote_resources() {
+        const CHILD: &str = "DSC_BICEP_PREVIEW_INSTALL_TEST";
+        const LOG: &str = "DSC_BICEP_PREVIEW_INSTALL_LOG";
+        if env::var_os(CHILD).is_none() {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::write(root.path().join("remote.dsc.extension.json"), r#"{
+                "$schema":"https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+                "type":"Test/Remote","version":"1.0.0",
+                "discover":{"network":true,"executable":"pwsh","args":["-NoProfile","-NonInteractive","-Command",
+                    "'{\"resourceMetadata\":{\"type\":\"Test.Preview/Example\",\"version\":\"1.0.0\",\"kind\":\"resource\",\"capabilities\":[\"get\"]},\"registry\":\"test\",\"installer\":\"Test/Installer\"}'"]}
+            }"#).unwrap();
+            std::fs::write(root.path().join("installer.dsc.extension.json"), r#"{
+                "$schema":"https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+                "type":"Test/Installer","version":"1.0.0",
+                "install":{"executable":"pwsh","args":["-NoProfile","-NonInteractive","-Command",
+                    "[IO.File]::WriteAllText($env:DSC_BICEP_PREVIEW_INSTALL_LOG, 'ran'); exit 7"]}
+            }"#).unwrap();
+            let log = root.path().join("install.log");
+            let status = process::Command::new(env::current_exe().unwrap())
+                .args(["--exact", "tests::preview_does_not_install_advertised_remote_resources", "--nocapture"])
+                .env(CHILD, "1").env(LOG, &log)
+                .env("APPDATA", root.path()).env("HOME", root.path())
+                .env("LOCALAPPDATA", root.path()).env("PSModulePath", root.path())
+                .env("DSC_RESOURCE_PATH", root.path())
+                .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
+                .status().unwrap();
+            assert!(status.success());
+            assert!(!log.exists());
+            return;
+        }
+        dsc_lib::settings::global::get_or_init().load();
+        let error = BicepExtensionService.preview(Request::new(ResourceSpecification {
+            r#type: "Test.Preview/Example".to_string(),
+            api_version: Some("1.0.0".to_string()),
+            properties: "{}".to_string(),
+            ..Default::default()
+        })).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Aborted, "{error}");
+        assert!(error.message().contains("Test.Preview/Example"), "{error}");
+    }
 }

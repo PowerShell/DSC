@@ -18,8 +18,8 @@ Its version is `0.2.0`.
 Resource invocation first searches local resources, cached installations, and installed adapters.
 When only remote metadata satisfies the requested type, version, and adapter requirements,
 DSC invokes the associated Installer extension before loading and invoking the resource.
-Listing resources remains metadata-only and never installs them. Schema-only lookups don't
-install resources.
+Listing resources remains metadata-only and never installs them. Schema-only lookups and MCP
+action inspection don't install resources.
 
 The install request identifies the resource's full `type`, exact `version`, and registry friendly
 name. Only registered registries are accepted. Private registries use the same `secret.get`
@@ -39,6 +39,8 @@ downloads or expanded archives. On Unix, extracted files retain their executable
 group or other write permissions.
 Managed Unix cache directories are created privately. Ownership and write permissions are
 checked throughout each version's files and nested directories before reuse or publication.
+On Windows, the same checks require trusted ownership and DACLs that prevent other users from
+modifying managed entries or replacing them through ancestor directories.
 Downloads and extraction complete in staging before the installation becomes visible. Existing
 versions aren't overwritten.
 
@@ -68,7 +70,7 @@ Automatic installation and implicit cache discovery are disabled when `resourceP
 is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
 Inherited restrictions remain effective when policy controls only the resource directories;
 policy-controlled directory lists aren't replaced by the inherited paths.
-What-if requests, including nested groups, don't install missing resources; cache the required
+What-if requests, including Bicep previews and nested groups, don't install missing resources; cache the required
 implementation before previewing it.
 
 ## Protocol

@@ -948,6 +948,7 @@ dependencies = [
  "dsc-lib",
  "prost",
  "rust-i18n",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tonic",

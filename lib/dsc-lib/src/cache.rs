@@ -93,7 +93,6 @@ fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
             && (is_link(&metadata) || !metadata.is_dir()) {
             return Err(invalid_path(ancestor));
         }
-        #[cfg(unix)]
         if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, false) {
             return Err(invalid_path(ancestor));
         }
@@ -101,7 +100,6 @@ fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
             break;
         }
     }
-    #[cfg(unix)]
     for ancestor in boundary.ancestors().skip(1) {
         if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, true) {
             return Err(invalid_path(ancestor));
@@ -240,7 +238,6 @@ fn matches_identity(directory: &Path, resource_type: &FullyQualifiedTypeName, ve
 }
 
 fn tree_size(directory: &Path) -> Result<u64, DscError> {
-    #[cfg(unix)]
     if !dsc_lib_security_context::has_user_tree_permissions(directory) {
         return Err(invalid_path(directory));
     }
@@ -443,7 +440,6 @@ fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option
     if relative.components().count() != 5 { return Err(invalid_path(&path)); }
     let directory = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(directory, &root.canonicalize()?)?;
-    #[cfg(unix)]
     if !dsc_lib_security_context::has_user_tree_permissions(directory) {
         return Err(invalid_path(directory));
     }
@@ -591,6 +587,37 @@ mod tests {
         drop(lease);
         assert!(discover_test(root.path(), &CacheSettings::default(), now).is_empty());
         assert!(!manifest.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cache_rejects_other_windows_writers_at_discovery_and_invocation() {
+        for target in ["root", "version", "nested", "payload", "manifest"] {
+            let root = tempfile::tempdir().unwrap();
+            let now = SystemTime::now();
+            let manifest = fixture(root.path(), "1.0.0", now, 0);
+            let directory = manifest.parent().unwrap();
+            let nested = directory.join("bin");
+            fs::create_dir(&nested).unwrap();
+            let payload = nested.join("implementation");
+            fs::write(&payload, "implementation").unwrap();
+            assert_eq!(discover_test(root.path(), &CacheSettings::default(), now), vec![manifest.clone()]);
+            let path = match target {
+                "root" => root.path(),
+                "version" => directory,
+                "nested" => &nested,
+                "manifest" => &manifest,
+                _ => &payload,
+            };
+            let output = std::process::Command::new("icacls.exe")
+                .arg(path).args(["/grant", "*S-1-1-0:M", "/Q"]).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let result = discover_at(root.path(), &CacheSettings::default(), now, &mut |_| {});
+            if target == "root" { assert!(result.is_err()); } else { assert!(result.unwrap().is_empty()); }
+            assert!(manifest.exists());
+            assert!(lease_resource_at(root.path(), &manifest, false).is_err());
+            assert!(use_resource_at(root.path(), &manifest).is_err());
+        }
     }
 
     #[cfg(unix)]
