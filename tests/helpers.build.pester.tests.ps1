@@ -183,25 +183,45 @@ Describe 'Build-DscResourcePackage' {
         }
     }
 
-    It 'Excludes separately packaged binaries from distribution package file lists' {
-        foreach ($platform in @('Linux', 'macOS', 'Windows')) {
-            foreach ($section in @('All', $platform)) {
-                foreach ($package in $buildData.ResourcePackageFiles.$section.Values) {
-                    foreach ($file in $package.zipContents) {
-                        if ([System.IO.Path]::HasExtension($file) -and
-                            [System.IO.Path]::GetExtension($file) -ne '.exe') {
-                            continue
-                        }
-                        if ($platform -eq 'Windows' -and -not [System.IO.Path]::HasExtension($file)) {
-                            $file = "$file.exe"
-                        } elseif ($platform -ne 'Windows' -and $file.EndsWith('.exe')) {
-                            $file = $file.Substring(0, $file.Length - 4)
-                        }
-                        $buildData.PackageFiles.$platform | Should -Not -Contain $file
+    It 'Distributes every compiled executable used by a distributed manifest for <Platform>' -ForEach @(
+        @{ Platform = 'Linux' }
+        @{ Platform = 'macOS' }
+        @{ Platform = 'Windows' }
+    ) {
+        $refreshed = Import-DscBuildData -RefreshProjects
+        $projects = @($refreshed.Projects | Where-Object { -not $_.TestOnly })
+        $binaries = @($projects.Binaries | Where-Object { $_ })
+        $distributed = $refreshed.PackageFiles.$Platform
+        $checked = 0
+
+        $missing = foreach ($project in $projects) {
+            foreach ($file in @($project.CopyFiles.All) + @($project.CopyFiles.$Platform)) {
+                if ($file -notlike '*.json' -or $distributed -notcontains $file) {
+                    continue
+                }
+                $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..' $project.RelativePath $file) -Raw
+                # Executables that DSC doesn't build, like pwsh, aren't distributed.
+                $executables = [regex]::Matches($manifest, '"executable"\s*:\s*"([^"]+)"') |
+                    ForEach-Object { $_.Groups[1].Value } |
+                    Where-Object { $binaries -contains $_ } |
+                    Sort-Object -Unique
+                foreach ($executable in $executables) {
+                    $checked++
+                    # Only Windows resolves executable names without matching their case.
+                    $found = if ($Platform -eq 'Windows') {
+                        $distributed -contains "$executable.exe"
+                    } else {
+                        $distributed -ccontains $executable
+                    }
+                    if (-not $found) {
+                        "$file -> $executable"
                     }
                 }
             }
         }
+
+        $checked | Should -BeGreaterThan 0
+        $missing | Should -BeNullOrEmpty
     }
 
     It 'Preserves distribution manifests, scripts, and support files' {

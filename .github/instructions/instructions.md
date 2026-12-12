@@ -336,8 +336,10 @@ The complete ZIP and manifest set is staged on the output filesystem before repl
 directory. Failed replacement restores the previous package; failed rollback retains and reports
 its backup location instead of deleting recovery data.
 
-Separately packaged compiled executables are excluded from the platform's `PackageFiles` list.
-Resource manifests, scripts, and support files remain in the distribution lists.
+Resource packages don't replace the files in the DSC distribution. When a platform's `PackageFiles`
+list includes a manifest, it must also include the compiled executable that the manifest uses, even
+if `ResourcePackageFiles` lists the same executable. Otherwise, the released package advertises a
+resource that fails with an `Executable '<name>' not found` error.
 
 To publish a resource package to the OCI registry, install Azure CLI and ORAS, sign in with
 `az login`, then run:
