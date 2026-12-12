@@ -47,8 +47,9 @@ and unrelated files aren't included in the size calculation.
 
 The extension never traverses symbolic links or Windows reparse points within the managed cache.
 On Unix, newly created cache directories are private to the current user. Existing managed
-directories must be owned by that user and not writable by other users; their ancestors must
-also prevent other users from replacing the cache. Unsafe directories aren't trusted.
+directories, including every nested directory and payload file, must be owned by that user and
+not writable by other users; their ancestors must also prevent other users from replacing the
+cache. DSC rechecks payload permissions before selecting and invoking a cached resource.
 Invalid entries are left untouched with a warning instead of being deleted. Cleanup atomically
 detaches a version before deleting its files. Per-version cleanup failures produce warnings without
 preventing discovery of other valid versions. OCI entries for another operating system or

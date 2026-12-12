@@ -217,10 +217,10 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
         let mut entry = archive.by_index(index).map_err(io_error)?;
         let path = directory.join(entry.enclosed_name().ok_or_else(invalid)?);
         if entry.is_dir() {
-            fs::create_dir_all(&path).map_err(io_error)?;
+            create_directory(&path)?;
             continue;
         }
-        fs::create_dir_all(path.parent().ok_or_else(invalid)?).map_err(io_error)?;
+        create_directory(path.parent().ok_or_else(invalid)?)?;
         let mut file = File::options().write(true).create_new(true).open(&path).map_err(io_error)?;
         let size = entry.size();
         let copied = std::io::copy(&mut (&mut entry).take(size + 1), &mut file).map_err(io_error)?;
@@ -287,6 +287,10 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
     if !destination.exists() {
         return Ok(None);
     }
+    #[cfg(unix)]
+    if !dsc_lib_security_context::has_user_tree_permissions(destination) {
+        return Err(invalid());
+    }
     let path = destination.join(filename);
     let metadata = fs::symlink_metadata(&path).map_err(io_error)?;
     if !metadata.is_file() || metadata.is_symlink() || fs::read(&path).map_err(io_error)? != manifest {
@@ -324,10 +328,6 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     if artifacts.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
-    if token.is_some_and(|token| !token.is_empty()
-        && (artifact.reference.to_string().contains(token) || artifact.descriptor.to_string().contains(token))) {
-        return Err(t!("oci.credentialMetadata").to_string());
-    }
     let base = oci::registry_url(location)?;
     let http = oci::http_client()?;
     let client = Client::new(ClientConfig {
@@ -343,8 +343,11 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
         &artifact.descriptor, &mut bytes).await?;
     let document: Value = serde_json::from_slice(bytes.get_ref()).map_err(|_| invalid())?;
-    if token.is_some_and(|token| !token.is_empty() && document.to_string().contains(token)) {
-        return Err(t!("oci.credentialMetadata").to_string());
+    for token in token.into_iter().chain(repository_token.as_deref()).filter(|token| !token.is_empty()) {
+        if artifact.reference.to_string().contains(token)
+            || [&artifact.metadata, &artifact.descriptor, &document].iter().any(|value| oci::contains_credential(value, token)) {
+            return Err(t!("oci.credentialMetadata").to_string());
+        }
     }
     let (name, version) = oci::identity(&document)?;
     if !name.eq_ignore_ascii_case(&request.type_name) || version != request.version
@@ -411,6 +414,16 @@ fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, man
     };
     let metadata = serde_json::to_vec(&metadata).map_err(io_error)?;
     fs::write(staging.join(".dsc-install.json"), &metadata).map_err(io_error)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [staging.join(filename), staging.join(".dsc-install.json")] {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(io_error)?;
+        }
+        if !dsc_lib_security_context::has_user_tree_permissions(staging) {
+            return Err(invalid());
+        }
+    }
     let parent = destination.parent().ok_or_else(invalid)?;
     check_path(parent, cache)?;
     create_directory(parent)?;
@@ -613,15 +626,82 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn install_rejects_escaped_credentials_in_resource_content() {
         let token = "private-registry-token";
-        let manifest = json!({
-            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
-            "type":"Test.Oci/Example", "version":"1.0.0", "description":token,
-            "get":{"executable":"implementation"}
-        }).to_string().replace(token, r"\u0070rivate-registry-token").into_bytes();
-        let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), Some(token));
+        for schema_key in [false, true] {
+            let mut manifest = json!({
+                "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type":"Test.Oci/Example", "version":"1.0.0",
+                "get":{"executable":"implementation"}
+            });
+            if schema_key {
+                manifest["schema"] = json!({"embedded":{"type":"object","properties":{token:{"type":"string"}}}});
+            } else {
+                manifest["description"] = json!(token);
+            }
+            let manifest = manifest.to_string().replace(token, r"\u0070rivate-registry-token").into_bytes();
+            let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), Some(token));
+            let cache = tempfile::tempdir().unwrap();
+            assert!(install(&server.url, Some(token), &request(), cache.path()).await.is_err());
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_rejects_exchanged_tokens_in_child_metadata_and_cache_identity() {
+        let token = "exchanged-token";
+        for reflected_reference in [false, true] {
+            let package = if reflected_reference { format!("test.oci-{token}") } else { "test.oci".to_string() };
+            let repository = format!("dsc/resource/{package}");
+            let mut routes: BTreeMap<_, _> = install_routes(test_archive("implementation")).into_iter()
+                .map(|(path, (headers, body))| {
+                    let body = if path.contains("_catalog") || path.contains("/tags/") {
+                        String::from_utf8(body).unwrap().replace("dsc/resource/test.oci", &repository).into_bytes()
+                    } else { body };
+                    (path.replace("dsc/resource/test.oci", &repository), (headers, body))
+                }).collect();
+            let child_path = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+            let mut child: Value = serde_json::from_slice(&routes[&child_path].1).unwrap();
+            child["layers"][0]["annotations"]["org.opencontainers.image.title"] = json!(format!("{package}.zip"));
+            if !reflected_reference { child["annotations"]["test.secret"] = json!(token); }
+            let child = serde_json::to_vec(&child).unwrap();
+            let mut child_descriptor = descriptor(&child, IMAGE, None);
+            let index_path = format!("/v2/{repository}/manifests/example-1.0.0");
+            let mut index: Value = serde_json::from_slice(&routes[&index_path].1).unwrap();
+            child_descriptor["platform"] = index["manifests"][0]["platform"].clone();
+            index["manifests"] = json!([child_descriptor]);
+            routes.get_mut(&index_path).unwrap().1 = serde_json::to_vec(&index).unwrap();
+            routes.insert(format!("/v2/{repository}/manifests/{}", child_descriptor["digest"].as_str().unwrap()),
+                (format!("Content-Type: {IMAGE}\r\n"), child));
+            routes.insert("/oauth2/token".into(), (String::new(), json!({"token":token}).to_string().into_bytes()));
+            let server = RegistryServer::new(routes, Some(token));
+            let cache = tempfile::tempdir().unwrap();
+            let error = install(&server.url, None, &request(), cache.path()).await.unwrap_err();
+            assert_eq!(error, t!("oci.credentialMetadata").to_string());
+            assert!(!error.contains(token));
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_rejects_writable_payloads_before_reuse_or_publication() {
+        use std::os::unix::fs::PermissionsExt;
+        for nested_directory in [false, true] {
+            let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), None);
+            let cache = tempfile::tempdir().unwrap();
+            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            let bin = installed.manifest_path.parent().unwrap().join("bin");
+            let target = if nested_directory { bin } else { bin.join("implementation") };
+            fs::set_permissions(&target, fs::Permissions::from_mode(if nested_directory { 0o777 } else { 0o666 })).unwrap();
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+        }
         let cache = tempfile::tempdir().unwrap();
-        assert!(install(&server.url, Some(token), &request(), cache.path()).await.is_err());
-        assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+        let staging = tempfile::tempdir_in(cache.path()).unwrap();
+        let payload = staging.path().join("implementation");
+        fs::write(&payload, "implementation").unwrap();
+        fs::set_permissions(payload, fs::Permissions::from_mode(0o666)).unwrap();
+        let destination = cache.path().join("resource/package/Test.Oci/Example/1.0.0");
+        assert!(publish(cache.path(), staging.path(), &destination, "example.dsc.resource.json", b"{}", "digest").is_err());
+        assert!(!destination.exists());
     }
 
     #[tokio::test]
@@ -672,16 +752,17 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let cache = tempfile::tempdir().unwrap();
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, mode) in [("script", 0o777), ("data", 0o666)] {
+        for (name, mode) in [("bin/script", 0o777), ("data", 0o666)] {
             writer.start_file(name, SimpleFileOptions::default().unix_permissions(mode)).unwrap();
             writer.write_all(b"payload").unwrap();
         }
         let mut archive = tempfile::tempfile().unwrap();
         archive.write_all(&writer.finish().unwrap().into_inner()).unwrap();
         extract(&mut archive, cache.path()).unwrap();
-        for (name, expected) in [("script", 0o755), ("data", 0o644)] {
+        for (name, expected) in [("bin/script", 0o755), ("data", 0o644)] {
             assert_eq!(fs::metadata(cache.path().join(name)).unwrap().permissions().mode() & 0o777, expected);
         }
+        assert_eq!(fs::metadata(cache.path().join("bin")).unwrap().permissions().mode() & 0o077, 0);
     }
 
     #[tokio::test]

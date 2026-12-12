@@ -15,6 +15,31 @@ pub fn has_user_directory_permissions(path: &Path, ancestor: bool) -> bool {
         && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
 }
 
+/// Check that a cached payload contains only user-owned regular files and
+/// directories without group or other write access. Links are never trusted.
+#[must_use]
+#[cfg(unix)]
+pub fn has_user_tree_permissions(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { return false };
+        if (!metadata.is_dir() && !metadata.is_file())
+            || metadata.uid() != nix::unistd::Uid::effective().as_raw()
+            || metadata.mode() & 0o022 != 0 {
+            return false;
+        }
+        if metadata.is_dir() {
+            let Ok(entries) = std::fs::read_dir(path) else { return false };
+            for entry in entries {
+                let Ok(entry) = entry else { return false };
+                pending.push(entry.path());
+            }
+        }
+    }
+    true
+}
+
 /// Checks ownership and permissions for administrator-controlled settings paths.
 /// Ancestors may allow creating children, but not replacing existing children.
 #[must_use]

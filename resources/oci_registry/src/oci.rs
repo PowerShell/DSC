@@ -499,7 +499,7 @@ pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
     match value {
         Value::String(text) => text.contains(token),
         Value::Array(values) => values.iter().any(|value| contains_credential(value, token)),
-        Value::Object(values) => values.values().any(|value| contains_credential(value, token)),
+        Value::Object(values) => values.iter().any(|(key, value)| key.contains(token) || contains_credential(value, token)),
         _ => false,
     }
 }

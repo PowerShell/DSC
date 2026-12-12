@@ -1265,6 +1265,8 @@ impl DscSettings {
             if resolving.resource_path.restricted.scope < scope && resolving.resource_path.directories.scope < scope {
                 let directories = restricted_path.clone();
                 resolving.resource_path.directories = DscSettingsResolvedField::for_environment(directories);
+            }
+            if resolving.resource_path.restricted.scope < scope {
                 resolving.resource_path.restricted = DscSettingsResolvedField::for_environment(true);
             }
         } else if let Some(resource_path) = env_data.dsc_resource_path.as_ref()

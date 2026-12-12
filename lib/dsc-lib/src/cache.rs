@@ -240,6 +240,10 @@ fn matches_identity(directory: &Path, resource_type: &FullyQualifiedTypeName, ve
 }
 
 fn tree_size(directory: &Path) -> Result<u64, DscError> {
+    #[cfg(unix)]
+    if !dsc_lib_security_context::has_user_tree_permissions(directory) {
+        return Err(invalid_path(directory));
+    }
     let mut directories = vec![directory.to_path_buf()];
     let mut size = 0_u64;
     while let Some(directory) = directories.pop() {
@@ -261,6 +265,7 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
 }
 
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
+    let size = tree_size(directory)?;
     let installation = directory.join(".dsc-install.json");
     let compatible = if let Some(metadata) = metadata(&installation)? {
         if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
@@ -299,7 +304,7 @@ fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
         // Existing caches have no usage marker; retain their installation time.
         None => fs::metadata(directory)?.modified()?,
     };
-    Ok(Some(Entry { directory: directory.to_path_buf(), manifests, compatible, last_used, size: tree_size(directory)? }))
+    Ok(Some(Entry { directory: directory.to_path_buf(), manifests, compatible, last_used, size }))
 }
 
 /// Discover cached resource versions, applying age and least-recently-used size limits.
@@ -438,13 +443,24 @@ fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option
     if relative.components().count() != 5 { return Err(invalid_path(&path)); }
     let directory = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(directory, &root.canonicalize()?)?;
+    #[cfg(unix)]
+    if !dsc_lib_security_context::has_user_tree_permissions(directory) {
+        return Err(invalid_path(directory));
+    }
     if !mark_used { return Ok(Some(lock)); }
     let marker = directory.join(LAST_USED);
     if let Some(metadata) = metadata(&marker)?
         && (is_link(&metadata) || !metadata.is_file()) {
         return Err(invalid_path(&marker));
     }
-    let file = File::options().write(true).create(true).truncate(false).open(marker)?;
+    let mut options = File::options();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(marker)?;
     file.set_modified(SystemTime::now())?;
     Ok(Some(lock))
 }
@@ -575,6 +591,33 @@ mod tests {
         drop(lease);
         assert!(discover_test(root.path(), &CacheSettings::default(), now).is_empty());
         assert!(!manifest.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_rejects_writable_payloads_during_discovery_selection_and_invocation() {
+        use std::os::unix::fs::PermissionsExt;
+        for nested_directory in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let now = SystemTime::now();
+            let manifest = fixture(root.path(), "1.0.0", now, 0);
+            let directory = manifest.parent().unwrap();
+            let bin = directory.join("bin");
+            fs::create_dir(&bin).unwrap();
+            let executable = bin.join("implementation");
+            fs::write(&executable, "implementation").unwrap();
+            let target = if nested_directory { &bin } else { &executable };
+            fs::set_permissions(target, fs::Permissions::from_mode(if nested_directory { 0o777 } else { 0o666 })).unwrap();
+            let mut warnings = Vec::new();
+            assert!(discover_at(root.path(), &CacheSettings::default(), now,
+                &mut |warning| warnings.push(warning.to_string())).unwrap().is_empty());
+            assert_eq!(warnings.len(), 1);
+            assert!(manifest.exists());
+            assert!(lease_resource_at(root.path(), &manifest, false).is_err());
+            assert!(use_resource_at(root.path(), &manifest).is_err());
+            fs::set_permissions(target, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(use_resource_at(root.path(), &manifest).is_ok());
+        }
     }
 
     #[test]

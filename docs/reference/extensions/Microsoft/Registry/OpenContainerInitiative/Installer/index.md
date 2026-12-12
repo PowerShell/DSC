@@ -24,6 +24,8 @@ install resources.
 The install request identifies the resource's full `type`, exact `version`, and registry friendly
 name. Only registered registries are accepted. Private registries use the same `secret.get`
 callback and secret references as discovery; credentials aren't stored in the cache.
+Parsed metadata, including JSON keys and cache-path components, is checked for supplied and
+exchanged bearer tokens before publication.
 The installer uses the existing OCI repository and tag discovery to locate the implementation
 package rather than inferring a package name from the resource type. Multiple packages advertising
 the same requested identity are an error.
@@ -35,8 +37,8 @@ the advertised metadata. It rejects mismatched identities, unsafe filenames, arc
 links, embedded DSC manifests in implementation ZIPs, reserved cache metadata paths, and oversized
 downloads or expanded archives. On Unix, extracted files retain their executable bits but not
 group or other write permissions.
-Managed Unix cache directories are created privately, and existing directory ownership and
-permissions are checked before reuse or publication.
+Managed Unix cache directories are created privately. Ownership and write permissions are
+checked throughout each version's files and nested directories before reuse or publication.
 Downloads and extraction complete in staging before the installation becomes visible. Existing
 versions aren't overwritten.
 
@@ -64,6 +66,8 @@ subsequent invocations, including when the registry is unavailable. It also perf
 age- and size-based cleanup using per-version last-used timestamps recorded by DSC.
 Automatic installation and implicit cache discovery are disabled when `resourcePath.restricted`
 is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
+Inherited restrictions remain effective when policy controls only the resource directories;
+policy-controlled directory lists aren't replaced by the inherited paths.
 What-if requests, including nested groups, don't install missing resources; cache the required
 implementation before previewing it.
 
