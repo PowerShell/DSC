@@ -74,6 +74,7 @@ impl ProcessPool {
         let rpc = manifest.jsonrpc.as_ref().ok_or_else(protocol_error)?;
         manifest.validate_transport()?;
         let target = context.target_resource.as_ref();
+        let target_lease = crate::cache::protect_resource(target.and_then(|target| target.cache_path()))?;
         let resource_type = target.map_or(&resource.type_name, |target| &target.type_name);
         let target_descriptor = target.map(|target| json!({
             "type": target.type_name,
@@ -111,6 +112,9 @@ impl ProcessPool {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RpcProcess::start(resource, rpc, context)?),
             };
+            if process._cache_lease.is_none() {
+                process._cache_lease = target_lease;
+            }
             process.request("dsc_invoke", Some(params), process.request_timeout, Some(context))
         } else {
             let mut process = RpcProcess::start(resource, rpc, context)?;
@@ -188,6 +192,9 @@ impl RpcProcess {
         verify_executable_is_invokable(std::path::Path::new(&executable))?;
         let mut command = Command::new(&executable);
         command.envs(crate::settings::global::inherited_resource_environment()?);
+        if context.execution_type == ExecutionKind::WhatIf {
+            command.env("DSC_RESOURCE_INSTALL_FORBIDDEN", "1");
+        }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(args) = &rpc.args { command.args(args); }
         if let Some(directory) = directory { command.current_dir(directory); }

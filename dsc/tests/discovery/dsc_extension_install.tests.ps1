@@ -203,8 +203,20 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
     It 'Does not install uncached resources during <Mode> what-if' -ForEach @(
         @{ Mode = 'resource' }
         @{ Mode = 'config' }
+        @{ Mode = 'grouped config' }
     ) {
-        $arguments = if ($Mode -eq 'config') {
+        if ($Mode -eq 'grouped config') {
+            $nested = $configuration | ConvertFrom-Json -AsHashtable
+            $configuration = @{
+                '$schema' = $nested.'$schema'
+                resources = @(@{
+                    name = 'Nested resources'
+                    type = 'Microsoft.DSC/Group'
+                    properties = $nested
+                })
+            } | ConvertTo-Json -Depth 20 -Compress
+        }
+        $arguments = if ($Mode -ne 'resource') {
             @('config', 'set', '--what-if', '--input', $configuration)
         } else {
             @('resource', 'set', '-r', 'Test.Install/Example', '--what-if', '--input', '{}')

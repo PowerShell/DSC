@@ -495,7 +495,7 @@ pub(crate) async fn discover_artifacts(
     Ok(resources)
 }
 
-fn contains_credential(value: &Value, token: &str) -> bool {
+pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
     match value {
         Value::String(text) => text.contains(token),
         Value::Array(values) => values.iter().any(|value| contains_credential(value, token)),

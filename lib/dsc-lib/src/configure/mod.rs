@@ -598,16 +598,19 @@ impl Configurator {
 
     /// Create a new `Configurator` instance with a prepared context.
     ///
-    /// The public constructors prepare the context and delegate to this function. It validates
-    /// the configuration against the context, which must already define the values that
-    /// validation depends on, like the DSC version, and then registers the discovered extensions
-    /// on the context.
+    /// Validates the configuration and discovers resources immediately using the supplied
+    /// context, then registers discovered extensions on it. Prepare caller-specific values
+    /// before construction; changing them afterward cannot undo discovery side effects.
     ///
     /// # Arguments
     ///
     /// * `json` - The configuration to use in JSON.
     /// * `progress_format` - The format to report progress in.
-    /// * `context` - The context to process the configuration with.
+    /// * `context` - The context to process the configuration with. Set `dsc_version` to the
+    ///   host's DSC version for version requirements, and `execution_type` to `WhatIf` for a
+    ///   preview, before calling this constructor: validation and resource discovery run here.
+    ///   Other values may retain `Context::new()` defaults unless the caller needs inherited
+    ///   configuration roots, reuse restrictions, or resource execution context.
     ///
     /// # Errors
     ///

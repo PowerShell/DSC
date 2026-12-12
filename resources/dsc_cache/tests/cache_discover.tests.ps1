@@ -132,6 +132,20 @@ Describe 'Microsoft.DSC.Cache/Discover' {
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
             $result | Should -BeNullOrEmpty
             $expired | Should -Exist
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{
+                    name = 'Nested restricted lookup'
+                    type = 'Microsoft.DSC/Group'
+                    properties = @{
+                        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                        resources = @(@{ name = 'Cached resource'; type = 'Test.Cache/Example' })
+                    }
+                })
+            } | ConvertTo-Json -Depth 20
+            dsc config get --input $configuration 2>$TestDrive/error.log | Out-Null
+            $LASTEXITCODE | Should -Not -Be 0
+            $expired | Should -Exist
         } finally {
             Pop-Location
         }
@@ -158,12 +172,17 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         $result.actualState.version | Should -BeExactly '1.0.0'
     }
 
-    It 'Keeps an idle pooled JSON-RPC resource leased until configuration completion' {
+    It 'Protects <Scenario> cached resources through configuration completion' -ForEach @(
+        @{ Scenario = 'selected but not yet invoked'; CleanupFirst = $true }
+        @{ Scenario = 'idle pooled JSON-RPC'; CleanupFirst = $false }
+    ) {
         $directory = New-CachedVersion -Version 1.0.0 -Size 2000000
         $manifestPath = Join-Path $directory 'example.dsc.resource.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-        $manifest.jsonrpc = @{ executable = (Get-Command dsctest).Source; args = @('jsonrpc') }
-        $manifest.get = @{}
+        if (-not $CleanupFirst) {
+            $manifest.jsonrpc = @{ executable = (Get-Command dsctest).Source; args = @('jsonrpc') }
+            $manifest.get = @{}
+        }
         $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $scriptPath = Join-Path $fixture 'cleanup.ps1'
         @'
@@ -187,21 +206,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Cache discovery failed' }
             }
             schema = @{ embedded = @{ type = 'object'; properties = @{ protected = @{ type = 'boolean' } } } }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'cleanup.dsc.resource.json')
+        $cachedResource = @{ name = 'Cached resource'; type = 'Test.Cache/Example' }
+        $cleanupResource = @{ name = 'Cleanup'; type = 'Test.Cache/Cleanup' }
+        if ($CleanupFirst) {
+            $cachedResource.dependsOn = @("[resourceId('Test.Cache/Cleanup', 'Cleanup')]")
+        } else {
+            $cleanupResource.dependsOn = @("[resourceId('Test.Cache/Example', 'Cached resource')]")
+        }
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
-            resources = @(
-                @{ name = 'Pooled resource'; type = 'Test.Cache/Example' }
-                @{
-                    name = 'Cleanup while idle'
-                    type = 'Test.Cache/Cleanup'
-                    dependsOn = @("[resourceId('Test.Cache/Example', 'Pooled resource')]")
-                }
-            )
+            resources = @($cachedResource, $cleanupResource)
         } | ConvertTo-Json -Depth 10
         $result = dsc config get --input $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $result.hadErrors | Should -BeFalse
-        $result.results[1].result.actualState.protected | Should -BeTrue
+        ($result.results | Where-Object type -EQ 'Test.Cache/Cleanup').result.actualState.protected | Should -BeTrue
         $directory | Should -Exist
         dsc_cache discover 2>$TestDrive/error.log | Should -BeNullOrEmpty
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)

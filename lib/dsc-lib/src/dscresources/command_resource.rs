@@ -44,8 +44,12 @@ fn invoke_native(
 }
 
 fn resource_environment(context: &Context, env: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
-    if context.reuse_resources && context.config_root.is_none() && context.config_resource_stack.is_empty() { return env; }
+    if context.reuse_resources && context.config_root.is_none() && context.config_resource_stack.is_empty()
+        && context.execution_type != ExecutionKind::WhatIf { return env; }
     let mut env = env.unwrap_or_default();
+    if context.execution_type == ExecutionKind::WhatIf {
+        env.insert("DSC_RESOURCE_INSTALL_FORBIDDEN".to_string(), "1".to_string());
+    }
     if !context.reuse_resources {
         env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
     }
@@ -900,6 +904,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     if let Some(env) = env {
         command.envs(env);
     }
+    command.envs(crate::settings::global::inherited_resource_environment()?);
     if executable == "dsc" && env::var("DEBUG_DSC").is_ok() {
         // remove this env var from child process as it will fail reading from keyboard to allow attaching
         command.env_remove("DEBUG_DSC");

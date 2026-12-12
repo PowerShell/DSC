@@ -68,9 +68,9 @@ pub struct DscResource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
     #[serde(skip)]
-    pub cache_manifest: Option<PathBuf>,
+    pub(crate) cache_manifest: Option<PathBuf>,
     #[serde(skip)]
-    pub cache_lease: Option<std::sync::Arc<std::fs::File>>,
+    pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.

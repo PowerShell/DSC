@@ -47,7 +47,7 @@ The extension never traverses symbolic links or Windows reparse points within th
 Invalid entries are left untouched with a warning instead of being deleted. Cleanup atomically
 detaches a version before deleting its files. Per-version cleanup failures produce warnings without
 preventing discovery of other valid versions. OCI entries for another operating system or
-architecture are not returned.
+architecture are not returned, but still count toward cache size and are eligible for cleanup.
 
 ## Last-used tracking
 
@@ -59,10 +59,12 @@ cached-adapter execution. Merely discovering or listing a cached resource doesn'
 For older installations without this marker, cleanup uses the version directory's last-write
 time until the resource is next used. It doesn't make an old version new merely by discovering it.
 
-Installations and invocations hold shared leases on the cache's `.dsc-cache.lock` file.
+Installations, selected cached resources, and invocations hold shared leases on the cache's
+`.dsc-cache.lock` file. Selection protects resources until configuration completion without
+refreshing their last-used timestamps.
 If any lease is active, discovery still returns cached resources but defers cleanup until a later
-discovery. Pooled JSON-RPC processes retain their lease until shutdown. This prevents cleanup from
-removing implementations while they're being used.
+discovery. Pooled JSON-RPC processes retain their host or cached-target lease until shutdown.
+This prevents cleanup from removing implementations while they're being used.
 
 ## See also
 

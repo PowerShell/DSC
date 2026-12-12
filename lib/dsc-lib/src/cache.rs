@@ -175,6 +175,7 @@ fn write_settings(root: &Path, input: &CacheSettings) -> Result<CacheSettings, D
 struct Entry {
     directory: PathBuf,
     manifests: Vec<PathBuf>,
+    compatible: bool,
     last_used: SystemTime,
     size: u64,
 }
@@ -237,13 +238,11 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
 
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
     let installation = directory.join(".dsc-install.json");
-    if let Some(metadata) = metadata(&installation)? {
+    let compatible = if let Some(metadata) = metadata(&installation)? {
         if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
         let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
-        if platform["hostOs"] != std::env::consts::OS || platform["hostArch"] != std::env::consts::ARCH {
-            return Ok(None);
-        }
-    }
+        platform["hostOs"] == std::env::consts::OS && platform["hostArch"] == std::env::consts::ARCH
+    } else { true };
     let mut manifests = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -274,7 +273,7 @@ fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
         // Existing caches have no usage marker; retain their installation time.
         None => fs::metadata(directory)?.modified()?,
     };
-    Ok(Some(Entry { directory: directory.to_path_buf(), manifests, last_used, size: tree_size(directory)? }))
+    Ok(Some(Entry { directory: directory.to_path_buf(), manifests, compatible, last_used, size: tree_size(directory)? }))
 }
 
 /// Discover cached resource versions, applying age and least-recently-used size limits.
@@ -340,10 +339,10 @@ fn discover_at(
             }
             if detached {
                 total -= entry.size;
-            } else {
+            } else if entry.compatible {
                 manifests.extend(entry.manifests);
             }
-        } else {
+        } else if entry.compatible {
             manifests.extend(entry.manifests);
         }
     }
@@ -354,6 +353,12 @@ pub(crate) fn use_resource(path: Option<&Path>) -> Result<Option<File>, DscError
     let Some(path) = path else { return Ok(None) };
     let Ok(root) = root() else { return Ok(None) };
     use_resource_at(&root, path)
+}
+
+pub(crate) fn protect_resource(path: Option<&Path>) -> Result<Option<File>, DscError> {
+    let Some(path) = path else { return Ok(None) };
+    let Ok(root) = root() else { return Ok(None) };
+    lease_resource_at(&root, path, false)
 }
 
 pub(crate) fn is_resource_path(path: &Path) -> bool {
@@ -395,6 +400,10 @@ pub(crate) fn remove_missing_resources(resources: &mut crate::discovery::Discove
 }
 
 fn use_resource_at(root: &Path, path: &Path) -> Result<Option<File>, DscError> {
+    lease_resource_at(root, path, true)
+}
+
+fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option<File>, DscError> {
     if resource_relative_path(root, path).is_none() { return Ok(None); }
     let lock = begin_install_at(root)?;
     let path = path.canonicalize()?;
@@ -403,6 +412,7 @@ fn use_resource_at(root: &Path, path: &Path) -> Result<Option<File>, DscError> {
     if relative.components().count() != 5 { return Err(invalid_path(&path)); }
     let directory = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(directory, &root.canonicalize()?)?;
+    if !mark_used { return Ok(Some(lock)); }
     let marker = directory.join(LAST_USED);
     if let Some(metadata) = metadata(&marker)?
         && (is_link(&metadata) || !metadata.is_file()) {
@@ -465,6 +475,38 @@ mod tests {
             "hostOs":std::env::consts::OS, "hostArch":std::env::consts::ARCH
         }).to_string()).unwrap();
         assert_eq!(discover_test(root.path(), &CacheSettings::default(), SystemTime::now()), vec![manifest]);
+    }
+
+    #[test]
+    fn cache_cleanup_includes_foreign_platform_versions() {
+        for expired in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let now = SystemTime::now();
+            let manifest = fixture(root.path(), "1.0.0", now - Duration::from_secs(31 * DAY), 2_000_000);
+            fs::write(manifest.parent().unwrap().join(".dsc-install.json"),
+                json!({"hostOs":"other", "hostArch":"other"}).to_string()).unwrap();
+            let settings = CacheSettings {
+                remove_after_days_last_used: Some(if expired { 30 } else { 0 }),
+                max_cache_size_mb: Some(if expired { 0 } else { 1 }),
+            };
+            assert!(discover_test(root.path(), &settings, now).is_empty());
+            assert!(!manifest.exists());
+        }
+    }
+
+    #[test]
+    fn cache_selection_leases_do_not_refresh_usage() {
+        let root = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let manifest = fixture(root.path(), "1.0.0", now - Duration::from_secs(31 * DAY), 0);
+        let marker = manifest.parent().unwrap().join(LAST_USED);
+        let before = fs::metadata(&marker).unwrap().modified().unwrap();
+        let lease = lease_resource_at(root.path(), &manifest, false).unwrap().unwrap();
+        assert_eq!(fs::metadata(marker).unwrap().modified().unwrap(), before);
+        assert_eq!(discover_test(root.path(), &CacheSettings::default(), now), vec![manifest.clone()]);
+        drop(lease);
+        assert!(discover_test(root.path(), &CacheSettings::default(), now).is_empty());
+        assert!(!manifest.exists());
     }
 
     #[test]

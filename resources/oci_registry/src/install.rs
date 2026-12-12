@@ -62,25 +62,26 @@ fn hex(bytes: &[u8]) -> String {
     ]).collect()
 }
 
+fn reserved_device_name(value: &str) -> bool {
+    matches!(value.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" |
+        "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" |
+        "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+}
+
 fn component(value: &str) -> bool {
     !value.is_empty()
         && value.as_bytes()[0].is_ascii_alphanumeric()
         && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
         && !value.ends_with('.')
-        && !matches!(value.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" |
-            "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" |
-            "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+        && !reserved_device_name(value)
 }
 
 fn filesystem_component(value: &str) -> bool {
     !value.is_empty() && value != "." && value != ".."
         && !value.ends_with(['.', ' '])
         && !value.chars().any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
-        && !matches!(value.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" |
-            "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" |
-            "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+        && !reserved_device_name(value)
 }
 
 fn title(descriptor: &Value) -> Result<&str, String> {
@@ -192,6 +193,8 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
         let entry = archive.by_index(index).map_err(io_error)?;
         let name = entry.name().trim_end_matches('/');
         if name.split('/').any(|part| !filesystem_component(part))
+            || matches!(name.split('/').next().unwrap_or("").to_ascii_lowercase().as_str(),
+                ".dsc-last-used" | ".dsc-install.json")
             || implementation_manifest(name)
             || entry.enclosed_name().is_none()
             || entry.unix_mode().is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
@@ -222,7 +225,7 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(entry.unix_mode().unwrap_or(0o644) & 0o777))
+            fs::set_permissions(&path, fs::Permissions::from_mode(entry.unix_mode().unwrap_or(0o644) & 0o755))
                 .map_err(io_error)?;
         }
     }
@@ -351,8 +354,8 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     let content: Value = serde_json::from_slice(manifest.get_ref()).map_err(|_| invalid())?;
     let filename = manifest_filename(&content, request)?;
     if title(resource_layer)? != filename
-        || token.is_some_and(|token| !token.is_empty()
-            && String::from_utf8_lossy(manifest.get_ref()).contains(token)) {
+        || token.is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token))
+        || repository_token.as_deref().is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token)) {
         return Err(invalid());
     }
     // A package can come from different registries; isolate their cache entries.
@@ -426,13 +429,17 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn install_routes(zip: Vec<u8>) -> BTreeMap<String, (String, Vec<u8>)> {
-        let mut routes = routes(false);
         let manifest = serde_json::to_vec(&json!({
             "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
             "type":"Test.Oci/Example", "version":"1.0.0",
             "get":{"executable":"implementation"},
             "schema":{"embedded":{"type":"object"}}
         })).unwrap();
+        install_routes_with_manifest(zip, manifest)
+    }
+
+    fn install_routes_with_manifest(zip: Vec<u8>, manifest: Vec<u8>) -> BTreeMap<String, (String, Vec<u8>)> {
+        let mut routes = routes(false);
         let resource = descriptor(&manifest, "application/json", Some("example.dsc.resource.json"));
         let implementation = descriptor(&zip, "application/zip", Some("Test.Oci.zip"));
         let index_route = routes.get_mut("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap();
@@ -566,11 +573,44 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn install_rejects_unsafe_archives_and_manifest_smuggling() {
         for name in ["../escape", "/absolute", "C:/escape", "bin\\escape",
-            "bin/hidden.dsc.resource.json", "hidden.dsc.extension.yaml", "CON", "trailing."] {
+            "bin/hidden.dsc.resource.json", "hidden.dsc.extension.yaml", "CON", "trailing.",
+            ".dsc-last-used", ".dsc-last-used/payload", ".DSC-INSTALL.JSON/payload"] {
             let server = RegistryServer::new(install_routes(test_archive(name)), None);
             let cache = tempfile::tempdir().unwrap();
             assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{name}");
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn install_rejects_escaped_credentials_in_resource_content() {
+        let token = "private-registry-token";
+        let manifest = json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type":"Test.Oci/Example", "version":"1.0.0", "description":token,
+            "get":{"executable":"implementation"}
+        }).to_string().replace(token, r"\u0070rivate-registry-token").into_bytes();
+        let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), Some(token));
+        let cache = tempfile::tempdir().unwrap();
+        assert!(install(&server.url, Some(token), &request(), cache.path()).await.is_err());
+        assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extraction_clears_group_and_other_write_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let cache = tempfile::tempdir().unwrap();
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, mode) in [("script", 0o777), ("data", 0o666)] {
+            writer.start_file(name, SimpleFileOptions::default().unix_permissions(mode)).unwrap();
+            writer.write_all(b"payload").unwrap();
+        }
+        let mut archive = tempfile::tempfile().unwrap();
+        archive.write_all(&writer.finish().unwrap().into_inner()).unwrap();
+        extract(&mut archive, cache.path()).unwrap();
+        for (name, expected) in [("script", 0o755), ("data", 0o644)] {
+            assert_eq!(fs::metadata(cache.path().join(name)).unwrap().permissions().mode() & 0o777, expected);
         }
     }
 

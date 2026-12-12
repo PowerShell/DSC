@@ -31,7 +31,9 @@ the same requested identity are an error.
 The installer selects the host platform's child descriptor, downloads the child manifest by
 digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,
 and implementation ZIP. It rejects mismatched identities, unsafe filenames, archive traversal,
-links, embedded DSC manifests in implementation ZIPs, and oversized downloads or expanded archives.
+links, embedded DSC manifests in implementation ZIPs, reserved cache metadata paths, and oversized
+downloads or expanded archives. On Unix, extracted files retain their executable bits but not
+group or other write permissions.
 Downloads and extraction complete in staging before the installation becomes visible. Existing
 versions aren't overwritten.
 
@@ -59,7 +61,8 @@ subsequent invocations, including when the registry is unavailable. It also perf
 age- and size-based cleanup using per-version last-used timestamps recorded by DSC.
 Automatic installation and implicit cache discovery are disabled when `resourcePath.restricted`
 is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
-What-if requests don't install missing resources; cache the required implementation before previewing it.
+What-if requests, including nested groups, don't install missing resources; cache the required
+implementation before previewing it.
 
 ## Protocol
 

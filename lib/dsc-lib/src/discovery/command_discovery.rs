@@ -124,8 +124,15 @@ impl CommandDiscovery {
         for versions in resources.values_mut() {
             for candidate in versions {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
-                let Some(installer) = resource.installer.as_ref().filter(|_| resource.cache_path().is_none()) else { continue };
-                if self.execution_type == ExecutionKind::WhatIf {
+                if let Some(path) = resource.cache_path() {
+                    let mut selected = resource.clone();
+                    selected.cache_lease = crate::cache::protect_resource(Some(path))?.map(std::sync::Arc::new);
+                    *candidate = Box::new(selected);
+                    continue;
+                }
+                let Some(installer) = resource.installer.as_ref() else { continue };
+                if self.execution_type == ExecutionKind::WhatIf
+                    || std::env::var("DSC_RESOURCE_INSTALL_FORBIDDEN").is_ok_and(|value| value == "1") {
                     return Err(DscError::Extension(t!("extensions.install.whatIf", resource = resource.type_name).to_string()));
                 }
                 if global_settings::get_or_init().resolved().resource_path.restricted.value {
