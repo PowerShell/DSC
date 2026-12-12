@@ -19,9 +19,9 @@ use std::{
     time::Duration,
 };
 
-const MANIFEST_LIMIT: u64 = 1024 * 1024;
-const ZIP_LIMIT: u64 = 256 * 1024 * 1024;
-const EXPANDED_LIMIT: u64 = 1024 * 1024 * 1024;
+const MANIFEST_LIMIT: u64 = 1024 * 1024; // 1 MiB
+const ZIP_LIMIT: u64 = 256 * 1024 * 1024; // 256 MiB
+const EXPANDED_LIMIT: u64 = 1024 * 1024 * 1024; // 1 GiB
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -264,7 +264,8 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
-    let mut artifacts = oci::discover_artifacts(location, token, |_, _, error| Err(error.to_string())).await?
+    let mut artifacts = oci::discover_artifacts(location, token, Some((&request.type_name, &request.version)),
+        |_, _, error| Err(error.to_string())).await?
         .into_iter().filter(|artifact|
             artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
                 && artifact.metadata["version"] == request.version);
@@ -451,6 +452,7 @@ pub(crate) mod tests {
                 use std::os::unix::fs::PermissionsExt;
                 assert_eq!(fs::metadata(directory.join("bin/implementation")).unwrap().permissions().mode() & 0o777, 0o755);
             }
+
             fs::create_dir(directory.parent().unwrap().join("2.0.0")).unwrap();
             let blobs = server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count();
             assert_eq!(blobs, 2);
@@ -458,6 +460,24 @@ pub(crate) mod tests {
             assert_eq!(repeated.manifest_path, installed.manifest_path);
             assert!(directory.parent().unwrap().join("2.0.0").is_dir());
             assert_eq!(server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count(), blobs + 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_ignores_unrelated_malformed_versions_but_rejects_malformed_matches() {
+        for requested_tag in [false, true] {
+            let mut routes = install_routes(test_archive("implementation"));
+            routes.get_mut("/v2/dsc/resource/test.oci/tags/list?n=100").unwrap().1 =
+                serde_json::to_vec(&json!({"name":"dsc/resource/test.oci", "tags":["example-1.0.0", "example-2.0.0"]})).unwrap();
+            routes.insert("/v2/dsc/resource/test.oci/tags/list?n=100&last=example-2.0.0".into(),
+                (String::new(), serde_json::to_vec(&json!({"name":"dsc/resource/test.oci", "tags":[]})).unwrap()));
+            let route = if requested_tag { "example-1.0.0" } else { "example-2.0.0" };
+            routes.insert(format!("/v2/dsc/resource/test.oci/manifests/{route}"),
+                ("Content-Type: application/json\r\n".into(), b"not-json".to_vec()));
+            let server = RegistryServer::new(routes, None);
+            let cache = tempfile::tempdir().unwrap();
+            let result = install(&server.url, None, &request(), cache.path()).await;
+            assert_eq!(result.is_err(), requested_tag, "{:?}; requests: {:?}", result.as_ref().err(), server.requests.lock().unwrap());
         }
     }
 

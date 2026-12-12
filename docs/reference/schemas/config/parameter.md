@@ -1,6 +1,6 @@
 ---
 description: JSON schema reference for a parameter in a Desired State Configuration document.
-ms.date:     09/01/2026
+ms.date:     12/10/2026
 ms.topic:    reference
 title:       DSC Configuration document parameter schema
 ---
@@ -33,6 +33,12 @@ Every parameter defines its data type. Parameters can also define a default valu
 checks, a description of their purpose, and arbitrary metadata.
 
 To reference parameters in resource instances, use the [parameters() configuration function][02].
+
+When a document is used as a [configuration resource][04], its parameters define the properties
+consumers can supply. A parameter without a matching output becomes a write-only property in the
+resource's inferred schema. Shared parameter and output names must have matching types, but the
+sets of names don't need to be identical. Secure parameters remain write-only even when a matching
+secure output is declared, because DSC skips secure outputs.
 
 ## Required Properties
 
@@ -72,6 +78,11 @@ expect a secure value, the resource might still log or record the value. If the 
 independent logging or recording that isn't handled by DSC, the value might be stored insecurely.
 
 Use secure strings for passwords and secrets.
+
+For configuration resources, resource listings omit `defaultValue` and `allowedValues` from
+`secureString` and `secureObject` parameter declarations. This redaction doesn't remove defaults
+or constraints from runtime input binding. Avoid embedding secrets in definition files; listing
+redaction doesn't protect the files themselves.
 
 For more information about data types, see
 [DSC configuration parameter data type schema reference][03].
@@ -176,3 +187,4 @@ Required: false
 [01]: resource.md
 [02]: ./functions/parameters.md
 [03]: ../definitions/parameters/dataTypes.md
+[04]: ../configResource/configResource.md

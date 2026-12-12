@@ -334,6 +334,7 @@ async fn discover_tag(
     reference: &Reference,
     token: Option<&str>,
     platform: (&str, &str),
+    requested: Option<(&str, &str)>,
 ) -> Result<Option<Artifact>, String> {
     let bytes = manifest(http, base, reference, token).await?;
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
@@ -341,6 +342,10 @@ async fn discover_tag(
         return Ok(None);
     }
     let (name, version) = identity(&index)?;
+    if requested.is_some_and(|(requested_name, requested_version)|
+        !name.eq_ignore_ascii_case(requested_name) || version != requested_version) {
+        return Ok(None);
+    }
     let slug = name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
     if reference.tag() != Some(format!("{slug}-{version}").as_str()) {
         return Err(invalid());
@@ -381,13 +386,14 @@ pub async fn discover(
     token: Option<&str>,
     warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
-    Ok(discover_artifacts(location, token, warn).await?
+    Ok(discover_artifacts(location, token, None, warn).await?
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
 pub(crate) async fn discover_artifacts(
     location: &str,
     token: Option<&str>,
+    requested: Option<(&str, &str)>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
@@ -453,6 +459,11 @@ pub(crate) async fn discover_artifacts(
             last = Some(cursor);
         }
         for tag in tags {
+            if let Some((name, version)) = requested
+                && let Some((_, slug)) = name.split_once('/')
+                && tag != format!("{}-{version}", slug.to_lowercase()) {
+                continue;
+            }
             let result = async {
                 let reference: Reference = format!("{authority}/{repository}:{tag}")
                     .parse()
@@ -463,6 +474,7 @@ pub(crate) async fn discover_artifacts(
                     &reference,
                     repository_token.as_deref(),
                     platform,
+                    requested,
                 )
                 .await
             }

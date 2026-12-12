@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-Describe 'OCI RegistryList export' {
+Describe 'OCI Registry export' {
     BeforeEach {
         $previousHome = $env:HOME
         $previousLocal = $env:LOCALAPPDATA
@@ -10,7 +10,7 @@ Describe 'OCI RegistryList export' {
         $env:LOCALAPPDATA = $TestDrive
         $env:DSC_RESOURCE_PATH = Join-Path $TestDrive manifests
         New-Item -ItemType Directory -Path $env:DSC_RESOURCE_PATH -Force | Out-Null
-        Copy-Item "$PSScriptRoot\..\registrylist.dsc.resource.json" $env:DSC_RESOURCE_PATH
+        Copy-Item "$PSScriptRoot\..\oci_registry.dsc.resource.json" $env:DSC_RESOURCE_PATH
     }
     AfterEach {
         $env:HOME = $previousHome
@@ -18,10 +18,11 @@ Describe 'OCI RegistryList export' {
         $env:DSC_RESOURCE_PATH = $previousResourcePath
     }
     It 'exports an empty selected list as one resource instance' {
-        $output = dsc resource export -r Microsoft.Registry.OpenContainerInitiative/RegistryList 2>$TestDrive\error.log
+        $output = dsc resource export -r Microsoft.Registry.OpenContainerInitiative/Registry 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $configuration = $output | ConvertFrom-Json
         $configuration.resources | Should -HaveCount 1
+        $configuration.resources[0].type | Should -BeExactly 'Microsoft.Registry.OpenContainerInitiative/Registry'
         $configuration.resources[0].name | Should -BeExactly 'OCI Registries'
         $configuration.resources[0].properties.PSObject.Properties.Name |
             Should -Not -Contain '_name'

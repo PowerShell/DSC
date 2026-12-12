@@ -975,7 +975,7 @@ pub fn list_resources(
     let mut include_separator = false;
 
     for manifest_resource in dsc.list_available(&DiscoveryKind::Resource, resource_name, adapter_name, progress_format) {
-        if let ImportedManifest::Resource(resource) = manifest_resource {
+        if let ImportedManifest::Resource(mut resource) = manifest_resource {
             let capability_types = [
                 (ResourceCapability::Get, "g"),
                 (ResourceCapability::Set, "s"),
@@ -1039,6 +1039,19 @@ pub fn list_resources(
                 ]);
             }
             else {
+                if let Some(config_resource) = &mut resource.config_resource {
+                    if let Some(outputs) = &mut config_resource.configuration.outputs {
+                        outputs.retain(|_, output| !matches!(output.r#type, DataType::SecureString | DataType::SecureObject));
+                    }
+                    if let Some(parameters) = &mut config_resource.configuration.parameters {
+                        for parameter in parameters.values_mut() {
+                            if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                                parameter.default_value = None;
+                                parameter.allowed_values = None;
+                            }
+                        }
+                    }
+                }
                 // convert to json
                 let json = match serde_json::to_string(&resource) {
                     Ok(json) => json,

@@ -51,6 +51,30 @@ Describe 'Individual OCI manifest inputs' {
     }
 }
 
+Describe 'OCI registry manifest staging' {
+    InModuleScope helpers.build {
+        It 'Preserves the OCI resource when staging Windows registry artifacts afterward' {
+            $buildData = Import-DscBuildData -RefreshProjects
+            $ociProject = $buildData.Projects | Where-Object Name -EQ 'oci_registry'
+            $registryProject = $buildData.Projects | Where-Object Name -EQ 'registry'
+            $ociProject.Binaries = @()
+            $registryProject.Binaries = @()
+            $outputDirectory = Join-Path $TestDrive 'registry-staging'
+            Mock Get-ArtifactDirectoryPath { @{ Bin = $outputDirectory } }
+            Mock Test-ShouldSkipProject { $false }
+            Mock Test-ShouldSkipFileForArchitecture { $OperatingSystem -ne 'Windows' }
+
+            Copy-BuildArtifact -Project @($ociProject, $registryProject)
+
+            $manifestName = $ociProject.CopyFiles.All | Where-Object { $_ -like '*.dsc.resource.json' }
+            $manifestPath = Join-Path $outputDirectory $manifestName
+            $manifestPath | Should -Exist
+            (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).type |
+                Should -BeExactly 'Microsoft.Registry.OpenContainerInitiative/Registry'
+        }
+    }
+}
+
 Describe 'Copy-BuildArtifact manifest migration' {
     InModuleScope helpers.build {
         BeforeEach {

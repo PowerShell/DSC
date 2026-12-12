@@ -82,6 +82,7 @@ pub struct CommandDiscovery {
     extensions_discovered: bool,
     network_resources: DiscoveryCache,
     adapted_resources: DiscoveryCache,
+    install: bool,
 }
 
 /// Cache for resolved resource paths.
@@ -102,13 +103,20 @@ impl CommandDiscovery {
             extensions_discovered: false,
             network_resources: DiscoveryCache::new(),
             adapted_resources: DiscoveryCache::new(),
+            install: true,
         }
     }
 
     #[must_use]
     pub fn get_extensions(&self) -> DiscoveryExtensionCache { locked_clone!(EXTENSIONS) }
 
+    pub(crate) fn metadata_only(mut self) -> Self {
+        self.install = false;
+        self
+    }
+
     fn install_resources(&self, resources: &mut DiscoveryCache) -> Result<(), DscError> {
+        if !self.install { return Ok(()); }
         let mut context = Context::new();
         context.extensions = loaded_extensions();
         for versions in resources.values_mut() {
@@ -173,10 +181,6 @@ impl CommandDiscovery {
         let mut resources = if network { locked_clone!(NETWORK_RESOURCES) } else { locked_clone!(FILESYSTEM_RESOURCES) };
         let mut discovered_network_extensions = Vec::new();
         for extension in &context.extensions {
-            if extension.type_name.eq_ignore_ascii_case("Microsoft.DSC.Cache/Discover")
-                && global_settings::get_or_init().resolved().resource_path.restricted.value {
-                continue;
-            }
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
                     resources.iter().any(|resource| matches_resource(resource.as_ref(), filter))))) {
@@ -525,6 +529,14 @@ impl ResourceDiscovery for CommandDiscovery {
         // Hold completion state until filesystem and non-network extension results are published.
         let mut local_discovery_complete = matches!(kind, DiscoveryKind::Resource | DiscoveryKind::Action)
             .then(|| LOCAL_DISCOVERY_COMPLETE.lock().unwrap());
+        if local_discovery_complete.is_some() {
+            let missing = crate::cache::remove_missing_resources(&mut RESOURCES.write().unwrap())?;
+            crate::cache::remove_missing_resources(&mut FILESYSTEM_RESOURCES.write().unwrap())?;
+            crate::cache::remove_missing_resources(&mut ADAPTERS.write().unwrap())?;
+            if missing && let Some(complete) = local_discovery_complete.as_deref_mut() {
+                *complete = false;
+            }
+        }
         if self.discovery_mode == ResourceDiscoveryMode::PreDeployment
             && local_discovery_complete.as_deref() == Some(&true) {
             return Ok(());

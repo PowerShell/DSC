@@ -22,6 +22,7 @@ use std::{
 const LAST_USED: &str = ".dsc-last-used";
 const LOCK_FILE: &str = ".dsc-cache.lock";
 const SETTINGS_FILE: &str = "Microsoft.DSC.Cache.settings.json";
+const SETTINGS_LOCK_FILE: &str = ".dsc-cache-settings.lock";
 const DAY: u64 = 86_400;
 const MB: u64 = 1024 * 1024;
 
@@ -155,7 +156,7 @@ fn write_settings(root: &Path, input: &CacheSettings) -> Result<CacheSettings, D
     let parent = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(parent, parent)?;
     fs::create_dir_all(parent)?;
-    let lock = open_lock(&parent.join(".dsc-cache-settings.lock"))?;
+    let lock = open_lock(&parent.join(SETTINGS_LOCK_FILE))?;
     lock.lock()?;
     let mut settings = read_settings(root)?;
     if input.remove_after_days_last_used.is_some() {
@@ -330,32 +331,55 @@ fn discover_at(
 
 pub(crate) fn use_resource(path: Option<&Path>) -> Result<Option<File>, DscError> {
     let Some(path) = path else { return Ok(None) };
-    if std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).is_none() {
-        return Ok(None);
-    }
-    let root = root()?;
+    let Ok(root) = root() else { return Ok(None) };
     use_resource_at(&root, path)
 }
 
-fn use_resource_at(root: &Path, path: &Path) -> Result<Option<File>, DscError> {
-    if metadata(root)?.is_none() {
-        return Ok(None);
-    }
-    let resource_root = root.join("resource");
-    if metadata(&resource_root)?.is_none() {
-        return Ok(None);
-    }
-    let path = match path.canonicalize() {
-        Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !path.starts_with(root) => return Ok(None),
-        Err(error) => return Err(error.into()),
+pub(crate) fn is_resource_path(path: &Path) -> bool {
+    root().is_ok_and(|root| resource_relative_path(&root, path).is_some())
+}
+
+fn resource_relative_path(root: &Path, path: &Path) -> Option<PathBuf> {
+    use path_absolutize::Absolutize;
+    let normalize = |path: &Path| -> Option<PathBuf> {
+        let path = path.absolutize().ok()?;
+        #[cfg(windows)]
+        return Some(PathBuf::from(path.to_string_lossy()
+            .replace(r"\\?\UNC\", r"\\").trim_start_matches(r"\\?\")));
+        #[cfg(not(windows))]
+        Some(path.into_owned())
     };
-    let relative_root = resource_root.canonicalize()?;
-    let Ok(relative) = path.strip_prefix(&relative_root) else { return Ok(None) };
-    if relative.components().count() != 5 {
-        return Ok(None);
+    let path = normalize(path)?;
+    let relative = path.strip_prefix(normalize(root)?.join("resource")).ok()?;
+    (relative.components().count() == 5).then(|| relative.to_path_buf())
+}
+
+pub(crate) fn remove_missing_resources(resources: &mut crate::discovery::DiscoveryCache) -> Result<bool, DscError> {
+    let mut removed = false;
+    for versions in resources.values_mut() {
+        let mut index = 0;
+        while index < versions.len() {
+            let resource = &versions[index];
+            if let Some(path) = resource.as_dsc_resource().and_then(|resource| resource.path.as_deref())
+                && is_resource_path(path) && !path.try_exists()? {
+                removed = true;
+                versions.remove(index);
+            } else {
+                index += 1;
+            }
+        }
     }
+    resources.retain(|_, versions| !versions.is_empty());
+    Ok(removed)
+}
+
+fn use_resource_at(root: &Path, path: &Path) -> Result<Option<File>, DscError> {
+    if resource_relative_path(root, path).is_none() { return Ok(None); }
     let lock = begin_install_at(root)?;
+    let path = path.canonicalize()?;
+    let relative_root = root.join("resource").canonicalize()?;
+    let relative = path.strip_prefix(&relative_root).map_err(|_| invalid_path(&path))?;
+    if relative.components().count() != 5 { return Err(invalid_path(&path)); }
     let directory = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(directory, &root.canonicalize()?)?;
     let marker = directory.join(LAST_USED);
@@ -452,6 +476,36 @@ mod tests {
         drop(lease);
         assert!(discover_test(root.path(), &settings, now).is_empty());
         assert!(!manifest.exists());
+    }
+
+    #[test]
+    fn cache_tracking_does_not_probe_invalid_cache_for_unrelated_resources() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("cache");
+        fs::write(&root, "not a directory").unwrap();
+        let manifest = temp.path().join("local.dsc.resource.json");
+        fs::write(&manifest, "{}").unwrap();
+        assert!(use_resource_at(&root, &manifest).unwrap().is_none());
+        assert!(use_resource_at(&root, &temp.path().join("missing")).unwrap().is_none());
+    }
+
+    #[test]
+    fn cache_tracking_waits_for_cleanup_before_resolving_the_manifest() {
+        let root = tempfile::tempdir().unwrap();
+        let manifest = root.path().join("resource").join("package").join("Test.Cache")
+            .join("Example").join("1.0.0").join("example.dsc.resource.json");
+        let lock = open_lock(&root.path().join(LOCK_FILE)).unwrap();
+        lock.lock().unwrap();
+        let path = root.path().to_path_buf();
+        let (finished, result) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            finished.send(use_resource_at(&path, &manifest).map(|lease| lease.is_some())).unwrap();
+        });
+        assert!(result.recv_timeout(Duration::from_millis(100)).is_err());
+        fixture(root.path(), "1.0.0", SystemTime::now(), 0);
+        drop(lock);
+        assert!(result.recv_timeout(Duration::from_secs(10)).unwrap().unwrap());
+        worker.join().unwrap();
     }
 
     #[test]

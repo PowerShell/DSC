@@ -9,7 +9,7 @@ restricted = "Automatic resource installation is disabled when resourcePath.rest
 
 [configResource]
 invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
-schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
+schemaMismatch = "Property '%{property}' of configuration resource '%{resource}' must have the same type in parameters and outputs"
 invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
 recursion = "Recursive configuration resource invocation detected for '%{resource}'"
 invalidStack = "Invalid inherited configuration resource invocation stack"

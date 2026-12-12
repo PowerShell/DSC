@@ -187,7 +187,7 @@ outputs:
         Remove-Item -LiteralPath (Join-Path $TestDrive 'old.dsc.document.json')
     }
 
-    It 'executes a <Extension> resource file as a normal configuration with matching schemas <Matching>' -ForEach @(
+    It 'executes a <Extension> file as a configuration and resource with matching property names <Matching>' -ForEach @(
         @{ Extension = 'json'; Matching = $true }
         @{ Extension = 'yaml'; Matching = $true }
         @{ Extension = 'yml'; Matching = $true }
@@ -241,18 +241,35 @@ outputs:
             }
         }
         $operationCount = @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG).Count
-        if (-not $Matching) {
-            $env:DSC_RESTRICTED_PATH = $TestDrive
-        }
-        $resource = dsc resource get -r Test/Standalone 2> $errorPath | ConvertFrom-Json
+        $resource = dsc resource get -r Test/Standalone -i '{"publicValue":"supplied"}' 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount ($operationCount + 1)
         if ($Matching) {
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
             $resource.actualState.publicValue | Should -BeExactly 'desired'
         } else {
+            $resource.actualState.different | Should -Be 8
+            @($resource.actualState.PSObject.Properties.Name) | Should -Be @('different')
+            $schema = dsc resource schema -r Test/Standalone | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $schema.properties.publicValue.writeOnly | Should -BeTrue
+            $schema.properties.different.readOnly | Should -BeTrue
+            $null = dsc resource get -r Test/Standalone -i '{"different":8}' 2> $errorPath
             $LASTEXITCODE | Should -Not -Be 0
-            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'must declare matching schemas'
-            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount $operationCount
+            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'Invalid parameters for configuration resource'
+            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG) | Should -HaveCount ($operationCount + 1)
         }
+    }
+
+    It 'rejects shared property names with mismatched types before executing children' {
+        $definition.outputs.publicValue = @{ type = 'int'; value = "[length(parameters('publicValue'))]" }
+        Save-ConfigResourceDefinition $definition
+        $env:DSC_RESTRICTED_PATH = $TestDrive
+        $errorPath = Join-Path $TestDrive 'mismatched-types.log'
+        $null = dsc resource get -r Test/ConfigResource 2> $errorPath
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorPath -Raw |
+            Should -Match "Property 'publicValue'.*must have the same type in parameters and outputs"
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
     It 'lists the tagged example as a resource and executes it in both modes' {
@@ -300,6 +317,28 @@ outputs:
         $LASTEXITCODE | Should -Be 0
         $result.outputs.value | Should -BeExactly 'updated'
         @($result.results[0].result.afterState.PSObject.Properties.Name) | Should -Be @('publicValue')
+    }
+
+    It 'tests child-derived read-only outputs without evaluating them against desired state' {
+        $definition.resources[0].properties = @{}
+        $definition.outputs.publicValue.value = 'public'
+        $definition.outputs.computed = @{
+            type = 'string'
+            value = "[reference(resourceId('Test/ConfigResourceChild', 'child')).value]"
+        }
+        Save-ConfigResourceDefinition $definition
+        $get = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $get.actualState.computed | Should -BeExactly 'initial'
+        $errorFile = Join-Path $TestDrive 'read-only-test.log'
+        $result = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.inDesiredState | Should -BeTrue
+        $result.actualState.computed | Should -BeExactly 'initial'
+        @($result.desiredState.PSObject.Properties.Name) | Should -Be @('publicValue')
+        $result.desiredState.publicValue | Should -BeExactly 'public'
+        $result.PSObject.Properties.Name | Should -Contain 'differingProperties'
+        $result.differingProperties | Should -BeNullOrEmpty
     }
 
     It 'projects conditional outputs independently for before and after state' {
@@ -817,6 +856,59 @@ Get-Content -LiteralPath $ResponsePath
             $errors.Contains($secret) | Should -BeFalse
         } finally {
             $env:DSC_CONFIG_RESOURCE_TEST_DEFAULT_SECRET = $previousSecret
+        }
+    }
+
+    It 'omits secure listing values and skips secure outputs without logging at <Level>' -ForEach @(
+        @{ Level = 'debug' }
+        @{ Level = 'trace' }
+    ) {
+        $secret = 'output_only_fixture_secret'
+        $definition.resources = @()
+        $definition.outputs.publicValue.value = 'public'
+        $definition.parameters.secretInput = @{
+            type = 'secureString'
+            defaultValue = $secret
+            allowedValues = @($secret)
+        }
+        $definition.parameters.settingsInput = @{
+            type = 'secureObject'
+            defaultValue = @{ token = $secret }
+        }
+        foreach ($kind in 'secureString', 'secureObject') {
+            $definition.outputs[$kind] = @{
+                type = $kind
+                condition = "[equals('$secret', '$secret')]"
+                value = $secret
+            }
+        }
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'secure-output.log'
+        foreach ($format in 'json', 'yaml') {
+            $listing = dsc -l $Level resource list Test/ConfigResource --output-format $format 2> $errorFile | Out-String
+            $LASTEXITCODE | Should -Be 0
+            $listing | Should -Not -Match $secret
+            $listing | Should -Match 'publicValue'
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $errors | Should -Not -Match $secret
+            if ($format -eq 'json') {
+                $listed = $listing | ConvertFrom-Json
+                @($listed.configResource.outputs.PSObject.Properties.Name) | Should -Be @('publicValue')
+                foreach ($name in 'secretInput', 'settingsInput') {
+                    $listed.configResource.parameters.$name.PSObject.Properties.Name | Should -Not -Contain 'defaultValue'
+                    $listed.configResource.parameters.$name.PSObject.Properties.Name | Should -Not -Contain 'allowedValues'
+                }
+                $listed.configResource.parameters.secretInput.type | Should -BeExactly 'secureString'
+                $listed.configResource.parameters.settingsInput.type | Should -BeExactly 'secureObject'
+                $listed.configResource.parameters.publicValue.defaultValue | Should -BeExactly 'desired'
+            }
+        }
+        foreach ($operation in 'get', 'set', 'test') {
+            $result = dsc -l $Level resource $operation -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result | Should -Not -Match $secret
+            $errors = Get-Content -LiteralPath $errorFile -Raw
+            $errors | Should -Not -Match $secret
         }
     }
 

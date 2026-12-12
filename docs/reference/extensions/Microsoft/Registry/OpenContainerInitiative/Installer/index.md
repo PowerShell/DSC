@@ -10,7 +10,7 @@ title: Microsoft.Registry.OpenContainerInitiative/Installer
 The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
-[`Microsoft.Registry.OpenContainerInitiative/RegistryList`][01].
+[`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
 Its version is `0.2.0`.
 
 ## Deployment
@@ -80,5 +80,5 @@ The result is an object containing `manifestPath`, the absolute path to the inst
 manifest. DSC validates its cache location and identity before using it. Failures are JSON-RPC
 errors, not successful empty results.
 
-[01]: ../../../../../resources/Microsoft/Registry/OpenContainerInitiative/RegistryList/index.md
+[01]: ../../../../../resources/Microsoft/Registry/OpenContainerInitiative/Registry/index.md
 [02]: ../../../DSC/Cache/Discover/index.md

@@ -2,10 +2,10 @@ _version = 1
 
 [main]
 about = "Manage OCI registry settings and serve the DSC Discover and Installer JSON-RPC extensions"
-input = "RegistryList JSON input"
+input = "Registry JSON input"
 whatIf = "Preview changes without writing registry settings"
 failed = "OCI registry operation failed: %{error}"
-invalidInput = "Invalid RegistryList input: %{error}"
+invalidInput = "Invalid Registry input: %{error}"
 exportName = "OCI Registries"
 
 [settings]

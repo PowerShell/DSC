@@ -135,6 +135,12 @@ pub fn canonicalize_which(executable: &str, cwd: Option<&Path>) -> Result<String
     if cfg!(target_os = "windows") && executable_path.extension().is_none() {
         executable_path.set_extension("exe");
     }
+    if let Some(cwd) = cwd
+        && executable_path.is_relative()
+        && crate::cache::is_resource_path(&cwd.join(".manifest"))
+        && cwd.join(&executable_path).try_exists()? {
+        return Ok(canonicalize(cwd.join(&executable_path))?.to_string_lossy().to_string());
+    }
     if let Ok(bin_path) = which(executable) {
         return Ok(bin_path.to_string_lossy().to_string());
     }

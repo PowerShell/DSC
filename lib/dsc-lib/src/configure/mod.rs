@@ -1199,11 +1199,26 @@ impl Configurator {
     ///
     /// This function will return an error if the output processing fails.
     pub fn process_output(&mut self) -> Result<(), DscError> {
+        self.process_output_filtered(false)
+    }
+
+    pub(crate) fn process_parameter_outputs(&mut self) -> Result<(), DscError> {
+        self.process_output_filtered(true)
+    }
+
+    fn process_output_filtered(&mut self, parameters_only: bool) -> Result<(), DscError> {
         if self.config.outputs.is_none() || self.context.execution_type == ExecutionKind::WhatIf {
             return Ok(());
         }
         if let Some(outputs) = &self.config.outputs {
             for (name, output) in outputs {
+                if parameters_only && !self.context.parameters.contains_key(name) {
+                    continue;
+                }
+                if matches!(output.r#type, DataType::SecureString | DataType::SecureObject) {
+                    warn!("{}", t!("configure.mod.secureOutputSkipped", name = name));
+                    continue;
+                }
                 if let Some(condition) = &output.condition {
                     let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
                     if condition_result != Value::Bool(true) {
@@ -1214,10 +1229,6 @@ impl Configurator {
 
                 if let ValueOrCopy::Value(value) = &output.value_or_copy {
                     let value_result = self.statement_parser.parse_and_execute(value, &self.context)?;
-                    if output.r#type == DataType::SecureString || output.r#type == DataType::SecureObject {
-                        warn!("{}", t!("configure.mod.secureOutputSkipped", name = name));
-                        continue;
-                    }
                     // TODO: handle nullable when supported
                     if value_result.is_string() && output.r#type != DataType::String ||
                         value_result.is_i64() && output.r#type != DataType::Int ||

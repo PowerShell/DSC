@@ -1,6 +1,6 @@
 ---
 description: JSON schema reference for an output in a Desired State Configuration document.
-ms.date:     10/13/2026
+ms.date:     12/10/2026
 ms.topic:    reference
 title:       DSC Configuration document output schema
 ---
@@ -40,6 +40,13 @@ whether any resource requires a restart with the [restartRequired()][03] functio
 DSC evaluates outputs after it processes every resource instance in the document. DSC doesn't
 evaluate outputs when you invoke the `dsc config set` command with the `--what-if` option.
 
+When a document is used as a [configuration resource][06], outputs define its public state instead
+of exposing the nested resource results. Supported non-secure value outputs without matching
+parameters become read-only properties in the inferred resource schema. Consumers can read them
+with `reference()`, but can't supply them as inputs. During a resource test, these outputs appear
+only in `actualState`, not `desiredState` or `differingProperties`. Shared parameter and output names
+must have matching types.
+
 ## Required Properties
 
 Every output must be an object that defines these properties:
@@ -67,7 +74,14 @@ The `type` property defines the [data type][04] of the output value. After DSC e
 doesn't.
 
 DSC doesn't return outputs with the `secureString` or `secureObject` types. When an output defines
-one of those types, DSC raises a warning and skips the output.
+one of those types, DSC raises a warning and skips the output before evaluating its `condition` or
+`value` expression. For configuration resources, DSC also omits these output definitions from
+resource listings and doesn't add output-only secure names to the inferred public schema.
+Declaring a matching secure parameter doesn't make the output public.
+
+Configuration-resource public outputs must not contain secure transport wrappers, including
+wrappers nested in objects or arrays. Forward secure values intact to child resources that support
+them instead of trying to unwrap them or return them as non-secure outputs.
 
 ```yaml
 Type:        string
@@ -91,7 +105,8 @@ Required: true
 The schema accepts a `copy` object in place of the `value` property. The object has the same
 properties as the [copy][05] property of a resource instance. DSC doesn't currently support copy
 loops for outputs. When an output defines `copy` instead of `value`, DSC raises a warning and skips
-the output.
+the output. An output-only copy declaration doesn't add a property to a configuration resource's
+inferred public schema.
 
 ```yaml
 Type:     object
@@ -286,3 +301,4 @@ outputs:
 [03]: functions/restartRequired.md
 [04]: ../definitions/parameters/dataTypes.md
 [05]: resource.md#copy
+[06]: ../configResource/configResource.md

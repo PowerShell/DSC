@@ -126,7 +126,7 @@
     },
     "installer": {
       "description": "The install extension for an uninstalled registry resource.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json"
+      "$ref": "#/$defs/https:~1~1raw.githubusercontent.com~1PowerShell~1DSC~1main~1schemas~1v3~1definitions~1extensionType.json"
     }
   },
   "$defs": {

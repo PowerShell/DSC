@@ -117,6 +117,27 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         $expired | Should -Exist
     }
 
+    It 'Does not let <State> cache configuration break unrelated local resources' -ForEach @(
+        @{ State = 'empty environment' }
+        @{ State = 'relative environment' }
+        @{ State = 'cache file' }
+    ) {
+        $directory = New-CachedVersion -Version 1.0.0
+        Copy-Item -LiteralPath (Join-Path $directory 'example.dsc.resource.json') `
+            -Destination (Join-Path $fixture 'local.dsc.resource.json')
+        switch ($State) {
+            'empty environment' { $env:APPDATA = ''; $env:HOME = '' }
+            'relative environment' { $env:APPDATA = 'relative'; $env:HOME = 'relative' }
+            'cache file' {
+                Remove-Item -LiteralPath $cache -Recurse -Force
+                [IO.File]::WriteAllText($cache, 'not a directory')
+            }
+        }
+        $result = dsc resource get -r Test.Cache/Example 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result.actualState.version | Should -BeExactly '1.0.0'
+    }
+
     It 'Defers cleanup across processes until a cached invocation releases its lease' {
         $directory = New-CachedVersion -Version 1.0.0 -Size 2000000
         $signal = Join-Path $fixture 'running'

@@ -45,6 +45,7 @@ fn write_error(message: &str) {
 }
 
 fn main() -> ExitCode {
+    dsc_lib::settings::global::get_or_init().load();
     let args = match Args::try_parse() {
         Ok(args) => args,
         Err(error) => {
@@ -55,7 +56,11 @@ fn main() -> ExitCode {
     };
     let result = match args.operation {
         Operation::Schema => print_json(&schemars::schema_for!(CacheSettings)),
-        Operation::Discover => cache::discover(|message| eprintln!("{}", json!({"warn": message})))
+        Operation::Discover => (if dsc_lib::settings::global::get_or_init().resolved().resource_path.restricted.value {
+            Ok(Vec::new())
+        } else {
+            cache::discover(|message| eprintln!("{}", json!({"warn": message})))
+        })
             .map_err(|error| error.to_string()).and_then(|manifests| {
             for path in manifests {
                 print_json(&json!({"manifestPath": path}))?;

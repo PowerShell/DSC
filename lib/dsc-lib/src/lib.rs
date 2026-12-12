@@ -61,6 +61,15 @@ impl DscManager {
         self.discovery.find_resource(filter)
     }
 
+    /// Find listing metadata without installing a resource.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if discovery fails.
+    pub fn find_resource_metadata(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        self.discovery.find_resource_metadata(filter)
+    }
+
     /// Find a resource for schema retrieval, using known metadata before enumerating adapters.
     ///
     /// Schema candidates are not added to the invocation discovery cache.
