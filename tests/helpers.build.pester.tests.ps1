@@ -306,6 +306,18 @@ Describe 'Build-DscResourcePackage' {
             } finally {
                 $archive.Dispose()
             }
+            $stream = [System.IO.File]::OpenRead($zip)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+                $stream.Position = $stream.Length - 6
+                $directoryOffset = $reader.ReadUInt32()
+                $stream.Position = $directoryOffset
+                $reader.ReadUInt32() | Should -Be 0x02014b50
+                ($reader.ReadUInt16() -shr 8) | Should -Be 3
+            } finally {
+                $reader.Dispose()
+                $stream.Dispose()
+            }
         }
     }
 

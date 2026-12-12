@@ -52,7 +52,9 @@ description = "Invoke a DSC action with specified properties in JSON format. Set
                 _ => ExecutionKind::Actual,
             };
             let mut dsc = DscManager::new();
-            let Some(resource) = dsc.find_resource(&DiscoveryFilter::new(&type_name, None, None)).unwrap_or(None) else {
+            dsc.set_execution_type(execution_kind.clone());
+            let Some(resource) = dsc.find_resource_metadata(&DiscoveryFilter::new(&type_name, None, None))
+                .map_err(|error| McpError::internal_error(error.to_string(), None))? else {
                 return Err(McpError::invalid_request(t!("server.invoke_dsc_action.actionNotFound", resource = type_name), None));
             };
             if resource.kind() != ResourceKind::Action {

@@ -327,7 +327,8 @@ the same package name are merged into one ZIP, and nested file paths are preserv
 executable names receive `.exe` for Windows targets; configured `.exe` suffixes are removed for Unix targets.
 Unix ZIP entries record the source read/write/execute mode bits. When creating a Unix-target ZIP
 on Windows, extensionless binaries and files in `PackageFiles.Executable` receive mode `0755`,
-and other files receive `0644`.
+and other files receive `0644`. Unix-target ZIPs use the Unix creator ID so ZIP readers honor
+these modes regardless of the packaging host.
 Package names use the resource type
 with `/` replaced by `.`, and become the ZIP filenames. Related resources can share a package:
 Registry and RegistryList use `Microsoft.Windows.Registry.zip`, and the three DISM resources use

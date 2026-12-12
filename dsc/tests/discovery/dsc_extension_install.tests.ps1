@@ -409,6 +409,25 @@ while ($line = [Console]::ReadLine()) {
         }
     }
 
+    It 'Rejects advertised non-actions without installing with what-if <WhatIf>' -ForEach @(
+        @{ WhatIf = $false }
+        @{ WhatIf = $true }
+    ) {
+        Invoke-InstallMcp {
+            param($process)
+            $response = Send-InstallMcpRequest $process -AllowError -Request @{
+                jsonrpc = '2.0'; id = 2; method = 'tools/call'
+                params = @{
+                    name = 'invoke_dsc_action'
+                    arguments = @{ type = 'Test.Install/Example'; what_if = $WhatIf; properties_json = '{}' }
+                }
+            }
+            ($null -ne $response.error -or $response.result.isError) | Should -BeTrue
+            Join-Path $fixture 'install.log' | Should -Not -Exist
+            Join-Path $cache 'resource' | Should -Not -Exist
+        }
+    }
+
     It 'Reacquires a cached version evicted between requests in the same MCP process' {
         Invoke-InstallMcp {
             param($process)

@@ -550,11 +550,16 @@ mod tests {
                 "discover":{"network":true,"executable":"pwsh","args":["-NoProfile","-NonInteractive","-Command",
                     "'{\"resourceMetadata\":{\"type\":\"Test.Preview/Example\",\"version\":\"1.0.0\",\"kind\":\"resource\",\"capabilities\":[\"get\"]},\"registry\":\"test\",\"installer\":\"Test/Installer\"}'"]}
             }"#).unwrap();
+            std::fs::write(root.path().join("install.ps1"), r#"
+                param([string]$InputJson, [string]$CacheRoot)
+                [IO.File]::WriteAllText($env:DSC_BICEP_PREVIEW_INSTALL_LOG, 'ran')
+                exit 7
+            "#).unwrap();
             std::fs::write(root.path().join("installer.dsc.extension.json"), r#"{
                 "$schema":"https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
                 "type":"Test/Installer","version":"1.0.0",
-                "install":{"executable":"pwsh","args":["-NoProfile","-NonInteractive","-Command",
-                    "[IO.File]::WriteAllText($env:DSC_BICEP_PREVIEW_INSTALL_LOG, 'ran'); exit 7"]}
+                "install":{"executable":"pwsh","args":["-NoProfile","-NonInteractive","-File","install.ps1",
+                    {"inputArg":"-InputJson"},{"cacheArg":"-CacheRoot"}]}
             }"#).unwrap();
             let log = root.path().join("install.log");
             let status = process::Command::new(env::current_exe().unwrap())
@@ -566,7 +571,7 @@ mod tests {
                 .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
                 .status().unwrap();
             assert!(status.success());
-            assert!(!log.exists());
+            assert_eq!(std::fs::read_to_string(log).unwrap(), "ran");
             return;
         }
         dsc_lib::settings::global::get_or_init().load();
@@ -578,5 +583,11 @@ mod tests {
         })).await.unwrap_err();
         assert_eq!(error.code(), tonic::Code::Aborted, "{error}");
         assert!(error.message().contains("Test.Preview/Example"), "{error}");
+        let log = std::path::PathBuf::from(env::var_os(LOG).unwrap());
+        assert!(!log.exists());
+        let mut dsc = DscManager::new();
+        let type_name = FullyQualifiedTypeName::parse("Test.Preview/Example").unwrap();
+        assert!(dsc.find_resource(&DiscoveryFilter::new(&type_name, None, None)).is_err());
+        assert_eq!(std::fs::read_to_string(log).unwrap(), "ran");
     }
 }

@@ -450,6 +450,34 @@ pub(crate) mod tests {
         writer.finish().unwrap().into_inner()
     }
 
+    #[test]
+    fn windows_created_unix_package_retains_executable_mode() {
+        // Generated on Windows by Build-DscResourcePackage for a Linux target.
+        let bytes = [
+            80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 160, 83, 140, 93, 92, 235, 222, 194,
+            16, 0, 0, 0, 14, 0, 0, 0, 14, 0, 0, 0, 105, 109, 112, 108, 101, 109,
+            101, 110, 116, 97, 116, 105, 111, 110, 203, 204, 45, 200, 73, 205, 77,
+            205, 43, 73, 44, 201, 204, 207, 3, 0, 80, 75, 1, 2, 20, 3, 20, 0,
+            0, 0, 8, 0, 160, 83, 140, 93, 92, 235, 222, 194, 16, 0, 0, 0, 14, 0,
+            0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 237, 129, 0, 0, 0, 0,
+            105, 109, 112, 108, 101, 109, 101, 110, 116, 97, 116, 105, 111, 110,
+            80, 75, 5, 6, 0, 0, 0, 0, 1, 0, 1, 0, 60, 0, 0, 0, 60, 0, 0, 0, 0, 0,
+        ];
+        let mut reader = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        assert_eq!(reader.by_name("implementation").unwrap().unix_mode().unwrap() & 0o777, 0o755);
+        let mut archive = tempfile::tempfile().unwrap();
+        archive.write_all(&bytes).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        extract(&mut archive, directory.path()).unwrap();
+        let executable = directory.path().join("implementation");
+        assert_eq!(fs::read(&executable).unwrap(), b"implementation");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(executable).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+    }
+
     pub(crate) fn descriptor(bytes: &[u8], media: &str, filename: Option<&str>) -> Value {
         let mut value = json!({
             "mediaType":media, "digest":format!("sha256:{}", hex(&Sha256::digest(bytes))), "size":bytes.len()

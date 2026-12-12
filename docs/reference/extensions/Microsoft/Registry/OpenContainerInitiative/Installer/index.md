@@ -19,7 +19,8 @@ Resource invocation first searches local resources, cached installations, and in
 When only remote metadata satisfies the requested type, version, and adapter requirements,
 DSC invokes the associated Installer extension before loading and invoking the resource.
 Listing resources remains metadata-only and never installs them. Schema-only lookups and MCP
-action inspection don't install resources.
+action inspection don't install resources. MCP action invocation also validates the advertised kind
+without installing resources, including when a non-action is supplied to a what-if request.
 
 The install request identifies the resource's full `type`, exact `version`, and registry friendly
 name. Only registered registries are accepted. Private registries use the same `secret.get`
