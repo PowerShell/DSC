@@ -44,6 +44,9 @@ On Windows, the same checks require trusted ownership and DACLs that prevent oth
 modifying managed entries or replacing them through ancestor directories.
 Downloads and extraction complete in staging before the installation becomes visible. Existing
 versions aren't overwritten.
+Before publication, DSC's shared manifest loader validates the complete resource or adapted-resource
+definition without evaluating conditions or resolving executable paths. Invalid definitions aren't
+published and don't prevent a later installation of a corrected artifact.
 
 ## Cache
 
@@ -71,6 +74,8 @@ Automatic installation and implicit cache discovery are disabled when `resourceP
 is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
 Inherited restrictions remain effective when policy controls only the resource directories;
 policy-controlled directory lists aren't replaced by the inherited paths.
+Relative restrictions are resolved against the parent working directory before being inherited
+by commands that run from a manifest directory.
 What-if requests, including Bicep previews and nested groups, don't install missing resources; cache the required
 implementation before previewing it.
 

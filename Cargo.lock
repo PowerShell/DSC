@@ -2769,6 +2769,7 @@ name = "oci_registry"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "dsc-lib",
  "dsc-lib-security_context",
  "http-auth",
  "oci-client",

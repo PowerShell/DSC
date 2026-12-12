@@ -378,6 +378,7 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
         resource_layer, &mut manifest).await?;
     let content: Value = serde_json::from_slice(manifest.get_ref()).map_err(|_| invalid())?;
     let filename = manifest_filename(&content, request, &artifact.metadata["requireAdapter"])?;
+    dsc_lib::discovery::command_discovery::load_registry_resource_manifest(&content).map_err(|_| invalid())?;
     if title(resource_layer)? != filename
         || token.is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token))
         || repository_token.as_deref().is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token)) {
@@ -551,15 +552,51 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn install_allows_symlinked_ancestors_but_not_managed_directories() {
+        use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let home = temp.path().join("home");
+        let backing = temp.path().join("backing");
+        fs::create_dir(&backing).unwrap();
+        let home = backing.join("home");
         fs::create_dir(&home).unwrap();
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&home, &link).unwrap();
         let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
         let cache = link.join("cache");
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(install(&server.url, None, &request(), &cache).await.is_err());
+        assert!(!cache.exists());
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(install(&server.url, None, &request(), &cache).await.is_ok());
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(install(&server.url, None, &request(), &cache).await.is_err());
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o1777)).unwrap();
         assert!(install(&server.url, None, &request(), &cache).await.is_ok());
         assert!(check_path(&link, &link).is_err());
+    }
+
+    #[tokio::test]
+    async fn install_rejects_invalid_manifest_contracts_without_poisoning_the_cache() {
+        let valid = json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type":"Test.Oci/Example", "version":"1.0.0",
+            "get":{"executable":"implementation"},
+            "schema":{"embedded":{"type":"object"}}
+        });
+        for field in ["$schema", "get", "unknown"] {
+            let mut manifest = valid.clone();
+            match field {
+                "$schema" => { manifest.as_object_mut().unwrap().remove(field); },
+                "get" => manifest[field] = json!({"executable":42}),
+                _ => manifest[field] = json!(true),
+            }
+            let server = RegistryServer::new(install_routes_with_manifest(
+                test_archive("implementation"), serde_json::to_vec(&manifest).unwrap()), None);
+            let cache = tempfile::tempdir().unwrap();
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{field}");
+            assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{field}");
+            let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+            assert!(install(&server.url, None, &request(), cache.path()).await.is_ok(), "{field}");
+        }
     }
 
     #[tokio::test]

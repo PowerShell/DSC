@@ -9,10 +9,33 @@ use std::path::Path;
 #[cfg(unix)]
 pub fn has_user_directory_permissions(path: &Path, ancestor: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let Ok(metadata) = std::fs::metadata(path) else { return false };
-    metadata.is_dir()
-        && (metadata.uid() == nix::unistd::Uid::effective().as_raw() || (ancestor && metadata.uid() == 0))
-        && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
+    let Ok(path) = std::path::absolute(path) else { return false };
+    if !std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) { return false; }
+    let uid = nix::unistd::Uid::effective().as_raw();
+    let mut pending = vec![(path, ancestor)];
+    let mut checked = std::collections::HashSet::new();
+    let mut links = 0;
+    while let Some((path, ancestor)) = pending.pop() {
+        if !checked.insert((path.clone(), ancestor)) { continue; }
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else { return false };
+        if metadata.uid() != uid && !(ancestor && metadata.uid() == 0) {
+            return false;
+        }
+        if metadata.is_symlink() {
+            links += 1;
+            if !ancestor || links > 40 { return false; }
+            let Ok(target) = std::fs::read_link(&path) else { return false };
+            let Some(parent) = path.parent() else { return false };
+            pending.push((parent.join(target), true));
+        } else if !metadata.is_dir()
+            || (metadata.mode() & 0o022 != 0 && !(ancestor && metadata.mode() & 0o1000 != 0)) {
+            return false;
+        }
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            pending.push((parent.to_path_buf(), true));
+        }
+    }
+    true
 }
 
 /// Check that a cached payload contains only trusted regular files and

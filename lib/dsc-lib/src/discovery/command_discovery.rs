@@ -128,7 +128,7 @@ impl CommandDiscovery {
                     let mut selected = resource.clone();
                     selected.cache_lease = crate::cache::protect_resource(Some(path)).inspect_err(|error| {
                         *evicted = matches!(error, DscError::Io(error) if error.kind() == std::io::ErrorKind::NotFound);
-                    })?.map(std::sync::Arc::new);
+                    })?.map(std::sync::Arc::new).or_else(|| resource.cache_lease.clone());
                     *candidate = Box::new(selected);
                     continue;
                 }
@@ -737,18 +737,19 @@ impl ResourceDiscovery for CommandDiscovery {
                 let mut adapter_resources_count = 0;
                 // invoke the list command
                 if let Some(list_command) = &manifest.adapter.clone().unwrap().list {
-                    let _cache_lease = crate::cache::use_resource(adapter.path.as_deref())?;
+                    let cache_lease = crate::cache::use_resource(adapter.cache_path())?.map(std::sync::Arc::new);
                     match invoke_command(&list_command.executable, list_command.args.clone(), None, adapter.directory.as_deref(), None, manifest.exit_codes.as_ref()) {
                         Ok((0, stdout, _)) => {
                             for line in stdout.lines() {
                                 match serde_json::from_str::<DscResource>(line) {
-                                    Result::Ok(resource) => {
+                                    Result::Ok(mut resource) => {
                                         if resource.require_adapter.is_none() {
                                             warn!("{}", DscError::MissingRequires(adapter_name.to_string(), resource.type_name.to_string()).to_string());
                                             continue;
                                         }
 
                                         if name_filter.is_match(&resource.type_name) {
+                                            resource.cache_lease = cache_lease.clone();
                                             insert_resource(&mut adapted_resources, Box::new(resource));
                                             adapter_resources_count += 1;
                                         }
@@ -1111,7 +1112,11 @@ fn evaluate_condition(condition: Option<&str>) -> Result<bool, DscError> {
     Ok(true)
 }
 
-pub(crate) fn load_registry_resource_manifest(content: &Value) -> Result<DscResource, DscError> {
+/// Validate a registry resource definition without evaluating conditions or resolving commands.
+///
+/// # Errors
+/// Returns an error when the definition does not satisfy the supported manifest contract.
+pub fn load_registry_resource_manifest(content: &Value) -> Result<DscResource, DscError> {
     if let Ok(manifest) = serde_json::from_value::<AdaptedDscResourceManifest>(content.clone()) {
         if !AdaptedDscResourceManifest::is_recognized_schema_uri(&manifest.schema_version)
             && !AdaptedDscResourceManifest::is_deprecated_schema_uri(&manifest.schema_version) {

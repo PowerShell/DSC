@@ -49,7 +49,9 @@ The extension never traverses symbolic links or Windows reparse points within th
 On Unix, newly created cache directories are private to the current user. Existing managed
 directories, including every nested directory and payload file, must be owned by that user and
 not writable by other users; their ancestors must also prevent other users from replacing the
-cache. On Windows, managed entries must be owned by the current user, SYSTEM, Administrators,
+cache. Symbolic links above the managed cache must have trusted owners, and the linked paths
+and their backing ancestors must meet the same protections.
+On Windows, managed entries must be owned by the current user, SYSTEM, Administrators,
 or TrustedInstaller, and their DACLs must prevent other users from modifying them. Ancestor
 directories must prevent other users from replacing cache entries. DSC rechecks payload permissions
 before selecting and invoking a cached resource.
@@ -71,6 +73,8 @@ time until the resource is next used. It doesn't make an old version new merely 
 Installations, selected cached resources, and invocations hold shared leases on the cache's
 `.dsc-cache.lock` file. Selection protects resources until configuration completion without
 refreshing their last-used timestamps.
+Selected adapted resources also retain protection for their cached adapter until configuration
+completion, including while they wait for dependencies.
 If any lease is active, discovery still returns cached resources but defers cleanup until a later
 discovery. Pooled JSON-RPC processes retain their host or cached-target lease until shutdown.
 This prevents cleanup from removing implementations while they're being used.

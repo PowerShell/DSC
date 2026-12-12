@@ -151,6 +151,37 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         }
     }
 
+    It 'Anchors relative restrictions before nested commands change directory' {
+        $env:DSC_RESOURCE_PATH = $null
+        $directory = New-CachedVersion -Version 1.0.0
+        Copy-Item -LiteralPath (Join-Path $directory 'example.dsc.resource.json') `
+            -Destination (Join-Path $fixture 'local.dsc.resource.json')
+        @{
+            resourcePath = @{
+                restricted = $true
+                directories = @('.', (Split-Path (Get-Command dsc).Source -Parent), $PSHOME)
+            }
+        } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $fixture 'dsc.settings.json')
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'Nested restricted lookup'; type = 'Microsoft.DSC/Group'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = @(@{ name = 'Local resource'; type = 'Test.Cache/Example'; properties = @{} })
+                }
+            })
+        } | ConvertTo-Json -Depth 20
+        Push-Location $fixture
+        try {
+            $result = dsc config get --input $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+            $result.hadErrors | Should -BeFalse
+        } finally {
+            Pop-Location
+        }
+    }
+
     It 'Does not let <State> cache configuration break unrelated local resources' -ForEach @(
         @{ State = 'empty environment' }
         @{ State = 'relative environment' }
@@ -173,8 +204,9 @@ Describe 'Microsoft.DSC.Cache/Discover' {
     }
 
     It 'Protects <Scenario> cached resources through configuration completion' -ForEach @(
-        @{ Scenario = 'selected but not yet invoked'; CleanupFirst = $true }
-        @{ Scenario = 'idle pooled JSON-RPC'; CleanupFirst = $false }
+        @{ Scenario = 'selected but not yet invoked'; CleanupFirst = $true; CachedAdapter = $false }
+        @{ Scenario = 'idle pooled JSON-RPC'; CleanupFirst = $false; CachedAdapter = $false }
+        @{ Scenario = 'selected adapted'; CleanupFirst = $true; CachedAdapter = $true }
     ) {
         $directory = New-CachedVersion -Version 1.0.0 -Size 2000000
         $manifestPath = Join-Path $directory 'example.dsc.resource.json'
@@ -182,6 +214,35 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         if (-not $CleanupFirst) {
             $manifest.jsonrpc = @{ executable = (Get-Command dsctest).Source; args = @('jsonrpc') }
             $manifest.get = @{}
+        }
+        if ($CachedAdapter) {
+            $manifest.kind = 'adapter'
+            $manifest.adapter = @{
+                inputKind = 'full'
+                list = @{
+                    executable = (Get-Command pwsh).Source
+                    args = @('-NoProfile', '-NonInteractive', '-Command', @'
+@{
+    type = 'Test.Cache/Adapted'; version = '1.0.0'; kind = 'resource'
+    capabilities = @('get'); requireAdapter = 'Test.Cache/Example'
+    schema = @{ type = 'object'; properties = @{ version = @{ type = 'string' } } }
+} | ConvertTo-Json -Depth 10 -Compress
+'@)
+                }
+            }
+            $adapterScript = Join-Path $directory 'adapter.ps1'
+            @'
+$configuration = $input | Out-String | ConvertFrom-Json
+$resource = $configuration.resources[0]
+@{
+    result = @(@{ name = $resource.name; type = $resource.type; properties = @{ version = '1.0.0' } })
+} | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $adapterScript
+            $manifest.get = @{
+                executable = (Get-Command pwsh).Source
+                args = @('-NoProfile', '-NonInteractive', '-File', $adapterScript)
+                input = 'stdin'
+            }
         }
         $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $scriptPath = Join-Path $fixture 'cleanup.ps1'
@@ -207,6 +268,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Cache discovery failed' }
             schema = @{ embedded = @{ type = 'object'; properties = @{ protected = @{ type = 'boolean' } } } }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'cleanup.dsc.resource.json')
         $cachedResource = @{ name = 'Cached resource'; type = 'Test.Cache/Example' }
+        if ($CachedAdapter) {
+            $cachedResource.type = 'Test.Cache/Adapted'
+            $cachedResource.directives = @{ requireAdapter = 'Test.Cache/Example' }
+        }
         $cleanupResource = @{ name = 'Cleanup'; type = 'Test.Cache/Cleanup' }
         if ($CleanupFirst) {
             $cachedResource.dependsOn = @("[resourceId('Test.Cache/Cleanup', 'Cleanup')]")

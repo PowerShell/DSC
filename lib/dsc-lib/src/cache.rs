@@ -574,6 +574,30 @@ mod tests {
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn cache_rejects_replaceable_backing_ancestors_behind_symlink_chains() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let parent = tempfile::tempdir().unwrap();
+        let backing = parent.path().join("backing");
+        fs::create_dir_all(backing.join("home")).unwrap();
+        symlink("backing/home", parent.path().join("first")).unwrap();
+        symlink("first", parent.path().join("second")).unwrap();
+        let root = parent.path().join("second/dsc/cache");
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(begin_install_at(&root).is_err());
+        assert!(!root.exists());
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o700)).unwrap();
+        drop(begin_install_at(&root).unwrap());
+        let manifest = fixture(&root, "1.0.0", SystemTime::now(), 0);
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(use_resource_at(&root, &manifest).is_err());
+        assert!(discover_at(&root, &CacheSettings::default(), SystemTime::now(), &mut |_| {}).is_err());
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(use_resource_at(&root, &manifest).unwrap().is_some());
+        assert_eq!(discover_test(&root, &CacheSettings::default(), SystemTime::now()).len(), 1);
+    }
+
     #[test]
     fn cache_selection_leases_do_not_refresh_usage() {
         let root = tempfile::tempdir().unwrap();
