@@ -3,6 +3,18 @@
 
 use std::path::Path;
 
+/// Check a Unix directory used by the current user. Ancestors may also be
+/// root-owned or sticky, but must not permit replacing another user's children.
+#[must_use]
+#[cfg(unix)]
+pub fn has_user_directory_permissions(path: &Path, ancestor: bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(metadata) = std::fs::metadata(path) else { return false };
+    metadata.is_dir()
+        && (metadata.uid() == nix::unistd::Uid::effective().as_raw() || (ancestor && metadata.uid() == 0))
+        && (metadata.mode() & 0o022 == 0 || (ancestor && metadata.mode() & 0o1000 != 0))
+}
+
 /// Checks ownership and permissions for administrator-controlled settings paths.
 /// Ancestors may allow creating children, but not replacing existing children.
 #[must_use]

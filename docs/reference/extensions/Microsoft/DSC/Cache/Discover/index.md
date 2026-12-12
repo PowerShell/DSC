@@ -28,6 +28,8 @@ configuration-resource manifests, including cached adapters.
 Cached resources are discovered before network registry discovery and don't require a working
 registry connection. Resource listing doesn't download implementations. Cache discovery and
 cleanup are skipped when DSC's resource search paths are restricted.
+If cleanup removes a selected version before DSC acquires protection, DSC retries discovery once
+and can reacquire the implementation from its registry.
 
 ## Cleanup
 
@@ -44,6 +46,9 @@ A single version larger than the limit can be evicted. Settings, lock files, sta
 and unrelated files aren't included in the size calculation.
 
 The extension never traverses symbolic links or Windows reparse points within the managed cache.
+On Unix, newly created cache directories are private to the current user. Existing managed
+directories must be owned by that user and not writable by other users; their ancestors must
+also prevent other users from replacing the cache. Unsafe directories aren't trusted.
 Invalid entries are left untouched with a warning instead of being deleted. Cleanup atomically
 detaches a version before deleting its files. Per-version cleanup failures produce warnings without
 preventing discovery of other valid versions. OCI entries for another operating system or

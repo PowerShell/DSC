@@ -30,10 +30,13 @@ the same requested identity are an error.
 
 The installer selects the host platform's child descriptor, downloads the child manifest by
 digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,
-and implementation ZIP. It rejects mismatched identities, unsafe filenames, archive traversal,
+and implementation ZIP. Before publication it verifies that the manifest's required adapter matches
+the advertised metadata. It rejects mismatched identities, unsafe filenames, archive traversal,
 links, embedded DSC manifests in implementation ZIPs, reserved cache metadata paths, and oversized
 downloads or expanded archives. On Unix, extracted files retain their executable bits but not
 group or other write permissions.
+Managed Unix cache directories are created privately, and existing directory ownership and
+permissions are checked before reuse or publication.
 Downloads and extraction complete in staging before the installation becomes visible. Existing
 versions aren't overwritten.
 

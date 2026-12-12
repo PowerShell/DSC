@@ -117,7 +117,7 @@ impl CommandDiscovery {
         self
     }
 
-    fn install_resources(&self, resources: &mut DiscoveryCache) -> Result<(), DscError> {
+    fn install_resources(&self, resources: &mut DiscoveryCache, evicted: &mut bool) -> Result<(), DscError> {
         if !self.install { return Ok(()); }
         let mut context = Context::new();
         context.extensions = loaded_extensions();
@@ -126,7 +126,10 @@ impl CommandDiscovery {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
                 if let Some(path) = resource.cache_path() {
                     let mut selected = resource.clone();
-                    selected.cache_lease = crate::cache::protect_resource(Some(path))?.map(std::sync::Arc::new);
+                    selected.cache_lease = crate::cache::protect_resource(Some(path)).map_err(|error| {
+                        *evicted = matches!(&error, DscError::Io(error) if error.kind() == std::io::ErrorKind::NotFound);
+                        error
+                    })?.map(std::sync::Arc::new);
                     *candidate = Box::new(selected);
                     continue;
                 }
@@ -889,6 +892,29 @@ impl ResourceDiscovery for CommandDiscovery {
     }
 
     fn find(&mut self, required_resource_types: &[DiscoveryFilter]) -> Result<DiscoveryCache, DscError> {
+        let mut evicted = false;
+        let result = self.find_once(required_resource_types, &mut evicted);
+        if evicted {
+            self.adapted_resources.clear();
+            return self.find_once(required_resource_types, &mut false);
+        }
+        result
+    }
+
+    fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
+        if locked_is_empty!(EXTENSIONS) {
+            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
+        }
+        Ok(locked_clone!(EXTENSIONS))
+    }
+
+    fn set_discovery_mode(&mut self, mode: &ResourceDiscoveryMode) {
+        self.discovery_mode = mode.clone();
+    }
+}
+
+impl CommandDiscovery {
+    fn find_once(&mut self, required_resource_types: &[DiscoveryFilter], evicted: &mut bool) -> Result<DiscoveryCache, DscError> {
         debug!("{}", t!("discovery.commandDiscovery.searchingForResources", resources = required_resource_types : {:?}));
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
             self.adapted_resources.clear();
@@ -912,7 +938,7 @@ impl ResourceDiscovery for CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.foundNonAdapterResources", count = found_resources.len()));
 
         if required_resources.values().all(|&v| v) {
-            self.install_resources(&mut found_resources)?;
+            self.install_resources(&mut found_resources, evicted)?;
             return Ok(found_resources);
         }
 
@@ -999,19 +1025,8 @@ impl ResourceDiscovery for CommandDiscovery {
             }
         }
 
-        self.install_resources(&mut found_resources)?;
+        self.install_resources(&mut found_resources, evicted)?;
         Ok(found_resources)
-    }
-
-    fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
-        if locked_is_empty!(EXTENSIONS) {
-            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
-        }
-        Ok(locked_clone!(EXTENSIONS))
-    }
-
-    fn set_discovery_mode(&mut self, mode: &ResourceDiscoveryMode) {
-        self.discovery_mode = mode.clone();
     }
 }
 

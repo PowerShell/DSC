@@ -3,6 +3,8 @@
 
 mod path_security;
 pub use path_security::{create_admin_directory, has_admin_file_permissions, has_admin_permissions, protect_admin_path};
+#[cfg(unix)]
+pub use path_security::has_user_directory_permissions;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecurityContext {

@@ -162,9 +162,14 @@ async fn download(
     output.rewind().map_err(io_error)
 }
 
-fn manifest_filename(manifest: &Value, request: &Request) -> Result<String, String> {
+fn manifest_filename(manifest: &Value, request: &Request, advertised_adapter: &Value) -> Result<String, String> {
     if !manifest["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
-        || manifest["version"] != request.version {
+        || manifest["version"] != request.version
+        || match (&manifest["requireAdapter"], advertised_adapter) {
+            (Value::Null, Value::Null) => false,
+            (Value::String(actual), Value::String(expected)) => !actual.eq_ignore_ascii_case(expected),
+            _ => true,
+        } {
         return Err(invalid());
     }
     let slug = request.type_name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
@@ -245,6 +250,10 @@ fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
                         return Err(invalid());
                     }
                 }
+                #[cfg(unix)]
+                if !dsc_lib_security_context::has_user_directory_permissions(ancestor, false) {
+                    return Err(invalid());
+                }
                 #[cfg(not(windows))]
                 let _ = metadata;
             },
@@ -253,7 +262,24 @@ fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
         }
         if ancestor == boundary { break; }
     }
+    #[cfg(unix)]
+    for ancestor in boundary.ancestors().skip(1) {
+        if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, true) {
+            return Err(invalid());
+        }
+    }
     Ok(())
+}
+
+fn create_directory(path: &Path) -> Result<(), String> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path).map_err(io_error)
 }
 
 fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Option<Installed>, String> {
@@ -334,7 +360,6 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     };
     let resource_layer = layer("application/json")?;
     let zip_layer = layer("application/zip")?;
-    validate_descriptor(resource_layer, MANIFEST_LIMIT)?;
     validate_descriptor(zip_layer, ZIP_LIMIT)?;
     for descriptor in [resource_layer, zip_layer] {
         if descriptor["annotations"]["com.microsoft.dsc.resource.id"] != name
@@ -352,7 +377,7 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
         resource_layer, &mut manifest).await?;
     let content: Value = serde_json::from_slice(manifest.get_ref()).map_err(|_| invalid())?;
-    let filename = manifest_filename(&content, request)?;
+    let filename = manifest_filename(&content, request, &artifact.metadata["requireAdapter"])?;
     if title(resource_layer)? != filename
         || token.is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token))
         || repository_token.as_deref().is_some_and(|token| !token.is_empty() && oci::contains_credential(&content, token)) {
@@ -367,7 +392,8 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
         return Ok(installed);
     }
     check_path(cache, cache)?;
-    fs::create_dir_all(cache).map_err(io_error)?;
+    create_directory(cache)?;
+    check_path(cache, cache)?;
     let staging = tempfile::Builder::new().prefix(".install-").tempdir_in(cache).map_err(io_error)?;
     let mut zip = tempfile::tempfile_in(cache).map_err(io_error)?;
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
@@ -387,7 +413,7 @@ fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, man
     fs::write(staging.join(".dsc-install.json"), &metadata).map_err(io_error)?;
     let parent = destination.parent().ok_or_else(invalid)?;
     check_path(parent, cache)?;
-    fs::create_dir_all(parent).map_err(io_error)?;
+    create_directory(parent)?;
     check_path(parent, cache)?;
     // A failed download or extraction never exposes a partially installed resource.
     match fs::rename(staging, destination) {
@@ -440,7 +466,9 @@ pub(crate) mod tests {
 
     fn install_routes_with_manifest(zip: Vec<u8>, manifest: Vec<u8>) -> BTreeMap<String, (String, Vec<u8>)> {
         let mut routes = routes(false);
-        let resource = descriptor(&manifest, "application/json", Some("example.dsc.resource.json"));
+        let content: Value = serde_json::from_slice(&manifest).unwrap();
+        let filename = manifest_filename(&content, &request(), &content["requireAdapter"]).unwrap();
+        let resource = descriptor(&manifest, "application/json", Some(&filename));
         let implementation = descriptor(&zip, "application/zip", Some("Test.Oci.zip"));
         let index_route = routes.get_mut("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap();
         let mut index: Value = serde_json::from_slice(&index_route.1).unwrap();
@@ -594,6 +622,48 @@ pub(crate) mod tests {
         let cache = tempfile::tempdir().unwrap();
         assert!(install(&server.url, Some(token), &request(), cache.path()).await.is_err());
         assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn install_rejects_adapter_mismatches_before_publication() {
+        let manifest = serde_json::to_vec(&json!({
+            "$schema":"https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+            "type":"Test.Oci/Example", "version":"1.0.0",
+            "requireAdapter":"Test/OtherAdapter", "capabilities":["get"], "content":{}
+        })).unwrap();
+        let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), None);
+        let cache = tempfile::tempdir().unwrap();
+        assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+        assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn manifest_adapter_identity_is_case_insensitive_but_not_optional() {
+        let mut manifest = json!({
+            "type":"Test.Oci/Example", "version":"1.0.0", "requireAdapter":"Test/Adapter"
+        });
+        assert!(manifest_filename(&manifest, &request(), &json!("test/adapter")).is_ok());
+        for expected in [Value::Null, json!("Test/OtherAdapter"), json!(42)] {
+            assert!(manifest_filename(&manifest, &request(), &expected).is_err());
+        }
+        manifest["requireAdapter"] = Value::Null;
+        assert!(manifest_filename(&manifest, &request(), &json!("Test/Adapter")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_rejects_untrusted_cache_directories() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        create_directory(&cache).unwrap();
+        assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o077, 0);
+        let staging = tempfile::tempdir_in(&cache).unwrap();
+        let destination = cache.join("resource/package/Test.Oci/Example/1.0.0");
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(publish(&cache, staging.path(), &destination, "example.dsc.resource.json", b"{}", "digest").is_err());
+        assert!(!destination.exists());
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[cfg(unix)]

@@ -93,10 +93,32 @@ fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
             && (is_link(&metadata) || !metadata.is_dir()) {
             return Err(invalid_path(ancestor));
         }
+        #[cfg(unix)]
+        if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, false) {
+            return Err(invalid_path(ancestor));
+        }
         if ancestor == boundary {
             break;
         }
     }
+    #[cfg(unix)]
+    for ancestor in boundary.ancestors().skip(1) {
+        if ancestor.exists() && !dsc_lib_security_context::has_user_directory_permissions(ancestor, true) {
+            return Err(invalid_path(ancestor));
+        }
+    }
+    Ok(())
+}
+
+fn create_directory(path: &Path) -> Result<(), DscError> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)?;
     Ok(())
 }
 
@@ -114,7 +136,8 @@ pub(crate) fn begin_install() -> Result<File, DscError> {
 
 fn begin_install_at(root: &Path) -> Result<File, DscError> {
     check_directory(root, root)?;
-    fs::create_dir_all(root)?;
+    create_directory(root)?;
+    check_directory(root, root)?;
     let lock = open_lock(&root.join(LOCK_FILE))?;
     lock.lock_shared()?;
     Ok(lock)
@@ -155,7 +178,8 @@ fn write_settings(root: &Path, input: &CacheSettings) -> Result<CacheSettings, D
     let path = settings_path(root)?;
     let parent = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(parent, parent)?;
-    fs::create_dir_all(parent)?;
+    create_directory(parent)?;
+    check_directory(parent, parent)?;
     let lock = open_lock(&parent.join(SETTINGS_LOCK_FILE))?;
     lock.lock()?;
     let mut settings = read_settings(root)?;
@@ -241,7 +265,9 @@ fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
     let compatible = if let Some(metadata) = metadata(&installation)? {
         if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
         let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
-        platform["hostOs"] == std::env::consts::OS && platform["hostArch"] == std::env::consts::ARCH
+        let host_os = platform["hostOs"].as_str().ok_or_else(|| invalid_path(&installation))?;
+        let host_arch = platform["hostArch"].as_str().ok_or_else(|| invalid_path(&installation))?;
+        host_os == std::env::consts::OS && host_arch == std::env::consts::ARCH
     } else { true };
     let mut manifests = Vec::new();
     for entry in fs::read_dir(directory)? {
@@ -309,7 +335,7 @@ fn discover_at(
     };
     let mut entries = Vec::new();
     for directory in version_directories(root)? {
-        match read_entry(&directory) {
+        match check_directory(&directory, root).and_then(|()| read_entry(&directory)) {
             Ok(Some(entry)) => entries.push(entry),
             Ok(None) => {},
             Err(error) => warn(&t!("cache.invalidEntry", path = directory.display(), error = error)),
@@ -492,6 +518,48 @@ mod tests {
             assert!(discover_test(root.path(), &settings, now).is_empty());
             assert!(!manifest.exists());
         }
+    }
+
+    #[test]
+    fn cache_cleanup_leaves_malformed_platform_metadata_untouched() {
+        for platform in [
+            serde_json::Value::Null, json!({}), json!({"hostOs":0,"hostArch":"other"}),
+            json!({"hostOs":"other","hostArch":false}),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let now = SystemTime::now();
+            let manifest = fixture(root.path(), "1.0.0", now - Duration::from_secs(31 * DAY), 2_000_000);
+            fs::write(manifest.parent().unwrap().join(".dsc-install.json"), platform.to_string()).unwrap();
+            let mut warnings = Vec::new();
+            let settings = CacheSettings { max_cache_size_mb: Some(1), ..Default::default() };
+            assert!(discover_at(root.path(), &settings, now, &mut |warning| warnings.push(warning.to_string())).unwrap().is_empty());
+            assert_eq!(warnings.len(), 1);
+            assert!(manifest.exists());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_permissions_protect_new_hierarchy_and_reject_writable_entries() {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("dsc/cache");
+        drop(begin_install_at(&root).unwrap());
+        for path in [&root, &parent.path().join("dsc")] {
+            assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+        }
+        let now = SystemTime::now();
+        let manifest = fixture(&root, "1.0.0", now, 0);
+        let directory = manifest.parent().unwrap();
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o777)).unwrap();
+        let mut warnings = Vec::new();
+        assert!(discover_at(&root, &CacheSettings::default(), now, &mut |warning| warnings.push(warning.to_string())).unwrap().is_empty());
+        assert_eq!(warnings.len(), 1);
+        assert!(use_resource_at(&root, &manifest).is_err());
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(discover_at(&root, &CacheSettings::default(), now, &mut |_| {}).is_err());
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]

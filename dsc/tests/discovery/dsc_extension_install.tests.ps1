@@ -200,6 +200,48 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         }
     }
 
+    It 'Reacquires a cached version evicted during adapter discovery before selection protection' {
+        dsc resource get -r Test.Install/Example 2>(Join-Path $fixture 'error.log') | Out-Null
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content (Join-Path $fixture 'error.log') -Raw)
+        $directory = Join-Path $cache 'resource\test-package\Test.Install\Example\1.2.3'
+        @'
+param([string]$VersionDirectory)
+if (Test-Path -LiteralPath $VersionDirectory) {
+    Remove-Item -LiteralPath $VersionDirectory -Recurse -Force
+}
+@{
+    type = 'Test.Install/Trigger'; version = '1.0.0'; kind = 'resource'
+    capabilities = @('get'); requireAdapter = 'Test/CacheEvictor'
+    schema = @{ type = 'object' }
+} | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath (Join-Path $fixture 'evict.ps1')
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/CacheEvictor'; version = '1.0.0'; kind = 'adapter'
+            adapter = @{
+                inputKind = 'full'
+                list = @{
+                    executable = (Get-Command pwsh).Source
+                    args = @('-NoProfile', '-File', (Join-Path $fixture 'evict.ps1'), $directory)
+                }
+            }
+            get = @{
+                executable = (Get-Command pwsh).Source
+                args = @('-NoProfile', '-NonInteractive', '-Command', '''{"result":[{"name":"Trigger","type":"Test.Install/Trigger","properties":{}}]}''')
+                input = 'stdin'
+            }
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $fixture 'evictor.dsc.resource.json')
+        $document = $configuration | ConvertFrom-Json -AsHashtable
+        $document.resources += @{ name = 'Trigger'; type = 'Test.Install/Trigger' }
+        $result = dsc config get --input ($document | ConvertTo-Json -Depth 15 -Compress) `
+            2>(Join-Path $fixture 'error.log') | ConvertFrom-Json -Depth 20
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content (Join-Path $fixture 'error.log') -Raw)
+        $result.hadErrors | Should -BeFalse
+        $directory | Should -Exist
+        @(Get-Content (Join-Path $fixture 'install.log')).Count | Should -Be 2
+    }
+
     It 'Does not install uncached resources during <Mode> what-if' -ForEach @(
         @{ Mode = 'resource' }
         @{ Mode = 'config' }
