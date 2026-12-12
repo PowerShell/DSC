@@ -183,7 +183,7 @@ Describe 'Build-DscResourcePackage' {
         }
     }
 
-    It 'Excludes separately packaged binaries from distribution package file lists' {
+    It 'Excludes separately packaged binaries except the bundled process implementation' {
         foreach ($platform in @('Linux', 'macOS', 'Windows')) {
             foreach ($section in @('All', $platform)) {
                 foreach ($package in $buildData.ResourcePackageFiles.$section.Values) {
@@ -197,7 +197,11 @@ Describe 'Build-DscResourcePackage' {
                         } elseif ($platform -ne 'Windows' -and $file.EndsWith('.exe')) {
                             $file = $file.Substring(0, $file.Length - 4)
                         }
-                        $buildData.PackageFiles.$platform | Should -Not -Contain $file
+                        if ($file -in @('process', 'process.exe')) {
+                            $buildData.PackageFiles.$platform | Should -Contain $file
+                        } else {
+                            $buildData.PackageFiles.$platform | Should -Not -Contain $file
+                        }
                     }
                 }
             }

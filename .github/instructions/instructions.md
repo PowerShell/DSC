@@ -337,6 +337,7 @@ directory. Failed replacement restores the previous package; failed rollback ret
 its backup location instead of deleting recovery data.
 
 Separately packaged compiled executables are excluded from the platform's `PackageFiles` list.
+The `process` executable is also bundled with DSC alongside `process.dsc.manifests.json`.
 Resource manifests, scripts, and support files remain in the distribution lists.
 
 To publish a resource package to the OCI registry, install Azure CLI and ORAS, sign in with

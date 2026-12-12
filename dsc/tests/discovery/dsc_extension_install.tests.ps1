@@ -330,12 +330,14 @@ while ($line = [Console]::ReadLine()) {
                 jsonrpc = @{
                     executable = (Get-Command pwsh).Source
                     args = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $fixture 'install-rpc.ps1'))
+                    initializeTimeoutMS = 5000
+                    shutdownTimeoutMS = 5000
                 }
             }
             $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $path
         }
-        $result = & $dscCommand config get --input $configuration | ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0
+        $result = & $dscCommand config get --input $configuration 2> (Join-Path $fixture 'error.log') | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath (Join-Path $fixture 'error.log') -Raw)
         $result.results[0].result.actualState.installed | Should -BeTrue
         $request = Get-Content -LiteralPath (Join-Path $fixture 'install.log') | ConvertFrom-Json
         $request.type | Should -BeExactly 'Test.Install/Example'
