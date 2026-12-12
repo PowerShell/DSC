@@ -43,8 +43,11 @@ Sizes use MiB (1,048,576 bytes), including all files within complete resource-ve
 A single version larger than the limit can be evicted. Settings, lock files, staging directories,
 and unrelated files aren't included in the size calculation.
 
-The extension never traverses symbolic links or Windows reparse points. Invalid entries are left
-untouched with a warning instead of being deleted. Failed cleanup is reported as an error.
+The extension never traverses symbolic links or Windows reparse points within the managed cache.
+Invalid entries are left untouched with a warning instead of being deleted. Cleanup atomically
+detaches a version before deleting its files. Per-version cleanup failures produce warnings without
+preventing discovery of other valid versions. OCI entries for another operating system or
+architecture are not returned.
 
 ## Last-used tracking
 
@@ -58,7 +61,8 @@ time until the resource is next used. It doesn't make an old version new merely 
 
 Installations and invocations hold shared leases on the cache's `.dsc-cache.lock` file.
 If any lease is active, discovery still returns cached resources but defers cleanup until a later
-discovery. This prevents cleanup from removing implementations while they're being used.
+discovery. Pooled JSON-RPC processes retain their lease until shutdown. This prevents cleanup from
+removing implementations while they're being used.
 
 ## See also
 

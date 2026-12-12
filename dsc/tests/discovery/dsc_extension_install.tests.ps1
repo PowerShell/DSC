@@ -10,7 +10,7 @@ Describe 'Install extensions' {
         $dscCommand = (Get-Command dsc).Source
 
         function Send-InstallMcpRequest {
-            param($Process, [hashtable]$Request)
+            param($Process, [hashtable]$Request, [switch]$AllowError)
             $Process.StandardInput.WriteLine(($Request | ConvertTo-Json -Depth 20 -Compress))
             $read = $Process.StandardOutput.ReadLineAsync()
             if (-not $read.Wait(60000)) {
@@ -19,7 +19,9 @@ Describe 'Install extensions' {
                 throw "MCP request timed out: $($errors.GetAwaiter().GetResult())"
             }
             $response = $read.Result | ConvertFrom-Json -Depth 30
-            $response.error | Should -BeNullOrEmpty -Because ($response | ConvertTo-Json -Depth 30)
+            if (-not $AllowError) {
+                $response.error | Should -BeNullOrEmpty -Because ($response | ConvertTo-Json -Depth 30)
+            }
             $response
         }
 
@@ -186,6 +188,62 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         }
     }
 
+    It 'Accepts semantic and date versions in the published installation contract' {
+        $directory = "$PSScriptRoot\..\..\..\schemas\v3"
+        $schema = Get-Content "$directory\extension\input\install.json" -Raw | ConvertFrom-Json -AsHashtable
+        $schema.properties.type = Get-Content "$directory\definitions\resourceType.json" -Raw | ConvertFrom-Json -AsHashtable
+        $schema.properties.version.anyOf[0] = Get-Content "$directory\definitions\semver.json" -Raw | ConvertFrom-Json -AsHashtable
+        $schemaJson = $schema | ConvertTo-Json -Depth 20
+        foreach ($version in '1.2.3', '2026-01-15', '2026-01-15-preview') {
+            @{ type = 'Test/Resource'; version = $version; registry = 'test' } |
+                ConvertTo-Json | Test-Json -Schema $schemaJson | Should -BeTrue
+        }
+    }
+
+    It 'Does not install uncached resources during <Mode> what-if' -ForEach @(
+        @{ Mode = 'resource' }
+        @{ Mode = 'config' }
+    ) {
+        $arguments = if ($Mode -eq 'config') {
+            @('config', 'set', '--what-if', '--input', $configuration)
+        } else {
+            @('resource', 'set', '-r', 'Test.Install/Example', '--what-if', '--input', '{}')
+        }
+        & $dscCommand @arguments 2> (Join-Path $fixture 'error.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content (Join-Path $fixture 'error.log') -Raw | Should -Match 'cache it before running what-if'
+        Join-Path $fixture 'install.log' | Should -Not -Exist
+    }
+
+    It 'Preserves installer diagnostics in MCP and refuses uncached MCP previews' {
+        Invoke-InstallMcp {
+            param($process)
+            $response = Send-InstallMcpRequest $process -AllowError -Request @{
+                jsonrpc = '2.0'; id = 2; method = 'tools/call'
+                params = @{
+                    name = 'invoke_dsc_resource'
+                    arguments = @{ type = 'Test.Install/Example'; operation = 'set'; what_if = $true; properties_json = '{}' }
+                }
+            }
+            $response.error.code | Should -Be -32603
+            $response.error.message | Should -Match 'cache it before running what-if'
+            Join-Path $fixture 'install.log' | Should -Not -Exist
+        }
+        $env:DSC_INSTALL_TEST_MODE = 'fail'
+        Invoke-InstallMcp {
+            param($process)
+            $response = Send-InstallMcpRequest $process -AllowError -Request @{
+                jsonrpc = '2.0'; id = 2; method = 'tools/call'
+                params = @{
+                    name = 'invoke_dsc_resource'
+                    arguments = @{ type = 'Test.Install/Example'; operation = 'get'; properties_json = '{}' }
+                }
+            }
+            $response.error.code | Should -Be -32603
+            $response.error.message | Should -Match '7'
+        }
+    }
+
     It 'Installs using <Transport> and reuses the cached resource without either extension' -ForEach @(
         @{ Transport = 'command' }
         @{ Transport = 'JSON-RPC' }
@@ -253,6 +311,11 @@ while ($line = [Console]::ReadLine()) {
         Remove-Item -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json'), (Join-Path $fixture 'installer.dsc.extension.json')
         $result = & $dscCommand config get --input $configuration | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
+        $result.results[0].result.actualState.output.installed | Should -BeTrue
+        $directory = Join-Path $cache 'resource\test-package\Test.Install\Example\1.2.3'
+        $env:DSC_RESTRICTED_PATH = @($directory, (Split-Path $dscCommand -Parent), $PSHOME) -join [IO.Path]::PathSeparator
+        $result = & $dscCommand config get --input $configuration 2> (Join-Path $fixture 'error.log') | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content (Join-Path $fixture 'error.log') -Raw)
         $result.results[0].result.actualState.output.installed | Should -BeTrue
     }
 

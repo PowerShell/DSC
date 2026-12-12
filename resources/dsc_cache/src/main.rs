@@ -32,6 +32,10 @@ enum Operation {
         #[arg(long, help = t!("main.input").to_string())]
         input: String,
     },
+    Test {
+        #[arg(long, help = t!("main.input").to_string())]
+        input: String,
+    },
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
@@ -68,9 +72,10 @@ fn main() -> ExitCode {
             Ok(())
         }),
         operation => {
-            let (input, set) = match operation {
-                Operation::Get { input } => (input, false),
-                Operation::Set { input } => (Some(input), true),
+            let (input, set, test) = match operation {
+                Operation::Get { input } => (input, false, false),
+                Operation::Set { input } => (Some(input), true, false),
+                Operation::Test { input } => (Some(input), false, true),
                 _ => unreachable!(),
             };
             let input: CacheSettings = match serde_json::from_str(input.as_deref().unwrap_or("{}")) {
@@ -81,7 +86,22 @@ fn main() -> ExitCode {
                 },
             };
             let result = if set { cache::set_settings(&input) } else { cache::get_settings() };
-            result.map_err(|error| error.to_string()).and_then(|settings| print_json(&settings))
+            result.map_err(|error| error.to_string()).and_then(|settings| {
+                if test {
+                    let mut differences = Vec::new();
+                    if input.remove_after_days_last_used.is_some()
+                        && input.remove_after_days_last_used != settings.remove_after_days_last_used {
+                        differences.push("removeAfterDaysLastUsed");
+                    }
+                    if input.max_cache_size_mb.is_some() && input.max_cache_size_mb != settings.max_cache_size_mb {
+                        differences.push("maxCacheSizeMB");
+                    }
+                    print_json(&settings)?;
+                    print_json(&differences)
+                } else {
+                    print_json(&settings)
+                }
+            })
         },
     };
     match result {

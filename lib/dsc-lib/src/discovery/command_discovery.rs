@@ -5,7 +5,7 @@ use crate::{
     actions::{action_manifest::ActionManifest, dscaction::{DscAction, load_action_manifest}}, discovery::{DiscoveryCache, DiscoveryExtensionCache, DiscoveryManifestCache, discovery_trait::{DiscoveryFilter, DiscoveryKind, ResourceDiscovery}, matches_adapter_requirement}, dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, dscresource::ResourceCapability, resource_manifest::SetDeleteArgKind}, parser::Statement, resources::resource_invoke::ResourceInvoke, types::{FullyQualifiedTypeName, TypeNameFilter}
 };
 use crate::{locked_clear, locked_is_empty, locked_extend, locked_clone, locked_get};
-use crate::configure::{config_doc::ResourceDiscoveryMode, context::Context};
+use crate::configure::{config_doc::{ExecutionKind, ResourceDiscoveryMode}, context::Context};
 use crate::dscresources::adapted_resource_manifest::AdaptedPathOrContent;
 use crate::dscresources::dscresource::{DscResource, ImplementedAs};
 use crate::dscresources::resource_manifest::{Kind, ResourceManifest, SchemaKind};
@@ -83,6 +83,7 @@ pub struct CommandDiscovery {
     network_resources: DiscoveryCache,
     adapted_resources: DiscoveryCache,
     install: bool,
+    pub(crate) execution_type: ExecutionKind,
 }
 
 /// Cache for resolved resource paths.
@@ -104,6 +105,7 @@ impl CommandDiscovery {
             network_resources: DiscoveryCache::new(),
             adapted_resources: DiscoveryCache::new(),
             install: true,
+            execution_type: ExecutionKind::Actual,
         }
     }
 
@@ -122,7 +124,10 @@ impl CommandDiscovery {
         for versions in resources.values_mut() {
             for candidate in versions {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
-                let Some(installer) = resource.installer.as_ref().filter(|_| resource.path.is_none()) else { continue };
+                let Some(installer) = resource.installer.as_ref().filter(|_| resource.cache_path().is_none()) else { continue };
+                if self.execution_type == ExecutionKind::WhatIf {
+                    return Err(DscError::Extension(t!("extensions.install.whatIf", resource = resource.type_name).to_string()));
+                }
                 if global_settings::get_or_init().resolved().resource_path.restricted.value {
                     return Err(DscError::Extension(t!("extensions.install.restricted").to_string()));
                 }
@@ -140,13 +145,15 @@ impl CommandDiscovery {
                 if installed.require_adapter != resource.require_adapter {
                     return Err(DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()));
                 }
-                let installed: Box<dyn ResourceInvoke> = Box::new(installed);
-                insert_resource(&mut RESOURCES.write().unwrap(), installed.clone());
-                insert_resource(&mut FILESYSTEM_RESOURCES.write().unwrap(), installed.clone());
-                if installed.kind() == crate::discovery::ResourceKind::Adapter {
-                    insert_resource(&mut ADAPTERS.write().unwrap(), installed.clone());
+                let mut cached = installed.clone();
+                cached.cache_lease = None;
+                let cached: Box<dyn ResourceInvoke> = Box::new(cached);
+                insert_resource(&mut RESOURCES.write().unwrap(), cached.clone());
+                insert_resource(&mut FILESYSTEM_RESOURCES.write().unwrap(), cached.clone());
+                if cached.kind() == crate::discovery::ResourceKind::Adapter {
+                    insert_resource(&mut ADAPTERS.write().unwrap(), cached);
                 }
-                *candidate = installed;
+                *candidate = Box::new(installed);
             }
         }
         Ok(())
@@ -1205,6 +1212,18 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
 ///
 /// * Returns a `DscError` if the manifest could not be loaded or parsed.
 pub fn load_manifest(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
+    let mut manifests = load_manifest_file(path)?;
+    if crate::cache::is_resource_path(path) {
+        for manifest in &mut manifests {
+            if let ImportedManifest::Resource(resource) = manifest {
+                resource.cache_manifest = Some(path.to_path_buf());
+            }
+        }
+    }
+    Ok(manifests)
+}
+
+fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
     let contents = read_to_string(path)?;
     let Some(file_name_lowercase) = path.file_name().and_then(OsStr::to_str).map(|s| s.to_lowercase()) else {
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));

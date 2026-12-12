@@ -67,6 +67,10 @@ pub struct DscResource {
     /// The install extension for an uninstalled registry resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
+    #[serde(skip)]
+    pub cache_manifest: Option<PathBuf>,
+    #[serde(skip)]
+    pub cache_lease: Option<std::sync::Arc<std::fs::File>>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -180,6 +184,8 @@ impl DscResource {
             author: None,
             registry: local_registry(),
             installer: None,
+            cache_manifest: None,
+            cache_lease: None,
             properties: None,
             require_adapter: None,
             schema: None,
@@ -190,16 +196,20 @@ impl DscResource {
         }
     }
 
+    pub(crate) fn cache_path(&self) -> Option<&std::path::Path> {
+        self.cache_manifest.as_deref().or(self.path.as_deref())
+    }
+
     fn ensure_available(&self) -> Result<Option<std::fs::File>, DscError> {
         if let Some(registry) = self.registry.as_deref()
-            && registry != "local" && self.path.is_none() {
+            && registry != "local" && self.cache_path().is_none() {
             return Err(DscError::Operation(t!(
                 "dscresources.dscresource.registryResourceNotInstalled",
                 resource = self.type_name,
                 registry = registry
             ).to_string()));
         }
-        crate::cache::use_resource(self.path.as_deref())
+        crate::cache::use_resource(self.cache_path())
     }
 
     fn create_config_for_adapter(self, adapter: &FullyQualifiedTypeName, input: &str, context: &Context) -> Result<Configurator, DscError> {
@@ -222,7 +232,9 @@ impl DscResource {
         };
         configuration.resources.push(adapter_resource);
         let config_json = serde_json::to_string(&configuration)?;
-        let mut configurator = Configurator::new(&config_json, crate::progress::ProgressFormat::None)?;
+        let mut child_context = Context::new();
+        child_context.execution_type = context.execution_type.clone();
+        let mut configurator = Configurator::new_with_context(&config_json, crate::progress::ProgressFormat::None, child_context)?;
         // don't process expressions again as they would have already been processed before being passed to the adapter
         configurator.context.process_mode.set(ProcessMode::NoExpressionEvaluation);
         configurator.context.reuse_resources &= context.reuse_resources;

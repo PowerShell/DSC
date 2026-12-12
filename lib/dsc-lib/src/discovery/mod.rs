@@ -35,6 +35,7 @@ pub struct Discovery {
     pub extensions: DiscoveryExtensionCache,
     pub refresh_cache: bool,
     pub discovery_completed: bool,
+    pub execution_type: crate::configure::config_doc::ExecutionKind,
 }
 
 impl Discovery {
@@ -51,6 +52,7 @@ impl Discovery {
             extensions: DiscoveryExtensionCache::new(),
             refresh_cache: false,
             discovery_completed: false,
+            execution_type: crate::configure::config_doc::ExecutionKind::Actual,
         }
     }
 
@@ -147,6 +149,7 @@ impl Discovery {
         if found.is_none() && was_completed && !self.refresh_cache {
             // an earlier discovery may have only cached resources matching a different filter
             let mut command_discovery = CommandDiscovery::new(ProgressFormat::None);
+            command_discovery.execution_type = self.execution_type.clone();
             for (resource_name, resources) in command_discovery.find(std::slice::from_ref(filter))? {
                 let entry = self.resources.entry(resource_name).or_default();
                 for resource in resources {
@@ -196,6 +199,7 @@ impl Discovery {
         }
 
         let mut command_discovery = CommandDiscovery::new(progress_format);
+        command_discovery.execution_type = self.execution_type.clone();
         if self.refresh_cache {
             self.resources.clear();
             self.extensions.clear();

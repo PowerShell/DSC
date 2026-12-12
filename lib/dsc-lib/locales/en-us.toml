@@ -6,6 +6,7 @@ cachePath = "Cannot determine an absolute user cache path from %{variable}"
 invalidResult = "Installer did not return a matching resource manifest inside the resource cache for '%{resource}'"
 installerNotFound = "Install extension '%{installer}' for resource '%{resource}' was not found"
 restricted = "Automatic resource installation is disabled when resourcePath.restricted is true"
+whatIf = "Resource '%{resource}' is not installed; cache it before running what-if. Automatic installation is disabled during what-if."
 
 [configResource]
 invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"

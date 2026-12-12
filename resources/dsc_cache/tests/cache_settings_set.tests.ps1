@@ -25,7 +25,7 @@ Describe 'Microsoft.DSC.Cache/Settings set' {
         $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
     }
 
-    It 'Persists both properties and supports synthetic testing' {
+    It 'Persists both properties and supports testing' {
         $inputJson = '{"removeAfterDaysLastUsed":7,"maxCacheSizeMB":20}'
         $result = $inputJson | dsc resource set -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
@@ -34,6 +34,20 @@ Describe 'Microsoft.DSC.Cache/Settings set' {
         $result = $inputJson | dsc resource test -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $result.inDesiredState | Should -BeTrue
+    }
+
+    It 'Ignores null properties in testing and reports numeric differences' {
+        $inputJson = '{"removeAfterDaysLastUsed":null,"maxCacheSizeMB":null}'
+        $inputJson | dsc resource set -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result = $inputJson | dsc resource test -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result.inDesiredState | Should -BeTrue
+        $result = '{"removeAfterDaysLastUsed":null,"maxCacheSizeMB":12}' |
+            dsc resource test -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result.inDesiredState | Should -BeFalse
+        $result.differingProperties | Should -Be @('maxCacheSizeMB')
     }
 
     It 'Preserves unspecified values and accepts zero to disable each limit' {

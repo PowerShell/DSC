@@ -45,19 +45,21 @@ The cache follows the registry extension RFC:
 Resources use the layout:
 
 ```text
-resource/<package>-<registry-url-sha256>/<namespace>/<resource-name>/<version>/
+resource/<package>-<registry-url-sha256>-<os>-<architecture>/<namespace>/<resource-name>/<version>/
 ```
 
 The package comes from the OCI repository and ZIP filename. A registry URL hash makes the package
-directory unique across registries. The namespace and resource name are separate directory
-components for types such as `Microsoft.Windows/Registry`. Each installation contains the
-resource manifest alongside its implementation files.
+directory unique across registries. Host operating system and architecture isolate platform-specific
+payloads, and installation metadata lets discovery reject incompatible entries. The namespace and
+resource name are separate directory components for types such as `Microsoft.Windows/Registry`.
+Each installation contains the resource manifest alongside its implementation files.
 
 The built-in [`Microsoft.DSC.Cache/Discover`][02] extension discovers cached resources on
 subsequent invocations, including when the registry is unavailable. It also performs configurable
 age- and size-based cleanup using per-version last-used timestamps recorded by DSC.
 Automatic installation and implicit cache discovery are disabled when `resourcePath.restricted`
 is `true`. Installation of extensions or configurations isn't implemented by this resource installer.
+What-if requests don't install missing resources; cache the required implementation before previewing it.
 
 ## Protocol
 

@@ -58,9 +58,10 @@ The resource has the following capabilities:
 
 - `get` - Retrieves the effective cache cleanup settings.
 - `set` - Updates the cache cleanup settings.
+- `test` - Compares specified, non-null settings with the effective values.
 
-This resource uses the synthetic test functionality of DSC to determine whether an instance is
-in the desired state. For more information, see [DSC resource capabilities][02].
+Omitted and null properties don't affect compliance. For more information, see
+[DSC resource capabilities][02].
 
 ## Examples
 

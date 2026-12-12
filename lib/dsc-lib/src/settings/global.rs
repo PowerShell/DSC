@@ -48,3 +48,14 @@ pub fn get_or_init_with_command_line(cli_data: CommandLineData) -> MutexGuard<'s
 pub fn get() -> Option<MutexGuard<'static, DscSettings>> {
     DSC_SETTINGS_GLOBAL.get().map(|mutex| mutex.lock().unwrap())
 }
+
+pub(crate) fn inherited_resource_environment() -> Result<std::collections::HashMap<String, String>, crate::dscerror::DscError> {
+    let paths = get_or_init().resolved().resource_path.clone();
+    let mut environment = std::collections::HashMap::new();
+    if paths.restricted.value {
+        let value = std::env::join_paths(&paths.directories.value)
+            .map_err(|error| crate::dscerror::DscError::Operation(error.to_string()))?;
+        environment.insert("DSC_RESTRICTED_PATH".to_string(), value.to_string_lossy().into_owned());
+    }
+    Ok(environment)
+}

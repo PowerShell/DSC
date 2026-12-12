@@ -167,7 +167,8 @@ impl DscExtension {
                 ExtensionMethod::Command(discover) => {
                     let args = process_discover_args(discover.args.as_ref())?;
                     let (_, stdout, _) = invoke_command(
-                        &discover.executable, args, None, Some(&self.directory), None, extension.exit_codes.as_ref()
+                        &discover.executable, args, None, Some(&self.directory),
+                        Some(crate::settings::global::inherited_resource_environment()?), extension.exit_codes.as_ref()
                     )?;
                     stdout
                 },

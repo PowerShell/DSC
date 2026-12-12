@@ -165,8 +165,8 @@ impl DscExtension {
                 serde_json::from_value(value)?
             },
         };
-        let resource = load_installed_resource(&result, request, &cache)?;
-        let _usage = crate::cache::use_resource(resource.path.as_deref())?;
+        let mut resource = load_installed_resource(&result, request, &cache)?;
+        resource.cache_lease = crate::cache::use_resource(resource.cache_path())?.map(std::sync::Arc::new);
         Ok(resource)
     }
 }
@@ -187,10 +187,11 @@ fn load_installed_resource(result: &InstallResult, request: &InstallRequest, cac
         || parts[3].as_os_str() != request.version.to_string().as_str() {
         return Err(invalid());
     }
-    for manifest in load_manifest(&path)? {
+    for manifest in load_manifest(&result.manifest_path)? {
         if let ImportedManifest::Resource(mut resource) = manifest
             && resource.type_name == request.type_name && resource.version == request.version {
             resource.registry = Some(request.registry.clone());
+            resource.cache_manifest = Some(result.manifest_path.clone());
             return Ok(resource);
         }
     }
@@ -246,5 +247,31 @@ mod tests {
         std::fs::copy(&path, &outside).unwrap();
         assert!(load_installed_resource(&InstallResult { manifest_path: outside }, &request, cache).is_err());
         assert!(load_installed_resource(&InstallResult { manifest_path: PathBuf::from("relative") }, &request, cache).is_err());
+    }
+
+    #[test]
+    fn installed_adapted_resources_keep_the_owning_manifest() {
+        let cache = tempfile::tempdir().unwrap();
+        let directory = cache.path().join("resource/package/Test/Resource/1.0.0");
+        std::fs::create_dir_all(directory.join("nested")).unwrap();
+        std::fs::write(directory.join("nested/payload.json"), "{}").unwrap();
+        let path = directory.join("resource.dsc.adaptedResource.json");
+        let request = InstallRequest {
+            type_name: "Test/Resource".parse().unwrap(),
+            version: "1.0.0".parse().unwrap(), registry: "test".into(),
+        };
+        for content in [true, false] {
+            let mut manifest = json!({
+                "$schema":"https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json",
+                "type":"Test/Resource", "version":"1.0.0", "kind":"resource",
+                "capabilities":["get"], "requireAdapter":"Test/Adapter", "schema":{}
+            });
+            if content { manifest["content"] = json!({}); }
+            else { manifest["path"] = json!("nested/payload.json"); }
+            std::fs::write(&path, manifest.to_string()).unwrap();
+            let installed = load_installed_resource(&InstallResult { manifest_path: path.clone() }, &request, cache.path()).unwrap();
+            assert_eq!(installed.cache_path(), Some(path.as_path()));
+            assert_eq!(installed.path.is_none(), content);
+        }
     }
 }

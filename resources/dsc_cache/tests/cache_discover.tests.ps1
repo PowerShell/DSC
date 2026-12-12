@@ -117,6 +117,26 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         $expired | Should -Exist
     }
 
+    It 'Inherits workspace resource restrictions in the discover extension' {
+        $expired = New-CachedVersion -Version 1.0.0 -DaysAgo 31
+        $settings = @{
+            resourcePath = @{
+                restricted = $true
+                directories = @($fixture, (Split-Path (Get-Command dsc).Source -Parent), $PSHOME)
+            }
+        }
+        $settings | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $fixture 'dsc.settings.json')
+        Push-Location $fixture
+        try {
+            $result = dsc resource list Test.Cache/Example 2>$TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+            $result | Should -BeNullOrEmpty
+            $expired | Should -Exist
+        } finally {
+            Pop-Location
+        }
+    }
+
     It 'Does not let <State> cache configuration break unrelated local resources' -ForEach @(
         @{ State = 'empty environment' }
         @{ State = 'relative environment' }
@@ -136,6 +156,56 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         $result = dsc resource get -r Test.Cache/Example 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $result.actualState.version | Should -BeExactly '1.0.0'
+    }
+
+    It 'Keeps an idle pooled JSON-RPC resource leased until configuration completion' {
+        $directory = New-CachedVersion -Version 1.0.0 -Size 2000000
+        $manifestPath = Join-Path $directory 'example.dsc.resource.json'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+        $manifest.jsonrpc = @{ executable = (Get-Command dsctest).Source; args = @('jsonrpc') }
+        $manifest.get = @{}
+        $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+        $scriptPath = Join-Path $fixture 'cleanup.ps1'
+        @'
+param([string]$CacheTool, [string]$CacheRoot, [string]$VersionDirectory)
+$ErrorActionPreference = 'Stop'
+'{"removeAfterDaysLastUsed":0,"maxCacheSizeMB":1}' |
+    Set-Content -LiteralPath (Join-Path (Split-Path $CacheRoot -Parent) 'Microsoft.DSC.Cache.settings.json')
+$null = & $CacheTool discover
+if ($LASTEXITCODE -ne 0) { throw 'Cache discovery failed' }
+@{ protected = Test-Path -LiteralPath $VersionDirectory } | ConvertTo-Json -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test.Cache/Cleanup'
+            version = '1.0.0'
+            get = @{
+                executable = (Get-Command pwsh).Source
+                args = @('-NoProfile', '-NonInteractive', '-File', $scriptPath,
+                    '-CacheTool', (Get-Command dsc_cache).Source, '-CacheRoot', $cache,
+                    '-VersionDirectory', $directory)
+            }
+            schema = @{ embedded = @{ type = 'object'; properties = @{ protected = @{ type = 'boolean' } } } }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'cleanup.dsc.resource.json')
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'Pooled resource'; type = 'Test.Cache/Example' }
+                @{
+                    name = 'Cleanup while idle'
+                    type = 'Test.Cache/Cleanup'
+                    dependsOn = @("[resourceId('Test.Cache/Example', 'Pooled resource')]")
+                }
+            )
+        } | ConvertTo-Json -Depth 10
+        $result = dsc config get --input $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 20
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result.hadErrors | Should -BeFalse
+        $result.results[1].result.actualState.protected | Should -BeTrue
+        $directory | Should -Exist
+        dsc_cache discover 2>$TestDrive/error.log | Should -BeNullOrEmpty
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $directory | Should -Not -Exist
     }
 
     It 'Defers cleanup across processes until a cached invocation releases its lease' {

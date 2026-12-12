@@ -61,6 +61,10 @@ impl DscManager {
         self.discovery.find_resource(filter)
     }
 
+    pub fn set_execution_type(&mut self, execution_type: configure::config_doc::ExecutionKind) {
+        self.discovery.execution_type = execution_type;
+    }
+
     /// Find listing metadata without installing a resource.
     ///
     /// # Errors

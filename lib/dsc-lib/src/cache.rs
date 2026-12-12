@@ -236,6 +236,14 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
 }
 
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
+    let installation = directory.join(".dsc-install.json");
+    if let Some(metadata) = metadata(&installation)? {
+        if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
+        let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
+        if platform["hostOs"] != std::env::consts::OS || platform["hostArch"] != std::env::consts::ARCH {
+            return Ok(None);
+        }
+    }
     let mut manifests = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -318,10 +326,23 @@ fn discover_at(
         let expired = days != 0 && now.duration_since(entry.last_used)
             .is_ok_and(|age| age >= Duration::from_secs(u64::from(days) * DAY));
         if cleanup && (expired || (limit != 0 && total > limit)) {
-            check_directory(&entry.directory, root)?;
-            // The path is one complete, identity-validated resource version, never a cache root.
-            fs::remove_dir_all(&entry.directory)?;
-            total -= entry.size;
+            let mut detached = false;
+            let result = (|| -> Result<(), DscError> {
+                check_directory(&entry.directory, root)?;
+                let tombstone = tempfile::Builder::new().prefix(".cleanup-").tempdir_in(root)?;
+                fs::rename(&entry.directory, tombstone.path().join("version"))?;
+                detached = true;
+                tombstone.close()?;
+                Ok(())
+            })();
+            if let Err(error) = result {
+                warn(&t!("cache.invalidEntry", path = entry.directory.display(), error = error));
+            }
+            if detached {
+                total -= entry.size;
+            } else {
+                manifests.extend(entry.manifests);
+            }
         } else {
             manifests.extend(entry.manifests);
         }
@@ -360,7 +381,7 @@ pub(crate) fn remove_missing_resources(resources: &mut crate::discovery::Discove
         let mut index = 0;
         while index < versions.len() {
             let resource = &versions[index];
-            if let Some(path) = resource.as_dsc_resource().and_then(|resource| resource.path.as_deref())
+            if let Some(path) = resource.as_dsc_resource().and_then(crate::dscresources::dscresource::DscResource::cache_path)
                 && is_resource_path(path) && !path.try_exists()? {
                 removed = true;
                 versions.remove(index);
@@ -430,6 +451,20 @@ mod tests {
         assert!(!boundary.exists());
         assert_eq!(fs::metadata(recent.parent().unwrap().join(LAST_USED)).unwrap().modified().unwrap(), recorded_time);
         assert_eq!(discover_test(root.path(), &CacheSettings::default(), now), vec![recent]);
+    }
+
+    #[test]
+    fn cache_discovery_skips_incompatible_oci_platforms() {
+        let root = tempfile::tempdir().unwrap();
+        let manifest = fixture(root.path(), "1.0.0", SystemTime::now(), 0);
+        let installation = manifest.parent().unwrap().join(".dsc-install.json");
+        fs::write(&installation, json!({"hostOs":"other", "hostArch":"other"}).to_string()).unwrap();
+        assert!(discover_test(root.path(), &CacheSettings::default(), SystemTime::now()).is_empty());
+        assert!(manifest.exists());
+        fs::write(&installation, json!({
+            "hostOs":std::env::consts::OS, "hostArch":std::env::consts::ARCH
+        }).to_string()).unwrap();
+        assert_eq!(discover_test(root.path(), &CacheSettings::default(), SystemTime::now()), vec![manifest]);
     }
 
     #[test]

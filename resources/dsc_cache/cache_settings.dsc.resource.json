@@ -14,6 +14,11 @@
     "implementsPretest": false,
     "return": "state"
   },
+  "test": {
+    "executable": "dsc_cache",
+    "args": ["test", {"jsonInputArg": "--input", "mandatory": true}],
+    "return": "stateAndDiff"
+  },
   "exitCodes": {
     "0": "Success",
     "1": "Invalid arguments",

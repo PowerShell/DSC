@@ -612,7 +612,7 @@ impl Configurator {
     /// # Errors
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
-    pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
+    pub fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
         let value: Value = serde_json::from_str(json)?;
         let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if ConfigResource::is_recognized_schema_uri(schema)) {
             // Running the file as a configuration doesn't require a symmetric resource contract.
@@ -624,7 +624,8 @@ impl Configurator {
         };
         let document: Configuration = serde_json::from_str(&json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
-        let discovery = Discovery::new();
+        let mut discovery = Discovery::new();
+        discovery.execution_type = context.execution_type.clone();
         let mut config = Configurator {
             json,
             config: Configuration::new(),
@@ -1550,6 +1551,7 @@ impl Configurator {
                     }
                 }
             }
+            self.discovery.execution_type = self.context.execution_type.clone();
             self.discovery.find_resources(&discovery_filter, self.progress_format)?;
 
             // now check that each resource in the config was found

@@ -42,6 +42,8 @@ pub struct Installed {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct CacheMetadata {
     zip_digest: String,
+    host_os: String,
+    host_arch: String,
 }
 
 fn invalid() -> String {
@@ -71,9 +73,19 @@ fn component(value: &str) -> bool {
             "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
 }
 
+fn filesystem_component(value: &str) -> bool {
+    !value.is_empty() && value != "." && value != ".."
+        && !value.ends_with(['.', ' '])
+        && !value.chars().any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
+        && !matches!(value.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" |
+            "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" |
+            "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+}
+
 fn title(descriptor: &Value) -> Result<&str, String> {
     descriptor["annotations"]["org.opencontainers.image.title"].as_str()
-        .filter(|name| component(name)).ok_or_else(invalid)
+        .filter(|name| filesystem_component(name)).ok_or_else(invalid)
 }
 
 fn validate_descriptor(descriptor: &Value, limit: u64) -> Result<u64, String> {
@@ -105,7 +117,7 @@ async fn download(
         .push(if blob { "blobs" } else { "manifests" }).push(digest);
     let mut redirects = 0;
     let mut response = loop {
-        let mut request = http.get(url.clone());
+        let mut request = http.get(url.clone()).timeout(Duration::from_secs(300));
         if !blob {
             request = request.header(reqwest::header::ACCEPT, IMAGE);
         }
@@ -179,7 +191,7 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(io_error)?;
         let name = entry.name().trim_end_matches('/');
-        if name.split('/').any(|part| !component(part))
+        if name.split('/').any(|part| !filesystem_component(part))
             || implementation_manifest(name)
             || entry.enclosed_name().is_none()
             || entry.unix_mode().is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
@@ -217,7 +229,8 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn check_path(path: &Path) -> Result<(), String> {
+fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
+    if !path.starts_with(boundary) { return Err(invalid()); }
     for ancestor in path.ancestors() {
         match fs::symlink_metadata(ancestor) {
             Ok(metadata) if metadata.is_symlink() || !metadata.is_dir() => return Err(invalid()),
@@ -235,12 +248,13 @@ fn check_path(path: &Path) -> Result<(), String> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
             Err(error) => return Err(io_error(error)),
         }
+        if ancestor == boundary { break; }
     }
     Ok(())
 }
 
-fn cached_manifest(destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Option<Installed>, String> {
-    check_path(destination)?;
+fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Option<Installed>, String> {
+    check_path(destination, cache)?;
     if !destination.exists() {
         return Ok(None);
     }
@@ -252,7 +266,8 @@ fn cached_manifest(destination: &Path, filename: &str, manifest: &[u8], zip_dige
     let metadata: CacheMetadata = serde_json::from_slice(
         &fs::read(destination.join(".dsc-install.json")).map_err(io_error)?
     ).map_err(|_| invalid())?;
-    if metadata.zip_digest != zip_digest {
+    if metadata.zip_digest != zip_digest || metadata.host_os != std::env::consts::OS
+        || metadata.host_arch != std::env::consts::ARCH {
         return Err(t!("install.integrity").to_string());
     }
     Ok(Some(Installed { manifest_path: path }))
@@ -260,12 +275,19 @@ fn cached_manifest(destination: &Path, filename: &str, manifest: &[u8], zip_dige
 
 pub async fn install(location: &str, token: Option<&str>, request: &Request, cache: &Path) -> Result<Installed, String> {
     let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
-    if !cache.is_absolute() || !component(namespace) || !component(resource)
+    if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
     let mut artifacts = oci::discover_artifacts(location, token, Some((&request.type_name, &request.version)),
-        |_, _, error| Err(error.to_string())).await?
+        |_, tag, error| {
+            if tag.is_empty() {
+                eprintln!("{}", serde_json::json!({"warn": error}));
+                Ok(())
+            } else {
+                Err(error.to_string())
+            }
+        }).await?
         .into_iter().filter(|artifact|
             artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
                 && artifact.metadata["version"] == request.version);
@@ -335,36 +357,40 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
     }
     // A package can come from different registries; isolate their cache entries.
     let origin = hex(&Sha256::digest(base.as_str().as_bytes()));
-    let destination = cache.join("resource").join(format!("{package}-{origin}"))
+    let destination = cache.join("resource").join(format!("{package}-{origin}-{}-{}", std::env::consts::OS, std::env::consts::ARCH))
         .join(namespace).join(resource).join(&request.version);
     let zip_digest = zip_layer["digest"].as_str().ok_or_else(invalid)?;
-    if let Some(installed) = cached_manifest(&destination, &filename, manifest.get_ref(), zip_digest)? {
+    if let Some(installed) = cached_manifest(cache, &destination, &filename, manifest.get_ref(), zip_digest)? {
         return Ok(installed);
     }
-    check_path(cache)?;
+    check_path(cache, cache)?;
     fs::create_dir_all(cache).map_err(io_error)?;
     let staging = tempfile::Builder::new().prefix(".install-").tempdir_in(cache).map_err(io_error)?;
     let mut zip = tempfile::tempfile_in(cache).map_err(io_error)?;
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
         zip_layer, &mut zip).await?;
     extract(&mut zip, staging.path())?;
-    publish(staging.path(), &destination, &filename, manifest.get_ref(), zip_digest)
+    publish(cache, staging.path(), &destination, &filename, manifest.get_ref(), zip_digest)
 }
 
-fn publish(staging: &Path, destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Installed, String> {
+fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, manifest: &[u8], zip_digest: &str) -> Result<Installed, String> {
     fs::write(staging.join(filename), manifest).map_err(io_error)?;
-    let metadata = CacheMetadata { zip_digest: zip_digest.to_string() };
+    let metadata = CacheMetadata {
+        zip_digest: zip_digest.to_string(),
+        host_os: std::env::consts::OS.to_string(),
+        host_arch: std::env::consts::ARCH.to_string(),
+    };
     let metadata = serde_json::to_vec(&metadata).map_err(io_error)?;
     fs::write(staging.join(".dsc-install.json"), &metadata).map_err(io_error)?;
     let parent = destination.parent().ok_or_else(invalid)?;
-    check_path(parent)?;
+    check_path(parent, cache)?;
     fs::create_dir_all(parent).map_err(io_error)?;
-    check_path(parent)?;
+    check_path(parent, cache)?;
     // A failed download or extraction never exposes a partially installed resource.
     match fs::rename(staging, destination) {
         Ok(()) => {},
         Err(error) if destination.is_dir() =>
-            return cached_manifest(destination, filename, manifest, zip_digest)?.ok_or_else(|| io_error(error)),
+            return cached_manifest(cache, destination, filename, manifest, zip_digest)?.ok_or_else(|| io_error(error)),
         Err(error) => return Err(io_error(error)),
     }
     Ok(Installed { manifest_path: destination.join(filename) })
@@ -436,6 +462,34 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn install_accepts_safe_payload_filenames() {
+        for name in ["package/__init__.py", ".config/settings.json", "data/my file.txt", "data/\u{e9}.txt"] {
+            let server = RegistryServer::new(install_routes(test_archive(name)), None);
+            let cache = tempfile::tempdir().unwrap();
+            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            assert!(installed.manifest_path.parent().unwrap().join(name).is_file());
+        }
+        assert!(filesystem_component("_Contoso"));
+        for name in ["..", ".", "a\\b", "NUL.txt", "C:", "trailing ", "trailing."] {
+            assert!(!filesystem_component(name), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn install_allows_symlinked_ancestors_but_not_managed_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+        let cache = link.join("cache");
+        assert!(install(&server.url, None, &request(), &cache).await.is_ok());
+        assert!(check_path(&link, &link).is_err());
+    }
+
+    #[tokio::test]
     async fn install_downloads_verified_layers_and_preserves_existing_versions() {
         for token in [None, Some("private-registry-token")] {
             let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), token);
@@ -479,6 +533,18 @@ pub(crate) mod tests {
             let result = install(&server.url, None, &request(), cache.path()).await;
             assert_eq!(result.is_err(), requested_tag, "{:?}; requests: {:?}", result.as_ref().err(), server.requests.lock().unwrap());
         }
+    }
+
+    #[tokio::test]
+    async fn install_ignores_an_unavailable_unrelated_repository() {
+        let mut routes = install_routes(test_archive("implementation"));
+        let catalog = &mut routes.get_mut("/v2/_catalog?n=100").unwrap().1;
+        let mut document: Value = serde_json::from_slice(catalog).unwrap();
+        document["repositories"].as_array_mut().unwrap().push(json!("dsc/resource/inaccessible"));
+        *catalog = serde_json::to_vec(&document).unwrap();
+        let server = RegistryServer::new(routes, None);
+        let cache = tempfile::tempdir().unwrap();
+        assert!(install(&server.url, None, &request(), cache.path()).await.is_ok());
     }
 
     #[tokio::test]

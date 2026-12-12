@@ -178,6 +178,7 @@ pub fn get_all(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, ver
 }
 
 pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version: Option<&ResourceVersionReq>, input: &str, format: Option<&OutputFormat>, what_if: bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    dsc.set_execution_type(if what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
     if input.is_empty() {
         error!("{}", t!("resource_command.setInputEmpty"));
         return Err(ExitCode::from(EXIT_INVALID_ARGS));
@@ -324,6 +325,7 @@ pub fn test(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, versio
 }
 
 pub fn delete(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version: Option<&ResourceVersionReq>, input: &str, format: Option<&OutputFormat>, what_if: bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    dsc.set_execution_type(if what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
     let Some(resource) = get_resource(dsc, resource_type, version) else {
         error!("{}", DscError::ResourceNotFound(resource_type.to_string(), version.map_or(String::new(), |v| v.to_string())));
         return Err(ExitCode::from(EXIT_DSC_RESOURCE_NOT_FOUND));
@@ -449,7 +451,13 @@ pub fn export(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
 #[must_use]
 pub fn get_resource(dsc: & mut DscManager, resource: &FullyQualifiedTypeName, version: Option<&ResourceVersionReq>) -> Option<Box<dyn ResourceInvoke>> {
     //TODO: add dynamically generated resource to dsc
-    dsc.find_resource(&DiscoveryFilter::new(resource, version.cloned(), None)).unwrap_or(None)
+    match dsc.find_resource(&DiscoveryFilter::new(resource, version.cloned(), None)) {
+        Ok(resource) => resource,
+        Err(error) => {
+            error!("{error}");
+            None
+        },
+    }
 }
 
 fn convert_input_to_map(input: &str) -> Result<Map<String, Value>, ExitCode> {

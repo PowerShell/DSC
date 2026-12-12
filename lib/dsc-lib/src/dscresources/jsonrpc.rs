@@ -138,6 +138,7 @@ impl Drop for ProcessPool {
 
 #[derive(Debug)]
 struct RpcProcess {
+    _cache_lease: Option<std::fs::File>,
     child: Child,
     writer: Option<mpsc::Sender<WriteRequest>>,
     stdout: Receiver<std::io::Result<Option<String>>>,
@@ -158,8 +159,10 @@ type WriteRequest = (Value, mpsc::SyncSender<std::io::Result<()>>);
 
 impl RpcProcess {
     fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context) -> Result<Self, DscError> {
+        let cache_lease = crate::cache::use_resource(resource.cache_path())?;
         let exit_codes = resource.manifest.as_ref().ok_or_else(protocol_error)?.exit_codes.clone();
         let mut process = Self::spawn(&resource.type_name, resource.directory.as_deref(), rpc, context, exit_codes, false)?;
+        process._cache_lease = cache_lease;
         process.reverse_requests = true;
         let result = process.initialize(rpc, context)?;
         if let Some(operations) = result.get("operations") {
@@ -184,6 +187,7 @@ impl RpcProcess {
         let executable = canonicalize_which(&rpc.executable, directory)?;
         verify_executable_is_invokable(std::path::Path::new(&executable))?;
         let mut command = Command::new(&executable);
+        command.envs(crate::settings::global::inherited_resource_environment()?);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(args) = &rpc.args { command.args(args); }
         if let Some(directory) = directory { command.current_dir(directory); }
@@ -243,6 +247,7 @@ impl RpcProcess {
         }));
         let settings = crate::settings::global::get_or_init().resolved().resource_timeouts.clone();
         Ok(Self {
+            _cache_lease: None,
             child, writer: Some(writer), stdout: receiver, readers: vec![stdin_writer, stdout_reader, stderr_reader],
             next_id: 1, initialized: false, terminated: false,
             request_timeout: if settings.request_timeout_ms.scope == DscSettingsScope::Default {
