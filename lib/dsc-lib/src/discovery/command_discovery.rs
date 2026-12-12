@@ -126,9 +126,8 @@ impl CommandDiscovery {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
                 if let Some(path) = resource.cache_path() {
                     let mut selected = resource.clone();
-                    selected.cache_lease = crate::cache::protect_resource(Some(path)).map_err(|error| {
-                        *evicted = matches!(&error, DscError::Io(error) if error.kind() == std::io::ErrorKind::NotFound);
-                        error
+                    selected.cache_lease = crate::cache::protect_resource(Some(path)).inspect_err(|error| {
+                        *evicted = matches!(error, DscError::Io(error) if error.kind() == std::io::ErrorKind::NotFound);
                     })?.map(std::sync::Arc::new);
                     *candidate = Box::new(selected);
                     continue;
