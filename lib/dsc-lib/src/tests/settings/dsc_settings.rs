@@ -617,6 +617,37 @@ mod load {
 
     #[serial]
     #[test]
+    fn inherited_restriction_preserves_policy_directories() {
+        set_test_policy_folder_is_secure!(true);
+        define_context! {
+            policy: { "resourcePath": { "directories": ["policy-resources"] } },
+            environment: { DSC_RESTRICTED_PATH: "inherited-resources" }
+        }
+        let mut settings = DscSettings::new();
+        settings.load();
+        let paths = &settings.resolved().resource_path;
+        assert!(paths.restricted.value);
+        assert_eq!(paths.directories.value, vec![std::path::PathBuf::from("policy-resources")]);
+        assert_eq!(paths.directories.scope, crate::settings::DscSettingsScope::Policy);
+    }
+
+    #[serial]
+    #[test]
+    fn inherited_restriction_does_not_override_explicit_policy() {
+        set_test_policy_folder_is_secure!(true);
+        define_context! {
+            policy: { "resourcePath": { "restricted": false, "directories": ["policy-resources"] } },
+            environment: { DSC_RESTRICTED_PATH: "inherited-resources" }
+        }
+        let mut settings = DscSettings::new();
+        settings.load();
+        let paths = &settings.resolved().resource_path;
+        assert!(!paths.restricted.value);
+        assert_eq!(paths.directories.value, vec![std::path::PathBuf::from("policy-resources")]);
+    }
+
+    #[serial]
+    #[test]
     fn when_no_settings_defined() {
         set_test_policy_folder_is_secure!(true);
         define_context!{}

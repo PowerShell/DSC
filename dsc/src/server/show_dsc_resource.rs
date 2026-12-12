@@ -74,7 +74,7 @@ impl McpServer {
             let resource = match dsc.find_resource_for_schema(&filter, ProgressFormat::None)
                 .map_err(|error| McpError::internal_error(error.to_string(), None))? {
                 Some(resource) => Some(resource),
-                None => dsc.find_resource(&filter)
+                None => dsc.find_resource_metadata(&filter)
                     .map_err(|error| McpError::internal_error(error.to_string(), None))?,
             };
             let Some(resource) = resource else {

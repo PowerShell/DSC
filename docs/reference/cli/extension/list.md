@@ -186,6 +186,7 @@ displayed in the listed order:
   - `d` indicates that the extension has the [`discover` capability][05].
   - `s` indicates that the extension has the [`secret` capability][06].
   - `i` indicates that the extension has the [`import` capability][07].
+  - `n` indicates that the extension has the [`install` capability][08].
 
   For example, the `Microsoft.Windows.Appx/Discover` extension only has the `d` capability,
   indicating it has the `discover` capability.
@@ -203,3 +204,4 @@ For more information about the formatting of the output data, see the
 [05]: ../../schemas/outputs/extension/list.md#capability-discover
 [06]: ../../schemas/outputs/extension/list.md#capability-secret
 [07]: ../../schemas/outputs/extension/list.md#capability-import
+[08]: ../../schemas/outputs/extension/list.md#capability-install

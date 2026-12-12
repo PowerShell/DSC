@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, time::Duration};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
-const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
+pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+pub(crate) const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
 const LIMIT: usize = 8 * 1024 * 1024;
 #[cfg(not(windows))]
 static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLock::new(|| {
@@ -60,7 +60,7 @@ fn transport_error<T>(_: T) -> String {
     t!("oci.transport").to_string()
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
+pub(crate) fn http_client() -> Result<reqwest::Client, String> {
     #[cfg(not(windows))]
     TLS_PROVIDER.as_ref().map_err(Clone::clone)?;
     reqwest::Client::builder()
@@ -74,7 +74,7 @@ fn invalid() -> String {
     t!("oci.document").to_string()
 }
 
-fn descriptor_valid(descriptor: &Value) -> bool {
+pub(crate) fn descriptor_valid(descriptor: &Value) -> bool {
     descriptor["digest"].as_str().is_some_and(|digest| {
         digest.strip_prefix("sha256:").is_some_and(|hex| {
             hex.len() == 64
@@ -85,7 +85,7 @@ fn descriptor_valid(descriptor: &Value) -> bool {
     }) && descriptor["size"].as_u64().is_some_and(|size| size > 0)
 }
 
-fn identity(document: &Value) -> Result<(&str, &str), String> {
+pub(crate) fn identity(document: &Value) -> Result<(&str, &str), String> {
     if document["schemaVersion"] != 2 || document["artifactType"] != ARTIFACT {
         return Err(invalid());
     }
@@ -334,20 +334,25 @@ async fn discover_tag(
     reference: &Reference,
     token: Option<&str>,
     platform: (&str, &str),
-) -> Result<Option<Value>, String> {
+    requested: Option<(&str, &str)>,
+) -> Result<Option<Artifact>, String> {
     let bytes = manifest(http, base, reference, token).await?;
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     if index["mediaType"] != INDEX || index["artifactType"] != ARTIFACT {
         return Ok(None);
     }
     let (name, version) = identity(&index)?;
+    if requested.is_some_and(|(requested_name, requested_version)|
+        !name.eq_ignore_ascii_case(requested_name) || version != requested_version) {
+        return Ok(None);
+    }
     let slug = name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
     if reference.tag() != Some(format!("{slug}-{version}").as_str()) {
         return Err(invalid());
     }
-    if select_child(&index, platform)?.is_none() {
+    let Some(child) = select_child(&index, platform)? else {
         return Ok(None);
-    }
+    };
     let annotations = &index["annotations"];
     let kind = annotations["com.microsoft.dsc.kind"].as_str().ok_or_else(invalid)?;
     if !matches!(kind, "resource" | "adapter" | "group" | "exporter" | "importer") {
@@ -359,7 +364,7 @@ async fn discover_tag(
     let optional = |key: &str| -> Result<Option<&str>, String> {
         annotations.get(key).map(|value| value.as_str().ok_or_else(invalid)).transpose()
     };
-    Ok(Some(json!({
+    Ok(Some(Artifact { reference: reference.clone(), descriptor: child.clone(), metadata: json!({
         "type": name,
         "version": version,
         "kind": kind,
@@ -367,14 +372,30 @@ async fn discover_tag(
         "requireAdapter": optional("com.microsoft.dsc.require-adapter")?.filter(|value| !value.is_empty()),
         "description": optional("org.opencontainers.image.description")?,
         "author": optional("com.microsoft.dsc.publisher")?,
-    })))
+    }) }))
+}
+
+pub(crate) struct Artifact {
+    pub metadata: Value,
+    pub reference: Reference,
+    pub descriptor: Value,
 }
 
 pub async fn discover(
     location: &str,
     token: Option<&str>,
-    mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+    warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
+    Ok(discover_artifacts(location, token, None, warn).await?
+        .into_iter().map(|artifact| artifact.metadata).collect())
+}
+
+pub(crate) async fn discover_artifacts(
+    location: &str,
+    token: Option<&str>,
+    requested: Option<(&str, &str)>,
+    mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
     let http = http_client()?;
@@ -438,6 +459,11 @@ pub async fn discover(
             last = Some(cursor);
         }
         for tag in tags {
+            if let Some((name, version)) = requested
+                && let Some((_, slug)) = name.split_once('/')
+                && tag != format!("{}-{version}", slug.to_lowercase()) {
+                continue;
+            }
             let result = async {
                 let reference: Reference = format!("{authority}/{repository}:{tag}")
                     .parse()
@@ -448,13 +474,14 @@ pub async fn discover(
                     &reference,
                     repository_token.as_deref(),
                     platform,
+                    requested,
                 )
                 .await
             }
             .await;
             match result {
                 Ok(Some(resource)) => {
-                    if token.is_some_and(|token| !token.is_empty() && contains_credential(&resource, token)) {
+                    if token.is_some_and(|token| !token.is_empty() && contains_credential(&resource.metadata, token)) {
                         warn(&repository, &tag, &t!("oci.credentialMetadata"))?;
                     } else {
                         resources.push(resource);
@@ -468,11 +495,11 @@ pub async fn discover(
     Ok(resources)
 }
 
-fn contains_credential(value: &Value, token: &str) -> bool {
+pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
     match value {
         Value::String(text) => text.contains(token),
         Value::Array(values) => values.iter().any(|value| contains_credential(value, token)),
-        Value::Object(values) => values.values().any(|value| contains_credential(value, token)),
+        Value::Object(values) => values.iter().any(|(key, value)| key.contains(token) || contains_credential(value, token)),
         _ => false,
     }
 }
@@ -494,7 +521,7 @@ pub(crate) mod tests {
 
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
-        requests: Arc<Mutex<Vec<String>>>,
+        pub(crate) requests: Arc<Mutex<Vec<String>>>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
     }

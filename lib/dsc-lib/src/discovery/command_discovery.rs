@@ -5,7 +5,7 @@ use crate::{
     actions::{action_manifest::ActionManifest, dscaction::{DscAction, load_action_manifest}}, discovery::{DiscoveryCache, DiscoveryExtensionCache, DiscoveryManifestCache, discovery_trait::{DiscoveryFilter, DiscoveryKind, ResourceDiscovery}, matches_adapter_requirement}, dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, dscresource::ResourceCapability, resource_manifest::SetDeleteArgKind}, parser::Statement, resources::resource_invoke::ResourceInvoke, types::{FullyQualifiedTypeName, TypeNameFilter}
 };
 use crate::{locked_clear, locked_is_empty, locked_extend, locked_clone, locked_get};
-use crate::configure::{config_doc::ResourceDiscoveryMode, context::Context};
+use crate::configure::{config_doc::{ExecutionKind, ResourceDiscoveryMode}, context::Context};
 use crate::dscresources::adapted_resource_manifest::AdaptedPathOrContent;
 use crate::dscresources::dscresource::{DscResource, ImplementedAs};
 use crate::dscresources::resource_manifest::{Kind, ResourceManifest, SchemaKind};
@@ -82,6 +82,8 @@ pub struct CommandDiscovery {
     extensions_discovered: bool,
     network_resources: DiscoveryCache,
     adapted_resources: DiscoveryCache,
+    install: bool,
+    pub(crate) execution_type: ExecutionKind,
 }
 
 /// Cache for resolved resource paths.
@@ -102,11 +104,69 @@ impl CommandDiscovery {
             extensions_discovered: false,
             network_resources: DiscoveryCache::new(),
             adapted_resources: DiscoveryCache::new(),
+            install: true,
+            execution_type: ExecutionKind::Actual,
         }
     }
 
     #[must_use]
     pub fn get_extensions(&self) -> DiscoveryExtensionCache { locked_clone!(EXTENSIONS) }
+
+    pub(crate) fn metadata_only(mut self) -> Self {
+        self.install = false;
+        self
+    }
+
+    fn install_resources(&self, resources: &mut DiscoveryCache, evicted: &mut bool) -> Result<(), DscError> {
+        if !self.install { return Ok(()); }
+        let mut context = Context::new();
+        context.extensions = loaded_extensions();
+        for versions in resources.values_mut() {
+            for candidate in versions {
+                let Some(resource) = candidate.as_dsc_resource() else { continue };
+                if let Some(path) = resource.cache_path() {
+                    let mut selected = resource.clone();
+                    selected.cache_lease = crate::cache::protect_resource(Some(path)).inspect_err(|error| {
+                        *evicted = matches!(error, DscError::Io(error) if error.kind() == std::io::ErrorKind::NotFound);
+                    })?.map(std::sync::Arc::new);
+                    *candidate = Box::new(selected);
+                    continue;
+                }
+                let Some(installer) = resource.installer.as_ref() else { continue };
+                if self.execution_type == ExecutionKind::WhatIf
+                    || std::env::var("DSC_RESOURCE_INSTALL_FORBIDDEN").is_ok_and(|value| value == "1") {
+                    return Err(DscError::Extension(t!("extensions.install.whatIf", resource = resource.type_name).to_string()));
+                }
+                if global_settings::get_or_init().resolved().resource_path.restricted.value {
+                    return Err(DscError::Extension(t!("extensions.install.restricted").to_string()));
+                }
+                let extension = context.extensions.iter().find(|extension|
+                    extension.type_name == *installer && extension.capabilities.contains(&ExtensionCapability::Install))
+                    .ok_or_else(|| DscError::Extension(t!("extensions.install.installerNotFound",
+                        installer = installer, resource = resource.type_name).to_string()))?;
+                let request = crate::extensions::install::InstallRequest {
+                    type_name: resource.type_name.clone(),
+                    version: resource.version.clone(),
+                    registry: resource.registry.clone().ok_or_else(||
+                        DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?,
+                };
+                let installed = extension.install(&request, &context)?;
+                if installed.require_adapter != resource.require_adapter {
+                    return Err(DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()));
+                }
+                let mut cached = installed.clone();
+                cached.cache_lease = None;
+                let cached: Box<dyn ResourceInvoke> = Box::new(cached);
+                insert_resource(&mut RESOURCES.write().unwrap(), cached.clone());
+                insert_resource(&mut FILESYSTEM_RESOURCES.write().unwrap(), cached.clone());
+                if cached.kind() == crate::discovery::ResourceKind::Adapter {
+                    insert_resource(&mut ADAPTERS.write().unwrap(), cached);
+                }
+                *candidate = Box::new(installed);
+            }
+        }
+        Ok(())
+    }
 
     fn discover_extensions(
         &mut self,
@@ -170,6 +230,9 @@ impl CommandDiscovery {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
                         trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
+                        if !network && resource.kind == Kind::Adapter && resource.path.is_some() {
+                            insert_resource(&mut ADAPTERS.write().unwrap(), Box::new(resource.clone()));
+                        }
                         insert_resource(&mut resources, Box::new(resource));
                     },
                     ImportedManifest::Action(action) => {
@@ -482,6 +545,14 @@ impl ResourceDiscovery for CommandDiscovery {
         // Hold completion state until filesystem and non-network extension results are published.
         let mut local_discovery_complete = matches!(kind, DiscoveryKind::Resource | DiscoveryKind::Action)
             .then(|| LOCAL_DISCOVERY_COMPLETE.lock().unwrap());
+        if local_discovery_complete.is_some() {
+            let missing = crate::cache::remove_missing_resources(&mut RESOURCES.write().unwrap())?;
+            crate::cache::remove_missing_resources(&mut FILESYSTEM_RESOURCES.write().unwrap())?;
+            crate::cache::remove_missing_resources(&mut ADAPTERS.write().unwrap())?;
+            if missing && let Some(complete) = local_discovery_complete.as_deref_mut() {
+                *complete = false;
+            }
+        }
         if self.discovery_mode == ResourceDiscoveryMode::PreDeployment
             && local_discovery_complete.as_deref() == Some(&true) {
             return Ok(());
@@ -666,6 +737,7 @@ impl ResourceDiscovery for CommandDiscovery {
                 let mut adapter_resources_count = 0;
                 // invoke the list command
                 if let Some(list_command) = &manifest.adapter.clone().unwrap().list {
+                    let _cache_lease = crate::cache::use_resource(adapter.path.as_deref())?;
                     match invoke_command(&list_command.executable, list_command.args.clone(), None, adapter.directory.as_deref(), None, manifest.exit_codes.as_ref()) {
                         Ok((0, stdout, _)) => {
                             for line in stdout.lines() {
@@ -819,6 +891,29 @@ impl ResourceDiscovery for CommandDiscovery {
     }
 
     fn find(&mut self, required_resource_types: &[DiscoveryFilter]) -> Result<DiscoveryCache, DscError> {
+        let mut evicted = false;
+        let result = self.find_once(required_resource_types, &mut evicted);
+        if evicted {
+            self.adapted_resources.clear();
+            return self.find_once(required_resource_types, &mut false);
+        }
+        result
+    }
+
+    fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
+        if locked_is_empty!(EXTENSIONS) {
+            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
+        }
+        Ok(locked_clone!(EXTENSIONS))
+    }
+
+    fn set_discovery_mode(&mut self, mode: &ResourceDiscoveryMode) {
+        self.discovery_mode = mode.clone();
+    }
+}
+
+impl CommandDiscovery {
+    fn find_once(&mut self, required_resource_types: &[DiscoveryFilter], evicted: &mut bool) -> Result<DiscoveryCache, DscError> {
         debug!("{}", t!("discovery.commandDiscovery.searchingForResources", resources = required_resource_types : {:?}));
         if self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
             self.adapted_resources.clear();
@@ -842,6 +937,7 @@ impl ResourceDiscovery for CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.foundNonAdapterResources", count = found_resources.len()));
 
         if required_resources.values().all(|&v| v) {
+            self.install_resources(&mut found_resources, evicted)?;
             return Ok(found_resources);
         }
 
@@ -928,18 +1024,8 @@ impl ResourceDiscovery for CommandDiscovery {
             }
         }
 
+        self.install_resources(&mut found_resources, evicted)?;
         Ok(found_resources)
-    }
-
-    fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
-        if locked_is_empty!(EXTENSIONS) {
-            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
-        }
-        Ok(locked_clone!(EXTENSIONS))
-    }
-
-    fn set_discovery_mode(&mut self, mode: &ResourceDiscoveryMode) {
-        self.discovery_mode = mode.clone();
     }
 }
 
@@ -1147,6 +1233,18 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
 ///
 /// * Returns a `DscError` if the manifest could not be loaded or parsed.
 pub fn load_manifest(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
+    let mut manifests = load_manifest_file(path)?;
+    if crate::cache::is_resource_path(path) {
+        for manifest in &mut manifests {
+            if let ImportedManifest::Resource(resource) = manifest {
+                resource.cache_manifest = Some(path.to_path_buf());
+            }
+        }
+    }
+    Ok(manifests)
+}
+
+fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
     let contents = read_to_string(path)?;
     let Some(file_name_lowercase) = path.file_name().and_then(OsStr::to_str).map(|s| s.to_lowercase()) else {
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));
@@ -1485,6 +1583,17 @@ fn load_extension_manifest(path: Option<&Path>, manifest: &ExtensionManifest) ->
         };
         verify_executable(&manifest.r#type, "secret", executable, parent);
         capabilities.push(dscextension::Capability::Secret);
+    }
+    if let Some(install) = &manifest.install {
+        let executable = match install {
+            crate::extensions::jsonrpc::ExtensionMethod::Command(command) => {
+                command.validate()?;
+                &command.executable
+            },
+            crate::extensions::jsonrpc::ExtensionMethod::JsonRpc { jsonrpc } => &jsonrpc.executable,
+        };
+        verify_executable(&manifest.r#type, "install", executable, parent);
+        capabilities.push(dscextension::Capability::Install);
     }
     let import = if let Some(import) = &manifest.import {
         verify_executable(&manifest.r#type, "import", &import.executable, parent);

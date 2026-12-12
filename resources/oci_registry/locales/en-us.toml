@@ -1,7 +1,7 @@
 _version = 1
 
 [main]
-about = "Manage OCI registry discovery settings and serve the DSC Discover JSON-RPC extension"
+about = "Manage OCI registry settings and serve the DSC Discover and Installer JSON-RPC extensions"
 input = "Registry JSON input"
 whatIf = "Preview changes without writing registry settings"
 failed = "OCI registry operation failed: %{error}"
@@ -37,3 +37,11 @@ pagination = "Registry pagination did not advance or returned an unsafe next-pag
 platform = "The host operating system or architecture is not supported"
 limit = "Registry metadata exceeds the 8 MiB discovery limit"
 token = "Anonymous registry authentication failed"
+
+[install]
+invalid = "Invalid or unsafe OCI resource installation metadata"
+integrity = "OCI artifact size, digest, or cached manifest does not match"
+notFound = "The requested resource version was not found for the host platform"
+ambiguous = "Multiple OCI packages advertise the requested resource version"
+io = "Cannot install the OCI resource: %{error}"
+registry = "The requested registry is not registered"

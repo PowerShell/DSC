@@ -52,6 +52,8 @@ pub struct DscExtension {
 pub enum Capability {
     /// The extension aids in discovering resources.
     Discover,
+    /// The extension installs artifacts into the user cache.
+    Install,
     /// The extension aids in retrieving secrets.
     Secret,
     /// The extension imports configuration from a different format.
@@ -62,6 +64,7 @@ impl Display for Capability {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Capability::Discover => write!(f, "Discover"),
+            Capability::Install => write!(f, "Install"),
             Capability::Secret => write!(f, "Secret"),
             Capability::Import => write!(f, "Import"),
         }

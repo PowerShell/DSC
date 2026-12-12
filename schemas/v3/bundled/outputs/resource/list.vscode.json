@@ -123,6 +123,10 @@
           "type": "null"
         }
       ]
+    },
+    "installer": {
+      "description": "The install extension for an uninstalled registry resource.",
+      "$ref": "#/$defs/https:~1~1raw.githubusercontent.com~1PowerShell~1DSC~1main~1schemas~1v3~1definitions~1extensionType.json"
     }
   },
   "$defs": {
@@ -2438,6 +2442,14 @@
           }
         }
       }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json",
+      "title": "DSC extension fully qualified type name",
+      "description": "The namespaced name of the DSC extension, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n  - Microsoft/Example\n  - Microsoft.DSC/Docs\n  - Microsoft.Windows.Appx/Discover\n",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+){0,3}\\/\\w+$"
     }
   }
 }

@@ -132,7 +132,12 @@ impl McpServer {
             let configuration = if matches!(operation, ConfigOperation::Resolve) {
                 Configurator::new_for_resolve(&config_json, current_dsc_version())
             } else {
-                Configurator::new_with_dsc_version(&config_json, ProgressFormat::None, current_dsc_version())
+                let mut context = dsc_lib::configure::context::Context::new();
+                context.dsc_version = current_dsc_version();
+                if what_if.unwrap_or(false) {
+                    context.execution_type = ExecutionKind::WhatIf;
+                }
+                Configurator::new_with_context(&config_json, ProgressFormat::None, context)
             };
             let mut configurator = match configuration {
                 Ok(configurator) => configurator,

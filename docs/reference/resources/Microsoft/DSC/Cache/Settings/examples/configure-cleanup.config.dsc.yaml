@@ -1,0 +1,10 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Configure resource cache cleanup
+    type: Microsoft.DSC.Cache/Settings
+    properties:
+      removeAfterDaysLastUsed: 7
+      maxCacheSizeMB: 100

@@ -85,6 +85,9 @@ The following list describes the available capabilities for an extension:
   configuration documents to enable passing those files to DSC for `dsc config` commands. An
   extension has this capability when its manifest defines the [import][05] property.
 
+- <a id="capability-install"></a> `install` - The extension installs remotely discovered artifacts
+  into the per-user cache. Its manifest defines the `install` property.
+
 ```yaml
 Type:              array
 Required:          true
@@ -93,7 +96,8 @@ ItemsType:         string
 ItemsValidValues: [
                     discover,
                     secret,
-                    import
+                    import,
+                    install
                   ]
 ```
 

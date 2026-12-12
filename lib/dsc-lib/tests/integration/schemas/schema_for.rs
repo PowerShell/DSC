@@ -152,6 +152,13 @@ macro_rules! test_schema_for {
             test_schema_for!(dsc_lib::extensions::import::ImportArgKind);
         }
         #[allow(unused_must_use)]
+        #[cfg(test)] mod install {
+            test_schema_for!(dsc_lib::extensions::install::InstallMethod);
+            test_schema_for!(dsc_lib::extensions::install::InstallArgKind);
+            test_schema_for!(dsc_lib::extensions::install::InstallRequest);
+            test_schema_for!(dsc_lib::extensions::install::InstallResult);
+        }
+        #[allow(unused_must_use)]
         #[cfg(test)] mod secret {
             test_schema_for!(dsc_lib::extensions::secret::SecretArgKind);
             test_schema_for!(dsc_lib::extensions::secret::SecretArgs);

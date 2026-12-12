@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/extension/stdout/install.yaml
+title: Install extension result
+description: Identifies the installed resource manifest inside the user resource cache.
+type: object
+additionalProperties: false
+required: [manifestPath]
+properties:
+  manifestPath:
+    type: string
+    minLength: 1

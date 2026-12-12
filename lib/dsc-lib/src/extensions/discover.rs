@@ -113,6 +113,9 @@ pub struct DiscoverResult {
     /// The registry friendly name for remotely discovered resources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<String>,
+    /// The extension that installs this remote resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<FullyQualifiedTypeName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -164,7 +167,8 @@ impl DscExtension {
                 ExtensionMethod::Command(discover) => {
                     let args = process_discover_args(discover.args.as_ref())?;
                     let (_, stdout, _) = invoke_command(
-                        &discover.executable, args, None, Some(&self.directory), None, extension.exit_codes.as_ref()
+                        &discover.executable, args, None, Some(&self.directory),
+                        Some(crate::settings::global::inherited_resource_environment()?), extension.exit_codes.as_ref()
                     )?;
                     stdout
                 },
@@ -209,6 +213,7 @@ impl DscExtension {
                             resource.description = metadata.description;
                             resource.author = metadata.author;
                             resource.registry = Some(registry);
+                            resource.installer = discover_result.installer.clone();
                             resource.implemented_as = None;
                             resources.push(ImportedManifest::Resource(resource));
                         }
@@ -236,6 +241,7 @@ impl DscExtension {
                                 if let ImportedManifest::Resource(resource) = &mut imported_manifest
                                     && let Some(registry) = &discover_result.registry {
                                     resource.registry = Some(registry.clone());
+                                    resource.installer = discover_result.installer.clone();
                                 }
                                 if matches!(imported_manifest, ImportedManifest::Resource(_) | ImportedManifest::Action(_)) {
                                     resources.push(imported_manifest);

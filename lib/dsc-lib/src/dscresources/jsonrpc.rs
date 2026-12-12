@@ -74,6 +74,7 @@ impl ProcessPool {
         let rpc = manifest.jsonrpc.as_ref().ok_or_else(protocol_error)?;
         manifest.validate_transport()?;
         let target = context.target_resource.as_ref();
+        let target_lease = crate::cache::protect_resource(target.and_then(|target| target.cache_path()))?;
         let resource_type = target.map_or(&resource.type_name, |target| &target.type_name);
         let target_descriptor = target.map(|target| json!({
             "type": target.type_name,
@@ -111,6 +112,9 @@ impl ProcessPool {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RpcProcess::start(resource, rpc, context)?),
             };
+            if process._cache_lease.is_none() {
+                process._cache_lease = target_lease;
+            }
             process.request("dsc_invoke", Some(params), process.request_timeout, Some(context))
         } else {
             let mut process = RpcProcess::start(resource, rpc, context)?;
@@ -138,6 +142,7 @@ impl Drop for ProcessPool {
 
 #[derive(Debug)]
 struct RpcProcess {
+    _cache_lease: Option<std::fs::File>,
     child: Child,
     writer: Option<mpsc::Sender<WriteRequest>>,
     stdout: Receiver<std::io::Result<Option<String>>>,
@@ -158,8 +163,10 @@ type WriteRequest = (Value, mpsc::SyncSender<std::io::Result<()>>);
 
 impl RpcProcess {
     fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context) -> Result<Self, DscError> {
+        let cache_lease = crate::cache::use_resource(resource.cache_path())?;
         let exit_codes = resource.manifest.as_ref().ok_or_else(protocol_error)?.exit_codes.clone();
         let mut process = Self::spawn(&resource.type_name, resource.directory.as_deref(), rpc, context, exit_codes, false)?;
+        process._cache_lease = cache_lease;
         process.reverse_requests = true;
         let result = process.initialize(rpc, context)?;
         if let Some(operations) = result.get("operations") {
@@ -184,6 +191,10 @@ impl RpcProcess {
         let executable = canonicalize_which(&rpc.executable, directory)?;
         verify_executable_is_invokable(std::path::Path::new(&executable))?;
         let mut command = Command::new(&executable);
+        command.envs(crate::settings::global::inherited_resource_environment()?);
+        if context.execution_type == ExecutionKind::WhatIf {
+            command.env("DSC_RESOURCE_INSTALL_FORBIDDEN", "1");
+        }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(args) = &rpc.args { command.args(args); }
         if let Some(directory) = directory { command.current_dir(directory); }
@@ -243,6 +254,7 @@ impl RpcProcess {
         }));
         let settings = crate::settings::global::get_or_init().resolved().resource_timeouts.clone();
         Ok(Self {
+            _cache_lease: None,
             child, writer: Some(writer), stdout: receiver, readers: vec![stdin_writer, stdout_reader, stderr_reader],
             next_id: 1, initialized: false, terminated: false,
             request_timeout: if settings.request_timeout_ms.scope == DscSettingsScope::Default {
@@ -537,7 +549,7 @@ impl RpcProcess {
         )?;
         let mut process = RpcProcess::spawn(&extension.type_name, Some(&extension.directory), rpc, context, manifest.exit_codes, operation == "secret")?;
         process.deadline = deadline;
-        process.reverse_requests = operation == "discover";
+        process.reverse_requests = matches!(operation, "discover" | "install");
         process.initialize(rpc, context)?;
         let result = process.request("dsc_invoke", Some(params), process.request_timeout, Some(context));
         let cleanup = process.shutdown();

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+  "type": "Microsoft.Registry.OpenContainerInitiative/Installer",
+  "version": "0.2.0",
+  "description": "Install DSC resources from registered OCI registries into the user cache.",
+  "install": {
+    "jsonrpc": {
+      "executable": "oci_registry",
+      "args": ["install"],
+      "initializeTimeoutMS": 5000,
+      "requestTimeoutMS": 300000,
+      "shutdownTimeoutMS": 5000
+    }
+  }
+}

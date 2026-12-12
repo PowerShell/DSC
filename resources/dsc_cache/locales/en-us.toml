@@ -1,0 +1,6 @@
+_version = 1
+
+[main]
+about = "Discover cached DSC resources and manage cache cleanup settings."
+input = "The JSON settings input."
+invalidInput = "Invalid cache settings input: %{error}"

@@ -36,7 +36,8 @@ members = [
     "tools/test_group_resource",
     "xtask",
     "y2j",
-    "resources/oci_registry"
+    "resources/oci_registry",
+    "resources/dsc_cache"
 ]
 
 # This value is modified by the `Set-DefaultWorkspaceMember` helper.
@@ -76,7 +77,8 @@ default-members = [
     "tools/test_group_resource",
     "xtask",
     "y2j",
-    "resources/oci_registry"
+    "resources/oci_registry",
+    "resources/dsc_cache"
 ]
 
 [workspace.metadata.groups]
@@ -84,6 +86,7 @@ default-members = [
 # function `Set-DefaultWorkspaceMember` to choose the correct target for your
 # current operating system to enable faster builds.
 Windows = [
+    "resources/dsc_cache",
     "resources/oci_registry",
     "dsc",
     "dsc-bicep-ext",
@@ -120,6 +123,7 @@ Windows = [
     "y2j"
 ]
 macOS = [
+    "resources/dsc_cache",
     "resources/oci_registry",
     "dsc",
     "dsc-bicep-ext",
@@ -144,6 +148,7 @@ macOS = [
     "y2j",
 ]
 Linux = [
+    "resources/dsc_cache",
     "resources/oci_registry",
     "dsc",
     "dsc-bicep-ext",
@@ -261,6 +266,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # file_dsc
 sha2 = { version = "0.11.3" }
+# oci_registry
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
 # dsc, dsc-lib, y2j
 serde_yaml = { version = "0.9" }
 # dsc-lib-jsonschema-macros

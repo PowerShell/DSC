@@ -24,8 +24,10 @@ Describe 'Discover extension tests' {
         $out = dsc extension list | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $expected = @(
+            @{ type = 'Microsoft.DSC.Cache/Discover'; version = '0.1.0' }
             @{ type = 'Microsoft.PowerShell/Discover'; version = '0.1.1' }
             @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.2.0' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Installer'; version = '0.2.0' }
             if ($IsWindows) {
                 @{ type = 'Microsoft.Windows.Appx/Discover'; version = '0.1.0' }
             }
@@ -35,7 +37,8 @@ Describe 'Discover extension tests' {
         for ($index = 0; $index -lt $expected.Count; $index++) {
             $out[$index].type | Should -BeExactly $expected[$index].type
             $out[$index].version | Should -BeExactly $expected[$index].version
-            $out[$index].capabilities | Should -BeExactly @('discover')
+            $capability = if ($expected[$index].type -like '*/Installer') { 'install' } else { 'discover' }
+            $out[$index].capabilities | Should -BeExactly @($capability)
             $out[$index].manifest | Should -Not -BeNullOrEmpty
         }
     }

@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use command_discovery::{CommandDiscovery, ImportedManifest};
 use tracing::error;
 
-type DiscoveryCache = BTreeMap<FullyQualifiedTypeName, Vec<Box<dyn ResourceInvoke>>>;
+pub(crate) type DiscoveryCache = BTreeMap<FullyQualifiedTypeName, Vec<Box<dyn ResourceInvoke>>>;
 type DiscoveryExtensionCache = BTreeMap<FullyQualifiedTypeName, DscExtension>;
 type DiscoveryManifestCache = BTreeMap<FullyQualifiedTypeName, Vec<ImportedManifest>>;
 
@@ -35,6 +35,7 @@ pub struct Discovery {
     pub extensions: DiscoveryExtensionCache,
     pub refresh_cache: bool,
     pub discovery_completed: bool,
+    pub execution_type: crate::configure::config_doc::ExecutionKind,
 }
 
 impl Discovery {
@@ -51,6 +52,7 @@ impl Discovery {
             extensions: DiscoveryExtensionCache::new(),
             refresh_cache: false,
             discovery_completed: false,
+            execution_type: crate::configure::config_doc::ExecutionKind::Actual,
         }
     }
 
@@ -123,7 +125,21 @@ impl Discovery {
             .collect()
     }
 
+    /// Look up metadata without acquiring a remote implementation.
+    ///
+    /// # Errors
+    ///
+    /// Returns discovery errors without invoking an installer.
+    pub fn find_resource_metadata(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        Ok(CommandDiscovery::new(ProgressFormat::None).metadata_only()
+            .find(std::slice::from_ref(filter))?.remove(filter.resource_type())
+            .and_then(|resources| resources.into_iter().next()))
+    }
+
     pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        if crate::cache::remove_missing_resources(&mut self.resources)? {
+            self.discovery_completed = false;
+        }
         let was_completed = self.discovery_completed;
         if self.refresh_cache || !was_completed {
             self.find_resources(std::slice::from_ref(filter), ProgressFormat::None)?;
@@ -133,6 +149,7 @@ impl Discovery {
         if found.is_none() && was_completed && !self.refresh_cache {
             // an earlier discovery may have only cached resources matching a different filter
             let mut command_discovery = CommandDiscovery::new(ProgressFormat::None);
+            command_discovery.execution_type = self.execution_type.clone();
             for (resource_name, resources) in command_discovery.find(std::slice::from_ref(filter))? {
                 let entry = self.resources.entry(resource_name).or_default();
                 for resource in resources {
@@ -182,6 +199,7 @@ impl Discovery {
         }
 
         let mut command_discovery = CommandDiscovery::new(progress_format);
+        command_discovery.execution_type = self.execution_type.clone();
         if self.refresh_cache {
             self.resources.clear();
             self.extensions.clear();

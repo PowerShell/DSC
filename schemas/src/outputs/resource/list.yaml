@@ -9,6 +9,9 @@ description: >-
 
 type: object
 properties:
+  installer:
+    description: The install extension for an uninstalled registry resource.
+    $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   registry:
     title: Resource registry
     description: The registry friendly name, or local for a resource on the filesystem.
