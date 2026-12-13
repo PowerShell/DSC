@@ -159,7 +159,9 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         @{
             resourcePath = @{
                 restricted = $true
-                directories = @('.', (Split-Path (Get-Command dsc).Source -Parent), $PSHOME)
+                directories = @(
+                    '.', (Split-Path (Get-Command dsc).Source -Parent), (Split-Path (Get-Command pwsh).Source -Parent)
+                )
             }
         } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $fixture 'dsc.settings.json')
         $configuration = @{
@@ -180,6 +182,28 @@ Describe 'Microsoft.DSC.Cache/Discover' {
         } finally {
             Pop-Location
         }
+    }
+
+    It 'Invokes <Transport> resources with empty restricted path entries' -ForEach @(
+        @{ Transport = 'command' }
+        @{ Transport = 'JSON-RPC' }
+    ) {
+        $directory = New-CachedVersion -Version 1.0.0
+        $manifest = Get-Content (Join-Path $directory 'example.dsc.resource.json') -Raw | ConvertFrom-Json -AsHashtable
+        if ($Transport -eq 'JSON-RPC') {
+            $manifest.jsonrpc = @{
+                executable = (Get-Command dsctest).Source; args = @('jsonrpc')
+                initializeTimeoutMS = 5000; shutdownTimeoutMS = 5000
+            }
+            $manifest.get = @{}
+        }
+        $manifest | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $fixture 'local.dsc.resource.json')
+        $env:DSC_RESTRICTED_PATH = @(
+            '', $fixture, (Split-Path (Get-Command dsc).Source -Parent), (Split-Path (Get-Command pwsh).Source -Parent), ''
+        ) -join [IO.Path]::PathSeparator
+        $result = dsc resource get -r Test.Cache/Example 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $result.actualState | Should -Not -BeNullOrEmpty
     }
 
     It 'Does not let <State> cache configuration break unrelated local resources' -ForEach @(

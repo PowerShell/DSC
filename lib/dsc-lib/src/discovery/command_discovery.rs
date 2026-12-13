@@ -1480,6 +1480,11 @@ fn load_resource_manifest(path: Option<&Path>, manifest: &ResourceManifest, veri
     if manifest.kind == Some(Kind::ConfigResource) {
         return Err(DscError::InvalidManifest(t!("configResource.invalidDefinition").to_string()));
     }
+    if manifest.kind == Some(Kind::Adapter) && manifest.adapter.is_none() {
+        return Err(DscError::InvalidManifest(t!(
+            "discovery.commandDiscovery.missingAdapterDefinition", resource = manifest.resource_type
+        ).to_string()));
+    }
     manifest.validate_transport()?;
     if manifest.version.is_date_version() {
         warn!("{}", t!(

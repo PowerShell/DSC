@@ -47,6 +47,7 @@ versions aren't overwritten.
 Before publication, DSC's shared manifest loader validates the complete resource or adapted-resource
 definition without evaluating conditions or resolving executable paths. Invalid definitions aren't
 published and don't prevent a later installation of a corrected artifact.
+An adapter definition must include its `adapter` configuration.
 
 ## Cache
 
@@ -76,6 +77,9 @@ Inherited restrictions remain effective when policy controls only the resource d
 policy-controlled directory lists aren't replaced by the inherited paths.
 Relative restrictions are resolved against the parent working directory before being inherited
 by commands that run from a manifest directory.
+Empty entries in inherited restricted paths are ignored.
+Policy-controlled directory lists retain policy precedence. Use absolute paths in policy
+settings so parent and child processes resolve them consistently across working directories.
 What-if requests, including Bicep previews and nested groups, don't install missing resources; cache the required
 implementation before previewing it.
 

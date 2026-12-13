@@ -53,7 +53,8 @@ pub(crate) fn inherited_resource_environment() -> Result<std::collections::HashM
     let paths = get_or_init().resolved().resource_path.clone();
     let mut environment = std::collections::HashMap::new();
     if paths.restricted.value {
-        let directories = paths.directories.value.iter().map(std::path::absolute)
+        let directories = paths.directories.value.iter().filter(|path| !path.as_os_str().is_empty())
+            .map(std::path::absolute)
             .collect::<std::io::Result<Vec<_>>>()?;
         let value = std::env::join_paths(directories)
             .map_err(|error| crate::dscerror::DscError::Operation(error.to_string()))?;

@@ -560,7 +560,13 @@ pub(crate) mod tests {
         fs::create_dir(&home).unwrap();
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&home, &link).unwrap();
-        let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+        let mut corrected = valid.clone();
+        if field == "kind" {
+            corrected["kind"] = json!("adapter");
+            corrected["adapter"] = json!({"inputKind":"single", "list":{"executable":"implementation"}});
+        }
+        let server = RegistryServer::new(install_routes_with_manifest(
+            test_archive("implementation"), serde_json::to_vec(&corrected).unwrap()), None);
         let cache = link.join("cache");
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
         assert!(install(&server.url, None, &request(), &cache).await.is_err());
@@ -582,11 +588,12 @@ pub(crate) mod tests {
             "get":{"executable":"implementation"},
             "schema":{"embedded":{"type":"object"}}
         });
-        for field in ["$schema", "get", "unknown"] {
+        for field in ["$schema", "get", "kind", "unknown"] {
             let mut manifest = valid.clone();
             match field {
                 "$schema" => { manifest.as_object_mut().unwrap().remove(field); },
                 "get" => manifest[field] = json!({"executable":42}),
+                "kind" => manifest[field] = json!("adapter"),
                 _ => manifest[field] = json!(true),
             }
             let server = RegistryServer::new(install_routes_with_manifest(
