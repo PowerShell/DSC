@@ -560,13 +560,7 @@ pub(crate) mod tests {
         fs::create_dir(&home).unwrap();
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&home, &link).unwrap();
-        let mut corrected = valid.clone();
-        if field == "kind" {
-            corrected["kind"] = json!("adapter");
-            corrected["adapter"] = json!({"inputKind":"single", "list":{"executable":"implementation"}});
-        }
-        let server = RegistryServer::new(install_routes_with_manifest(
-            test_archive("implementation"), serde_json::to_vec(&corrected).unwrap()), None);
+        let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
         let cache = link.join("cache");
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
         assert!(install(&server.url, None, &request(), &cache).await.is_err());
@@ -601,7 +595,13 @@ pub(crate) mod tests {
             let cache = tempfile::tempdir().unwrap();
             assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{field}");
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{field}");
-            let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+            let mut corrected = valid.clone();
+            if field == "kind" {
+                corrected["kind"] = json!("adapter");
+                corrected["adapter"] = json!({"inputKind":"single", "list":{"executable":"implementation"}});
+            }
+            let server = RegistryServer::new(install_routes_with_manifest(
+                test_archive("implementation"), serde_json::to_vec(&corrected).unwrap()), None);
             assert!(install(&server.url, None, &request(), cache.path()).await.is_ok(), "{field}");
         }
     }
