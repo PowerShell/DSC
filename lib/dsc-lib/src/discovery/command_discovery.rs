@@ -152,7 +152,11 @@ impl CommandDiscovery {
                 };
                 let installed = extension.install(&request, &context)?;
                 if installed.require_adapter != resource.require_adapter {
-                    return Err(DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()));
+                    let path = installed.cache_path().ok_or_else(|| DscError::Extension(
+                        t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?;
+                    crate::cache::reject_resource(path)?;
+                    return Err(DscError::Extension(t!("extensions.install.adapterMismatch",
+                        resource = resource.type_name, path = path.display()).to_string()));
                 }
                 let mut cached = installed.clone();
                 cached.cache_lease = None;

@@ -1,6 +1,7 @@
 _version = 1
 
 [extensions.install]
+adapterMismatch = "Installer returned an unexpected adapter requirement for '%{resource}'; cache version at '%{path}' was quarantined"
 invalidArgs = "Install commands must define a nonempty executable and exactly one inputArg and one cacheArg"
 cachePath = "Cannot determine an absolute user cache path from %{variable}"
 invalidResult = "Installer did not return a matching resource manifest inside the resource cache for '%{resource}'"

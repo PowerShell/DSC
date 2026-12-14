@@ -135,6 +135,25 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $env:DSC_INSTALL_TEST_MODE = $savedEnvironment.DSC_INSTALL_TEST_MODE
     }
 
+    It 'Quarantines adapter-mismatched installations across subsequent lookups' {
+        $remote = Get-Content (Join-Path $fixture 'remote.dsc.extension.json') -Raw | ConvertFrom-Json -AsHashtable
+        $remote.discover.args[-1] = $remote.discover.args[-1].Replace(
+            "kind = 'resource';", "kind = 'resource'; requireAdapter = 'Test/Expected';")
+        $remote | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $fixture 'remote.dsc.extension.json')
+        & $dscCommand resource get -r Test.Install/Example 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Not -Be 0
+        $failure = Get-Content $TestDrive/error.log -Raw
+        Join-Path $fixture 'install.log' | Should -Exist
+        Remove-Item -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json'), (Join-Path $fixture 'installer.dsc.extension.json')
+        $listed = & $dscCommand resource list Test.Install/Example 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0
+        $listed | Should -BeNullOrEmpty
+        & $dscCommand resource get -r Test.Install/Example 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Not -Be 0
+        $failure | Should -Match 'quarantined'
+        Join-Path $cache 'resource\test-package\Test.Install\Example\1.2.3\.dsc-rejected' | Should -Exist
+    }
+
     It 'Lists install capabilities and remote metadata without installing' {
         $extension = & $dscCommand extension list 'Test/Installer' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0

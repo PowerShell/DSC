@@ -23,6 +23,7 @@ const LAST_USED: &str = ".dsc-last-used";
 const LOCK_FILE: &str = ".dsc-cache.lock";
 const SETTINGS_FILE: &str = "Microsoft.DSC.Cache.settings.json";
 const SETTINGS_LOCK_FILE: &str = ".dsc-cache-settings.lock";
+const REJECTED: &str = ".dsc-rejected";
 const DAY: u64 = 86_400;
 const MB: u64 = 1024 * 1024;
 
@@ -125,7 +126,24 @@ fn open_lock(path: &Path) -> Result<File, DscError> {
         && (is_link(&metadata) || !metadata.is_file()) {
         return Err(invalid_path(path));
     }
-    Ok(File::options().read(true).write(true).create(true).truncate(false).open(path)?)
+    let mut options = File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.uid() != nix::unistd::Uid::effective().as_raw()
+            || metadata.mode() & 0o077 != 0 {
+            return Err(invalid_path(path));
+        }
+    }
+    Ok(file)
 }
 
 pub(crate) fn begin_install() -> Result<File, DscError> {
@@ -262,6 +280,9 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
 }
 
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
+    if metadata(&directory.join(REJECTED))?.is_some() {
+        return Err(invalid_path(directory));
+    }
     let size = tree_size(directory)?;
     let installation = directory.join(".dsc-install.json");
     let compatible = if let Some(metadata) = metadata(&installation)? {
@@ -389,6 +410,18 @@ pub(crate) fn protect_resource(path: Option<&Path>) -> Result<Option<File>, DscE
     lease_resource_at(&root, path, false)
 }
 
+pub(crate) fn reject_resource(path: &Path) -> Result<(), DscError> {
+    reject_resource_at(&root()?, path)
+}
+
+fn reject_resource_at(root: &Path, path: &Path) -> Result<(), DscError> {
+    let _lease = lease_resource_at(root, path, false)?.ok_or_else(|| invalid_path(path))?;
+    let directory = path.parent().ok_or_else(|| invalid_path(path))?;
+    tempfile::NamedTempFile::new_in(directory)?.persist_noclobber(directory.join(REJECTED))
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
 pub(crate) fn is_resource_path(path: &Path) -> bool {
     root().is_ok_and(|root| resource_relative_path(&root, path).is_some())
 }
@@ -440,6 +473,9 @@ fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option
     if relative.components().count() != 5 { return Err(invalid_path(&path)); }
     let directory = path.parent().ok_or_else(|| invalid_path(&path))?;
     check_directory(directory, &root.canonicalize()?)?;
+    if metadata(&directory.join(REJECTED))?.is_some() {
+        return Err(invalid_path(directory));
+    }
     if !dsc_lib_security_context::has_user_tree_permissions(directory) {
         return Err(invalid_path(directory));
     }
@@ -548,6 +584,44 @@ mod tests {
             assert_eq!(warnings.len(), 1);
             assert!(manifest.exists());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lock_files_are_private_and_reject_readable_existing_locks_before_waiting() {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("cache");
+        fs::create_dir(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        drop(begin_install_at(&root).unwrap());
+        write_settings(&root, &CacheSettings::default()).unwrap();
+        for path in [root.join(LOCK_FILE), parent.path().join(SETTINGS_LOCK_FILE)] {
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+            let reader = File::open(&path).unwrap();
+            reader.lock().unwrap();
+            assert!(open_lock(&path).is_err());
+            drop(reader);
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(open_lock(&path).is_ok());
+        }
+    }
+
+    #[test]
+    fn rejected_versions_cannot_be_rediscovered_selected_or_invoked() {
+        let root = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let rejected = fixture(root.path(), "1.0.0", now, 0);
+        let healthy = fixture(root.path(), "2.0.0", now, 0);
+        reject_resource_at(root.path(), &rejected).unwrap();
+        assert!(lease_resource_at(root.path(), &rejected, false).is_err());
+        assert!(use_resource_at(root.path(), &rejected).is_err());
+        let mut warnings = Vec::new();
+        assert_eq!(discover_at(root.path(), &CacheSettings::default(), now,
+            &mut |warning| warnings.push(warning.to_string())).unwrap(), vec![healthy]);
+        assert_eq!(warnings.len(), 1);
+        assert!(rejected.exists());
     }
 
     #[cfg(unix)]

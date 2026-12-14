@@ -51,10 +51,18 @@ directories, including every nested directory and payload file, must be owned by
 not writable by other users; their ancestors must also prevent other users from replacing the
 cache. Symbolic links above the managed cache must have trusted owners, and the linked paths
 and their backing ancestors must meet the same protections.
+Unix cache and settings lockfiles must be owned by the current user with no group or other
+permissions. New lockfiles use mode `0600`; insecure existing files are rejected before waiting
+for a lock. To replace an insecure legacy lockfile, stop DSC processes, remove the lockfile,
+and let DSC recreate it privately. Changing permissions alone doesn't revoke existing open handles.
 On Windows, managed entries must be owned by the current user, SYSTEM, Administrators,
 or TrustedInstaller, and their DACLs must prevent other users from modifying them. Ancestor
 directories must prevent other users from replacing cache entries. DSC rechecks payload permissions
 before selecting and invoking a cached resource.
+If an installed resource's adapter requirement differs from its discovery metadata, DSC
+quarantines that version with a `.dsc-rejected` marker. The version cannot be rediscovered,
+selected, or invoked. After correcting the registry metadata or installer, remove that rejected
+version directory before retrying.
 Invalid entries are left untouched with a warning instead of being deleted. Cleanup atomically
 detaches a version before deleting its files. Per-version cleanup failures produce warnings without
 preventing discovery of other valid versions. OCI entries for another operating system or
