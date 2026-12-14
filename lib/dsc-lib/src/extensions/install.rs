@@ -176,6 +176,7 @@ fn load_installed_resource(result: &InstallResult, request: &InstallRequest, cac
     if !result.manifest_path.is_absolute() || !result.manifest_path.starts_with(cache.join("resource")) {
         return Err(invalid());
     }
+    let _lease = crate::cache::lease_resource_at(cache, &result.manifest_path, false)?.ok_or_else(invalid)?;
     let root = cache.join("resource").canonicalize()?;
     let path = result.manifest_path.canonicalize()?;
     let relative = path.strip_prefix(&root).map_err(|_| invalid())?;
@@ -243,6 +244,14 @@ mod tests {
         assert!(load_installed_resource(&InstallResult { manifest_path: path.clone() }, &request, cache).is_ok());
         let wrong = InstallRequest { version: "2.0.0".parse().unwrap(), ..request.clone() };
         assert!(load_installed_resource(&InstallResult { manifest_path: path.clone() }, &wrong, cache).is_err());
+        #[cfg(unix)]
+        {
+            let directory = cache.join("resource/linked/Test/Resource/1.0.0");
+            std::fs::create_dir_all(&directory).unwrap();
+            let link = directory.join("resource.dsc.resource.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(load_installed_resource(&InstallResult { manifest_path: link }, &request, cache).is_err());
+        }
         let outside = cache.join("outside.dsc.resource.json");
         std::fs::copy(&path, &outside).unwrap();
         assert!(load_installed_resource(&InstallResult { manifest_path: outside }, &request, cache).is_err());

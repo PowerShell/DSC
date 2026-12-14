@@ -464,9 +464,15 @@ fn use_resource_at(root: &Path, path: &Path) -> Result<Option<File>, DscError> {
     lease_resource_at(root, path, true)
 }
 
-fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option<File>, DscError> {
+pub(crate) fn lease_resource_at(root: &Path, path: &Path, mark_used: bool) -> Result<Option<File>, DscError> {
     if resource_relative_path(root, path).is_none() { return Ok(None); }
     let lock = begin_install_at(root)?;
+    let directory = path.parent().ok_or_else(|| invalid_path(path))?;
+    check_directory(directory, root)?;
+    let manifest_metadata = fs::symlink_metadata(path)?;
+    if is_link(&manifest_metadata) || !manifest_metadata.is_file() {
+        return Err(invalid_path(path));
+    }
     let path = path.canonicalize()?;
     let relative_root = root.join("resource").canonicalize()?;
     let relative = path.strip_prefix(&relative_root).map_err(|_| invalid_path(&path))?;
@@ -622,6 +628,27 @@ mod tests {
             &mut |warning| warnings.push(warning.to_string())).unwrap(), vec![healthy]);
         assert_eq!(warnings.len(), 1);
         assert!(rejected.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_rejects_manifest_links_and_linked_invocation_directories() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = tempfile::tempdir().unwrap();
+        let target = fixture(root.path(), "1.0.0", SystemTime::now(), 0);
+        let directory = root.path().join("resource").join("linked").join("Test.Cache").join("Example").join("1.0.0");
+        fs::create_dir_all(&directory).unwrap();
+        let link = directory.join("example.dsc.resource.json");
+        symlink(&target, &link).unwrap();
+        assert!(lease_resource_at(root.path(), &link, false).is_err());
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(use_resource_at(root.path(), &link).is_err());
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_file(&link).unwrap();
+        fs::remove_dir(&directory).unwrap();
+        symlink(target.parent().unwrap(), &directory).unwrap();
+        assert!(lease_resource_at(root.path(), &link, false).is_err());
+        assert!(use_resource_at(root.path(), &target).unwrap().is_some());
     }
 
     #[cfg(unix)]

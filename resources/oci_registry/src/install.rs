@@ -199,7 +199,7 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
         let name = entry.name().trim_end_matches('/');
         if name.split('/').any(|part| !filesystem_component(part))
             || matches!(name.split('/').next().unwrap_or("").to_ascii_lowercase().as_str(),
-                ".dsc-last-used" | ".dsc-install.json")
+                ".dsc-last-used" | ".dsc-install.json" | ".dsc-rejected")
             || implementation_manifest(name)
             || entry.enclosed_name().is_none()
             || entry.unix_mode().is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
@@ -684,7 +684,8 @@ pub(crate) mod tests {
     async fn install_rejects_unsafe_archives_and_manifest_smuggling() {
         for name in ["../escape", "/absolute", "C:/escape", "bin\\escape",
             "bin/hidden.dsc.resource.json", "hidden.dsc.extension.yaml", "CON", "trailing.",
-            ".dsc-last-used", ".dsc-last-used/payload", ".DSC-INSTALL.JSON/payload"] {
+            ".dsc-last-used", ".dsc-last-used/payload", ".DSC-INSTALL.JSON/payload",
+            ".dsc-rejected", ".DSC-REJECTED/payload"] {
             let server = RegistryServer::new(install_routes(test_archive(name)), None);
             let cache = tempfile::tempdir().unwrap();
             assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{name}");
