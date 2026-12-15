@@ -12,6 +12,8 @@ The Installer extension installs resources advertised by
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
 Its version is `0.2.0`.
+When no current-user registry preference file exists, both extensions use the built-in
+`Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
 ## Deployment
 

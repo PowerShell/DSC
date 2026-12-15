@@ -46,9 +46,14 @@ resources:
 
 The resource reads, tests, replaces, and exports one registry settings file. `scope` defaults to
 `currentUser`; `policy` defaults to `false`. Get and export return the selected file's list,
-not the merged effective discovery configuration. Missing files return an empty list; invalid
+not the merged effective discovery configuration. When the current-user preference file is
+missing, the list defaults to `Microsoft` with location `orasdscartifacts.azurecr.io` and anonymous
+authentication. Discover and Installer use this same default without requiring a settings file
+to be written. Missing all-users preference and policy files return empty lists. Invalid
 JSON, invalid entries, and inaccessible files are errors. Set replaces the selected list
 atomically, and an empty `registries` map (`{}`) clears it.
+An existing current-user file replaces the default list, including when its map is empty.
+Deleting that file restores the default.
 Set requires a non-null `registries` map even when the selected file is already compliant.
 It validates its input before comparing the complete list and avoids rewriting an unchanged file.
 Configuration what-if uses the resource's native preview, validating the same complete

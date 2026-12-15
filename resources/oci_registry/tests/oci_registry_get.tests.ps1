@@ -26,13 +26,19 @@ Describe 'OCI Registry get' {
         $env:DSC_RESOURCE_PATH = $previousResourcePath
         $env:ProgramData = $previousMachine
     }
-    It 'returns an empty currentUser preference when no settings file exists' {
+    It 'returns the default currentUser registry without writing settings' {
         $result = '{}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $state = ($result | ConvertFrom-Json).actualState
         $state.scope | Should -BeExactly currentUser
         $state.policy | Should -BeFalse
-        ($result | ConvertFrom-Json -AsHashtable).actualState.registries.Count | Should -Be 0
+        $registries = ($result | ConvertFrom-Json -AsHashtable).actualState.registries
+        $registries.Count | Should -Be 1
+        $registries['Microsoft'].location | Should -BeExactly 'orasdscartifacts.azurecr.io'
+        $registries['Microsoft'].ContainsKey('authentication') | Should -BeFalse
+        $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
+        Join-Path $TestDrive "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json" |
+            Should -Not -Exist
     }
     It 'rejects currentUser policy' {
         '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log

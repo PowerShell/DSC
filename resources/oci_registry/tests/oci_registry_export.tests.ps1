@@ -17,7 +17,7 @@ Describe 'OCI Registry export' {
         $env:LOCALAPPDATA = $previousLocal
         $env:DSC_RESOURCE_PATH = $previousResourcePath
     }
-    It 'exports an empty selected list as one resource instance' {
+    It 'exports the default selected list as one resource instance' {
         $output = dsc resource export -r Microsoft.Registry.OpenContainerInitiative/Registry 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $configuration = $output | ConvertFrom-Json
@@ -27,13 +27,16 @@ Describe 'OCI Registry export' {
         $configuration.resources[0].properties.PSObject.Properties.Name |
             Should -Not -Contain '_name'
         $configuration.resources[0].properties.scope | Should -BeExactly currentUser
-        ($output | ConvertFrom-Json -AsHashtable).resources[0].properties.registries.Count | Should -Be 0
+        $registries = ($output | ConvertFrom-Json -AsHashtable).resources[0].properties.registries
+        $registries.Count | Should -Be 1
+        $registries['Microsoft'].location | Should -BeExactly 'orasdscartifacts.azurecr.io'
     }
     It 'returns the export-only name at the top level of the resource output' {
         $export = oci_registry export 2>$TestDrive\error.log | ConvertFrom-Json -AsHashtable
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $export._name | Should -BeExactly 'OCI Registries'
-        $export.registries.Count | Should -Be 0
+        $export.registries.Count | Should -Be 1
+        $export.registries['Microsoft'].location | Should -BeExactly 'orasdscartifacts.azurecr.io'
         $get = oci_registry get 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $get.PSObject.Properties.Name | Should -Not -Contain '_name'
