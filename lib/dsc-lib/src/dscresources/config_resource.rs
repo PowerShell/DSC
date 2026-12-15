@@ -13,14 +13,15 @@ use crate::{
     configure::{
         Configurator, invoke_property_expressions, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, Output, ValueOrCopy},
+        config_result::ResourceSetResult,
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
     progress::ProgressFormat,
     parser::Statement,
     resources::invoke_result::{
-        GetResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse,
-        SetResult, TestResult, get_in_desired_state,
+        DeleteResult, DeleteResultKind, DeleteWhatIfResult, ExportResult, GetResult, ResourceGetResponse,
+        ResourceSetResponse, ResourceTestResponse, SetResult, TestResult, get_in_desired_state,
     },
     schemas::{dsc_repo::DscRepoSchema, transforms::idiomaticize_string_enum},
     types::{FullyQualifiedTypeName, ResourceVersion, TagList},
@@ -31,6 +32,9 @@ use super::{dscresource::{DscResource, ImplementedAs, ResourceCapability}, resou
 
 pub(crate) const CONFIG_RESOURCE_STACK_ENV: &str = "DSC_CONFIG_RESOURCE_STACK";
 
+/// The canonical property that says whether an instance should exist.
+const EXIST_PROPERTY: &str = "_exist";
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(inline, transform = idiomaticize_string_enum)]
@@ -38,6 +42,21 @@ pub enum ConfigResourceOperation {
     Get,
     Set,
     Test,
+    Delete,
+    Export,
+}
+
+impl ConfigResourceOperation {
+    /// The name of the operation as it's written in the manifest.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Set => "set",
+            Self::Test => "test",
+            Self::Delete => "delete",
+            Self::Export => "export",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -100,7 +119,34 @@ impl ConfigResource {
         {
             return Err(DscError::InvalidManifest(t!("configResource.invalidDefinition").to_string()));
         }
+        let exist_parameter = self.configuration.parameters.as_ref()
+            .and_then(|parameters| parameters.get(EXIST_PROPERTY));
+        if let Some(parameter) = exist_parameter {
+            // DSC handles `_exist` itself for `delete`, so an author-handled `_exist` would be ambiguous.
+            if self.handles_exist() {
+                return Err(DscError::InvalidManifest(t!("configResource.existConflict", resource = self.manifest.type_name).to_string()));
+            }
+            if parameter.parameter_type != DataType::Bool {
+                return Err(DscError::InvalidManifest(t!("configResource.existNotBoolean", resource = self.manifest.type_name).to_string()));
+            }
+        }
         self.resource_schema()?;
+        let mut capabilities = Vec::new();
+        for operation in &self.manifest.operations {
+            match operation {
+                ConfigResourceOperation::Get => capabilities.push(ResourceCapability::Get),
+                ConfigResourceOperation::Set => {
+                    // DSC simulates the nested configuration itself, so what-if always comes with set.
+                    capabilities.extend([ResourceCapability::Set, ResourceCapability::SetWhatIf]);
+                    if exist_parameter.is_some() {
+                        capabilities.push(ResourceCapability::SetHandlesExist);
+                    }
+                },
+                ConfigResourceOperation::Test => capabilities.push(ResourceCapability::Test),
+                ConfigResourceOperation::Delete => capabilities.extend([ResourceCapability::Delete, ResourceCapability::DeleteWhatIf]),
+                ConfigResourceOperation::Export => capabilities.push(ResourceCapability::Export),
+            }
+        }
         let mut resource = DscResource::new();
         resource.type_name.clone_from(&self.manifest.type_name);
         resource.version.clone_from(&self.manifest.version);
@@ -110,13 +156,46 @@ impl ConfigResource {
         resource.implemented_as = Some(ImplementedAs::Configuration);
         resource.path = path.map(Path::to_path_buf);
         resource.directory = path.and_then(Path::parent).map(Path::to_path_buf);
-        resource.capabilities = self.manifest.operations.iter().map(|op| match op {
-            ConfigResourceOperation::Get => ResourceCapability::Get,
-            ConfigResourceOperation::Set => ResourceCapability::Set,
-            ConfigResourceOperation::Test => ResourceCapability::Test,
-        }).collect();
+        resource.capabilities = capabilities;
         resource.config_resource = Some(Box::new(self));
         Ok(resource)
+    }
+
+    /// Whether DSC handles the `_exist` property for this resource.
+    ///
+    /// A definition that declares `delete` accepts `_exist` without declaring it as a parameter.
+    /// DSC removes it from the input and, when it's `false`, asks every child to not exist.
+    fn handles_exist(&self) -> bool {
+        self.manifest.operations.contains(&ConfigResourceOperation::Delete)
+    }
+
+    /// Whether a property name is accepted as input for this resource.
+    fn accepts_input(&self, name: &str) -> bool {
+        self.configuration.parameters.as_ref().is_some_and(|parameters| parameters.contains_key(name))
+            || (name == EXIST_PROPERTY && self.handles_exist())
+    }
+
+    /// Remove the `_exist` property that DSC handles from the input and return its value.
+    ///
+    /// The input is left alone when the definition doesn't declare `delete`, because `_exist` is
+    /// then either an ordinary parameter or an unknown property.
+    ///
+    /// # Returns
+    ///
+    /// Whether the instance is expected to exist, which is `true` when the property is omitted.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DscError::Validation` when the value isn't a boolean.
+    fn take_exist(&self, input: &mut Map<String, Value>) -> Result<bool, DscError> {
+        if !self.handles_exist() {
+            return Ok(true);
+        }
+        match input.remove(EXIST_PROPERTY) {
+            None => Ok(true),
+            Some(Value::Bool(exist)) => Ok(exist),
+            Some(_) => Err(DscError::Validation(t!("configResource.existNotBoolean", resource = self.manifest.type_name).to_string())),
+        }
     }
 
     pub(crate) fn resource_schema(&self) -> Result<Value, DscError> {
@@ -163,6 +242,14 @@ impl ConfigResource {
                 properties.insert(name.clone(), schema);
             }
         }
+        if self.handles_exist() {
+            // DSC accepts `_exist` as input, so an output with that name is a read-write property.
+            let exist = json!({"type": "boolean"});
+            if outputs.get(EXIST_PROPERTY).is_some_and(|output| output != &exist) {
+                return Err(DscError::InvalidManifest(t!("configResource.existNotBoolean", resource = self.manifest.type_name).to_string()));
+            }
+            properties.insert(EXIST_PROPERTY.to_string(), exist);
+        }
         let parameters = properties;
         // Defaults and constraints govern input binding; conditional outputs can omit properties.
         Ok(json!({"type": "object", "properties": parameters, "additionalProperties": false}))
@@ -182,6 +269,11 @@ impl ConfigResource {
         let mut effective: Map<String, Value> = if input.is_empty() { Map::new() } else {
             serde_json::from_str(input).map_err(|_| invalid())?
         };
+        // An unresolved `_exist` expression is checked when the resource runs.
+        if self.handles_exist() && effective.get(EXIST_PROPERTY).is_some_and(has_expression) {
+            effective.remove(EXIST_PROPERTY);
+        }
+        self.take_exist(&mut effective)?;
         let parameters = self.configuration.parameters.as_ref();
         if effective.keys().any(|name| !parameters.is_some_and(|parameters| parameters.contains_key(name))) {
             return Err(invalid());
@@ -237,8 +329,32 @@ impl ConfigResource {
     }
 
     pub(crate) fn prepare(&self, resource: &DscResource, input: &str, parent: &Context) -> Result<Configurator, DscError> {
+        self.prepare_instance(resource, input, parent).map(|(configurator, _)| configurator)
+    }
+
+    /// Create the nested configurator for an instance and bind its input to the parameters.
+    ///
+    /// When DSC handles `_exist` for the resource and the input sets it to `false`, every child
+    /// instance is asked to not exist as well.
+    ///
+    /// # Returns
+    ///
+    /// The nested configurator and whether the instance is expected to exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the invocation is recursive or the input doesn't bind to the
+    /// parameters.
+    fn prepare_instance(&self, resource: &DscResource, input: &str, parent: &Context) -> Result<(Configurator, bool), DscError> {
         let mut configuration = self.configuration.clone();
         configuration.schema = Configuration::default_schema_id_uri();
+        let mut input: Map<String, Value> = if input.is_empty() { Map::new() } else { serde_json::from_str(input)? };
+        let exist = self.take_exist(&mut input)?;
+        if !exist {
+            for child in &mut configuration.resources {
+                child.properties.get_or_insert_with(Map::new).insert(EXIST_PROPERTY.to_string(), Value::Bool(false));
+            }
+        }
         let mut context = Context::new();
         context.dsc_version.clone_from(&parent.dsc_version);
         context.system_root.clone_from(&parent.system_root);
@@ -260,7 +376,6 @@ impl ConfigResource {
         let mut configurator = Configurator::new_with_context(
             &serde_json::to_string(&configuration)?, ProgressFormat::None, context,
         )?;
-        let mut input: Map<String, Value> = if input.is_empty() { Map::new() } else { serde_json::from_str(input)? };
         // Caller expressions already ran; unwrap secure transport values only for secure parameters.
         if let Some(parameters) = &configuration.parameters {
             for (name, value) in &mut input {
@@ -283,18 +398,26 @@ impl ConfigResource {
             parameters.keys().any(|name| !configurator.context.parameters.contains_key(name))) {
             return Err(DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()));
         }
-        Ok(configurator)
+        Ok((configurator, exist))
     }
 
-    pub(crate) fn check_operation(&self, operation: ConfigResourceOperation, context: &Context) -> Result<(), DscError> {
-        if context.execution_type == ExecutionKind::WhatIf || !self.manifest.operations.contains(&operation) {
-            return Err(self.unsupported());
+    /// Check that the definition declares an operation before any child is invoked.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DscError::NotSupported` when the manifest doesn't list the operation.
+    pub(crate) fn check_operation(&self, operation: &ConfigResourceOperation) -> Result<(), DscError> {
+        if !self.manifest.operations.contains(operation) {
+            return Err(DscError::NotSupported(t!("configResource.operationNotDeclared",
+                resource = self.manifest.type_name, operation = operation.name()).to_string()));
         }
         Ok(())
     }
 
-    pub(crate) fn unsupported(&self) -> DscError {
-        DscError::NotSupported(t!("configResource.unsupported", resource = self.manifest.type_name).to_string())
+    /// The error for an operation that no configuration resource can declare, such as `resolve`.
+    pub(crate) fn unsupported(&self, operation: &str) -> DscError {
+        DscError::NotSupported(t!("configResource.operationNotSupported",
+            resource = self.manifest.type_name, operation = operation).to_string())
     }
 
     fn outputs(configurator: &Configurator) -> Result<Value, DscError> {
@@ -305,15 +428,21 @@ impl ConfigResource {
         Ok(value)
     }
 
+    /// Hand the aggregate change and restart signals of the children to the invoking configuration.
+    ///
+    /// A pending change is kept, because removing an instance through `_exist` invokes get,
+    /// delete, and get again before the invoking configuration reads the outcome.
     fn report(configurator: &Configurator, parent: &Context, changed: bool) {
-        *parent.config_resource_outcome.lock().unwrap() = Some(ConfigResourceOutcome {
+        let mut outcome = parent.config_resource_outcome.lock().unwrap();
+        let changed = changed || outcome.as_ref().is_some_and(|pending| pending.changed);
+        *outcome = Some(ConfigResourceOutcome {
             changed,
             restart_required: configurator.context.restart_required.clone(),
         });
     }
 
     pub(crate) fn get(&self, resource: &DscResource, input: &str, context: &Context) -> Result<GetResult, DscError> {
-        self.check_operation(ConfigResourceOperation::Get, context)?;
+        self.check_operation(&ConfigResourceOperation::Get)?;
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "get").entered();
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
@@ -323,29 +452,90 @@ impl ConfigResource {
     }
 
     pub(crate) fn set(&self, resource: &DscResource, input: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        self.check_operation(ConfigResourceOperation::Set, context)?;
+        self.check_operation(&ConfigResourceOperation::Set)?;
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "set").entered();
-        let mut config = self.prepare(resource, input, context)?;
-        let result = config.invoke_set(skip_test)?;
-        let after_state = Self::outputs(&config)?;
+        let (mut config, exist) = self.prepare_instance(resource, input, context)?;
+        if !exist {
+            // The engine routes `_exist: false` to delete; refuse rather than apply the present state.
+            return Err(DscError::Validation(t!("configResource.existRequiresDelete", resource = resource.type_name).to_string()));
+        }
+        config.context.execution_type = context.execution_type.clone();
+        let what_if = config.context.execution_type == ExecutionKind::WhatIf;
+        // A what-if changes nothing, and children without native what-if are simulated from their pretest.
+        let result = config.invoke_set(skip_test && !what_if)?;
+        if what_if {
+            // The engine skips outputs during what-if, so project them from the simulated child states.
+            for child in &result.results {
+                config.context.references.insert(resource_id(&child.resource_type, &child.name), what_if_view(&child.result)?);
+            }
+            config.project_outputs()?;
+        }
+        let mut after_state = Self::outputs(&config)?;
         for child in &result.results {
             config.context.references.insert(resource_id(&child.resource_type, &child.name), set_view(&child.result)?);
         }
         config.context.outputs.clear();
-        config.process_output()?;
+        config.project_outputs()?;
         let before_state = Self::outputs(&config)?;
         let changed_properties = output_diff(&before_state, &after_state);
         let changed = config.context.state_changed.values().any(|changed| *changed);
         Self::report(&config, context, changed);
+        let messages = what_if_messages(&result.results);
+        if what_if && !messages.is_empty() {
+            // Native what-if resources return their messages the same way.
+            after_state["_metadata"] = json!({"whatIf": messages});
+        }
         Ok(SetResult::Resource(ResourceSetResponse {
             before_state, after_state, changed_properties: Some(changed_properties),
         }))
     }
 
-    pub(crate) fn test(&self, resource: &DscResource, input: &str, context: &Context) -> Result<TestResult, DscError> {
-        self.check_operation(ConfigResourceOperation::Test, context)?;
-        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
+    /// Remove an instance by removing its children in reverse invocation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the definition doesn't declare `delete`, when a child can't be
+    /// removed, or when a child fails. The capability check runs before any child is removed.
+    pub(crate) fn delete(&self, resource: &DscResource, input: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
+        self.check_operation(&ConfigResourceOperation::Delete)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "delete").entered();
         let mut config = self.prepare(resource, input, context)?;
+        config.context.execution_type = context.execution_type.clone();
+        let (messages, changed) = config.invoke_delete()?;
+        if config.context.execution_type == ExecutionKind::WhatIf {
+            let metadata = (!messages.is_empty())
+                .then(|| DeleteWhatIfResult { what_if: Some(Value::Array(unique_messages(messages))) });
+            return Ok(DeleteResultKind::ResourceWhatIf(DeleteResult { metadata }));
+        }
+        Self::report(&config, context, changed);
+        Ok(DeleteResultKind::ResourceActual)
+    }
+
+    /// Export the instance that the input describes.
+    ///
+    /// A configuration resource can't enumerate its instances, so the export holds the single
+    /// instance that get returns for the input. Read-only outputs are left out, because the
+    /// resource rejects them as input and the exported instance has to be usable as input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the definition doesn't declare `export` or when a child fails.
+    pub(crate) fn export(&self, resource: &DscResource, input: &str, context: &Context) -> Result<ExportResult, DscError> {
+        self.check_operation(&ConfigResourceOperation::Export)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "export").entered();
+        let mut config = self.prepare(resource, input, context)?;
+        config.invoke_get()?;
+        let mut state = Self::outputs(&config)?;
+        if let Some(state) = state.as_object_mut() {
+            state.retain(|name, _| self.accepts_input(name));
+        }
+        Ok(ExportResult { actual_state: vec![state] })
+    }
+
+    pub(crate) fn test(&self, resource: &DscResource, input: &str, context: &Context) -> Result<TestResult, DscError> {
+        self.check_operation(&ConfigResourceOperation::Test)?;
+        let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
+        let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::outputs(&config)?;
         for child in &result.results {
@@ -353,10 +543,21 @@ impl ConfigResource {
         }
         config.context.outputs.clear();
         config.process_parameter_outputs()?;
-        let desired_state = Self::outputs(&config)?;
-        let diff_properties = output_diff(&desired_state, &actual_state).into_iter()
-            .filter(|name| config.context.parameters.contains_key(name)).collect();
-        let in_desired_state = result.results.iter().all(|child| get_in_desired_state(&child.result));
+        let mut desired_state = Self::outputs(&config)?;
+        if !exist {
+            desired_state[EXIST_PROPERTY] = Value::Bool(false);
+        }
+        // The definition describes the present state, so only absence decides for a removed instance.
+        let in_desired_state = result.results.iter().all(|child|
+            get_in_desired_state(&child.result) || (!exist && is_absent(&child.result)));
+        let diff_properties = if exist {
+            output_diff(&desired_state, &actual_state).into_iter()
+                .filter(|name| config.context.parameters.contains_key(name)).collect()
+        } else if in_desired_state {
+            Vec::new()
+        } else {
+            vec![EXIST_PROPERTY.to_string()]
+        };
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
             desired_state, actual_state, diff_properties, in_desired_state,
@@ -381,6 +582,68 @@ fn set_view(result: &SetResult) -> Result<Value, DscError> {
         SetResult::Group(children) => children.iter().map(|child| serde_json::to_value(&child.result))
             .collect::<Result<Vec<_>, _>>().map(Value::Array).map_err(DscError::from),
     }
+}
+
+/// Build the state a child is expected to have after a simulated set.
+///
+/// A synthetic what-if returns only the desired properties as the after state, so the properties
+/// that the child merely observes are carried over from the before state. A stale `_exist` isn't
+/// carried over, because an after state that omits it means the instance exists. When the child is
+/// being removed, its after state is used as it is.
+///
+/// # Errors
+///
+/// Returns an error when a group result can't be serialized.
+fn what_if_view(result: &SetResult) -> Result<Value, DscError> {
+    match result {
+        SetResult::Resource(result) => {
+            let (Some(before), Some(after)) = (result.before_state.as_object(), result.after_state.as_object()) else {
+                return Ok(result.after_state.clone());
+            };
+            if after.get(EXIST_PROPERTY) == Some(&Value::Bool(false)) {
+                return Ok(result.after_state.clone());
+            }
+            let mut state = before.clone();
+            state.remove(EXIST_PROPERTY);
+            state.extend(after.clone());
+            Ok(Value::Object(state))
+        },
+        SetResult::Group(children) => children.iter().map(|child| serde_json::to_value(&child.result))
+            .collect::<Result<Vec<_>, _>>().map(Value::Array).map_err(DscError::from),
+    }
+}
+
+/// Collect the what-if messages that the children reported for a simulated set.
+///
+/// Children that share a dependency often report the same message, so repeats are dropped.
+fn what_if_messages(children: &[ResourceSetResult]) -> Vec<Value> {
+    let reported = children.iter()
+        .filter_map(|child| child.metadata.as_ref().and_then(|metadata| metadata.other.get("whatIf")))
+        .flat_map(|reported| match reported {
+            Value::Array(reported) => reported.clone(),
+            reported => vec![reported.clone()],
+        });
+    unique_messages(reported)
+}
+
+/// Keep the first occurrence of each what-if message, in the order the children reported them.
+fn unique_messages(reported: impl IntoIterator<Item = Value>) -> Vec<Value> {
+    let mut messages = Vec::new();
+    for message in reported {
+        if !messages.contains(&message) {
+            messages.push(message);
+        }
+    }
+    messages
+}
+
+/// Whether a tested child reports that it doesn't exist.
+///
+/// A child without a test operation is compared on every desired property, which fails for the
+/// properties that describe its present state even when the child is already gone.
+fn is_absent(result: &TestResult) -> bool {
+    matches!(result, TestResult::Resource(result)
+        if result.actual_state.get(EXIST_PROPERTY) == Some(&Value::Bool(false)))
 }
 
 fn test_view(result: &TestResult) -> Result<Value, DscError> {
@@ -619,7 +882,10 @@ mod tests {
         for update in [
             json!({"manifest": {"operations": []}}),
             json!({"manifest": {"operations": ["get", "get"]}}),
-            json!({"manifest": {"operations": ["export"]}}),
+            json!({"manifest": {"operations": ["resolve"]}}),
+            json!({"manifest": {"operations": ["get", "delete"]}, "parameters": {"text": {"type": "string", "defaultValue": "x"}, "_exist": {"type": "bool", "defaultValue": true}}}),
+            json!({"parameters": {"text": {"type": "string", "defaultValue": "x"}, "_exist": {"type": "string", "defaultValue": "yes"}}}),
+            json!({"manifest": {"operations": ["get", "delete"]}, "outputs": {"text": {"type": "string", "value": "x"}, "_exist": {"type": "string", "value": "yes"}}}),
             json!({"manifest": {"schema": {"type": "object"}}}),
             json!({"outputs": {"text": {"type": "int", "value": "[length('a')]"}}}),
             json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}, "parameters": {"text": {"type": "string"}}}),
@@ -654,10 +920,110 @@ mod tests {
         assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));
         assert!(config_resource.prepare(&resource, "", &child.context).is_err());
         assert!(config_resource.prepare(&resource, "", &parent).is_ok());
-        parent.execution_type = ExecutionKind::WhatIf;
-        assert!(resource.set("{}", true, &parent).is_err());
-        assert!(resource.export("", &parent).is_err());
-        assert!(resource.delete("", &parent).is_err());
+        for (operation, error) in [
+            ("export", resource.export("", &parent).unwrap_err()),
+            ("delete", resource.delete("", &parent).map(|_| ()).unwrap_err()),
+            ("resolve", resource.resolve("", &parent).map(|_| ()).unwrap_err()),
+        ] {
+            assert!(matches!(error, DscError::NotSupported(_)), "{operation}: {error}");
+            assert!(error.to_string().contains(&format!("'{operation}'")), "{error}");
+        }
+    }
+
+    fn full_definition() -> Value {
+        let mut definition = definition();
+        definition["manifest"]["operations"] = json!(["get", "set", "test", "delete", "export"]);
+        definition
+    }
+
+    #[test]
+    fn config_resource_capabilities_follow_operations_and_exist_parameter() {
+        let resource = resource(definition()).unwrap();
+        assert_eq!(resource.capabilities, vec![
+            ResourceCapability::Get, ResourceCapability::Set, ResourceCapability::SetWhatIf, ResourceCapability::Test,
+        ]);
+        let resource = self::resource(full_definition()).unwrap();
+        for capability in [ResourceCapability::Delete, ResourceCapability::DeleteWhatIf, ResourceCapability::Export] {
+            assert!(resource.capabilities.contains(&capability), "{capability:?}");
+        }
+        assert!(!resource.capabilities.contains(&ResourceCapability::SetHandlesExist));
+        let mut definition = definition();
+        definition["parameters"]["_exist"] = json!({"type": "bool", "defaultValue": true});
+        definition["outputs"]["_exist"] = json!({"type": "bool", "value": "[parameters('_exist')]"});
+        let resource = self::resource(definition).unwrap();
+        assert!(resource.capabilities.contains(&ResourceCapability::SetHandlesExist));
+        let SetResult::Resource(result) = resource.set(r#"{"_exist":false}"#, true, &Context::new()).unwrap() else { panic!() };
+        assert_eq!(result.after_state, json!({"text": "default", "_exist": false}));
+    }
+
+    #[test]
+    fn config_resource_what_if_projects_outputs_without_secure_or_stale_state() {
+        let resource = resource(definition()).unwrap();
+        let mut context = Context::new();
+        context.execution_type = ExecutionKind::WhatIf;
+        let SetResult::Resource(result) = resource.set(r#"{"text":"preview"}"#, true, &context).unwrap() else { panic!() };
+        assert_eq!(result.before_state, json!({"text": "preview"}));
+        assert_eq!(result.after_state, json!({"text": "preview"}));
+        assert_eq!(result.changed_properties, Some(Vec::new()));
+        let GetResult::Resource(result) = resource.get("", &context).unwrap() else { panic!() };
+        assert_eq!(result.actual_state, json!({"text": "default"}));
+
+        let view = |before: Value, after: Value| what_if_view(&SetResult::Resource(ResourceSetResponse {
+            before_state: before, after_state: after, changed_properties: None,
+        })).unwrap();
+        assert_eq!(view(json!({"id": "observed", "value": "old", "_exist": false}), json!({"value": "new"})),
+            json!({"id": "observed", "value": "new"}));
+        assert_eq!(view(json!({"id": "observed", "_exist": true}), json!({"_exist": false})), json!({"_exist": false}));
+        assert_eq!(view(json!("scalar"), json!({"value": "new"})), json!({"value": "new"}));
+    }
+
+    #[test]
+    fn config_resource_export_returns_one_instance_without_read_only_outputs() {
+        let mut definition = full_definition();
+        definition["outputs"]["computed"] = json!({"type": "int", "value": "[length(parameters('text'))]"});
+        let resource = resource(definition).unwrap();
+        assert_eq!(resource.export("", &Context::new()).unwrap().actual_state, vec![json!({"text": "default"})]);
+        assert_eq!(resource.export(r#"{"text":"supplied"}"#, &Context::new()).unwrap().actual_state,
+            vec![json!({"text": "supplied"})]);
+        let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
+        assert_eq!(result.actual_state, json!({"text": "default", "computed": 7}));
+    }
+
+    #[test]
+    fn config_resource_delete_handles_exist_for_the_definition() {
+        let resource = resource(full_definition()).unwrap();
+        let schema: Value = serde_json::from_str(&resource.schema(&Context::new()).unwrap()).unwrap();
+        assert_eq!(schema["properties"]["_exist"], json!({"type": "boolean"}));
+        for input in [json!({"_exist": false}), json!({"_exist": true}), json!({"_exist": "[variables('exist')]"})] {
+            assert!(resource.validate(&input.to_string(), &Context::new()).is_ok(), "{input}");
+        }
+        assert!(resource.validate(r#"{"_exist":"no"}"#, &Context::new()).is_err());
+        assert!(resource.get(r#"{"_exist":"no"}"#, &Context::new()).is_err());
+        let absent = r#"{"_exist":false}"#;
+        assert!(matches!(resource.delete(absent, &Context::new()), Ok(DeleteResultKind::ResourceActual)));
+        let mut context = Context::new();
+        context.execution_type = ExecutionKind::WhatIf;
+        assert!(matches!(resource.delete(absent, &context),
+            Ok(DeleteResultKind::ResourceWhatIf(DeleteResult { metadata: None }))));
+        let GetResult::Resource(result) = resource.get(absent, &Context::new()).unwrap() else { panic!() };
+        assert_eq!(result.actual_state, json!({"text": "default"}));
+        let TestResult::Resource(result) = resource.test(absent, &Context::new()).unwrap() else { panic!() };
+        assert_eq!(result.desired_state, json!({"text": "default", "_exist": false}));
+        assert!(result.diff_properties.is_empty());
+        assert!(matches!(resource.set(absent, true, &Context::new()), Err(DscError::Validation(_))));
+
+        let mut definition = full_definition();
+        definition["resources"] = json!([{"name": "child", "type": "Test/Child", "properties": {"value": 1}}]);
+        // Defer discovery so the unknown child type isn't looked up while preparing the instance.
+        definition["directives"] = json!({"resourceDiscovery": "duringDeployment"});
+        let resource = self::resource(definition).unwrap();
+        let config_resource = resource.config_resource.as_ref().unwrap();
+        let (config, exist) = config_resource.prepare_instance(&resource, absent, &Context::new()).unwrap();
+        assert!(!exist);
+        assert_eq!(config.get_config().resources[0].properties, json!({"value": 1, "_exist": false}).as_object().cloned());
+        let (config, exist) = config_resource.prepare_instance(&resource, "", &Context::new()).unwrap();
+        assert!(exist);
+        assert_eq!(config.get_config().resources[0].properties, json!({"value": 1}).as_object().cloned());
     }
 
     #[test]
@@ -668,6 +1034,18 @@ mod tests {
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({}));
         assert_eq!(output_diff(&json!({"removed": 1}), &json!({"added": 1})), vec!["added", "removed"]);
+    }
+
+    #[test]
+    fn config_resource_child_absence_is_read_from_the_actual_state() {
+        let tested = |actual_state: Value| TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({"value": 1, "_exist": false}), actual_state,
+            diff_properties: vec!["value".to_string()], in_desired_state: false,
+        });
+        assert!(is_absent(&tested(json!({"_exist": false}))));
+        assert!(!is_absent(&tested(json!({"value": 1, "_exist": true}))));
+        assert!(!is_absent(&tested(json!({"value": 1}))));
+        assert!(!is_absent(&TestResult::Group(Vec::new())));
     }
 
     #[test]

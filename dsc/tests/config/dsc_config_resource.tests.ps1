@@ -132,8 +132,7 @@ if ($Operation -eq 'set') {
         $result.implementedAs | Should -BeExactly 'configResource'
         $result.PSObject.Properties.Name | Should -Not -Contain 'document'
         $result.version | Should -BeExactly '1.0.0'
-        $result.capabilities | Should -HaveCount 3
-        $result.capabilities | Should -Contain 'test'
+        $result.capabilities | Should -Be @('get', 'set', 'setWhatIf', 'test')
         $result.description | Should -BeExactly 'Configuration resource fixture'
         $result.configResource.manifest.tags | Should -Contain 'configResourceTest'
         @(dsc resource list Test/ConfigResource --tags differentTag | ConvertFrom-Json) | Should -HaveCount 0
@@ -379,21 +378,286 @@ outputs:
         Get-Content -LiteralPath (Join-Path $TestDrive 'error.log') -Raw | Should -Match 'Invalid parameters'
     }
 
-    It 'rejects undeclared operations and what-if before invoking children' {
+    It 'rejects the undeclared <Operation> operation before invoking children' -ForEach @(
+        @{ Operation = 'set' }
+        @{ Operation = 'test' }
+        @{ Operation = 'delete' }
+        @{ Operation = 'export' }
+    ) {
         $definition.manifest.operations = @('get')
         Save-ConfigResourceDefinition $definition
         $errorFile = Join-Path $TestDrive 'error.log'
-        $null = dsc resource set -r Test/ConfigResource -i '{}' 2> $errorFile
+        $null = dsc resource $Operation -r Test/ConfigResource -i '{}' 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        $null = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile
-        $LASTEXITCODE | Should -Not -Be 0
-        $null = dsc resource export -r Test/ConfigResource 2> $errorFile
-        $LASTEXITCODE | Should -Not -Be 0
-        $definition.manifest.operations = @('get', 'set', 'test')
-        Save-ConfigResourceDefinition $definition
-        $null = dsc resource set -r Test/ConfigResource -i '{}' --what-if 2> $errorFile
-        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match "doesn't declare the '$Operation' operation"
         Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+    }
+
+    It 'previews a set with what-if through <Command> without changing children' -ForEach @(
+        @{ Command = 'resource' }
+        @{ Command = 'config' }
+    ) {
+        $errorFile = Join-Path $TestDrive 'what-if.log'
+        if ($Command -eq 'resource') {
+            $result = dsc resource set -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+        } else {
+            $consumer = New-ConfigResourceConsumer
+            $consumer.resources[0].properties.publicValue = 'desired'
+            $consumer.Remove('outputs')
+            $configuration = dsc config set --what-if -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+            $configuration.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'whatIf'
+            $configuration.results[0].executionInformation.stateChanged | Should -BeTrue
+            $result = $configuration.results[0].result
+        }
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.beforeState.publicValue | Should -BeExactly 'initial'
+        $result.afterState.publicValue | Should -BeExactly 'desired'
+        $result.changedProperties | Should -Be @('publicValue')
+        Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Not -Contain 'set'
+        Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE | Should -BeFalse
+    }
+
+    It 'keeps observed-only child properties in the what-if projection' {
+        $definition.outputs.observed = @{
+            type = 'string'
+            value = "[reference(resourceId('Test/ObservedWhatIfChild', 'child')).id]"
+        }
+        $definition.resources = @(@{ name = 'child'; type = 'Test/ObservedWhatIfChild'; properties = @{ value = "[parameters('publicValue')]" } })
+        $definition.outputs.publicValue.value = "[reference(resourceId('Test/ObservedWhatIfChild', 'child')).value]"
+        Save-ConfigResourceDefinition $definition
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/ObservedWhatIfChild'
+            version = '1.0.0'
+            get = @{ executable = 'pwsh'; args = @('-NoProfile', '-Command', '''{"value":"initial","id":"generated"}''') }
+            set = @{ executable = 'pwsh'; args = @('-NoProfile', '-Command', "throw 'what-if invoked set'"); return = 'state' }
+            schema = @{ embedded = @{ type = 'object'; properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true } } } }
+        } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $TestDrive 'observed-what-if-child.dsc.resource.json')
+        $errorFile = Join-Path $TestDrive 'what-if-observed.log'
+        $result = dsc resource set -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.beforeState.publicValue | Should -BeExactly 'initial'
+        $result.afterState.publicValue | Should -BeExactly 'desired'
+        $result.afterState.observed | Should -BeExactly 'generated'
+        $result.changedProperties | Should -Be @('publicValue')
+    }
+
+    It 'returns child what-if messages without repeats' {
+        $definition.resources = @(
+            @{ name = 'first'; type = 'Test/WhatIfDelete'; properties = @{ _exist = $false } }
+            @{ name = 'second'; type = 'Test/WhatIfDelete'; properties = @{ _exist = $false } }
+        )
+        $definition.outputs.publicValue.value = 'public'
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'what-if-messages.log'
+        $result = dsc resource set -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.afterState._metadata.whatIf | Should -Be @('Delete what-if message 1', 'Delete what-if message 2')
+        $result.changedProperties | Should -BeNullOrEmpty
+        $consumer = New-ConfigResourceConsumer
+        $consumer.Remove('outputs')
+        $configuration = dsc config set --what-if -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $configuration.results[0].metadata.whatIf | Should -Be @('Delete what-if message 1', 'Delete what-if message 2')
+        $configuration.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_metadata'
+    }
+
+    It 'handles _exist through set when the definition declares it as a parameter' {
+        $definition.parameters._exist = @{ type = 'bool'; defaultValue = $true }
+        $definition.resources = @(@{ name = 'child'; type = 'Test/Exist'; properties = @{ _exist = "[parameters('_exist')]" } })
+        $definition.outputs = @{
+            _exist = @{ type = 'bool'; value = "[reference(resourceId('Test/Exist', 'child'))._exist]" }
+            state = @{ type = 'string'; value = "[reference(resourceId('Test/Exist', 'child')).state]" }
+        }
+        Save-ConfigResourceDefinition $definition
+        $listed = dsc resource list Test/ConfigResource | ConvertFrom-Json
+        $listed.capabilities | Should -Contain 'setHandlesExist'
+        $consumer = New-ConfigResourceConsumer
+        $consumer.resources[0].properties = @{ _exist = $false }
+        $consumer.Remove('outputs')
+        $errorFile = Join-Path $TestDrive 'exist-parameter.log'
+        $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.results[0].result.afterState._exist | Should -BeFalse
+        $result.results[0].result.afterState.state | Should -BeExactly 'Absent'
+    }
+
+    It 'rejects a definition that declares delete and an _exist parameter' {
+        $definition.manifest.operations = @('get', 'set', 'test', 'delete')
+        $definition.parameters._exist = @{ type = 'bool'; defaultValue = $true }
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'exist-conflict.log'
+        $null = dsc resource get -r Test/ConfigResource 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match "can't declare both the 'delete' operation and an '_exist' parameter"
+    }
+
+    It 'exports the instance for the input without read-only outputs through <Command>' -ForEach @(
+        @{ Command = 'resource' }
+        @{ Command = 'config' }
+    ) {
+        $definition.manifest.operations = @('get', 'export')
+        $definition.outputs.computed = @{ type = 'int'; value = "[length(parameters('publicValue'))]" }
+        Save-ConfigResourceDefinition $definition
+        $errorFile = Join-Path $TestDrive 'export.log'
+        if ($Command -eq 'resource') {
+            $result = dsc resource export -r Test/ConfigResource 2> $errorFile | ConvertFrom-Json
+        } else {
+            $consumer = New-ConfigResourceConsumer
+            $consumer.Remove('outputs')
+            $result = dsc config export -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+        }
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+        $result.resources | Should -HaveCount 1
+        $result.resources[0].type | Should -BeExactly 'Test/ConfigResource'
+        @($result.resources[0].properties.PSObject.Properties.Name) | Should -Be @('publicValue')
+        $result.resources[0].properties.publicValue | Should -BeExactly 'initial'
+        Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Be @('get')
+        $get = dsc resource get -r Test/ConfigResource | ConvertFrom-Json
+        $get.actualState.computed | Should -Be 7
+    }
+
+    Context 'delete' {
+        BeforeAll {
+            $removableScript = Join-Path $TestDrive 'removable.ps1'
+            @'
+param([string]$Operation)
+$ErrorActionPreference = 'Stop'
+$instance = $input | Out-String | ConvertFrom-Json
+Add-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG -Value "$Operation $($instance.name)"
+$path = Join-Path $env:DSC_CONFIG_RESOURCE_TEST_ITEMS "$($instance.name).item"
+if ($Operation -eq 'set') {
+    Set-Content -LiteralPath $path -Value $instance.value
+}
+if ($Operation -eq 'delete') {
+    Remove-Item -LiteralPath $path -ErrorAction Ignore
+    return
+}
+if (Test-Path -LiteralPath $path) {
+    @{ name = $instance.name; value = (Get-Content -LiteralPath $path -Raw).Trim(); _exist = $true } | ConvertTo-Json -Compress
+} else {
+    @{ name = $instance.name; value = ''; _exist = $false } | ConvertTo-Json -Compress
+}
+'@ | Set-Content -LiteralPath $removableScript
+            $method = { param($Operation) @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $removableScript, $Operation); input = 'stdin' } }
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/ConfigResourceRemovable'
+                version = '1.0.0'
+                get = & $method 'get'
+                set = (& $method 'set') + @{ return = 'state' }
+                delete = & $method 'delete'
+                schema = @{
+                    embedded = @{
+                        type = 'object'
+                        additionalProperties = $false
+                        properties = @{ name = @{ type = 'string' }; value = @{ type = 'string' }; _exist = @{ type = 'boolean' } }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'removable.dsc.resource.json')
+        }
+
+        BeforeEach {
+            $previousItems = $env:DSC_CONFIG_RESOURCE_TEST_ITEMS
+            $env:DSC_CONFIG_RESOURCE_TEST_ITEMS = Join-Path $TestDrive ([guid]::NewGuid())
+            $null = New-Item -ItemType Directory -Path $env:DSC_CONFIG_RESOURCE_TEST_ITEMS
+            $definition.manifest.operations = @('get', 'set', 'test', 'delete')
+            $definition.resources = @(
+                @{ name = 'first'; type = 'Test/ConfigResourceRemovable'; properties = @{ name = 'first'; value = "[parameters('publicValue')]" } }
+                @{
+                    name = 'second'; type = 'Test/ConfigResourceRemovable'
+                    dependsOn = @("[resourceId('Test/ConfigResourceRemovable', 'first')]")
+                    properties = @{ name = 'second'; value = "[reference(resourceId('Test/ConfigResourceRemovable', 'first')).value]" }
+                }
+            )
+            $definition.outputs = @{
+                publicValue = @{ type = 'string'; value = "[reference(resourceId('Test/ConfigResourceRemovable', 'second')).value]" }
+                _exist = @{ type = 'bool'; value = "[reference(resourceId('Test/ConfigResourceRemovable', 'second'))._exist]" }
+            }
+            Save-ConfigResourceDefinition $definition
+            $errorFile = Join-Path $TestDrive 'delete.log'
+            $null = dsc resource set -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            Remove-Item -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG
+        }
+
+        AfterEach {
+            $env:DSC_CONFIG_RESOURCE_TEST_ITEMS = $previousItems
+        }
+
+        It 'lists delete capabilities and accepts _exist in the inferred schema' {
+            $listed = dsc resource list Test/ConfigResource | ConvertFrom-Json
+            $listed.capabilities | Should -Be @('get', 'set', 'setWhatIf', 'test', 'delete', 'deleteWhatIf')
+            $schema = dsc resource schema -r Test/ConfigResource | ConvertFrom-Json
+            $schema.properties._exist.type | Should -BeExactly 'boolean'
+            $schema.properties._exist.PSObject.Properties.Name | Should -Not -Contain 'readOnly'
+        }
+
+        It 'removes children in reverse order through dsc resource delete' {
+            $null = dsc resource delete -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG |
+                Should -Be @('get first', 'get second', 'delete second', 'delete first')
+            Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Should -BeNullOrEmpty
+            $absent = dsc resource test -r Test/ConfigResource -i '{"_exist":false}' 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            # The children no longer match their present-state properties; only their absence counts.
+            $absent.inDesiredState | Should -BeTrue
+            $absent.differingProperties | Should -BeNullOrEmpty
+            $absent.desiredState._exist | Should -BeFalse
+            $present = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
+            $present.inDesiredState | Should -BeFalse
+        }
+
+        It 'removes the instance when a configuration sets _exist to false' {
+            $present = dsc resource test -r Test/ConfigResource -i '{"_exist":false}' | ConvertFrom-Json
+            $present.inDesiredState | Should -BeFalse
+            $present.differingProperties | Should -Be @('_exist')
+            Remove-Item -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG
+            $consumer = New-ConfigResourceConsumer
+            $consumer.resources[0].properties = @{ _exist = $false }
+            $consumer.outputs = @{ changed = @{ type = 'bool'; value = "[stateChanged(resourceId('Test/ConfigResource', 'configResource'))]" } }
+            $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result.results[0].result.beforeState._exist | Should -BeTrue
+            $result.results[0].result.afterState._exist | Should -BeFalse
+            $result.results[0].result.changedProperties | Should -Contain '_exist'
+            $result.outputs.changed | Should -BeTrue
+            @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Where-Object { $_ -like 'delete *' }) |
+                Should -Be @('delete second', 'delete first')
+            $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result.outputs.changed | Should -BeFalse
+        }
+
+        It 'previews a delete with what-if without removing children' {
+            $result = dsc resource delete -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result._metadata.whatIf | Should -Be @(
+                "Would remove resource 'second' of type 'Test/ConfigResourceRemovable'"
+                "Would remove resource 'first' of type 'Test/ConfigResourceRemovable'"
+            )
+            Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Not -Match '^delete'
+            Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Should -HaveCount 2
+        }
+
+        It 'rejects a non-boolean _exist before invoking children' {
+            $null = dsc resource get -r Test/ConfigResource -i '{"_exist":"no"}' 2> $errorFile
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorFile -Raw | Should -Match "'_exist' property .* must be a boolean"
+            Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
+        }
+
+        It 'checks that every child can be removed before removing any' {
+            $definition.resources += @{ name = 'fixed'; type = 'Test/ConfigResourceChild'; properties = @{ value = 'fixed' } }
+            Save-ConfigResourceDefinition $definition
+            $null = dsc resource delete -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorFile -Raw | Should -Match "Test/ConfigResourceChild.*does not support ``delete``"
+            Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Not -Match '^delete'
+            Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Should -HaveCount 2
+        }
     }
 
     It 'supports nested configuration resources and rejects recursive invocation' {
