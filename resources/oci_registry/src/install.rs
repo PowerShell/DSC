@@ -196,11 +196,14 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
     // Validate every entry before decompressing or writing any of them.
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(io_error)?;
-        let name = entry.name().trim_end_matches('/');
+        let name = match entry.name() {
+            Err(err) => return Err(err.to_string()),
+            Ok(name) => name.to_string().trim_end_matches('/').to_string(),
+        };
         if name.split('/').any(|part| !filesystem_component(part))
             || matches!(name.split('/').next().unwrap_or("").to_ascii_lowercase().as_str(),
                 ".dsc-last-used" | ".dsc-install.json" | ".dsc-rejected")
-            || implementation_manifest(name)
+            || implementation_manifest(&name)
             || entry.enclosed_name().is_none()
             || entry.unix_mode().is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000 | 0o040_000))
             || (entry.is_dir() && entry.size() != 0)
