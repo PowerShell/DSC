@@ -89,7 +89,9 @@ impl McpServer {
                 ExecutionKind::Actual
             };
             let mut dsc = DscManager::new();
-            let Some(resource) = dsc.find_resource(&DiscoveryFilter::new(&r#type, None, None)).unwrap_or(None) else {
+            dsc.set_execution_type(execution_kind.clone());
+            let Some(resource) = dsc.find_resource(&DiscoveryFilter::new(&r#type, None, None))
+                .map_err(|error| McpError::internal_error(error.to_string(), None))? else {
                 return Err(McpError::invalid_request(t!("server.invoke_dsc_resource.resourceNotFound", resource = r#type), None));
             };
             if matches!(resource.kind(), ResourceKind::Action | ResourceKind::Adapter) {

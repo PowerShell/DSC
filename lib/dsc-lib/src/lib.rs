@@ -11,6 +11,7 @@ use resources::resource_invoke::ResourceInvoke;
 use rust_i18n::i18n;
 
 pub mod actions;
+pub mod cache;
 pub mod configure;
 pub mod discovery;
 pub mod dscerror;
@@ -58,6 +59,19 @@ impl DscManager {
     ///
     pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
         self.discovery.find_resource(filter)
+    }
+
+    pub fn set_execution_type(&mut self, execution_type: configure::config_doc::ExecutionKind) {
+        self.discovery.execution_type = execution_type;
+    }
+
+    /// Find listing metadata without installing a resource.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if discovery fails.
+    pub fn find_resource_metadata(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        self.discovery.find_resource_metadata(filter)
     }
 
     /// Find a resource for schema retrieval, using known metadata before enumerating adapters.

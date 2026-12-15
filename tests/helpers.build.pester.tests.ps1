@@ -183,7 +183,7 @@ Describe 'Build-DscResourcePackage' {
         }
     }
 
-    It 'Excludes separately packaged binaries from distribution package file lists' {
+    It 'Excludes separately packaged binaries except the bundled process implementation' {
         foreach ($platform in @('Linux', 'macOS', 'Windows')) {
             foreach ($section in @('All', $platform)) {
                 foreach ($package in $buildData.ResourcePackageFiles.$section.Values) {
@@ -197,7 +197,11 @@ Describe 'Build-DscResourcePackage' {
                         } elseif ($platform -ne 'Windows' -and $file.EndsWith('.exe')) {
                             $file = $file.Substring(0, $file.Length - 4)
                         }
-                        $buildData.PackageFiles.$platform | Should -Not -Contain $file
+                        if ($file -in @('process', 'process.exe')) {
+                            $buildData.PackageFiles.$platform | Should -Contain $file
+                        } else {
+                            $buildData.PackageFiles.$platform | Should -Not -Contain $file
+                        }
                     }
                 }
             }
@@ -301,6 +305,18 @@ Describe 'Build-DscResourcePackage' {
                 ($attributes -band 0x1ff) | Should -Be $selection.Mode
             } finally {
                 $archive.Dispose()
+            }
+            $stream = [System.IO.File]::OpenRead($zip)
+            $reader = [System.IO.BinaryReader]::new($stream)
+            try {
+                $stream.Position = $stream.Length - 6
+                $directoryOffset = $reader.ReadUInt32()
+                $stream.Position = $directoryOffset
+                $reader.ReadUInt32() | Should -Be 0x02014b50
+                ($reader.ReadUInt16() -shr 8) | Should -Be 3
+            } finally {
+                $reader.Dispose()
+                $stream.Dispose()
             }
         }
     }

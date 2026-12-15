@@ -35,6 +35,9 @@ oneOf:
 dependentRequired:
   resourceMetadata: [registry]
 properties:
+  installer:
+    description: The install extension responsible for this remote resource.
+    $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   resourceMetadata:
     description: Listing metadata for an uninstalled resource in a remote registry.
     type: object

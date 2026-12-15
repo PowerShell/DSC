@@ -598,21 +598,24 @@ impl Configurator {
 
     /// Create a new `Configurator` instance with a prepared context.
     ///
-    /// The public constructors prepare the context and delegate to this function. It validates
-    /// the configuration against the context, which must already define the values that
-    /// validation depends on, like the DSC version, and then registers the discovered extensions
-    /// on the context.
+    /// Validates the configuration and discovers resources immediately using the supplied
+    /// context, then registers discovered extensions on it. Prepare caller-specific values
+    /// before construction; changing them afterward cannot undo discovery side effects.
     ///
     /// # Arguments
     ///
     /// * `json` - The configuration to use in JSON.
     /// * `progress_format` - The format to report progress in.
-    /// * `context` - The context to process the configuration with.
+    /// * `context` - The context to process the configuration with. Set `dsc_version` to the
+    ///   host's DSC version for version requirements, and `execution_type` to `WhatIf` for a
+    ///   preview, before calling this constructor: validation and resource discovery run here.
+    ///   Other values may retain `Context::new()` defaults unless the caller needs inherited
+    ///   configuration roots, reuse restrictions, or resource execution context.
     ///
     /// # Errors
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
-    pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
+    pub fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
         let value: Value = serde_json::from_str(json)?;
         let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if ConfigResource::is_recognized_schema_uri(schema)) {
             // Running the file as a configuration doesn't require a symmetric resource contract.
@@ -624,7 +627,8 @@ impl Configurator {
         };
         let document: Configuration = serde_json::from_str(&json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
-        let discovery = Discovery::new();
+        let mut discovery = Discovery::new();
+        discovery.execution_type = context.execution_type.clone();
         let mut config = Configurator {
             json,
             config: Configuration::new(),
@@ -1550,6 +1554,7 @@ impl Configurator {
                     }
                 }
             }
+            self.discovery.execution_type = self.context.execution_type.clone();
             self.discovery.find_resources(&discovery_filter, self.progress_format)?;
 
             // now check that each resource in the config was found

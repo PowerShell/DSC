@@ -348,7 +348,12 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     } else if is_resolve {
         Configurator::new_for_resolve(&json_string, current_dsc_version())
     } else {
-        Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version())
+        let mut context = Context::new();
+        context.dsc_version = current_dsc_version();
+        if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
+            context.execution_type = ExecutionKind::WhatIf;
+        }
+        Configurator::new_with_context(&json_string, progress_format, context)
     };
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
@@ -662,6 +667,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
             }
         },
         ResourceSubCommand::Set { resource, required_version: version, input, file: path, output_format, what_if } => {
+            dsc.set_execution_type(if *what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
                 error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
@@ -678,6 +684,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
             resource_command::test(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Delete { resource, required_version: version, input, file: path, output_format, what_if } => {
+            dsc.set_execution_type(if *what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
                 error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
@@ -809,6 +816,7 @@ fn list_extensions(dsc: &mut DscManager, extension_name: &TypeNameFilter, format
                 (ExtensionCapability::Discover, "d"),
                 (ExtensionCapability::Secret, "s"),
                 (ExtensionCapability::Import, "i"),
+                (ExtensionCapability::Install, "n"),
             ];
             let mut capabilities = "-".repeat(capability_types.len());
 

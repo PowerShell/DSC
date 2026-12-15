@@ -5,6 +5,10 @@
       "brew.dsc.resource.sh"
     ],
     "Linux": [
+      "dsc_cache",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry",
       "oci_registry.dsc.extension.json",
       "oci_registry.dsc.resource.json",
@@ -23,6 +27,7 @@
       "NOTICE.txt",
       "osinfo",
       "osinfo.dsc.resource.json",
+      "process",
       "process.dsc.manifests.json",
       "powershell.dsc.extension.json",
       "powershell.discover.ps1",
@@ -38,6 +43,10 @@
       "y2j"
     ],
     "macOS": [
+      "dsc_cache",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry",
       "oci_registry.dsc.extension.json",
       "oci_registry.dsc.resource.json",
@@ -56,6 +65,7 @@
       "NOTICE.txt",
       "osinfo",
       "osinfo.dsc.resource.json",
+      "process",
       "process.dsc.manifests.json",
       "powershell.dsc.extension.json",
       "powershell.discover.ps1",
@@ -71,6 +81,10 @@
       "y2j"
     ],
     "Windows": [
+      "dsc_cache.exe",
+      "cache.dsc.extension.json",
+      "cache_settings.dsc.resource.json",
+      "oci_installer.dsc.extension.json",
       "oci_registry.exe",
       "oci_registry.dsc.extension.json",
       "oci_registry.dsc.resource.json",
@@ -93,6 +107,7 @@
       "optionalfeature.dsc.resource.json",
       "osinfo.exe",
       "osinfo.dsc.resource.json",
+      "process.exe",
       "process.dsc.manifests.json",
       "powershell.dsc.extension.json",
       "powershell.discover.ps1",

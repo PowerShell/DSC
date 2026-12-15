@@ -511,6 +511,11 @@ properties:
             type: boolean
             default: false
       - type: 'null'
+  install:
+    anyOf:
+      - $ref: /<PREFIX>/<VERSION>/extension/manifest.install.yaml
+      - $ref: '#/$defs/jsonrpcOperation'
+      - type: 'null'
   secret:
     anyOf:
       - allOf:

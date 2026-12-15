@@ -123,6 +123,10 @@
           "type": "null"
         }
       ]
+    },
+    "installer": {
+      "description": "The install extension for an uninstalled registry resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json"
     }
   }
 }
