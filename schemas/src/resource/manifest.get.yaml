@@ -37,13 +37,33 @@ properties:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>#executable
   args:
+    description: >-
+      Lists the arguments DSC passes to the command, in order. Literal strings and expression
+      arguments can repeat. Each other supported argument kind can appear at most once.
     markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
-      Defines the arguments DSC passes to the command, in the order listed. Each string is one
-      literal argument, even if it contains spaces. Literal arguments can repeat.
+      Lists the arguments DSC passes to the command, in order. Literal strings and expression
+      arguments can repeat. Each other supported argument kind can appear at most once.
+
+      Use `expression` to pass an evaluated value as one argument. Add `arg` to pass a flag
+      immediately before that value, or omit `arg` to pass the value positionally. If the operation
+      requires instance input, an expression does not replace `input` or `jsonInputArg`.
+
+      ```yaml
+      executable: myresource
+      args:
+        - get
+        - arg: --name
+          expression: "[properties().name]"
+        - expression: "[properties().enabled]"
+      ```
+
+      If `name` is `"Print Spooler"` and `enabled` is `false`, DSC passes four arguments: `get`,
+      `--name`, `Print Spooler`, and `false`. The space does not split the name, and `false` is
+      passed rather than omitted.
 
       For example, given the following definition:
 
@@ -65,18 +85,12 @@ properties:
       - `jsonInputArg`: DSC passes the argument name followed by the instance data as compact JSON
         on one line. If no instance data is available, DSC omits both arguments unless `mandatory`
         is `true`. In that case, DSC passes the name followed by an empty string.
-      - `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline
-        manifest, this can be `manifest content` rather than a filename.
+      - `adaptedContentArg`: DSC passes the flag followed by the inline adapted resource content
+        as compact JSON. If no content is available, DSC passes only the flag.
+      - `resourcePathArg`: DSC passes the argument name followed by the discovered resource's
+        path value. For inline discovery, this can be `manifest content` instead of a filename.
       - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
-      - `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's
-        `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest
-        has no inline content, DSC passes the flag alone.
-      - `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,
-        `{"resourceVersionArg": "--resource-version"}` passes `--resource-version` and `1.2.3` as
-        separate arguments when the resource version is `1.2.3`.
-
-      You can use these two argument kinds together, but each can appear at most once, even if the
-      flag names differ. Neither passes instance input.
+      - `resourceVersionArg`: DSC passes the argument name followed by the resource version.
 
       The limit applies to the kind, not the argument name. For example, `jsonInputArg` and
       `resourceTypeArg` can appear together, but two `jsonInputArg` entries cannot, even if one is
@@ -101,19 +115,25 @@ properties:
       myresource config get --properties <JSON string of instance properties>
       ```
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>#args
+      [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>#args
     # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:217-230).
     type: array
     # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:217-230).
     items:
+      # GetArgKind variants (lib/dsc-lib/src/dscresources/resource_manifest.rs:104-125).
       oneOf:
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        # v3.3.0: accept the adapted manifest content flag
+        # (lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        # GetArgKind accepts evaluated arguments
+        # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:130-137).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
-        # v3.3.0: accept the adaptedContentArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123).
-        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
-        # v3.3.0: accept the resourceVersionArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
+        # v3.3.0: accept the resource version flag
+        # (lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148).
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
     # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:940-974).
     allOf:
@@ -211,4 +231,4 @@ defaultSnippets:
       executable: ${1:executable_name}
       args:
         - jsonInputArg:  ${2:argument_name}
-          mandatory:    ^$3
+          mandatory:    '^${3|false,true|}'

@@ -62,6 +62,35 @@ properties:
     $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
   startDatetime:
     $ref: /<PREFIX>/<VERSION>/executionInformation/startDatetime.yaml
+  # A configuration resource can report child changes that its outputs do not reveal.
+  # DSC omits the field when unset (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:215-217;
+  # lib/dsc-lib/src/dscresources/config_resource.rs:313-317; lib/dsc-lib/src/configure/mod.rs:966-969).
+  stateChanged:
+    title: Child resource state change
+    description: >-
+      Reports whether any child resource reported a change during a set operation.
+    markdownDescription: |-
+      Reports whether any child resource reported a change during a set operation.
+
+      A reusable configuration resource can report `true` even when its `beforeState` and
+      `afterState` are identical. Those states describe its outputs, which need not expose
+      every change a child resource makes.
+
+      If this field is absent, DSC did not report whether a child changed. Do not treat
+      omission as `false`.
+    type: boolean
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          At least one child resource reported a change.
+      - |- # false
+          <!-- force a line break -->
+
+          No child resource reported a change.
   version:
     $ref: /<PREFIX>/<VERSION>/executionInformation/version.yaml
   # v3.2.0 accepts any JSON value. Future Rust change: accept a string or an array

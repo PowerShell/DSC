@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/sources/default.yaml
+
+title: Code default settings
+description: >-
+  The setting values built into this version of DSC.
+markdownDescription: |-
+  The setting values built into this version of DSC.
+
+  DSC uses the code default for a setting when no other source supplies a value. This object shows
+  those code defaults, not the effective settings for the current invocation. It is not a settings
+  file you edit.
+
+# The report is exactly DSC_SETTINGS_CODE_DEFAULTS, not an editable settings object
+# (lib/dsc-lib/src/settings/sources/code_defaults.rs:137-149,167-179). The pending Serde casing
+# correction is tracked in reconciling.md; use the intended camelCase property names here.
+const:
+  resourceReuse: true
+  resourceTimeouts:
+    initializeTimeoutMS: 250
+    requestTimeoutMS: 0
+    shutdownTimeoutMS: 250
+  forbidIgnoreSettingsFile: false
+  ignoreSettingsFile: false
+  tracing:
+    level: warn
+    format: default
+  resourcePath:
+    directories: []
+    appendEnvPath: true
+    restricted: false

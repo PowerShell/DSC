@@ -2,38 +2,52 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/extension/manifest.discover.yaml
 
-title: Discover operation command
+title: Discover operation
 description: >-
-  Defines how DSC calls the extension to discover resource manifests.
+  Defines how DSC calls an extension to discover actions and resources.
 markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC calls the extension to discover resource manifests. An
-  extension that defines this field in its manifest has the `discover` capability.
+  Defines how DSC calls an extension to discover actions and resources.
 
-  By default, DSC only discovers resource manifests in the `PATH` environment variable. If the
-  `DSC_RESOURCE_PATH` environment variable is defined, DSC searches those paths for resource
-  manifests instead.
+  An extension can define discovery as a direct command or as a JSON-RPC operation:
 
-  If initial discovery finds any extension manifests that have the `discover` capability, DSC uses
-  those extensions to discover resources that aren't available in `PATH` or `DSC_RESOURCE_PATH`.
+  - For a direct command, set `executable` and, if needed, `args`. The command writes one
+    [discovery record][01] per line to standard output.
+  - For JSON-RPC, define the launcher under `jsonrpc`. DSC uses it to start the extension, which
+    returns an array of discovery records in its response.
 
-  For more information about the output DSC expects the extension to emit for this command, see
-  [Discover extension operation stdout][01].
+  For either transport, set `network: true` alongside `executable` or `jsonrpc` if discovery uses
+  the network. DSC runs network discovery after local discovery. The default is `false`.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
 
+examples:
+  - executable: example-extension
+    args:
+      - discover
+      - extensionsArg: --extensions
+  - jsonrpc:
+      executable: example-extension
+      args:
+        - serve
 type: object
-# The direct command requires an executable (v3.1.1 dsc_lib/src/extensions/discover.rs:9-14).
-required:
-  - executable
 # Publish only the fields of DiscoverMethod; Rust ignores unknown fields
 # (v3.1.1 dsc_lib/src/extensions/discover.rs:9-14).
 unevaluatedProperties: false
 properties:
+  # DiscoverMethod removes network before selecting either transport
+  # (202a8185 lib/dsc-lib/src/extensions/discover.rs:49-65).
+  network:
+    type: boolean
+    default: false
+  # ExtensionMethod uses the shared launcher as the value of jsonrpc
+  # (9f39e338 lib/dsc-lib/src/extensions/jsonrpc.rs:14-16).
+  jsonrpc:
+    $ref: /<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
   executable:
     $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
     markdownDescription: |-
@@ -61,7 +75,14 @@ properties:
 
       - A literal string is passed unchanged as one argument and may repeat.
       - An `extensionsArg` object passes the flag followed by DSC's comma-separated list of
-        recognized manifest filename suffixes. Specify this object at most once.
+        recognized manifest filename suffixes. Specify this object at most once. DSC includes
+        `.json`, `.yaml`, and `.yml` for each of these filename endings:
+        - Standalone actions: `.dsc.action`
+        - Adapted resources: `.dsc.adaptedresource`
+        - Extensions: `.dsc.extension`
+        - Manifest lists: `.dsc.manifests`
+        - Command resources: `.dsc.resource`
+        - Reusable configuration resources: `.dsc.configresource`
 
       For example, given this definition:
 
@@ -119,16 +140,35 @@ properties:
                     <!-- force a line break -->
 
                     DSC passes the suffix list without quotes. This is the default.
-    # v3.3.0 authoring rule: request the extensions list at most once per command
-    # (argument construction: lib/dsc-lib/src/extensions/discover.rs:177-188).
-    contains:
-      type: object
-      required: [extensionsArg]
-    minContains: 0
-    maxContains: 1
-    errorMessage:
-      maxContains: Keep only one 'extensionsArg' entry in the discover command's 'args' array.
+    # Authoring rule: request the same suffix list at most once, even though DSC expands each
+    # occurrence (v3.3.0 lib/dsc-lib/src/extensions/discover.rs:172-190).
+    allOf:
+      - $comment: Request the manifest suffix list at most once; literal arguments may repeat.
+        contains:
+          type: object
+          required: [extensionsArg]
+        minContains: 0
+        maxContains: 1
+        errorMessage:
+          maxContains: Keep only one 'extensionsArg' entry in the discover command's 'args' array.
 
+# Discovery selects one transport; the RPC wrapper rejects sibling fields
+# (9f39e338 lib/dsc-lib/src/extensions/extension_manifest.rs:54;
+# lib/dsc-lib/src/extensions/jsonrpc.rs:19-41).
+allOf:
+  - $comment: Discovery requires a transport.
+    anyOf:
+      - required: [executable]
+      - required: [jsonrpc]
+    errorMessage: Define 'discover.executable' for a direct command or 'discover.jsonrpc' for JSON-RPC.
+  - $comment: The direct command and JSON-RPC transports are mutually exclusive.
+    not: { required: [executable, jsonrpc] }
+    errorMessage: Choose either 'discover.executable' or 'discover.jsonrpc', not both.
+  - $comment: The preceding rule handles executable; network applies to either transport.
+    if: { required: [jsonrpc] }
+    then:
+      propertyNames: { enum: [jsonrpc, network, executable] }
+    errorMessage: When using 'discover.jsonrpc', only 'network' may accompany the launcher.
 defaultSnippets:
   - label: ' Define without arguments'
     markdownDescription: |-

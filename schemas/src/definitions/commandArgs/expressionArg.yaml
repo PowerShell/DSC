@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml
+
+title: Expression argument
+description: >-
+  Uses the result of a DSC expression as a command-line argument.
+markdownDescription: |-
+  Uses the result of a DSC expression as a command-line argument.
+
+  ```yaml
+  arg: --name
+  expression: "[properties().name]"
+  ```
+
+  If `name` is `"hello world"`, the executable receives two arguments: `--name` and `hello world`.
+  Without `arg`, it receives only `hello world`, still as one argument.
+
+# DSC evaluates the expression even when the argument name and mandatory flag are omitted
+# (9f39e338 lib/dsc-lib/src/actions/action_manifest.rs:109-118; resources/resource_invoke.rs:251-282).
+type: object
+required:
+  - expression
+unevaluatedProperties: false
+properties:
+  expression:
+    description: >-
+      Defines the DSC expression whose result supplies one command-line argument.
+    markdownDescription: |-
+      Defines the DSC expression whose result supplies one command-line argument.
+
+      Return a string when the executable expects plain text. For example, a string containing
+      `hello world` is passed as one argument without JSON quotes. Numbers, booleans, arrays, and
+      objects are passed as compact JSON. A result of `false` passes the text `false`; it does not
+      omit the argument.
+    type: string
+    # Check the outer brackets only; DSC parses and evaluates the expression at invocation
+    # (lib/dsc-lib/src/resources/resource_invoke.rs:251-256).
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.
+  arg:
+    description: >-
+      Specifies the argument name DSC passes immediately before the evaluated value. Omit this field
+      to pass the value as a positional argument.
+    markdownDescription: |-
+      Specifies the argument name DSC passes immediately before the evaluated value. Omit `arg` to
+      pass the value as a positional argument.
+    type: string
+  mandatory:
+    description: >-
+      Determines how DSC handles a null result or an evaluation error.
+    markdownDescription: |-
+      Determines how DSC handles a `null` result or an evaluation error.
+
+      By default, if the expression evaluates to `null` or evaluation fails, DSC omits both the
+      optional argument name and its value. When `mandatory` is `true`, a `null` result supplies an
+      empty string, but an evaluation error fails the invocation.
+    type: boolean

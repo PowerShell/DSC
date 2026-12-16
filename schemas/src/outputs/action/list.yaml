@@ -1,0 +1,263 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/action/list.yaml
+
+title: Action list result
+description: >-
+  Describes one discovered DSC action returned by dsc action list.
+markdownDescription: |-
+  Describes one discovered DSC action returned by `dsc action list`.
+
+  Read `supportedOperations` to see which operations can invoke the action. Read
+  `manifest.supportedOperations` to see what the author declared. For example, when the manifest
+  omits the list, DSC reports `["set"]` in the record and `null` in the serialized manifest. An
+  explicitly empty list remains `[]` in both places.
+
+examples:
+  - type: Test/Action2
+    version: 0.1.0
+    invoke:
+      executable: dsctest
+      args:
+        - action
+        - jsonInputArg: --input
+          mandatory: true
+      inputSchema: null
+      outputSchema: null
+      requireSecurityContext: null
+    inputSchema: null
+    outputSchema: null
+    path: /opt/dsc/test/dsctest.dsc.action.json
+    author: DSC Team
+    deprecationMessage: null
+    description: An action for testing.
+    directory: /opt/dsc/test
+    supportedOperations: [set]
+    manifest:
+      $schema: https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json
+      type: Test/Action2
+      version: 0.1.0
+      author: DSC Team
+      condition: "[true()]"
+      description: An action for testing.
+      tags: [action, test]
+      invoke:
+        executable: dsctest
+        args:
+          - action
+          - jsonInputArg: --input
+            mandatory: true
+        inputSchema: null
+        outputSchema: null
+        requireSecurityContext: null
+      supportedOperations: null
+
+# The CLI serializes one DscAction per record, including fields whose value is None
+# (9f39e338 lib/dsc-lib/src/actions/dscaction.rs:25-58; dsc/src/subcommand.rs:717-725).
+readOnly: true
+type: object
+required:
+  - type
+  - version
+  - invoke
+  - inputSchema
+  - outputSchema
+  - path
+  - author
+  - deprecationMessage
+  - description
+  - directory
+  - supportedOperations
+  - manifest
+unevaluatedProperties: false
+properties:
+  type:
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+  version:
+    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+  invoke:
+    $ref: '#/$defs/serializedInvoke'
+    description: >-
+      Reports the command DSC discovered for the action.
+    markdownDescription: |-
+      Reports the command DSC discovered for the action. Optional invocation fields are present as
+      `null` when the manifest omitted them.
+  # These are the loaded maps, not selectors. Output fallback happens only during invocation
+  # (lib/dsc-lib/src/actions/dscaction.rs:113-115,338-349).
+  inputSchema:
+    description: >-
+      Reports the input schema DSC loaded, or null if the action declares none.
+    markdownDescription: |-
+      Reports the input schema DSC loaded, or `null` if the action declares none. This is the schema
+      itself, whether the manifest embedded it or supplied a command to retrieve it.
+    oneOf:
+      - $ref: '#/$defs/loadedSchema'
+      - type: 'null'
+  outputSchema:
+    description: >-
+      Reports the output schema DSC loaded, or null if the action declares none.
+    markdownDescription: |-
+      Reports the output schema DSC loaded, or `null` if the action declares none. A `null` value
+      does not mean the action produces no output: if an input schema exists, DSC uses it to
+      validate nonempty output during invocation.
+    oneOf:
+      - $ref: '#/$defs/loadedSchema'
+      - type: 'null'
+  path:
+    description: >-
+      Reports the path to the action manifest file, or null if DSC discovered the manifest from
+      inline content.
+    markdownDescription: |-
+      Reports the path to the action manifest file, or `null` if DSC discovered the manifest from
+      inline content.
+    oneOf:
+      - type: string
+      - type: 'null'
+  author:
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/action/manifest.yaml#/properties/author
+      - type: 'null'
+  deprecationMessage:
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/action/manifest.yaml#/properties/deprecationMessage
+      - type: 'null'
+  description:
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/action/manifest.yaml#/properties/description
+      - type: 'null'
+  # Discovery supplies a working directory even for an inline manifest (dscaction.rs:322-330,361).
+  directory:
+    description: >-
+      Reports the working directory DSC selected for the action.
+    markdownDescription: |-
+      Reports the working directory DSC selected for the action. When there is no manifest
+      directory, DSC uses its current working directory.
+    type: string
+  supportedOperations:
+    $ref: '#/$defs/operations'
+  manifest:
+    $ref: '#/$defs/serializedManifest'
+    description: >-
+      Reports the parsed action manifest, not a verbatim copy of the authored file.
+    markdownDescription: |-
+      Reports the parsed action manifest, not a verbatim copy of the authored file. Some omitted
+      properties appear as `null`; others, such as empty `tags`, are absent.
+
+$defs:
+  loadedSchema:
+    type: object
+    unevaluatedProperties: true
+  # Discovery copies an explicit list as-is, including duplicates (dscaction.rs:332-337).
+  operations:
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/actions/supportedOperations.yaml
+  # The manifest skips absent condition and deprecationMessage and skips empty tags and default
+  # exitCodes. Its other optional members serialize as null (actions/action_manifest.rs:29-58).
+  serializedManifest:
+    type: object
+    required: [$schema, type, version, author, description, invoke, supportedOperations]
+    unevaluatedProperties: false
+    properties:
+      $schema:
+        $ref: /<PREFIX>/<VERSION>/action/manifest.yaml#/properties/$schema
+      type:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+      version:
+        $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+      author:
+        $ref: '#/properties/author'
+      description:
+        $ref: '#/properties/description'
+      deprecationMessage:
+        $ref: /<PREFIX>/<VERSION>/action/manifest.yaml#/properties/deprecationMessage
+      condition:
+        type: string
+      tags:
+        $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
+        minItems: 1
+      exitCodes:
+        $ref: /<PREFIX>/<VERSION>/definitions/exitCodes.yaml
+      invoke:
+        $ref: '#/$defs/serializedInvoke'
+      supportedOperations:
+        oneOf:
+          - $ref: '#/$defs/operations'
+          - type: 'null'
+  # InvokeMethod and its argument variants do not omit None members when serialized
+  # (lib/dsc-lib/src/actions/action_manifest.rs:86-132).
+  serializedInvoke:
+    type: object
+    required: [executable, args, inputSchema, outputSchema, requireSecurityContext]
+    unevaluatedProperties: false
+    properties:
+      executable:
+        $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+      args:
+        oneOf:
+          - type: array
+            items:
+              $ref: '#/$defs/serializedArgument'
+          - type: 'null'
+      inputSchema:
+        $ref: '#/$defs/serializedSchemaSelector'
+      outputSchema:
+        $ref: '#/$defs/serializedSchemaSelector'
+      requireSecurityContext:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+          - type: 'null'
+  serializedArgument:
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+      - type: object
+        required: [expression, arg, mandatory]
+        unevaluatedProperties: false
+        properties:
+          expression:
+            type: string
+          arg:
+            oneOf:
+              - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml#/properties/arg
+              - type: 'null'
+          mandatory:
+            oneOf:
+              - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml#/properties/mandatory
+              - type: 'null'
+      - type: object
+        required: [jsonInputArg, mandatory]
+        unevaluatedProperties: false
+        properties:
+          jsonInputArg:
+            $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml#/properties/jsonInputArg
+          mandatory:
+            oneOf:
+              - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml#/properties/mandatory
+              - type: 'null'
+      - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
+  # Discovery loads an object from either source. The serialized command retains args: null
+  # when no arguments were supplied (actions/action_manifest.rs:134-163; dscaction.rs:338-349).
+  serializedSchemaSelector:
+    oneOf:
+      - type: 'null'
+      - type: object
+        required: [embedded]
+        unevaluatedProperties: false
+        properties:
+          embedded:
+            $ref: '#/$defs/loadedSchema'
+      - type: object
+        required: [command]
+        unevaluatedProperties: false
+        properties:
+          command:
+            type: object
+            required: [executable, args]
+            unevaluatedProperties: false
+            properties:
+              executable:
+                $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+              args:
+                oneOf:
+                  - $ref: /<PREFIX>/<VERSION>/action/manifest.schema.yaml#/properties/command/properties/args
+                  - type: 'null'

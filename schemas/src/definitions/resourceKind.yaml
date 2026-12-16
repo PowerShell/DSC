@@ -8,9 +8,13 @@ description: >-
   supports.
 
 type: string
-# v3.2.0: publish the reviewed enum rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:20).
+# v3.2.0 Kind validation (lib/dsc-lib/src/dscresources/resource_manifest.rs:20).
 enum:
   - adapter
+  # Kind includes the value assigned when DSC loads a reusable configuration resource
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:16-30;
+  # lib/dsc-lib/src/dscresources/config_resource.rs:106).
+  - configResource
   - exporter
   - group
   - importer
@@ -40,6 +44,10 @@ markdownEnumDescriptions:
       <!-- force a line break -->
 
       Makes resources available to DSC through an adapter.
+  - |- # configResource
+      <!-- force a line break -->
+
+      Identifies a reusable configuration discovered as a resource.
   - |- # exporter
       <!-- force a line break -->
 

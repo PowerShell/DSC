@@ -1931,6 +1931,18 @@ properties:
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/root?<DOCS_VERSION_PIN>#version
       [02]: https://semver.org/
       [03]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string
+  # Publish an unset author by omission; a supplied author is a string
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:71-72).
+  author:
+    title: Resource author
+    description: >-
+      Identifies the person or organization credited with the resource.
+    markdownDescription: |-
+      Identifies the person or organization credited with the resource.
+
+      Omit `author` if you do not want to name an author. Do not write `"author": null` in the
+      manifest.
+    type: string
   description:
     title: Resource Description
     description: >-
@@ -1960,22 +1972,179 @@ properties:
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/root?<DOCS_VERSION_PIN>#tags
     # v3.2.0: publish the reviewed $ref rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:40-99).
     $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
+  # ResourceManifest uses the shared launcher when jsonrpc is present
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:52).
+  jsonrpc:
+    $ref: /<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
   get:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.get.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.get.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.get.yaml#/properties/requireSecurityContext
   set:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          supportsWhatIf:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/supportsWhatIf
+          implementsPretest:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/implementsPretest
+          handlesExist:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/handlesExist
+          return:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/return
+          whatIfReturns:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/whatIfReturns
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/requireSecurityContext
+    allOf:
+      - $comment: A command fallback must also be able to run the promised what-if operation.
+        if:
+          required: [executable, supportsWhatIf]
+          properties:
+            supportsWhatIf: { const: true }
+        then:
+          required: [args]
+          properties:
+            args:
+              type: array
+              contains:
+                $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
+        errorMessage: >-
+          Add a 'whatIfArg' to 'set.args' when the fallback declares 'supportsWhatIf' as true.
   whatIf:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml
+    description: >-
+      Defines a dedicated method that predicts what set would change without applying the changes.
+    markdownDescription: |-
+      Defines a dedicated method that predicts what `set` would change without applying the changes.
+
+      This method is deprecated. Prefer preview support on `set` itself: use `set.supportsWhatIf`
+      for JSON-RPC or a `whatIfArg` in `set.args` for a command. DSC uses the dedicated `whatIf`
+      method only when `set` cannot preview changes over the selected transport.
+
+      For an RPC-only `whatIf`, define the top-level `jsonrpc` launcher and omit `executable`,
+      `args`, and `input`. Specify `return` or `whatIfReturns` so DSC can read the prediction.
+      If both are present, `whatIfReturns` takes precedence.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          implementsPretest:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml#/properties/implementsPretest
+          handlesExist:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml#/properties/handlesExist
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml#/properties/requireSecurityContext
+          return:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml#/properties/return
+          whatIfReturns:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.whatIf.yaml#/properties/whatIfReturns
+        allOf:
+          - $comment: Declare how DSC should read the prediction from the dedicated whatIf method.
+            anyOf:
+              - required: [return]
+              - required: [whatIfReturns]
+            errorMessage: Specify 'return' or 'whatIfReturns' for the what-if prediction.
   test:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.test.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.test.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          return:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.test.yaml#/properties/return
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.test.yaml#/properties/requireSecurityContext
   delete:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.delete.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.delete.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          supportsWhatIf:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.delete.yaml#/properties/supportsWhatIf
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.delete.yaml#/properties/requireSecurityContext
+    allOf:
+      - $comment: A command fallback must also be able to run the promised what-if operation.
+        if:
+          required: [executable, supportsWhatIf]
+          properties:
+            supportsWhatIf: { const: true }
+        then:
+          required: [args]
+          properties:
+            args:
+              type: array
+              contains:
+                $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
+        errorMessage: >-
+          Add a 'whatIfArg' to 'delete.args' when the fallback declares 'supportsWhatIf' as true.
   export:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/requireSecurityContext
+          schema:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/schema
+          supportsFiltering:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/supportsFiltering
+        allOf:
+          - $comment: Export accepts a filter schema or a filtering flag, but not both.
+            not:
+              required: [schema, supportsFiltering]
+            errorMessage: Specify either schema or supportsFiltering for export, not both.
+      # The filter schema can come from RPC even when export has a command fallback
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:644-651).
+      - type: object
+        required: [schema]
+        unevaluatedProperties: false
+        properties:
+          schema:
+            description: >-
+              Requests the export filter schema over JSON-RPC.
+            markdownDescription: |-
+              Requests the export filter schema over JSON-RPC.
+
+              Use `schema: {command: {}}` when the resource's JSON-RPC server supplies the schema
+              for export filter input. This requires a top-level `jsonrpc` launcher, even when
+              `export.executable` is present. That executable exports instances; DSC does not use
+              it to retrieve the filter schema.
+            const: { command: {} }
+          executable:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/executable
+          args:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/args
+          input:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/input
+          requireSecurityContext:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/requireSecurityContext
+        allOf:
+          - $comment: Export arguments and input settings belong to its fallback executable.
+            if:
+              not: { required: [executable] }
+            then:
+              properties: { args: false, input: false }
+            errorMessage: Give 'export' an executable or omit its 'args' and 'input'.
   validate:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.validate.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.validate.yaml
+      - type: object
+        maxProperties: 0
   resolve:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.resolve.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.resolve.yaml
+      - type: object
+        maxProperties: 0
   adapter:
     $ref: /<PREFIX>/<VERSION>/resource/manifest.adapter.yaml
     markdownDescription: |-
@@ -2020,14 +2189,16 @@ properties:
     $ref: /<PREFIX>/<VERSION>/definitions/exitCodes.yaml
 
     defaultSnippets:
-      - label:     ' Defined exit codes'
-        description: Defines exit codes with semantic meaning for the resource.
-        body:
-          '0': Success
-          ${1:first exit code number}:  ${2:first exit code meaning}
-          ${3:second exit code number}: ${4:second exit code meaning}
+      - label: " Describe the command's exit codes"
+        markdownDescription: |-
+          Explain the exit codes your executable returns. `0` means success. Replace the example
+          failure codes `1` and `2` and their messages with ones that match your command.
+        bodyText: >-
+          {"0": "Success", "${1:1}": "${2:Command failed}", "${3:2}": "${4:Invalid input}"}
   schema:
-    $ref: /<PREFIX>/<VERSION>/resource/manifest.schema.yaml
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.schema.yaml
+      - const: { command: {} }
   # v3.2.0: publish the reviewed metadata rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:40).
   metadata:
     unevaluatedProperties: true
@@ -2036,23 +2207,185 @@ properties:
       - 'null'
   # v3.2.0: publish the reviewed deprecationMessage rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:40-99).
   deprecationMessage:
-    type:
-      - string
-      - 'null'
+    title: Resource deprecation message
+    description: >-
+      Indicates that the resource is deprecated and provides a user-facing message about the
+      deprecation.
+    markdownDescription: |-
+      Indicates that the resource is deprecated and provides a user-facing message about the
+      deprecation.
+
+      Set `deprecationMessage` to mark the resource as deprecated. DSC includes your message in
+      the warning it displays when someone uses the resource. If a replacement is available,
+      tell users what to use instead. Omit this property if the resource is not deprecated.
+    type: string
   # v3.2.0: publish the reviewed condition rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:40-99).
   condition:
-    type:
-      - string
-      - 'null'
+    title: Resource discovery condition
+    description: >-
+      Defines a DSC expression that determines whether DSC discovers the resource.
+    markdownDescription: |-
+      Defines a DSC expression that determines whether DSC discovers the resource.
+      Omit `condition` if discovery should not depend on an expression. If the expression returns
+      `false`, DSC skips the resource. If it returns a non-boolean value, DSC reports an error.
+
+      For example, this condition makes the resource available only when DSC can find `pwsh`:
+
+      ```yaml
+      condition: "[not(equals(tryWhich('pwsh'), null()))]"
+      ```
+    type: string
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.
 
 allOf:
-  # A direct test is optional: DSC synthesizes it when omitted
-  # (v3.1.1 dsc_lib/src/dscresources/command_resource.rs:265-267).
+  # v3.3.0: adapters may omit test; DSC falls back to a synthetic test
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:83; lib/dsc-lib/src/dscresources/command_resource.rs:335).
   - if:
       properties: { kind: { const: adapter } }
       required: [kind]
     then:
       required: [adapter, get, set]
+  # Rust checks the resolved input mode after Serde maps config to inputKind
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:492-507,613-619).
+  - $comment: A JSON-RPC adapter handles one resource instance per request.
+    if:
+      required: [jsonrpc, adapter]
+    then:
+      properties:
+        adapter:
+          properties:
+            inputKind: { const: single }
+            config: { const: single }
+    errorMessage: Set the adapter input mode to 'single' when using JSON-RPC.
+  # Without a launcher, a declared get method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: A get declaration without a command relies on JSON-RPC.
+    if:
+      required: [get]
+      properties:
+        get:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'get' a nonempty executable.
+  # An executable-free set and native set what-if depend on the parent launcher
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,584-604).
+  - $comment: Without JSON-RPC, set must use a command and cannot advertise native RPC what-if.
+    if:
+      required: [set]
+      not: { required: [jsonrpc] }
+    then:
+      properties:
+        set:
+          required: [executable]
+          properties:
+            supportsWhatIf: { const: false }
+    errorMessage: >-
+      Without 'jsonrpc', give 'set' a nonempty executable and omit 'supportsWhatIf' or set it
+      to false.
+  # An executable-free delete and native delete what-if depend on the parent launcher
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,584-604).
+  - $comment: Without JSON-RPC, delete must use a command and cannot advertise native RPC what-if.
+    if:
+      required: [delete]
+      not: { required: [jsonrpc] }
+    then:
+      properties:
+        delete:
+          required: [executable]
+          properties:
+            supportsWhatIf: { const: false }
+    errorMessage: >-
+      Without 'jsonrpc', give 'delete' a nonempty executable and omit 'supportsWhatIf' or set
+      it to false.
+  # Without a launcher, a declared test method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: A test declaration without a command relies on JSON-RPC.
+    if:
+      required: [test]
+      properties:
+        test:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'test' a nonempty executable.
+  # Without a launcher, a declared validate method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: A validate declaration without a command relies on JSON-RPC.
+    if:
+      required: [validate]
+      properties:
+        validate:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'validate' a nonempty executable.
+  # Without a launcher, a declared resolve method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: A resolve declaration without a command relies on JSON-RPC.
+    if:
+      required: [resolve]
+      properties:
+        resolve:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'resolve' a nonempty executable.
+  # Without a launcher, a declared export method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: An export declaration without a command relies on JSON-RPC.
+    if:
+      required: [export]
+      properties:
+        export:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'export' a nonempty executable.
+  # An empty schema command relies on the parent launcher
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:648-651).
+  - $comment: Without a fallback executable, DSC requests the instance schema over JSON-RPC.
+    if:
+      required: [schema]
+      properties:
+        schema: { const: { command: {} } }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'schema.command' a nonempty executable.
+  # An empty export schema command uses the launcher, not the export executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:644-651).
+  - $comment: DSC requests the export filter schema over JSON-RPC when it has no schema command.
+    if:
+      required: [export]
+      properties:
+        export:
+          type: object
+          required: [schema]
+          properties:
+            schema: { const: { command: {} } }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' or give 'export.schema.command' a nonempty executable.
+  # Without a launcher, a dedicated whatIf method must supply its own executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+  - $comment: A whatIf declaration without a command relies on JSON-RPC.
+    if:
+      required: [whatIf]
+      properties:
+        whatIf:
+          type: object
+          not: { required: [executable] }
+    then:
+      required: [jsonrpc]
+    errorMessage: Define 'jsonrpc' on the manifest or give 'whatIf' a nonempty executable.
   # Importer resources must define resolve and no other operations
   - if:
       properties: { kind: { const: importer } }
@@ -2105,7 +2438,7 @@ defaultSnippets:
       - Defines an embedded JSON schema.
     body:
       ${escape_dollar:$}schema: <HOST>/<PREFIX>/<VERSION>/bundled/resource/manifest.yaml
-      type:                     '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
+      type: '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
       version:                  '${3:0.1.0}'
       description:               ${4:Synopsis for the resource's purpose}
       get:
@@ -2133,7 +2466,7 @@ defaultSnippets:
       Defines a group resource that expects a list of resource instances and operates on them.
     body:
       ${escape_dollar:$}schema: <HOST>/<PREFIX>/<VERSION>/bundled/resource/manifest.yaml
-      type:                     '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
+      type: '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
       kind:                     group
       version:                  '${3:0.1.0}'
       description:               ${4:Synopsis for the resource's purpose}
@@ -2171,10 +2504,11 @@ defaultSnippets:
   - label: ' Define a resource (adapter)'
     markdownDescription: |-
       Defines an adapter resource that enables users to define non-command DSC resources in the
-      configuration.
+      configuration. Choose how the adapter receives resource input with `inputKind`; the `list`
+      arguments are for discovery.
     body:
       ${escape_dollar:$}schema: <HOST>/<PREFIX>/<VERSION>/bundled/resource/manifest.yaml
-      type:                     '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
+      type: '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
       kind:                     adapter
       version:                  '${3:0.1.0}'
       description:               ${4:Synopsis for the resource's purpose}
@@ -2194,7 +2528,7 @@ defaultSnippets:
         implementsPretest: ^${16:false}
         return:             ${17:state}
       adapter:
-        config: ${18|full,sequence|}
+        inputKind: '${18|single,full,sequence|}'
         list:
           executable:   ${19:executable name}
           args:       ['${20:argument}']
@@ -2220,7 +2554,7 @@ defaultSnippets:
       instances.
     body:
       ${escape_dollar:$}schema: <HOST>/<PREFIX>/<VERSION>/bundled/resource/manifest.yaml
-      type:                     '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
+      type: '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
       kind:                      importer
       version:                  '${3:0.1.0}'
       description:               ${4:Synopsis for the resource's purpose}
@@ -2245,7 +2579,7 @@ defaultSnippets:
       implements the `test` operation itself, define the `test` property.
     body:
       ${escape_dollar:$}schema: <HOST>/<PREFIX>/<VERSION>/bundled/resource/manifest.yaml
-      type:                     '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
+      type: '${1:owner.area.group}/${2:${TM_FILENAME_BASE/^(.*?)[\.]dsc[\.]resource/$1/}}'
       version:                  '${3:0.1.0}'
       description:               ${4:Synopsis for the resource's purpose}
       get:

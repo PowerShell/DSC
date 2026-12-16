@@ -30,7 +30,6 @@ required:
   - properties
   - requireAdapter
   - schema
-  - targetResource
   - manifest
   # v3.3.0: the CLI serializes adaptedManifest even when it is null
   # (dsc/src/subcommand.rs:872; lib/dsc-lib/src/dscresources/dscresource.rs:69-70).
@@ -38,8 +37,8 @@ required:
   # v3.3.0: the CLI emits adaptedContent even when it is null
   # (dsc/src/subcommand.rs:872; lib/dsc-lib/src/dscresources/dscresource.rs:71-72).
   - adaptedContent
-# Only the serialized fields above exist; there is no registry in this release
-# (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:29-64).
+# Current DSC omits targetResource; retain its optional shape for older v3 records.
+# (f26efe0f lib/dsc-lib/src/dscresources/dscresource.rs:42-81).
 unevaluatedProperties: false
 properties:
   type:
@@ -81,7 +80,14 @@ properties:
 
       For example, `set` indicates support for applying desired state; `setHandlesExist` indicates
       that the set operation handles `_exist` directly.
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
+
+      For a resource listed from remote metadata, the array can be empty or contain repeated
+      capabilities. An empty array means the registry did not advertise any capabilities.
+    # Remote metadata is copied as a Vec without sorting or deduplication
+    # (202a8185 lib/dsc-lib/src/extensions/discover.rs:197-213).
+    type: array
+    items:
+      $ref: '/<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml#/items'
   # An unset deprecation message serializes as null (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:42-43).
   deprecationMessage:
     title: Resource deprecation message
@@ -106,42 +112,47 @@ properties:
     # This value seems to mean something different for the Test* resources
     title: Path
     description: >-
-      The path DSC reports for the discovered resource. It does not always identify a file on disk.
+      Reports the resource path, or null when there is no file path to report.
     markdownDescription: |-
-      The path DSC reports for the discovered resource. It does not always identify a file on disk.
+      Reports the resource path, or `null` when there is no file path to report.
 
-      - For a command resource, `path` identifies the manifest DSC loaded, not the executable.
-      - For an adapted manifest that specifies `path`, DSC reports the resolved resource path.
-      - For an adapted manifest that supplies `content`, DSC reports the manifest's location instead
-        of a separate resource file.
-
-      When a discovery extension supplies a manifest inline, there is no manifest file. In DSC 3.3.0,
-      a record that would otherwise report the manifest's location uses the literal string
-      `manifest content`. Do not treat that value as a filename.
-    # Non-optional string (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:28-33).
-    type: string
+      For a command resource, this is the manifest file, not the executable. If DSC receives the
+      command manifest inline, `path` is `null`. For an adapted resource, DSC reports the resolved
+      resource path when the manifest specifies `path`, or `null` when it supplies `content`.
+    # Inline command manifests and adapted content can have no resource path
+    # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1085-1089,1188).
+    oneOf:
+      - type: string
+      - type: 'null'
   directory:
     # This value seems to mean something different for the Test* resources
     title: Directory
     description: >-
-      The directory DSC reports for the discovered resource.
+      Reports the directory containing the resource manifest, or null when no manifest directory
+      is available.
     markdownDescription: |-
-      The directory DSC reports for the discovered resource.
+      Reports the directory containing the resource manifest, or `null` when no manifest directory
+      is available.
 
-      For a manifest loaded from disk, `directory` is the folder containing the manifest. DSC
-      resolves an adapted resource's relative `path` from that folder, so `directory` need not be
-      the parent of the resolved resource file. When a discovery extension supplies the manifest
-      inline, DSC reports an empty string (`""`) for `directory`.
-    # Non-optional string (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:28-33).
-    type: string
+      DSC resolves a relative adapted resource path against this directory. An adapted manifest
+      loaded from a file can therefore have a `directory` even when its embedded `content` makes
+      `path` null.
+    # Discovery records the manifest directory independently of the resource path
+    # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1101-1105,1188-1189).
+    oneOf:
+      - type: string
+      - type: 'null'
   implementedAs:
     title: Implemented as
     description: >-
-      A string names the custom implementation. A null value means the implementation is unknown
-      from this field.
+      Reports how DSC implements the resource.
     markdownDescription: |-
-      A string names the custom implementation. DSC 3.2.0 reports `null` both for command-based
-      resources and when no implementation is specified.
+      Reports how DSC implements the resource.
+
+      - `configResource` identifies a resource implemented by a reusable configuration document.
+      - Any other string names a custom implementation.
+      - `null` means the resource is command-based or no implementation was specified. This field
+        alone does not distinguish the two.
     # The untagged Command unit emits null; Custom emits its string payload
     # (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:69-76).
     oneOf:
@@ -203,13 +214,17 @@ properties:
   targetResource:
     title: Adapter target resource
     description: >-
-      The resource record for the target of an adapter operation, or null if no target is set.
+      Older DSC versions reported the adapter's target resource record, or null if there was none.
     markdownDescription: |-
-      When DSC invokes an adapter on behalf of another resource, `targetResource` identifies that
-      resource. A non-null value is a complete resource list record, not the target instance's state.
+      Older DSC versions reported the adapter's target resource record, or `null` if there was none.
+
+      Current DSC omits `targetResource`. The v3 schema still accepts it so you can validate older
+      list output. When present, the record describes the discovered resource, not its instance state.
+    deprecated: true
     anyOf:
       - type: 'null'
       - $ref: '#'
+  # An unset manifest serializes as null (v3.3.0 lib/dsc-lib/src/dscresources/dscresource.rs:68).
   manifest:
     title: Resource manifest
     description: >-
@@ -219,112 +234,43 @@ properties:
 
       DSC reports the parsed manifest, so some fields omitted by the author appear as `null`.
       For an adapted resource, see `adaptedManifest`.
-    # v3.3.0: the CLI serializes the parsed ResourceManifest, not its authored representation
-    # (dsc/src/subcommand.rs:872; lib/dsc-lib/src/discovery/command_discovery.rs:984).
-    oneOf:
+    anyOf:
+      - $ref: '#/$defs/serializedCommandManifest'
       - type: 'null'
-      - $ref: '#/$defs/commandManifest'
-        # get is emitted even when null; absent set and adapter are skipped
-        # (v3.3.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:73-77,96-98).
-        required: [get]
-        unevaluatedProperties: false
-        properties:
-          # The CLI omits these nested fields when unset, unlike the outer list record
-          # (v3.3.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:56-69,105-106).
-          kind: {type: string}
-          description: {type: string}
-          metadata: {type: object}
-          condition: {type: string}
-          deprecationMessage: {type: string}
-          # Empty tags are omitted on serialization (v3.3.0
-          # lib/dsc-lib/src/dscresources/resource_manifest.rs:70-72).
-          tags:
-            description: >-
-              Lists the resource's search tags.
-            markdownDescription: |-
-              Lists the resource's search tags. If the manifest has no tags, DSC omits `tags` from
-              the list record rather than reporting `[]` or `null`.
-            minItems: 1
-          # A reported exit map is nonempty; the runtime default descriptions are localized
-          # (v3.3.0 lib/dsc-lib/src/types/exit_codes_map.rs:73-94).
-          exitCodes:
-            description: >-
-              Maps command exit codes to their descriptions.
-            markdownDescription: |-
-              Maps command exit codes to their descriptions. DSC omits `exitCodes` when the map is
-              empty or exactly matches the runtime default. The default has codes `0` and `1` with
-              localized descriptions. A map with those same codes but different descriptions is
-              still reported.
-            $ref: /<PREFIX>/<VERSION>/definitions/exitCodes.yaml
-          get:
-            oneOf:
-              - type: 'null'
-              - $ref: '#/$defs/getMethod'
-                # Only args is emitted as null (v3.3.0 resource_manifest.rs:297-307).
-                required: [args]
-                unevaluatedProperties: false
-                properties:
-                  args: {$ref: '#/$defs/reportedArgs'}
-                  input: {type: string}
-                  requireSecurityContext: {type: string}
-          # v3.3.0: set and the standalone whatIf method both serialize as SetMethod
-          # (lib/dsc-lib/src/dscresources/resource_manifest.rs:75-80,316-337).
-          set: {$ref: '#/$defs/reportedSetMethod'}
-          whatIf: {$ref: '#/$defs/reportedSetMethod'}
-          # v3.3.0: delete is omitted when unset; DeleteMethod emits args and input even when null,
-          # but never a return kind (lib/dsc-lib/src/dscresources/resource_manifest.rs:84-86,367-377).
-          delete:
-            $ref: '#/$defs/methodWithInstanceInput'
-            required: [args, input]
-            unevaluatedProperties: false
-            properties:
-              args: {$ref: '#/$defs/reportedArgs'}
-              requireSecurityContext: {type: string}
-          # v3.3.0: TestMethod emits args and input; unset return and security context are skipped
-          # (lib/dsc-lib/src/dscresources/resource_manifest.rs:81-83,346-359).
-          test:
-            $ref: '#/$defs/testMethod'
-            required: [args, input]
-            unevaluatedProperties: false
-            properties:
-              args: {$ref: '#/$defs/reportedArgs'}
-              return: {type: string}
-              requireSecurityContext: {type: string}
-          # v3.3.0: neither ValidateMethod nor ResolveMethod serializes test-specific fields
-          # (lib/dsc-lib/src/dscresources/resource_manifest.rs:90-95,385-392,428-435).
-          validate: {$ref: '#/$defs/reportedInputCommand'}
-          resolve: {$ref: '#/$defs/reportedInputCommand'}
-          # v3.3.0: export emits args and input even when null, but skips an unset security context
-          # (lib/dsc-lib/src/dscresources/resource_manifest.rs:87-89,408-419).
-          export:
-            $ref: '#/$defs/exportMethod'
-            required: [args, input]
-            unevaluatedProperties: false
-            properties:
-              args: {$ref: '#/$defs/reportedArgs'}
-              requireSecurityContext: {type: string}
-              schema:
-                properties:
-                  command: {$ref: '#/$defs/reportedSchemaCommand'}
-          # v3.3.0: an unset instance schema is omitted, not emitted as null
-          # (lib/dsc-lib/src/dscresources/resource_manifest.rs:102-104,243-249).
-          schema:
-            $ref: '#/$defs/instanceSchema'
-            properties:
-              command: {$ref: '#/$defs/reportedSchemaCommand'}
-          adapter:
-            $ref: '#/$defs/adapter'
-            # The alias config is read but never written. list and list.args serialize even if null
-            # (v3.3.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:443-448,467-472).
-            required: [inputKind, list]
-            unevaluatedProperties: false
-            properties:
-              list:
-                oneOf:
-                  - type: 'null'
-                  - $ref: '#/$defs/listMethod'
-                    required: [args]
-                    unevaluatedProperties: false
+  # DscResource defaults registry to local and serializes Option<String> without skipping None
+  # (202a8185 lib/dsc-lib/src/dscresources/dscresource.rs:64-66).
+  registry:
+    title: Resource registry
+    description: >-
+      Identifies the registry associated with the listed resource.
+    markdownDescription: |-
+      Identifies the registry associated with the listed resource.
+
+      DSC reports `local` for a resource discovered on the filesystem. An explicit `null` means
+      the record has no registry name; it is not another spelling of `local`.
+    default: local
+    oneOf:
+      - type: string
+      - type: 'null'
+  # Discovery retains the complete configuration resource; Serde omits it when unset
+  # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:69-72,115;
+  # lib/dsc-lib/src/dscresources/dscresource.rs:76-78).
+  configResource:
+    title: Discovered configuration resource definition
+    description: >-
+      Reports the reusable configuration document DSC loaded for this resource.
+    markdownDescription: |-
+      Reports the reusable configuration document DSC loaded for this resource.
+
+      DSC reports the parsed document, not a verbatim copy of the source. If the author omitted
+      `contentVersion`, DSC reports it as `null`.
+
+      For each resource instance, DSC omits `dependsOn` when it is unset. An explicitly empty
+      dependency list is reported as `[]`.
+
+      If the author used `apiVersion` for a resource version requirement, DSC reports the value
+      under its canonical name, `requireVersion`.
+    $ref: '#/$defs/serializedConfigResource'
   # v3.3.0: discovery stores the parsed adapted manifest, not the original JSON
   # (lib/dsc-lib/src/discovery/command_discovery.rs:907).
   adaptedManifest:
@@ -364,7 +310,28 @@ properties:
       reports `null` when no inline data is available, including for a path-backed resource.
     type: [object, 'null']
 
+# Preserve the canonical capabilities contract for local discovery; remote metadata can
+# report an empty list (202a8185 lib/dsc-lib/src/extensions/discover.rs:197-213).
+allOf:
+  - $ref: '#/$defs/localCapabilities'
 $defs:
+  localCapabilities:
+    $comment: |-
+      Apply the nonempty, unique capabilities rule unless the record names a remote registry.
+      An omitted registry also matches because the condition does not require the property.
+    if:
+      properties:
+        registry:
+          enum:
+            - local
+            - null
+    then:
+      properties:
+        capabilities:
+          $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
+          errorMessage: >-
+            When no remote registry is named, list at least one recognized capability without
+            repeating any capability.
   # Shared parent fields and kind rules. Each caller supplies the input or output method shapes
   # and closes the resulting object (v3.3.0 resource_manifest.rs:33-106).
   commandManifest:
@@ -385,8 +352,14 @@ $defs:
           - type: 'null'
           - $ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/description'
       metadata: {$ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/metadata'}
-      condition: {$ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/condition'}
-      deprecationMessage: {$ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/deprecationMessage'}
+      condition:
+        anyOf:
+          - type: 'null'
+          - $ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/condition'
+      deprecationMessage:
+        anyOf:
+          - type: 'null'
+          - $ref: '/<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/deprecationMessage'
       tags: {$ref: /<PREFIX>/<VERSION>/definitions/tags.yaml}
       # For a standalone prediction, keep the published requirement for at least one usable
       # return kind; DSC prefers whatIfReturns (v3.3.0 lib/dsc-lib/src/dscresources/command_resource.rs:236-240).
@@ -632,6 +605,15 @@ $defs:
           oneOf:
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
             - $ref: '#/$defs/jsonArg'
+            # GetArgKind and SetDeleteArgKind read optional expression flags; CLI output
+            # writes both keys even when null (f26efe0f resource_manifest.rs:130-137,180-187).
+            - type: object
+              required: [expression]
+              unevaluatedProperties: false
+              properties:
+                expression: {type: string}
+                arg: {type: [string, 'null']}
+                mandatory: {type: [boolean, 'null']}
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
             - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
@@ -661,6 +643,7 @@ $defs:
   reportedArgs:
     items:
       dependentRequired:
+        expression: [arg, mandatory]
         jsonInputArg: [mandatory]
         resourcePathArg: [includeQuotes]
   # v3.3.0: a listless adapter still declares its input kind; config is an input alias only
@@ -754,3 +737,475 @@ $defs:
             oneOf:
               - type: 'null'
               - $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+  # ConfigResource flattens Configuration. Reuse its field contracts except for the resource
+  # instances, and require contentVersion even when null (9f39e338
+  # lib/dsc-lib/src/dscresources/config_resource.rs:69-72; lib/dsc-lib/src/configure/config_doc.rs:445-465).
+  serializedConfigResource:
+    type: object
+    required: [$schema, manifest, contentVersion, resources, outputs]
+    unevaluatedProperties: false
+    properties:
+      $schema: { $ref: /<PREFIX>/<VERSION>/configResource/configResource.yaml#/properties/$schema }
+      manifest: { $ref: /<PREFIX>/<VERSION>/configResource/manifest.yaml }
+      contentVersion: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/contentVersion }
+      directives: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/directives }
+      executionInformation: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/executionInformation }
+      functions: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/functions }
+      metadata: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/metadata }
+      # The CLI omits secure outputs, but each reported Output includes condition even when null
+      # (f26efe0f dsc/src/subcommand.rs:1042-1044; lib/dsc-lib/src/configure/config_doc.rs:422-427).
+      outputs:
+        type: object
+        not: {additionalProperties: {not: {required: [value]}}}
+        additionalProperties:
+          type: object
+          required: [type, condition]
+          unevaluatedProperties: false
+          properties:
+            type:
+              $ref: /<PREFIX>/<VERSION>/definitions/parameters/dataTypes.yaml
+              not:
+                enum:
+                  - secureString
+                  - secureObject
+            condition: {type: [string, 'null']}
+            value: {$ref: '/<PREFIX>/<VERSION>/config/document.output.yaml#/properties/value'}
+            copy: {$ref: '/<PREFIX>/<VERSION>/config/document.output.yaml#/properties/copy'}
+          oneOf:
+            - required: [value]
+            - required: [copy]
+      parameters: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/parameters }
+      resources: { $ref: '#/$defs/serializedConfigResourceInstances' }
+      variables: { $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/variables }
+  # Both Configuration.resources and Resource.resources contain the same Resource type
+  # (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:462,602-603).
+  serializedConfigResourceInstances:
+    type: array
+    items:
+      $ref: '#/$defs/serializedConfigResourceInstance'
+  # Serde writes the canonical requireVersion spelling and skips unset dependencies
+  # (f26efe0f lib/dsc-lib/src/configure/config_doc.rs:586-597).
+  serializedConfigResourceInstance:
+    type: object
+    required: [type, name]
+    unevaluatedProperties: false
+    properties:
+      type: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/type }
+      name: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/name }
+      requireVersion: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/requireVersion }
+      condition: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/condition }
+      directives: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/directives }
+      executionInformation: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/executionInformation }
+      dependsOn: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/dependsOn }
+      copy: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/copy }
+      properties: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/properties }
+      resources: { $ref: '#/$defs/serializedConfigResourceInstances' }
+      metadata: { $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/properties/metadata }
+    allOf:
+      - $comment: |-
+          Apply the same literal and computed name rules to reported instances as to authored ones.
+        $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml#/$defs/resourceCopyName
+  # Discovery retains the parsed manifest, not the original JSON
+  # (v3.3.0 lib/dsc-lib/src/discovery/command_discovery.rs:984; dsc/src/subcommand.rs:872).
+  serializedCommandManifest:
+    type: object
+    # Serde always writes author, even when unset (9f39e338
+    # lib/dsc-lib/src/dscresources/resource_manifest.rs:71-72).
+    required: [$schema, type, version, author, get]
+    unevaluatedProperties: false
+    properties:
+      $schema: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/$schema }
+      type: { $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml }
+      version: { $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml }
+      # Some retains the authored string; None is emitted as null
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:71-72).
+      author:
+        title: Manifest author
+        description: >-
+          Reports the author from the command resource manifest.
+        markdownDescription: |-
+          Reports the author from the command resource manifest.
+
+          When `manifest` is an object, it always includes `author`. If the authored manifest
+          omitted `author`, DSC reports `"author": null`. If the author supplied an empty string,
+          DSC preserves it as `""`.
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/author
+          - type: 'null'
+      kind: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/kind }
+      metadata: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/metadata, type: object }
+      deprecationMessage: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/deprecationMessage }
+      condition: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/condition }
+      description: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/description }
+      tags: { $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml, minItems: 1 }
+      exitCodes: { $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml#/properties/exitCodes }
+      # Serde omits an unset launcher and its unset options rather than writing null
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:50-52,528-543).
+      jsonrpc:
+        $ref: /<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
+      # Unlike other unset operations, get serializes as null (resource_manifest.rs:74).
+      get:
+        oneOf:
+          - $ref: '#/$defs/serializedGet'
+          # An RPC-only GetMethod emits args: null, not an empty object
+          # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:320-331,621-631).
+          - type: object
+            required: [args]
+            unevaluatedProperties: false
+            properties:
+              args: { type: 'null' }
+              requireSecurityContext:
+                $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+          - type: 'null'
+      # SetMethod writes args and input even when both are unset, but omits an empty executable
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:340-366).
+      set:
+        type: object
+        unevaluatedProperties: false
+        properties:
+          supportsWhatIf:
+            $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/supportsWhatIf
+        allOf:
+          - $ref: '#/$defs/serializedSetFields'
+          - $ref: '#/$defs/serializedSetDeleteTransport'
+      # Dedicated whatIf uses SetMethod's serialized fields; keep its prediction-format rule
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:84-86,340-366;
+      # lib/dsc-lib/src/dscresources/command_resource.rs:269-279).
+      whatIf:
+        oneOf:
+          - $ref: '#/$defs/reportedSetMethod'
+          - allOf:
+              - $ref: '#/$defs/serializedRpcArgsAndInput'
+              - $ref: '#/$defs/serializedSetFields'
+            unevaluatedProperties: false
+        anyOf:
+          - required: [return]
+          - required: [whatIfReturns]
+      delete: { $ref: '#/$defs/serializedDelete' }
+      test: { $ref: '#/$defs/serializedTest' }
+      validate: { $ref: '#/$defs/serializedValidateOrResolve' }
+      resolve: { $ref: '#/$defs/serializedValidateOrResolve' }
+      export: { $ref: '#/$defs/serializedExport' }
+      adapter: { $ref: '#/$defs/serializedAdapter' }
+      schema:
+        oneOf:
+          - $ref: '#/$defs/serializedSchema'
+          - $ref: '#/$defs/serializedRpcSchemaSelector'
+    allOf:
+      # Only an object without an executable needs the launcher; get: null means no method
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566).
+      - $comment: A serialized RPC-only get relies on the launcher in the same manifest.
+        if:
+          required: [get]
+          properties:
+            get:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported get method without an executable requires 'manifest.jsonrpc'.
+      # A TestMethod without a fallback executable relies on the manifest launcher
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,621-631).
+      - $comment: A serialized RPC-only test relies on the launcher in the same manifest.
+        if:
+          required: [test]
+          properties:
+            test:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported test method without an executable requires 'manifest.jsonrpc'.
+      # A dedicated whatIf method without a fallback executable uses the manifest launcher
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,621-631).
+      - $comment: A serialized RPC-only whatIf method requires a launcher.
+        if:
+          required: [whatIf]
+          properties:
+            whatIf:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported whatIf method without an executable requires 'manifest.jsonrpc'.
+      # Without a fallback executable, validate relies on the launcher in this manifest
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,621-631).
+      - $comment: A serialized RPC-only validate method requires a launcher.
+        if:
+          required: [validate]
+          properties:
+            validate:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported validate method without an executable requires 'manifest.jsonrpc'.
+      # Without a fallback executable, resolve uses the launcher's transport
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,621-631).
+      - $comment: A serialized RPC-only resolve method requires a launcher.
+        if:
+          required: [resolve]
+          properties:
+            resolve:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported resolve method without an executable requires 'manifest.jsonrpc'.
+      # Without a fallback executable, export uses the launcher in the same manifest
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:546-566,621-631).
+      - $comment: A serialized RPC-only export method requires a launcher.
+        if:
+          required: [export]
+          properties:
+            export:
+              type: object
+              not: { required: [executable] }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported export method without an executable requires 'manifest.jsonrpc'.
+      # An executable-free instance schema command uses the manifest launcher
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:638-651).
+      - $comment: A reported RPC-only instance schema command requires a launcher.
+        if:
+          required: [schema]
+          properties:
+            schema: { $ref: '#/$defs/serializedRpcSchemaSelector' }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported RPC-only instance schema command requires 'manifest.jsonrpc'.
+      # The launcher serves the filter schema even when export itself has a fallback command
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:644-651).
+      - $comment: A reported RPC-only export filter schema command requires a launcher.
+        if:
+          required: [export]
+          properties:
+            export:
+              type: object
+              required: [schema]
+              properties:
+                schema: { $ref: '#/$defs/serializedRpcSchemaSelector' }
+        then:
+          required: [jsonrpc]
+        errorMessage: A reported RPC-only export filter schema command requires 'manifest.jsonrpc'.
+      # Both an executable-free set and native set what-if depend on the manifest launcher
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:584-604,621-640).
+      - $comment: Without JSON-RPC, set must use a command and cannot advertise native RPC what-if.
+        if:
+          required: [set]
+          not: { required: [jsonrpc] }
+        then:
+          properties:
+            set:
+              required: [executable]
+              properties: { supportsWhatIf: { const: false } }
+        errorMessage: An RPC-only set or supportsWhatIf true requires 'manifest.jsonrpc'.
+      # Executable-free delete and native delete what-if both require the manifest launcher
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:584-604,621-640).
+      - $comment: Without JSON-RPC, delete must use a command and cannot advertise native RPC what-if.
+        if:
+          required: [delete]
+          not: { required: [jsonrpc] }
+        then:
+          properties:
+            delete:
+              required: [executable]
+              properties: { supportsWhatIf: { const: false } }
+        errorMessage: An RPC-only delete or supportsWhatIf true requires 'manifest.jsonrpc'.
+      - if: { required: [kind], properties: { kind: { enum: [adapter, group, resource] } } }
+        then:
+          required: [get]
+          properties: { get: { type: object } }
+      - if: { required: [kind], properties: { kind: { const: adapter } } }
+        then: { required: [adapter, set] }
+      # JSON-RPC adapters accept one resource instance per request; Serde writes inputKind
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:492-493,613-619).
+      - $comment: A reported JSON-RPC adapter must use single-instance input.
+        if:
+          required: [jsonrpc, adapter]
+        then:
+          properties:
+            adapter:
+              properties:
+                inputKind: { const: single }
+        errorMessage: A reported JSON-RPC adapter must have 'manifest.adapter.inputKind' set to 'single'.
+      - if: { required: [kind], properties: { kind: { enum: [exporter, importer] } } }
+        then:
+          properties:
+            get: { type: 'null' }
+            adapter: false
+            delete: false
+            set: false
+            test: false
+            validate: false
+            whatIf: false
+          if: { properties: { kind: { const: exporter } } }
+          then: { required: [export], properties: { resolve: false } }
+          else: { required: [resolve], properties: { export: false } }
+  serializedMethodArgs:
+    allOf:
+      - $ref: '#/$defs/methodArgs'
+      - $ref: '#/$defs/reportedArgs'
+  serializedGetArgs:
+    $ref: '#/$defs/serializedMethodArgs'
+    items:
+      not: { $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml }
+  # Only an actual input mode or JSON argument supplies instance input. Null supplies neither.
+  requiresInstanceInput:
+    anyOf:
+      - required: [input]
+        properties: { input: { $ref: /<PREFIX>/<VERSION>/definitions/inputKind.yaml } }
+      - required: [args]
+        properties:
+          args:
+            type: array
+            contains: { $ref: '#/$defs/jsonArg' }
+  # v3.3.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:297-307,316-339,346-394,408-434.
+  serializedMethod:
+    type: object
+    required: [executable, args]
+    properties:
+      executable: { $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml }
+      args: { $ref: '#/$defs/serializedMethodArgs' }
+      input:
+        anyOf:
+          - $ref: /<PREFIX>/<VERSION>/definitions/inputKind.yaml
+          - type: 'null'
+  serializedGet:
+    $ref: '#/$defs/serializedMethod'
+    unevaluatedProperties: false
+    properties:
+      args: { $ref: '#/$defs/serializedGetArgs' }
+      input: { $ref: /<PREFIX>/<VERSION>/definitions/inputKind.yaml }
+      requireSecurityContext: { $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml }
+  serializedSetFields:
+    properties:
+      requireSecurityContext: { $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml }
+      implementsPretest: { $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/implementsPretest }
+      handlesExist: { $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/handlesExist }
+      return: { $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/return }
+      whatIfReturns: { $ref: /<PREFIX>/<VERSION>/resource/manifest.set.yaml#/properties/whatIfReturns }
+  # SetMethod and DeleteMethod both emit unset args and input as null, not an empty executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:340-350,396-406,621-640).
+  serializedSetDeleteTransport:
+    required: [args, input]
+    oneOf:
+      - $ref: '#/$defs/serializedMethod'
+        allOf:
+          - $ref: '#/$defs/requiresInstanceInput'
+          - $comment: A fallback promising native what-if must report its what-if flag.
+            if:
+              required: [supportsWhatIf]
+              properties: { supportsWhatIf: { const: true } }
+            then:
+              required: [args]
+              properties:
+                args:
+                  type: array
+                  contains: { $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml }
+            errorMessage: A fallback with supportsWhatIf true must report a whatIfArg.
+      - $ref: '#/$defs/serializedRpcArgsAndInput'
+  # RPC-only set, test, and delete omit executable but still serialize both unset options
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:345-350,374-381,400-406).
+  serializedRpcArgsAndInput:
+    type: object
+    required: [args, input]
+    not: { required: [executable] }
+    properties:
+      args: { type: 'null' }
+      input: { type: 'null' }
+  serializedDelete:
+    type: object
+    $ref: '#/$defs/serializedSetDeleteTransport'
+    unevaluatedProperties: false
+    properties:
+      supportsWhatIf:
+        $ref: /<PREFIX>/<VERSION>/resource/manifest.delete.yaml#/properties/supportsWhatIf
+      requireSecurityContext: { $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml }
+  serializedTest:
+    required: [args, input]
+    oneOf:
+      - allOf:
+          - $ref: '#/$defs/serializedMethod'
+          - $ref: '#/$defs/requiresInstanceInput'
+      - $ref: '#/$defs/serializedRpcArgsAndInput'
+    unevaluatedProperties: false
+    properties:
+      args: { $ref: '#/$defs/serializedGetArgs' }
+      requireSecurityContext: { $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml }
+      return: { $ref: /<PREFIX>/<VERSION>/resource/manifest.test.yaml#/properties/return }
+  # RPC-only validate and resolve omit executable but write both args and input as null
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:418-426,472-480).
+  serializedValidateOrResolve:
+    oneOf:
+      - $ref: '#/$defs/reportedInputCommand'
+      - $ref: '#/$defs/serializedRpcArgsAndInput'
+        unevaluatedProperties: false
+  serializedExport:
+    required: [args, input]
+    # Export omits an empty executable but writes args and input even when both are unset
+    # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:442-454).
+    oneOf:
+      - $ref: '#/$defs/serializedMethod'
+      - $ref: '#/$defs/serializedRpcArgsAndInput'
+    unevaluatedProperties: false
+    properties:
+      args: { $ref: '#/$defs/serializedGetArgs' }
+      requireSecurityContext: { $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml }
+      # An RPC-only filter schema command omits executable but serializes unset args as null
+      # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:290-296,644-651).
+      schema:
+        title: Reported export filter schema
+        description: >-
+          Reports how DSC obtains the schema for export filter input.
+        markdownDescription: |-
+          Reports how DSC obtains the schema for export filter input.
+
+          With `embedded`, the record contains the filter schema itself. With `command`, the
+          record describes how DSC retrieves it. If `command` is `{"args": null}` with no
+          `executable`, DSC uses the launcher in `manifest.jsonrpc`.
+
+          This schema describes the caller's filter, not the resource instances returned by `export`.
+        oneOf:
+          # ExportSchemaKind preserves the embedded filter; it is not an instance schema
+          # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:275-285;
+          # lib/dsc-lib/src/dscresources/command_resource.rs:678-689).
+          - type: object
+            unevaluatedProperties: false
+            oneOf:
+              - required: [command]
+              - required: [embedded]
+            properties:
+              command: { $ref: '#/$defs/serializedSchema/properties/command' }
+              embedded:
+                $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/schema/properties/embedded
+          - $ref: '#/$defs/serializedRpcSchemaSelector'
+      supportsFiltering: { $ref: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/supportsFiltering }
+    not: { required: [schema, supportsFiltering] }
+  # Both schema selectors serialize an RPC-only SchemaCommand with args: null and no executable
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:290-296,638-651).
+  serializedRpcSchemaSelector:
+    const: { command: { args: null } }
+  # The same schema command is used for instance and export schemas (resource_manifest.rs:253-272).
+  serializedSchema:
+    $ref: '#/$defs/instanceSchema'
+    properties:
+      command: { $ref: '#/$defs/reportedSchemaCommand' }
+  # A listless adapter reports list: null; a list command may report args: null
+  # (v3.3.0 lib/dsc-lib/src/dscresources/resource_manifest.rs:443-448,467-471).
+  serializedAdapter:
+    type: object
+    unevaluatedProperties: false
+    required: [inputKind, list]
+    properties:
+      inputKind: { $ref: /<PREFIX>/<VERSION>/resource/manifest.adapter.yaml#/properties/inputKind }
+      list:
+        type: [object, 'null']
+        required: [executable, args]
+        unevaluatedProperties: false
+        properties:
+          executable: { $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml }
+          args:
+            anyOf:
+              - $ref: /<PREFIX>/<VERSION>/resource/manifest.adapter.yaml#/properties/list/properties/args
+              - type: 'null'

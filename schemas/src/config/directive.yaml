@@ -7,12 +7,14 @@ $id: <HOST>/<PREFIX>/<VERSION>/config/directive.yaml
 
 title: Configuration directives
 description: >-
-  Settings that control resource discovery and specify what the configuration requires from DSC and
-  its environment.
+  Settings that control resource discovery and process reuse, and specify what the configuration
+  requires from DSC and its environment.
 markdownDescription: |-
-  Settings that control resource discovery and specify what the configuration requires from DSC and
-  its environment. All three directives are optional. Omit `directives` or use `{}` when none are
-  needed. The published schema rejects unrecognized directive names.
+  Settings that control resource discovery and process reuse, and specify what the configuration
+  requires from DSC and its environment.
+
+  All directives are optional. Omit `directives` or use `{}` when none are needed. The published
+  schema rejects unrecognized directive names.
 
 examples:
   - version: '>=3.2.0, <3.3.0'
@@ -24,6 +26,39 @@ type: object
 # (lib/dsc-lib/src/configure/config_doc.rs:220-233).
 unevaluatedProperties: false
 properties:
+  # ConfigDirective serializes reuse_resources as reuseResources and omits it when unset
+  # (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:306-319).
+  reuseResources:
+    title: Resource process reuse
+    description: >-
+      Controls whether DSC reuses processes for resources that implement the JSON-RPC protocol.
+    markdownDescription: |-
+      Controls whether DSC reuses processes for resources that implement the JSON-RPC protocol.
+
+      Set `reuseResources` to `true`, or omit it, and DSC will reuse a running resource process
+      across invocations unless reuse is disabled. Set it to `false` to disable reuse for this
+      document and nested runs.
+
+      If the resolved DSC setting `resourceReuse` is `false`, setting this directive to `true`
+      has no effect. The resolved value can come from a policy file, a preference file, or the
+      `DSC_RESOURCE_REUSE` environment variable. An enclosing document can also disable reuse,
+      and an instance can disable it for itself with `reuseResource: false`.
+    type: boolean
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          DSC will reuse a running JSON-RPC resource process on subsequent invocations unless
+          the resolved `resourceReuse` setting, an enclosing document, or the instance disables
+          reuse.
+      - |- # false
+          <!-- force a line break -->
+
+          DSC will not reuse JSON-RPC resource processes for this document or nested runs, even
+          when the resolved `resourceReuse` setting is `true`.
   resourceDiscovery:
     title: Resource discovery timing
     description: >-

@@ -89,44 +89,6 @@ properties:
           ```
 
           [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#args
-  config:
-    title: Expected Configuration
-    description: >-
-      Defines whether the adapter expects to receive a full and unprocessed configuration as a
-      single JSON blob over stdin or a sequence of JSON Lines for each child resource's
-      configurations.
-    type: string
-    enum:
-      - full
-      - sequence
-    # VS Code only
-    markdownDescription: |-
-      ***
-      [_Online Documentation_][01]
-      ***
-
-      Defines whether the adapter expects to receive a full and unprocessed configuration as a
-      single JSON blob over stdin or a sequence of JSON Lines for each child resource's
-      configurations.
-
-      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#config
-    markdownEnumDescriptions:
-      - |- # full
-          <!-- force a line break -->
-
-          _Full and unprocessed config as a JSON blob_
-
-          > Indicates that the adapter expects a JSON blob containing the full and unprocessed
-          > configuration as a single JSON blob over `stdin`.
-      - |- # sequence
-          <!-- force a line break -->
-
-          _Resource instances as JSON Lines_
-
-          > Indicates that the adapter expects each resource's configuration as a [JSON Line][01]
-          > over `stdin`.
-
-          [01]: https://jsonlines.org/
   # v3.2.0: publish the reviewed inputKind rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:325).
   inputKind:
     type: string
@@ -160,29 +122,52 @@ examples:
         - -Command
         - ./powershellgroup.resource.ps1 List
 
-# v3.2.0: publish the reviewed oneOf rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:329).
-oneOf:
-  - required:
-      - config
-  - required:
-      - inputKind
 
+# Serde requires one AdapterInputKind and reads config as an alias for inputKind
+# (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:492-507).
+allOf:
+  - $comment: Reject duplicate names independently of their values.
+    not:
+      required: [inputKind, config]
+    errorMessage: "'inputKind' and 'config' name the same field. Use only 'inputKind' in new manifests."
+  - $comment: Either spelling supplies the required adapter input mode.
+    anyOf:
+      - required: [inputKind]
+      - required: [config]
+    errorMessage: Specify 'inputKind' to select the adapter input mode.
+  - $comment: Validate the compatibility spelling against the canonical property.
+    properties:
+      config:
+        title: Alias for inputKind
+        description: >-
+          Alias for inputKind. Specify one spelling, not both.
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][00]
+          ***
+
+          Alias for `inputKind`. Specify one spelling, not both.
+
+          [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#config
+        $ref: '#/properties/inputKind'
 defaultSnippets:
-  - label: ' Define without arguments'
+  - label: ' List adapted resources without command arguments'
     markdownDescription: |-
-      Define the adapter config kind and `list` command for the resource when no arguments are
-      required.
+      List the resources this adapter supports by running its executable without arguments.
+      `inputKind` selects how the adapter receives resource input, not what DSC passes to `list`.
+      Choose `single` for a JSON-RPC adapter.
     body:
-      config: ${1|full,sequence}
+      inputKind: '${1|single,full,sequence|}'
       list:
         executable: ${2:executable_name}
 
-  - label: ' Define with arguments'
+  - label: ' List adapted resources with literal command arguments'
     markdownDescription: |-
-      Define the adapter config kind and `list` command for the resource when at least one
-      argument is required.
+      List the resources this adapter supports by passing literal arguments to its executable.
+      `inputKind` selects how the adapter receives resource input, not what DSC passes to `list`.
+      Choose `single` for a JSON-RPC adapter.
     body:
-      config: ${1|full,sequence}
+      inputKind: '${1|single,full,sequence|}'
       list:
         executable: ${2:executable_name}
         args:

@@ -30,8 +30,7 @@ properties:
   $schema:
     title: Manifest Schema
     description: >-
-      This property must be the canonical URL of the Command-based DSC resource Manifest schema that
-      the manifest is implemented for.
+      Identifies the DSC extension manifest schema that this document uses.
     type:   string
     format: uri
     # v3.2.0: publish the reviewed enum rule (lib/dsc-lib/src/extensions/extension_manifest.rs:27-60).
@@ -130,15 +129,14 @@ properties:
       - https://aka.ms/dsc/schemas/vNext/extension/manifest.json
       - https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.json
       - https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.vscode.json
-    # VS Code Only
     markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      The `$schema` property indicates the canonical URI of this schema that the manifest validates
-      against. This property is mandatory. DSC uses this value to validate the manifest against the
-      correct JSON schema.
+      Identifies the DSC extension manifest schema that this document uses.
+      For example, use `https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json` for the
+      bundled v3 extension schema. A resource manifest URI is not valid here.
 
       The JSON schemas for DSC are published in multiple versions and forms. This documentation is
       for the latest version of the schema. As a convenience, you can specify either the full URI
@@ -175,8 +173,9 @@ properties:
       > schemas, as it includes additional definitions that provide contextual help and snippets
       > that the others don't include.
       >
-      > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
-      > how DSC validates the manifest at runtime.
+      > This schema uses keywords that are only recognized by VS Code. While DSC can still
+      > validate the document when it uses this schema, other tools may error or behave in
+      > unexpected ways.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/root?<DOCS_VERSION_PIN>#schema
       [01]: <DOCS_BASE_URL>/reference/schemas/schema-uris?<DOCS_VERSION_PIN>
@@ -1649,6 +1648,12 @@ properties:
       extension without a condition. A result of `false` skips the extension; a non-boolean result
       is an error.
     type: string
+    # Discovery requires a boolean result; this pattern checks only the outer expression shape
+    # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:790-799,861,881).
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.
   # v3.2.0: publish the reviewed secret rule (lib/dsc-lib/src/extensions/extension_manifest.rs:27-60).
   secret:
     $ref: /<PREFIX>/<VERSION>/extension/manifest.secret.yaml

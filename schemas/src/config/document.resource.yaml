@@ -36,11 +36,12 @@ properties:
     uniqueItems: true
     items:
       type: string
-      # Preserve the published literal authoring form; the host evaluates the expression
-      # (v3.1.1 dsc_lib/src/configure/config_doc.rs:134; configure/depends_on.rs:38-64).
-      pattern: ^\[resourceId\(\s*'\w+(\.\w+){0,2}\/\w+'\s*,\s*'[a-zA-Z0-9 ]+'\s*\)\]$
+      # Dependency arguments can be expressions, including copyIndex() in a computed name
+      # (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:596-597;
+      # lib/dsc-lib/src/configure/resolve.rs:1012).
+      pattern: '^\[\s*resourceId\([\s\S]*\)\s*\]$'
       patternErrorMessage: |-
-        Use the type and name of the instance to wait for. For example:
+        Wrap the dependency in a resourceId(...) call enclosed in square brackets. For example:
 
         dependsOn:
           - "[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]"
@@ -56,12 +57,13 @@ properties:
             "[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]"
     markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
       Defines a list of DSC resource instances that DSC must successfully process before processing
-      this instance. Each entry must be a `resourceId()` expression. The same expression string
-      cannot appear twice in one `dependsOn` array.
+      this instance. Each value for this property must be the `resourceID()` lookup for another
+      instance in the configuration. Multiple instances can depend on the same instance, but every
+      dependency for an instance must be unique in that instance's `dependsOn` property.
 
       For example, to wait for the `Microsoft.Windows/Registry` instance named `Tailspin Key`:
 
@@ -72,7 +74,17 @@ properties:
 
       Both arguments identify the instance to wait for, not the instance declaring `dependsOn`.
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/config/resource?<DOCS_VERSION_PIN>#dependson
+      In a copy loop, the instance name can be an expression. For example, if the instances
+      to wait for are named `First-0` and `First-1`, use the current copy index:
+
+      ```yaml
+      dependsOn:
+        - "[resourceId('Unknown/Resource', format('First-{0}', copyIndex()))]"
+      ```
+
+      Iteration 0 waits for `First-0`; iteration 1 waits for `First-1`.
+
+      [00]: <DOCS_BASE_URL>/reference/schemas/config/resource?<DOCS_VERSION_PIN>#dependson
   properties:
     title: Managed instance properties
     # v3.2.0: apply the reviewed description rule (lib/dsc-lib/src/configure/config_doc.rs:433-457).
@@ -150,10 +162,10 @@ properties:
     description: >-
       Settings that control how DSC locates and runs this resource instance.
     markdownDescription: |-
-      Settings that control how DSC locates and runs this resource instance. Both directives are
-      optional. Omit `directives` or use `{}` when neither is needed. Only `requireAdapter` and
-      `securityContext` are accepted here. Put directives on the resource declaration, not inside
-      its `properties` instance data.
+      Settings that control how DSC locates and runs this resource instance.
+
+      All instance directives are optional. Omit `directives` or use `{}` when none are needed.
+      Put directives on the resource declaration, not inside its `properties` instance data.
     examples:
       - requireAdapter: Microsoft.DSC/PowerShell
         securityContext: elevated
@@ -165,6 +177,37 @@ properties:
     # (lib/dsc-lib/src/configure/config_doc.rs:235-245).
     unevaluatedProperties: false
     properties:
+      # ResourceDirective serializes reuse_resource as reuseResource and omits it when unset
+      # (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:332-341).
+      reuseResource:
+        title: Resource process reuse for this instance
+        description: >-
+          Controls whether DSC reuses a JSON-RPC resource process for this instance.
+        markdownDescription: |-
+          Controls whether DSC reuses a JSON-RPC resource process for this instance.
+
+          If the resource implements JSON-RPC, set `reuseResource` to `true` or omit it and DSC
+          will reuse a running process on subsequent invocations. This has no effect if the
+          resolved DSC setting `resourceReuse` is `false` or if this document or an enclosing
+          document sets `reuseResources: false`.
+
+          Set `reuseResource` to `false` to disable reuse for this instance without changing how
+          DSC runs other instances.
+        type: boolean
+        enum:
+          - true
+          - false
+        markdownEnumDescriptions:
+          - |- # true
+              <!-- force a line break -->
+
+              DSC will reuse a running JSON-RPC resource process for this instance unless the
+              resolved `resourceReuse` setting or a document disables reuse.
+          - |- # false
+              <!-- force a line break -->
+
+              DSC will not reuse a JSON-RPC resource process for this instance, even when reuse
+              is enabled for the document.
       # DSC omits an unset adapter; when present it must be a type name
       # (lib/dsc-lib/src/configure/config_doc.rs:239-241).
       requireAdapter:
@@ -233,10 +276,13 @@ markdownDescription: |-
 # Reject unknown fields after the alias branch has evaluated apiVersion
 # (lib/dsc-lib/src/configure/config_doc.rs:431).
 unevaluatedProperties: false
-# v3.2.0: apply the reviewed allOf rule (lib/dsc-lib/src/configure/config_doc.rs:433-457).
-# apiVersion is a serde alias for requireVersion; DSC accepts either spelling, not both
-# (lib/dsc-lib/src/configure/config_doc.rs:439-440).
 allOf:
+  - $comment: |-
+      Use the copy-name rule to distinguish computed names from literal instance names.
+    $ref: '#/$defs/resourceCopyName'
+
+  # apiVersion is a serde alias for requireVersion; DSC accepts either spelling, not both
+  # (lib/dsc-lib/src/configure/config_doc.rs:439-440).
   - $comment: |-
       Check for both spellings separately so an invalid value alone does not trigger the
       duplicate-name diagnostic.
@@ -246,8 +292,11 @@ allOf:
     errorMessage: >-
       'requireVersion' and 'apiVersion' name the same resource version requirement.
       Remove one; prefer 'requireVersion' in new configurations.
-  - oneOf:
-      - $comment: No version requirement is specified; both spellings are absent.
+  - $comment: |-
+      The version requirement is optional; validate either spelling against the same schema.
+    oneOf:
+      - $comment: |-
+          No version requirement is specified; both spellings are absent.
         properties:
           requireVersion: false
           apiVersion: false
@@ -273,9 +322,12 @@ allOf:
               specify both; prefer `requireVersion` in new configurations.
             $ref: /<PREFIX>/<VERSION>/definitions/resourceVersionReq.yaml
 
+$defs:
   # DSC evaluates the resource name per copy iteration
   # (lib/dsc-lib/src/configure/depends_on.rs:203-207).
-  - $comment: Only a resource copy declaration can use an expression in place of a literal name.
+  resourceCopyName:
+    $comment: |-
+      Only a resource copy declaration can use an expression in place of a literal name.
     if:
       required: [copy]
     then:
@@ -295,7 +347,6 @@ allOf:
       properties:
         name:
           $ref: /<PREFIX>/<VERSION>/definitions/instanceName.yaml
-
 defaultSnippets:
   - label: ' New resource instance'
     markdownDescription: |-

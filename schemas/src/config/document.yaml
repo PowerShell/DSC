@@ -1915,45 +1915,35 @@ properties:
       $ref: /<PREFIX>/<VERSION>/config/document.parameter.yaml
 
     defaultSnippets:
-      - label: ' New Parameter'
+      - label: ' Declare a parameter without a default'
         markdownDescription: |-
-          Defines a new runtime option for the configuration.
+          Choose the type of value callers supply and describe what it controls. For sensitive
+          input, choose `secureString` or `secureObject` and keep the value out of the document.
+        body:
+          '${1:target}':
+            type:        '${2|string,secureString,int,bool,object,secureObject,array|}'
+            description: '${3:Target to configure.}'
+
+      - label: ' Define an integer parameter with a range'
+        markdownDescription: |-
+          Set a default integer and the range callers can supply. Both bounds are inclusive:
+          this example accepts `0` through `5` and uses `3` when no value is supplied.
 
           ```yaml
-          parameterId:
-            type:          <type>
-            description:   <description text>
-            defaultValue:  <value>
-            allowedValues:
-              - <first>
+          retryCount:
+            type: int
+            description: Number of retries after a failed attempt.
+            defaultValue: 3
+            minValue: 0
+            maxValue: 5
           ```
         body:
-          ${1:parameterId}:
-            type:          $2
-            description:   $3
-            defaultValue:  $4
-            allowedValues:
-              - $5
-
-      - label: ' New Integer Parameter'
-        markdownDescription: |-
-          Defines a new runtime option for the configuration as an integer value.
-
-          ```yaml
-          parameterId:
-            type:          int
-            description:   <description text>
-            defaultValue:  <value>
-            minValue:      <minimum>
-            minValue:      <maximum>
-          ```
-        body:
-          ${1:parameterId}:
+          '${1:retryCount}':
             type:         int
-            description:  $2
-            defaultValue: $3
-            minValue:     $4
-            maxValue:     $5
+            description:  '${2:Number of retries after a failed attempt.}'
+            defaultValue: '^${3:3}'
+            minValue:     '^${4:0}'
+            maxValue:     '^${5:5}'
 
   variables:
     title: Configuration variables

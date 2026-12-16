@@ -8,7 +8,7 @@ description: >-
   stdout for the **List** operation to adhere to this schema.
 markdownDescription: |-
   Write one adapted resource record per line, not an array of records. Include `type`, `kind`,
-  `version`, `capabilities`, `path`, `directory`, and `requireAdapter`. Set `requireAdapter`
+  `version`, `capabilities`, and `requireAdapter`. Set `requireAdapter`
   to your adapter's fully qualified type name. DSC skips a record if that field is missing or
   `null`. You do not need to emit every field that `dsc resource list` later prints.
 
@@ -30,12 +30,11 @@ properties:
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
 
 $defs:
-  # DscResource deserializes six non-Option fields and rejects unknown keys; adapter
-  # stdout need not include the fields the CLI later serializes as null
-  # (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:29-64).
+  # DscResource now accepts missing paths and directories; adapter stdout need not include
+  # the fields the CLI later serializes as null (f26efe0f lib/dsc-lib/src/dscresources/dscresource.rs:42-81).
   dscResource:
     type: object
-    required: [type, kind, version, capabilities, path, directory]
+    required: [type, kind, version, capabilities]
     unevaluatedProperties: false
     properties:
       type:
@@ -45,7 +44,14 @@ $defs:
       version:
         $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
       capabilities:
-        $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/capabilities
+      registry:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/registry
+      configResource:
+        anyOf:
+          - type: 'null'
+          - $ref: /<PREFIX>/<VERSION>/configResource/configResource.yaml
+          - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/serializedConfigResource
       path:
         title: Path
         description: >-
@@ -53,10 +59,8 @@ $defs:
         markdownDescription: |-
           The path the adapter reports for the adapted resource.
 
-          Include `path` as a string on each list record. The literal `manifest content` is a marker
-          DSC uses when it loads a manifest inline; an adapter does not need to invent a filename
-          or use that marker.
-        type: string
+          Omit `path` or use `null` when the resource has no file path.
+        type: [string, 'null']
       directory:
         title: Directory
         description: >-
@@ -64,10 +68,8 @@ $defs:
         markdownDescription: |-
           The directory the adapter reports for the adapted resource.
 
-          Include `directory` as a string on each list record. DSC reads this value from the record;
-          it does not derive it from `path`. An empty string (`""`) is valid, but omitting the field
-          or using `null` is not.
-        type: string
+          DSC reads `directory` from the record. Omit it or use `null` when there is no directory.
+        type: [string, 'null']
       # Use the same nonrecursive field shapes for input and output, without requiring
       # every optional key on input (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:42-63).
       implementedAs:
@@ -113,9 +115,12 @@ $defs:
           `"adapter": {"inputKind": "full", "list": null}`.
         oneOf:
           - type: 'null'
+          - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+            required: [jsonrpc]
           - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/commandManifest
             unevaluatedProperties: false
             properties:
+              author: {type: [string, 'null']}
               tags:
                 description: >-
                   Lists the resource's search tags.
@@ -226,3 +231,4 @@ $defs:
         anyOf:
           - type: 'null'
           - $ref: '#/$defs/dscResource'
+    $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/localCapabilities

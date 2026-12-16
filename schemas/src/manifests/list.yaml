@@ -4,11 +4,13 @@ $id: <HOST>/<PREFIX>/<VERSION>/manifests/list.yaml
 
 title: DSC manifest list
 description: >-
-  Groups adapted resource, command resource, and extension manifests in one discovery file.
+  Groups action, adapted resource, command resource, and extension manifests in one discovery file.
 markdownDescription: |-
-  Groups manifests in a `.dsc.manifests.json`, `.dsc.manifests.yaml`, or `.dsc.manifests.yml`
-  discovery file. Each collection is optional. Omit a collection or use `[]` if there are no
-  manifests of that kind. An empty object is valid.
+  Groups action, adapted resource, command resource, and extension manifests in one discovery file.
+
+  Use a `.dsc.manifests.json`, `.dsc.manifests.yaml`, or `.dsc.manifests.yml` file. Each collection
+  is optional. Omit a collection or use `[]` if there are no manifests of that kind. An empty object
+  is valid.
 
 # All three collections are optional, so an empty object is valid
 # (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:40-46).
@@ -17,6 +19,21 @@ type: object
 # (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:41-45).
 unevaluatedProperties: false
 properties:
+  # Discovery reads complete ActionManifest entries, not file paths or action list records
+  # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:56-61,841-846).
+  actions:
+    title: Action manifests
+    description: >-
+      Lists the action manifests DSC can discover from this file.
+    markdownDescription: |-
+      Lists the action manifests DSC can discover from this file.
+
+      Put one complete action manifest in this array for each action. Each entry defines an action
+      type and how DSC invokes it. Use the manifest itself, not a file path, a configuration
+      instance, or a record returned by `dsc action list`.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/action/manifest.yaml
   # When supplied, use an array of complete adapted manifests, not null or paths
   # (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:42-43).
   adaptedResources:

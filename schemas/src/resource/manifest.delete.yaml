@@ -57,37 +57,34 @@ properties:
   args:
     title: Executable Command Arguments
     description: >-
-      The list of arguments to pass to the command, in order. Each item is a static string argument,
-      a JSON input argument, a resource path argument, a resource type argument, or a what-if
-      argument. String arguments can repeat. Each other kind can appear at most once.
+      Lists the arguments DSC passes to the command, in order. Literal strings and expression
+      arguments can repeat. Each other supported argument kind can appear at most once.
     markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
-      The list of arguments to pass to the command, in order. Each string is one literal argument,
-      even if it contains spaces. Literal arguments can repeat.
+      Lists the arguments DSC passes to the command, in order. Literal strings and expression
+      arguments can repeat. Each other supported argument kind can appear at most once.
 
-      You can use any combination of the following argument kinds, **at most once each**:
+      Use `expression` to pass an evaluated value as one argument. Add `arg` to pass a flag
+      immediately before that value, or omit `arg` to pass the value positionally. If the operation
+      requires instance input, an expression does not replace `input` or `jsonInputArg`.
+
+      Supported argument kinds:
 
       - `jsonInputArg`: DSC passes the argument name followed by the instance data identifying
         what to delete as compact JSON on one line. If no instance data is available, DSC omits
         both arguments unless `mandatory` is `true`. In that case, DSC passes the name followed
         by an empty string.
-      - `resourcePathArg`: DSC passes the flag followed by the resource's path value. For an inline
-        manifest, this can be `manifest content` rather than a filename.
+      - `adaptedContentArg`: DSC passes the flag followed by the inline adapted resource content
+        as compact JSON. If no content is available, DSC passes only the flag.
+      - `resourcePathArg`: DSC passes the argument name followed by the discovered resource's
+        path value. For inline discovery, this can be `manifest content` instead of a filename.
       - `resourceTypeArg`: DSC passes the argument name followed by the resource type.
+      - `resourceVersionArg`: DSC passes the argument name followed by the resource version.
       - `whatIfArg`: Indicates that the `delete` command supports what-if operations. DSC passes
         the specified string as one argument only during a what-if operation.
-      - `adaptedContentArg`: DSC passes the flag followed by the adapted resource manifest's
-        `content` object as one compact JSON argument. An empty object produces `{}`. If the manifest
-        has no inline content, DSC passes the flag alone.
-      - `resourceVersionArg`: DSC passes the flag followed by the resource's version. For example,
-        `{"resourceVersionArg": "--resource-version"}` passes `--resource-version` and `1.2.3` as
-        separate arguments when the resource version is `1.2.3`.
-
-      You can use these two argument kinds together, but each can appear at most once, even if the
-      flag names differ. Neither passes instance input.
 
       For example:
 
@@ -101,19 +98,25 @@ properties:
       DSC passes `--instance` followed by the instance data in both modes. Only the what-if
       invocation also receives `--what-if`.
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>#args
+      [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>#args
     # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:278-279).
     type: array
     # v3.2.0: publish the reviewed items rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:275-287).
     items:
+      # SetDeleteArgKind variants (lib/dsc-lib/src/dscresources/resource_manifest.rs:130-157).
       oneOf:
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        # v3.3.0: accept the adapted manifest content flag
+        # (lib/dsc-lib/src/dscresources/resource_manifest.rs:161-165).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+        # SetDeleteArgKind accepts evaluated arguments
+        # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:180-187).
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourcePathArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
-        # v3.3.0: accept the adaptedContentArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:161-165).
-        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
-        # v3.3.0: accept the resourceVersionArg variant (lib/dsc-lib/src/dscresources/resource_manifest.rs:186-190).
+        # v3.3.0: accept the resource version flag
+        # (lib/dsc-lib/src/dscresources/resource_manifest.rs:186-190).
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
         - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
     # v3.2.0: publish the reviewed allOf rule (lib/dsc-lib/src/dscresources/command_resource.rs:1008-1049).
@@ -181,6 +184,26 @@ properties:
       `jsonInputArg`.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>#input
+  # DeleteMethod permits omission; publish only enum values when present
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:282-284).
+  # DeleteMethod declares native JSON-RPC what-if support as an optional boolean
+  # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:396-399).
+  supportsWhatIf:
+    description: >-
+      Indicates whether the JSON-RPC delete operation can report what it would remove without
+      deleting the resource instance.
+    markdownDescription: |-
+      Indicates whether the JSON-RPC `delete` operation can report what it would remove without
+      deleting the resource instance.
+
+      Set this to `true` only when the manifest defines a `jsonrpc` launcher. If `delete` also
+      defines a fallback `executable`, include a `whatIfArg` in `delete.args` so the fallback
+      can run in what-if mode too.
+
+      For a command-only resource, omit `supportsWhatIf`. To support delete previews, include
+      a `whatIfArg` in `delete.args`. Setting `supportsWhatIf` to `false` does not disable that
+      command-based preview.
+    type: boolean
   # v3.2.0: publish the reviewed requireSecurityContext rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:282-284).
   requireSecurityContext:
     title: Required security context for delete
@@ -246,4 +269,4 @@ defaultSnippets:
       executable: ${1:executable_name}
       args:
         - jsonInputArg:  ${2:argument_name}
-          mandatory:    ^$3
+          mandatory:    '^${3|false,true|}'

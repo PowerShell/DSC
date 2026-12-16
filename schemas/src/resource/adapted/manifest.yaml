@@ -1640,10 +1640,21 @@ properties:
       behaves when invoked. DSC uses the list declared in the adapted manifest.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
   condition:
-    title: Discovery condition
+    title: Adapted resource discovery condition
     description: >-
-      DSC skips the resource if this condition evaluates to false.
+      Defines a DSC expression that determines whether DSC discovers the adapted resource.
+    markdownDescription: |-
+      Defines a DSC expression that determines whether DSC discovers the adapted resource.
+      Omit `condition` if discovery should not depend on an expression. If the expression returns
+      `false`, DSC skips this adapted resource. If it returns a non-boolean value, DSC reports an
+      error.
     type: string
+    # Discovery requires a boolean result; this pattern checks only the outer expression shape
+    # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:790-799,861,881).
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.
   deprecationMessage:
     title: Deprecation message
     description: >-
