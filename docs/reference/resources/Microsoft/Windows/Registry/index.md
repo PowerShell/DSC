@@ -56,6 +56,8 @@ The companion `Microsoft.Windows/RegistryList` resource also supports JSON-RPC f
 entry is in the desired state. It processes the entries in `registryEntries` in order, including
 entries with `_exist: false`. A list-level `registryFilePath` applies to entries that don't specify
 their own offline hive file path.
+Both resources allow up to five seconds for each JSON-RPC shutdown phase so process cleanup on
+busy systems doesn't fail an otherwise successful operation.
 
 > [!NOTE]
 > This resource is installed with DSC itself on Windows systems.
