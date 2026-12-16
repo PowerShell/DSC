@@ -13,7 +13,8 @@
                 "executable": "registry",
                 "args": [
                     "jsonrpc"
-                ]
+                ],
+                "shutdownTimeoutMS": 5000
             },
             "get": {
                 "executable": "registry",
@@ -98,7 +99,8 @@
                 "executable": "registry",
                 "args": [
                     "jsonrpc"
-                ]
+                ],
+                "shutdownTimeoutMS": 5000
             },
             "get": {
                 "executable": "registry",

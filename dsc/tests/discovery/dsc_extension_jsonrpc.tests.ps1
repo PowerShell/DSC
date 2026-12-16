@@ -1592,6 +1592,7 @@ Start-Sleep -Seconds 30
                 Set-Content -LiteralPath "$testDirectory/slow-secret.dsc.extension.json"
         }
         $env:PATH = @($testDirectory, $providerPath, $previousPath) -join [IO.Path]::PathSeparator
+        $env:DSC_RESTRICTED_PATH = @($testDirectory, $providerPath, $PSHOME) -join [IO.Path]::PathSeparator
         $env:DSC_TEST_SECRET_RPC_FAULT = 'timeout'
         $stopwatch = [Diagnostics.Stopwatch]::StartNew()
         Get-SecretDiscoveredResource | Should -BeNullOrEmpty

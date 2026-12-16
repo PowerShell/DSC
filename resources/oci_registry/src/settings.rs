@@ -15,6 +15,9 @@ use std::{
 pub const SETTINGS_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.settings.json";
 pub const POLICY_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.policy.json";
 
+const DEFAULT_REGISTRY_NAME: &str = "Microsoft";
+const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Scope {
@@ -141,7 +144,18 @@ fn read_scoped(path: &Path, scope: Scope) -> Result<Settings, String> {
 }
 
 fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Result<Settings, String> {
-    let Some(file) = file else { return Ok(Settings::default()); };
+    let Some(file) = file else {
+        return Ok(Settings {
+            registries: if scope == Scope::CurrentUser {
+                BTreeMap::from([(DEFAULT_REGISTRY_NAME.to_string(), Registry {
+                    location: DEFAULT_REGISTRY_LOCATION.to_string(),
+                    authentication: None,
+                })])
+            } else {
+                BTreeMap::new()
+            },
+        });
+    };
     if scope == Scope::AllUsers {
         validate_machine_source(path)?;
         if !has_admin_file_permissions(&file) {
@@ -512,7 +526,11 @@ mod tests {
     fn file_replacement_empty_and_malformed_settings() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
-        assert!(read(&path).unwrap().registries.is_empty());
+        let defaults = read(&path).unwrap().entries().unwrap();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[DEFAULT_REGISTRY_NAME].location, DEFAULT_REGISTRY_LOCATION);
+        assert!(defaults[DEFAULT_REGISTRY_NAME].authentication.is_none());
+        assert!(!path.exists());
         write(
             &path,
             &settings(json!({"registries":{"a":{"location":"example.com"}}})),
@@ -524,5 +542,28 @@ mod tests {
         fs::write(&path, "{").unwrap();
         assert!(read(&path).is_err());
         assert!(settings_path(Scope::CurrentUser, true).is_err());
+    }
+
+    #[test]
+    fn extensions_use_defaults_without_persisted_settings_and_honor_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = [
+            (dir.path().join("machine"), Scope::AllUsers),
+            (dir.path().join("user"), Scope::CurrentUser),
+            (dir.path().join("policy"), Scope::AllUsers),
+        ];
+        let defaults = merge(&paths).unwrap();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[DEFAULT_REGISTRY_NAME].location, DEFAULT_REGISTRY_LOCATION);
+        assert!(paths.iter().all(|(path, _)| !path.exists()));
+
+        let user = &paths[1].0;
+        write(user, &settings(json!({"registries":{(DEFAULT_REGISTRY_NAME):{"location":"override.example"}}})),
+            Scope::CurrentUser).unwrap();
+        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME].location, "override.example");
+        write(user, &Settings::default(), Scope::CurrentUser).unwrap();
+        assert!(merge(&paths).unwrap().is_empty());
+        fs::remove_file(user).unwrap();
+        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME], defaults[DEFAULT_REGISTRY_NAME]);
     }
 }
