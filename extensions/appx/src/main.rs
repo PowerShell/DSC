@@ -66,10 +66,11 @@ fn main() -> ExitCode {
 mod appx {
     use super::matches_extension;
     use rust_i18n::t;
-    use std::{fs, io::Write, path::Path};
+    use std::{fs, io::Write, os::windows::fs::MetadataExt, path::Path};
     use windows::{
         core::HSTRING,
         Management::Deployment::{PackageManager, PackageTypes},
+        Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM},
         Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED},
     };
 
@@ -95,7 +96,11 @@ mod appx {
 
         let mut stdout = std::io::stdout().lock();
         for package in packages {
-            let Ok(install_path) = package.InstalledPath() else {
+            // `InstalledPath` requires Windows 10 2004; fall back to `InstalledLocation` on older builds.
+            let install_path = package
+                .InstalledPath()
+                .or_else(|_| package.InstalledLocation().and_then(|location| location.Path()));
+            let Ok(install_path) = install_path else {
                 continue;
             };
             let install_path = install_path.to_string_lossy();
@@ -113,14 +118,18 @@ mod appx {
     }
 
     /// Return files directly within `dir` that match one of the extensions.
-    /// Directories that cannot be read are ignored.
+    /// Hidden and system files are skipped, and directories that cannot be read are ignored.
     fn find_manifests(dir: &Path, extensions: &[String]) -> Vec<String> {
         let Ok(entries) = fs::read_dir(dir) else {
             return Vec::new();
         };
         let mut manifests: Vec<String> = entries
             .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|file_type| file_type.is_file()))
+            .filter(|entry| {
+                entry.metadata().is_ok_and(|metadata| {
+                    metadata.is_file() && metadata.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) == 0
+                })
+            })
             .filter(|entry| matches_extension(&entry.file_name().to_string_lossy(), extensions))
             .map(|entry| entry.path().to_string_lossy().to_string())
             .collect();

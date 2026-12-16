@@ -21,6 +21,7 @@ windows = { workspace = true, features = [
     "ApplicationModel",
     "Foundation_Collections",
     "Management_Deployment",
+    "Storage_Search",
 ] }
 
 [lints.clippy]

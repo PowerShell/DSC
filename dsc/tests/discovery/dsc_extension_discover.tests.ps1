@@ -249,16 +249,23 @@ $action | ConvertTo-Json -Compress -Depth 10
         $foundWideLine | Should -BeTrue
     }
 
-    It 'Failed extension discovery should not fail overall discovery' -Skip:(!$IsWindows) {
+    It 'Failed extension discovery should not fail overall discovery' {
         try {
-            # exclude finding powershell.exe
             $oldPath = $env:PATH
-            $dscFolder = Split-Path (Get-Command dsc).Source -Parent
-            $env:PATH = "$env:PROGRAMFILES\PowerShell\7;$dscFolder"
+            $extensionManifest = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = 'Test/MissingExecutable'
+                version = '0.1.0'
+                discover = @{
+                    executable = 'dsc-test-missing-discover-executable'
+                }
+            }
+            $extensionManifest | ConvertTo-Json -Depth 5 | Set-Content -Path "$TestDrive/missing.dsc.extension.json"
+            $env:PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + $oldPath
             $out = dsc -l warn resource list 2> $TestDrive/error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0
             $out.Count | Should -BeGreaterThan 0
-            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Microsoft.Windows.Appx/Discover' failed to discover resources: Command: Operation Executable 'powershell' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
+            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Test/MissingExecutable' failed to discover resources: Command: Operation Executable 'dsc-test-missing-discover-executable' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
         } finally {
             $env:PATH = $oldPath
         }
