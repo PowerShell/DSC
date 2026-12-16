@@ -11,7 +11,8 @@ markdownDescription: |-
 
   Use `type`, `kind`, `version`, and `capabilities` to identify the resource and the operations it
   supports. To retrieve an instance's current state, use `dsc resource get`.
-  DSC includes every property in the record, even when its value is `null`.
+  DSC reports some unset fields as `null`. DSC omits `installer` when no install extension is
+  assigned.
 
 type: object
 # The CLI serializes the whole DscResource, including unset Option fields
@@ -41,6 +42,20 @@ required:
 # (f26efe0f lib/dsc-lib/src/dscresources/dscresource.rs:42-81).
 unevaluatedProperties: false
 properties:
+  # DscResource omits installer rather than emitting null
+  # (c3a298e9 lib/dsc-lib/src/dscresources/dscresource.rs:67-69).
+  installer:
+    title: Reported resource installer
+    description: >-
+      Reports the extension assigned to install this resource.
+    markdownDescription: |-
+      Reports the extension assigned to install this resource.
+
+      This value names an extension, not a resource type or an executable. DSC uses this identity
+      to select an extension with the `install` capability when installation is required.
+
+      DSC omits this property when no install extension is assigned.
+    $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   type:
     title: Resource type
     description: >-

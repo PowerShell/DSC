@@ -1657,3 +1657,83 @@ properties:
   # v3.2.0: publish the reviewed secret rule (lib/dsc-lib/src/extensions/extension_manifest.rs:27-60).
   secret:
     $ref: /<PREFIX>/<VERSION>/extension/manifest.secret.yaml
+  # Authoring policy: omit install when unsupported, rather than writing null.
+  # A supplied method selects one transport; the RPC wrapper rejects siblings
+  # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:56-57;
+  # lib/dsc-lib/src/extensions/jsonrpc.rs:19-41).
+  install:
+    title: Install operation
+    description: >-
+      Defines how DSC invokes this extension to install an artifact into the per-user cache.
+    markdownDescription: |-
+      Defines how DSC invokes this extension to install an artifact into the per-user cache.
+
+      Define this property when the extension supports installing artifacts. If the extension
+      doesn't support installation, omit this property.
+
+      Choose one invocation method:
+
+      - For a direct command, define `executable` and `args`. Include exactly one `inputArg`
+        entry and one `cacheArg` entry so DSC can supply the JSON install request and the
+        absolute path to the cache root.
+      - For JSON-RPC, define only `jsonrpc`. DSC supplies the install request and cache-root
+        path in the invocation parameters, not as dynamic command-line arguments.
+
+      For example, given this direct-command definition:
+
+      ```json
+      {
+        "executable": "example-installer",
+        "args": [
+          "install",
+          { "inputArg": "--input" },
+          { "cacheArg": "--cache" }
+        ]
+      }
+      ```
+
+      DSC invokes `example-installer` with `install`, then `--input` followed by the install
+      request JSON, then `--cache` followed by the absolute path to the cache root.
+
+      Alternatively, define a JSON-RPC launcher:
+
+      ```json
+      {
+        "jsonrpc": {
+          "executable": "example-installer",
+          "args": ["serve"]
+        }
+      }
+      ```
+
+      DSC starts the executable with `serve` and invokes the install operation over JSON-RPC.
+      Don't add sibling properties alongside `jsonrpc`.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/extension/manifest.install.yaml
+      - type: object
+        required: [jsonrpc]
+        unevaluatedProperties: false
+        properties:
+          jsonrpc:
+            $ref: /<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
+    defaultSnippets:
+      - label: ' Install artifacts with a command'
+        markdownDescription: |-
+          Defines a command-based install operation for the extension. DSC supplies the JSON
+          install request and the absolute path to the cache root through the argument flags
+          you define.
+        body:
+          executable: ${1:example-installer}
+          args:
+            - inputArg: ${2:--input}
+            - cacheArg: ${3:--cache}
+      - label: ' Install artifacts over JSON-RPC'
+        markdownDescription: |-
+          Defines a JSON-RPC install operation for the extension. DSC supplies the install
+          request and cache-root path in the invocation parameters, independently of the
+          startup arguments you define.
+        body:
+          jsonrpc:
+            executable: ${1:example-installer}
+            args:
+              - ${2:serve}

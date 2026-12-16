@@ -44,9 +44,12 @@ properties:
   capabilities:
     title: Extension capabilities
     description: >-
-      The operations the extension advertises.
+      Lists the operations this extension advertises.
     markdownDescription: |-
-      Lists the operations advertised by the extension: `discover`, `secret`, or `import`.
+      Lists the operations this extension advertises.
+
+      The capabilities are `discover`, `secret`, `import`, and `install`. DSC reports `install`
+      when the extension defines an install method, whether it uses a direct command or JSON-RPC.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionCapabilities.yaml
   # Import settings may be null even when discovery reports the import capability
   # (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:25; lib/dsc-lib/src/discovery/command_discovery.rs:848-858).
@@ -144,7 +147,9 @@ $defs:
   # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1250-1259).
   serializedExtensionManifest:
     type: object
-    required: [$schema, type, version, description, discover, import, importParameters, secret]
+    # Install is serialized even when unset, like the other optional methods
+    # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:56-57).
+    required: [$schema, type, version, description, discover, install, import, importParameters, secret]
     unevaluatedProperties: false
     properties:
       $schema: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/$schema }
@@ -155,8 +160,8 @@ $defs:
       tags: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/tags, minItems: 1 }
       exitCodes: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/exitCodes }
       metadata: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/metadata }
-      # These five Option fields do not skip serialization when unset
-      # (9f39e338 lib/dsc-lib/src/extensions/extension_manifest.rs:47-60).
+      # These six Option fields do not skip serialization when unset
+      # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:50-63).
       description:
         oneOf:
           - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/description
@@ -201,6 +206,24 @@ $defs:
       secret:
         oneOf:
           - $ref: /<PREFIX>/<VERSION>/extension/manifest.secret.yaml
+          - type: 'null'
+      # An unset install method serializes as null, unlike the authored-input policy
+      # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:56-57).
+      install:
+        title: Reported install method
+        description: >-
+          Reports this extension's install method, or null if it doesn't support installation.
+        markdownDescription: |-
+          Reports this extension's install method, or `null` if it doesn't support installation.
+
+          DSC includes `install` in every reported manifest. When authoring a manifest, omit
+          `install` if the extension doesn't support installation instead of writing `null`.
+
+          For a direct command, DSC reports the executable and its ordered arguments. For
+          JSON-RPC, DSC reports the launcher settings under `jsonrpc`. Listing the extension
+          doesn't invoke its install method.
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/install
           - type: 'null'
 
   # Discovery copies the import command into the outer record and serializes the parsed manifest

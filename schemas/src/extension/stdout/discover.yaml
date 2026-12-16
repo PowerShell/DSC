@@ -86,6 +86,21 @@ allOf:
           errorMessage: For manifestPath, omit registry or set it to 'local'.
 unevaluatedProperties: false
 properties:
+  # DiscoverResult omits installer when unset
+  # (c3a298e9 lib/dsc-lib/src/extensions/discover.rs:116-118).
+  installer:
+    title: Resource installer
+    description: >-
+      Identifies the extension that installs this remote resource.
+    markdownDescription: |-
+      Identifies the extension that installs this remote resource.
+
+      Specify the install extension's fully qualified type name, such as `Example/Installer`.
+      The extension must advertise the `install` capability. It can differ from the extension
+      that discovers the resource.
+
+      If you don't assign an install extension, omit this property.
+    $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   # DiscoverResult omits registry when unset; publish omission rather than explicit null
   # (202a8185 lib/dsc-lib/src/extensions/discover.rs:110-115).
   registry:

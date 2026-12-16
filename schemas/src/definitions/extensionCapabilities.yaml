@@ -18,15 +18,20 @@ uniqueItems: true
 items:
   title: Extension capability
   description: >-
-    One operation the extension advertises.
+    Identifies an operation the extension advertises.
   markdownDescription: |-
-    One operation the extension advertises: `discover`, `secret`, or `import`.
+    Identifies an operation the extension advertises.
+
+    The capabilities are `discover`, `secret`, `import`, and `install`.
   type: string
   # The tagged capability enum includes secret and import (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:40-51).
   enum:
     - discover
     - secret
     - import
+    # Install is advertised alongside existing capabilities
+    # (c3a298e9 lib/dsc-lib/src/extensions/dscextension.rs:52-61).
+    - install
   markdownEnumDescriptions:
     - |- # discover
       The extension finds DSC resource manifests outside the normal search paths, such as manifests
@@ -37,3 +42,5 @@ items:
       The extension advertises support for importing configuration from another format. Check
       `import.fileExtensions` in the list record for supported suffixes. If `import` is `null`,
       DSC has no usable import settings.
+    - |- # install
+      The extension supports installing artifacts into the per-user DSC cache.
