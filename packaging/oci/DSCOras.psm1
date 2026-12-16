@@ -571,7 +571,7 @@ function Publish-Artifact {
                 if ($tag -notmatch '^[a-z0-9_][a-zA-Z0-9_.-]{0,127}$') {
                     throw "Resource '$($resource.type)' produces an invalid OCI tag: $tag"
                 }
-                $childTag = "${tag}_$platform"
+                $childTag = "${tag}-$platform"
                 if ($childTag -notmatch '^[a-z0-9_][a-zA-Z0-9_.-]{0,127}$') {
                     throw "Invalid platform-specific OCI tag: $childTag"
                 }
