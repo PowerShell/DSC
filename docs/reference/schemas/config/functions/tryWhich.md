@@ -24,9 +24,13 @@ The `tryWhich()` function searches for an executable in the `PATH` environment v
 the full path to the first matching executable if found. If the executable isn't discoverable, the
 function returns `null` instead of generating an error.
 
-DSC caches each command's result, including `null`, in memory for the current process. Calls with
-the same `PATH`, working directory, and home directory setting reuse that result, even if an
-executable has since been added, moved, or removed.
+DSC caches command results, including `null`, in memory. Calls with the same `PATH`, working
+directory, and home directory setting reuse a cached result even if an executable has since been
+added, moved, or removed. DSC clears the cache before refreshing resource discovery in
+`duringDeployment` mode so manifest conditions can detect newly installed executables.
+
+The cache holds up to 128 lookups across all search contexts. If it is full, or a lookup's key and
+result together require more than 16 KiB of string storage, DSC returns the result without caching it.
 
 This function is useful for:
 

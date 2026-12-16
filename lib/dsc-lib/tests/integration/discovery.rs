@@ -8,6 +8,47 @@ use dsc_lib::{
 };
 
 #[test]
+fn during_deployment_refreshes_try_which_results() {
+    use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use std::{env, fs, path::PathBuf, process::Command};
+
+    const CHILD: &str = "DSC_TEST_TRY_WHICH_REFRESH_ROOT";
+    let exe = format!("discovery-test-tool{}", env::consts::EXE_SUFFIX);
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("tool.dsc.resource.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/InstalledTool", "version": "1.0.0",
+            "condition": format!("[not(equals(tryWhich('{exe}'), null()))]"),
+            "get": { "executable": exe }, "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::during_deployment_refreshes_try_which_results", "--nocapture"])
+            .env(CHILD, dir.path()).env("DSC_RESTRICTED_PATH", dir.path())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+
+    dsc_lib::settings::global::get_or_init().load();
+    let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+    discovery.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+    let resource = "Test/InstalledTool".parse().unwrap();
+    let filters = [DiscoveryFilter::new(&resource, None, None)];
+    assert!(!discovery.find(&filters).unwrap().contains_key(&resource));
+
+    let executable = PathBuf::from(root).join(exe);
+    fs::write(&executable, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    assert!(discovery.find(&filters).unwrap().contains_key(&resource));
+}
+
+#[test]
 fn overlapping_deployment_lookups_retain_installed_adapter_candidates() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use std::{path::PathBuf, time::{Duration, Instant}};

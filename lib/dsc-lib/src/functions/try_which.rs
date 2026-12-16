@@ -17,21 +17,58 @@ struct SearchContext {
     home: Option<OsString>,
 }
 
-static LOOKUP_CACHE: LazyLock<RwLock<HashMap<SearchContext, HashMap<String, Value>>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
+const MAX_CACHED_LOOKUPS: usize = 128;
+const MAX_CACHED_LOOKUP_BYTES: usize = 16 * 1024;
 
-fn cached_which(exe: &str, search: SearchContext) -> Value {
-    if let Some(result) = LOOKUP_CACHE.read().unwrap().get(&search).and_then(|entries| entries.get(exe)) {
-        return result.clone();
+#[derive(Default)]
+struct LookupCache {
+    generation: u64,
+    entries: HashMap<(SearchContext, String), Option<String>>,
+}
+
+impl LookupCache {
+    fn remember(&mut self, key: (SearchContext, String), result: Option<String>) -> Option<String> {
+        let (search, exe) = &key;
+        let bytes = exe.capacity() + search.path.as_ref().map_or(0, OsString::capacity)
+            + search.cwd.as_ref().map_or(0, PathBuf::capacity) + search.home.as_ref().map_or(0, OsString::capacity)
+            + result.as_ref().map_or(0, String::capacity);
+        if self.entries.len() >= MAX_CACHED_LOOKUPS || bytes > MAX_CACHED_LOOKUP_BYTES {
+            return result;
+        }
+        self.entries.entry(key).or_insert(result).clone()
     }
+}
 
+static LOOKUP_CACHE: LazyLock<RwLock<LookupCache>> = LazyLock::new(|| RwLock::new(LookupCache::default()));
+
+pub(crate) fn clear_lookup_cache() {
+    let mut cache = LOOKUP_CACHE.write().unwrap();
+    cache.entries.clear();
+    cache.generation = cache.generation.wrapping_add(1);
+}
+
+fn cached_which(exe: &str, search: SearchContext) -> Option<String> {
+    let key = (search, exe.to_owned());
+    let generation = {
+        let cache = LOOKUP_CACHE.read().unwrap();
+        if let Some(result) = cache.entries.get(&key) {
+            return result.clone();
+        }
+        cache.generation
+    };
+    let (search, _) = &key;
     let path = search.path.as_deref();
     let found = match &search.cwd {
         Some(cwd) => which_in(exe, path, cwd).ok(),
         None => which_in_global(exe, path).ok().and_then(|mut results| results.next()),
     };
-    let result = found.map_or(Value::Null, |path| Value::String(path.to_string_lossy().into_owned()));
-    LOOKUP_CACHE.write().unwrap().entry(search).or_default().entry(exe.to_owned()).or_insert(result).clone()
+    let result = found.map(|path| path.to_string_lossy().into_owned());
+    let mut cache = LOOKUP_CACHE.write().unwrap();
+    // An in-flight search must not repopulate a cache cleared by discovery.
+    if cache.generation != generation {
+        return result;
+    }
+    cache.remember(key, result)
 }
 
 #[derive(Debug, Default)]
@@ -66,13 +103,13 @@ impl Function for TryWhich {
             cwd: env::current_dir().ok(),
             // `which` expands `~` in PATH entries using the home directory.
             home: env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
-        }))
+        }).map_or(Value::Null, Value::String))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SearchContext, cached_which};
+    use super::{LookupCache, MAX_CACHED_LOOKUPS, MAX_CACHED_LOOKUP_BYTES, SearchContext, cached_which};
     use crate::configure::context::Context;
     use crate::parser::Statement;
     use serde_json::Value;
@@ -114,12 +151,29 @@ mod tests {
             cwd: Some(env::current_dir().unwrap()),
             home: None,
         });
-        let expected = Value::String(original.to_string_lossy().into_owned());
+        let expected = Some(original.to_string_lossy().into_owned());
         assert_eq!(lookup(first.path()), expected);
-        assert_eq!(lookup(second.path()), Value::Null);
+        assert_eq!(lookup(second.path()), None);
 
         fs::rename(&original, &moved).unwrap();
         assert_eq!(lookup(first.path()), expected);
-        assert_eq!(lookup(second.path()), Value::Null);
+        assert_eq!(lookup(second.path()), None);
+    }
+
+    #[test]
+    fn bounds_retention_across_search_contexts() {
+        let mut cache = LookupCache::default();
+        let key = |path: String, exe: String| (SearchContext { path: Some(path.into()), cwd: None, home: None }, exe);
+        let large = "a".repeat(MAX_CACHED_LOOKUP_BYTES);
+        cache.remember(key(large.clone(), "tool".into()), None);
+        cache.remember(key("bin".into(), large.clone()), None);
+        assert_eq!(cache.remember(key("bin".into(), "tool".into()), Some(large.clone())), Some(large));
+        assert!(cache.entries.is_empty());
+
+        for i in 0..=MAX_CACHED_LOOKUPS {
+            cache.remember(key(format!("bin{i}"), "tool".into()), None);
+        }
+        assert_eq!(cache.entries.len(), MAX_CACHED_LOOKUPS);
+        assert!(!cache.entries.contains_key(&key(format!("bin{MAX_CACHED_LOOKUPS}"), "tool".into())));
     }
 }

@@ -568,6 +568,7 @@ impl ResourceDiscovery for CommandDiscovery {
             locked_clear!(ADAPTERS);
             locked_clear!(RESOURCES);
             locked_clear!(FILESYSTEM_RESOURCES);
+            crate::functions::try_which::clear_lookup_cache();
         }
 
         // if kind is Resource or Action, we need to discover extensions first
