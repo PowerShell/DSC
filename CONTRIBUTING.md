@@ -64,6 +64,9 @@ After setting up your GitHub account, follow these instructions:
    For prerequisites, test groups, and cross-platform builds,
    see [Building and testing](#building-and-testing).
 
+   For schema changes, use the [contributor review card](schemas/contributor-review.md)
+   when deciding whether to approve the next step.
+
 1. Commit your changes with a clear message
 
    ```powershell

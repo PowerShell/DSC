@@ -1,0 +1,37 @@
+checks:
+  - id: filter-schema-title
+    actual:
+      path: &record outputs/resource/list.yaml
+      pointer: /$defs/exportMethod/properties/schema/title
+    equalsFrom:
+      path: &authored resource/manifest.export.yaml
+      pointer: /properties/schema/title
+  - id: filter-schema-description
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/description}
+    equalsFrom: {path: *authored, pointer: /properties/schema/description}
+  - id: filter-schema-hover
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/markdownDescription}
+    equals: |-
+      Defines the schema DSC uses to validate filter input to the export operation. `command`
+      identifies how DSC retrieves the schema; `embedded` contains the schema itself. This
+      schema does not describe the resource instances returned by `export`.
+  - id: filter-command-title
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/properties/command/title}
+    equalsFrom: {path: *authored, pointer: /properties/schema/properties/command/title}
+  - id: filter-command-description
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/properties/command/description}
+    equalsFrom: {path: *authored, pointer: /properties/schema/properties/command/description}
+  - id: filter-command-hover
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/properties/command/markdownDescription}
+    equals: |-
+      Defines the command DSC runs to retrieve the export filter schema. DSC reads the JSON
+      Schema from the command's standard output.
+  - id: parsed-filter-command
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/properties/command/$ref}
+    equals: '#/$defs/schemaCommand'
+  - id: export-specific-embedded-hover
+    actual: {path: *record, pointer: /$defs/exportMethod/properties/schema/properties/embedded/$ref}
+    equals: /<PREFIX>/<VERSION>/resource/manifest.export.yaml#/properties/schema/properties/embedded
+  - id: unchanged-embedded-contract
+    actual: {path: *authored, pointer: /properties/schema/properties/embedded/$ref}
+    equals: /<PREFIX>/<VERSION>/resource/manifest.schema.embedded.yaml

@@ -1,0 +1,22 @@
+id: prevent-skipping-preference-files
+task: Enforce loading existing preference files even when a caller asks to skip them.
+bundle: bundled/settings/sources/policyFile.vscode.json
+schemaPointer: ''
+instancePointer: /forbidIgnoreSettingsFile
+label: ' Prevent skipping preference files'
+json:
+  sample: '@@cursor@@'
+  readiness: '{"tracing":{"level":@@cursor@@}}'
+  readyLabel: '"warn"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    tracing: {}
+    @@cursor@@
+  readyLabel: forbidIgnoreSettingsFile
+runs:
+  - tabs: []
+    expected: {forbidIgnoreSettingsFile: true}

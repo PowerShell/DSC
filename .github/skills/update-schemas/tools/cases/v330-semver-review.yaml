@@ -1,0 +1,28 @@
+caseFile: v330-semver-identity.yaml
+expectedEvaluations: 99
+schemaSets:
+  - name: previous
+    root: schemas/v3.2.3
+    form: Canonical
+    revision: &previous 92613b94
+  - name: approved
+    root: schemas/src
+    form: Source
+    revision: &approved a65633f1
+  - {name: replay, root: schemas/src, form: Source}
+comparisons:
+  - path: definitions/semverRequirement.yaml
+    referenceRevision: *previous
+    move:
+      differencePath: definitions/semverReq.yaml
+      referenceId: <HOST>/<PREFIX>/<VERSION>/definitions/semverRequirement.yaml
+      differenceId: <HOST>/<PREFIX>/<VERSION>/definitions/semverReq.yaml
+  - path: definitions/semverReq.yaml
+    referenceRevision: *approved
+    allowedAnnotationPointers: [/markdownDescription]
+  - path: definitions/semverRequirement.yaml
+    referenceRevision: *approved
+  - path: definitions/resourceVersionReq.yaml
+    referenceRevision: *approved
+  - path: config/directive.yaml
+    referenceRevision: *approved
