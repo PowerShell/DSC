@@ -7,8 +7,7 @@
   "items": {
     "type": "string",
     "enum": [
-      "discover",
-      "install"
+      "discover"
     ]
   }
 }

@@ -9,14 +9,6 @@ description: >-
 
 type: object
 properties:
-  installer:
-    description: The install extension for an uninstalled registry resource.
-    $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
-  registry:
-    title: Resource registry
-    description: The registry friendly name, or local for a resource on the filesystem.
-    type: [string, 'null']
-    default: local
   type:
     # Even though I used the defined type here, I noticed that the Test*
     # resources don't follow that pattern - their type name is just a name,

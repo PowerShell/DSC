@@ -30,12 +30,6 @@ type: object
 required:
   - executable
 properties:
-  network:
-    description: >-
-      Whether discovery accesses the network. Network discovery runs after local discovery
-      and is skipped for resource lookups that are already satisfied.
-    type: boolean
-    default: false
   executable:
     $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
     markdownDescription: |
@@ -49,50 +43,41 @@ properties:
       executable.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#executable
+  # Optional historical ArgKind list (v3.1.1 dsc_lib/src/extensions/discover.rs:9-14).
   args:
-    type: [array, 'null']
-    items:
-      anyOf:
-        - type: string
-        - type: object
-          required:
-            - extensionsArg
-          properties:
-            extensionsArg:
-              description: >-
-                The argument that accepts the extensions list as a comma-separated string.
-              type: string
-            includeQuotes:
-              description: >-
-                Whether DSC surrounds the extensions list with quotes.
-              type: boolean
-              default: false
-    markdownDescription: |
+    title: Discovery command arguments
+    description: >-
+      DSC passes these arguments to the discovery command in the order listed.
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines an array of strings and extensions argument objects to pass to the command. DSC
-      passes the arguments in the order they're specified. An object with `extensionsArg` names
-      the argument that receives the comma-separated list of resource manifest extensions.
-      Set `includeQuotes` to `true` when that list must be surrounded by quotes.
+      DSC passes these arguments to the discovery command in the order listed.
+      Omit `args` or use `[]` when the command needs no arguments.
 
-      For example, the given the following definition:
+      - A literal string is passed unchanged as one argument and may repeat.
+      - `jsonInputArg` passes nothing by default because discovery supplies no instance data.
+        With `mandatory: true`, DSC passes the flag followed by an empty string, not `{}`.
+
+      For example, given this definition:
 
       ```json
       {
         "executable": "myextension",
-        "args":       ["discover", "--all"],
+        "args":       ["discover", "--all"]
       }
       ```
 
-      DSC invokes the command for the resource as:
+      DSC invokes the extension command as:
 
       ```bash
       myextension discover --all
       ```
 
       [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
+    # Strings and jsonInputArg use the shared v3.1.1 argument schema (discover.rs:9-14).
+    $ref: /<PREFIX>/<VERSION>/definitions/commandArgs.yaml
 
 defaultSnippets: # VS Code only
   - label: ' Define without arguments'
