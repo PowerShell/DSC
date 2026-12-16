@@ -17,21 +17,23 @@ properties:
     title: Instance depends on
     description: >-
       Defines a list of DSC resource instances that DSC must successfully process before processing
-      this instance. Each value for this property must be the `resourceID()` lookup for another
-      instance in the configuration. Multiple instances can depend on the same instance, but every
-      dependency for an instance must be unique in that instance's `dependsOn` property.
+      this instance. Each value for this property must be the `resourceId()` lookup for another
+      instance in the configuration. Multiple instances can depend on the same instance, but the same
+      dependency string must not appear twice in one instance's `dependsOn` array.
     type: array
+    # The published list excludes duplicate strings; Rust stores a Vec
+    # (v3.1.1 dsc_lib/src/configure/config_doc.rs:134-136).
+    uniqueItems: true
     items:
       type: string
-      uniqueItems: true
-      pattern: ^\[\s*resourceId\([\s\S]*\)\s*\]$
-      # VS Code only
-      patternErrorMessage: |
-        Invalid value, must be a value like `[resourceId('<type>', '<name>`)], such as
-        `[resourceId('Microsoft/OSInfo', 'Foo')]`.
+      # Preserve the published literal authoring form; the host evaluates the expression
+      # (v3.1.1 dsc_lib/src/configure/config_doc.rs:134; configure/depends_on.rs:38-64).
+      pattern: ^\[resourceId\(\s*'\w+(\.\w+){0,2}\/\w+'\s*,\s*'[a-zA-Z0-9 ]+'\s*\)\]$
+      patternErrorMessage: |-
+        Use the quoted type and name of the instance to wait for. For example:
 
-        The `<type>` and `<name>` should be the fully qualified type of the resource and its
-        friendly name in the configuration.
+        dependsOn:
+          - "[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]"
       defaultSnippets:
         - label: ' New dependency'
           markdownDescription: |-
@@ -42,28 +44,26 @@ properties:
             ```
           bodyText: >-
             "[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]"
-    markdownDescription: |
+    markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
       Defines a list of DSC resource instances that DSC must successfully process before processing
-      this instance. Each value for this property must be the `resourceID()` lookup for another
-      instance in the configuration. Multiple instances can depend on the same instance, but every
-      dependency for an instance must be unique in that instance's `dependsOn` property.
+      this instance. Each value for this property must be the `resourceId()` lookup for another
+      instance in the configuration. Multiple instances can depend on the same instance, but the same
+      dependency string must not appear twice in one instance's `dependsOn` array.
 
-      The `resourceID()` function uses this syntax:
+      For example, to wait for the `Microsoft.Windows/Registry` instance named `Tailspin Key`:
 
       ```yaml
-      "[resourceId('<resource-type-name>', '']<instance-name>"
+      dependsOn:
+        - "[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]"
       ```
 
-      The `<resource-type-name>` value is the `type` property of the dependent resource and
-      `<instance-name>` is the dependency's `name` property. When adding a dependency in a
-      YAML-format configuration document, always wrap the `resourceID()` lookup in double quotes
-      (`"`).
+      Both arguments identify the instance to wait for, not the instance declaring `dependsOn`.
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/config/resource?<DOCS_VERSION_PIN>#properties-1
+      [00]: <DOCS_BASE_URL>/reference/schemas/config/resource?<DOCS_VERSION_PIN>#dependson
   properties:
     title: Managed instance properties
     description: >-

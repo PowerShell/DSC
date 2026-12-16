@@ -1,6 +1,7 @@
 host:             https://raw.githubusercontent.com
 prefix:           PowerShell/DSC/main/schemas
-version:          v3.1.0
+# Pin the released publication (v3.1.1 dsc/Cargo.toml, package.version).
+version:          v3.1.1
 docs_base_url:    https://learn.microsoft.com/powershell/dsc
 docs_version_pin: view=dsc-3.0&preserve-view=true
 bundle_schemas:

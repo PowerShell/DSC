@@ -4,34 +4,24 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/manifest.get.yaml
 
 title: Get Method
 description: >-
-  Defines how DSC must call the DSC resource to get the current state of an instance.
+  Defines how DSC calls the resource to get the current state of an instance. Only executable is
+  required. A get command can run without receiving instance data.
 markdownDescription: | # VS Code only
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC must call the DSC resource to get the current state of an instance.
+  Defines how DSC calls the resource to get the current state of an instance. Only `executable` is
+  required. A `get` command can run without receiving instance data.
+
+  Omit both `input` and `jsonInputArg` only when the command can return the current state without
+  instance properties.
 
   For more information about the output DSC expects the resource to emit for this command, see
   [Get resource operation stdout][01].
-  
-  DSC sends data to the command in three ways:
-
-  1. When `input` is `stdin`, DSC sends the data as a string representing the data as a compressed
-     JSON object without spaces or newlines between the object properties.
-  1. When `input` is `env`, DSC sends the data as environment variables. It creates an environment
-     variable for each property in the input data object, using the name and value of the property.
-  1. When the `args` array includes a JSON input argument definition, DSC sends the data as a string
-     representing the data as a compressed JSON object to the specified argument.
-
-  If you don't define the `input` property and don't define a JSON input argument, DSC can't pass
-  the input JSON to the resource. You can only define one JSON input argument for a command.
-
-  You must define the `input` property, one JSON input argument in the `args` property array, or
-  both.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>
-  [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/get?<DOCS_VERSION_PIN>
+  [01]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/get?<DOCS_VERSION_PIN>
 
 type: object
 required:
@@ -111,21 +101,14 @@ properties:
       [_Online Documentation_][01]
       ***
 
-      Defines how DSC should pass input to the command, either as environment variables or JSON
-      over `stdin`. This property is optional when you define an object in the `args` list. If
-      you define a JSON input argument and an `input`, DSC sends the JSON data both ways:
+      Defines how DSC sends instance data to the command. Set `input` to `stdin` to send compact
+      JSON on standard input, or to `env` to expose supported instance properties as environment
+      variables.
 
-      - If you define `input` as `env` and a JSON input argument, DSC sets an environment variable
-        for each property in the JSON input and passes the JSON input object as a string to the
-        defined argument.
-      - If you define `input` as `stdin` and a JSON input argument, DSC passes the JSON input over
-        stdin and as a string to the defined argument.
-      - If you define a JSON input argument without defining the `input` property, DSC only passes
-        the JSON input as a string to the defined argument.
-
-      If you don't define the `input` property and don't define a JSON input argument, DSC can't
-      pass the input JSON to the resource. This makes the manifest invalid. You must define the
-      `input` property, a JSON input argument in the `args` property array, or both.
+      This property is optional and independent of `args`. If you define both `input` and
+      `jsonInputArg`, DSC sends available instance data both ways. If you define neither, DSC still
+      runs the command and passes any other arguments you defined, but it does not send instance
+      data to the command. Omitting `input` does not default to `stdin`.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>#input
 
@@ -141,20 +124,16 @@ oneOf:
     required: [input]
     not:
       properties: { args: { contains: { type: object } } } 
-  - # Get command with JSON input argument - when `input` isn't defined and `args` doesn't include
-    # a JSON input argument. Only raises an error when `args` has zero JSON input arguments or more
-    # than one.
+  - # Get command without an explicit input kind.
     not: { required: [input] }
     properties:
       args:
         errorMessage: |-
-          The `get` command doesn't define either the `input` property or a JSON input argument, or it defines more than one JSON input argument. If you don't define the `input` property and don't define a JSON input argument, DSC can't pass the input JSON to the resource. You can only define one JSON input argument for a command.
-
-          You must define the `input` property, one JSON input argument in the `args` property array, or both. For more information, see:
-
-          <DOCS_BASE_URL>/reference/schemas/resource/manifest/get?<DOCS_VERSION_PIN>
+          You can only specify one JSON input argument for the `get` command. Remove the extra JSON input argument.
         contains:  { type: object }
-        minContains: 1
+        # A getter can run with only literal arguments and no instance input
+        # (v3.1.1 dsc_lib/src/dscresources/command_resource.rs:28-41,718-742).
+        minContains: 0
         maxContains: 1
   - # Get command with explicit input kind and JSON input argument - when `input` is defined and
     # args includes a JSON input argument. Only raises an error when `input` is defined and `args`

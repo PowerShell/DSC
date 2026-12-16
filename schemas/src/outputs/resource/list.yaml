@@ -2,101 +2,163 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/list.yaml
 
-title: dsc resource list result
+title: Resource list result
 description: >-
-  Describes the return data for a DSC resource instance from the
-  `dsc resource list` command.
+  Describes one discovered DSC resource type returned by dsc resource list.
+markdownDescription: |-
+  `dsc resource list` returns a record for each matching resource type. In JSON Lines output, each
+  line is a separate record described by this schema.
+
+  Use `type`, `kind`, `version`, and `capabilities` to identify the resource and the operations it
+  supports. To retrieve an instance's current state, use `dsc resource get`.
+  DSC includes every property in the record, even when its value is `null`.
 
 type: object
+# The CLI serializes the whole DscResource, including unset Option fields
+# (v3.1.1 dsc/src/subcommand.rs:769; dsc_lib/src/dscresources/dscresource.rs:16-46).
+required:
+  - type
+  - kind
+  - version
+  - capabilities
+  - path
+  - description
+  - directory
+  - implementedAs
+  - author
+  - properties
+  - requireAdapter
+  - manifest
+# Only the serialized fields above exist; there is no registry in this release
+# (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:16-46).
+unevaluatedProperties: false
 properties:
   type:
+    title: Resource type
+    description: >-
+      The fully qualified name of the discovered resource type.
+    markdownDescription: |-
+      Use `type`, such as `Microsoft/OSInfo`, to identify the resource in a configuration document
+      or resource command. It names the resource type, not an individual instance.
     # Even though I used the defined type here, I noticed that the Test*
     # resources don't follow that pattern - their type name is just a name,
     # no prefix. Should we have a different schema for those, or should this
     # be relaxed?
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
   kind:
+    title: Resource kind
+    description: >-
+      The role DSC assigns to the discovered resource.
+    markdownDescription: |-
+      `kind` identifies the resource's role, such as `resource`, `adapter`, or `group`. Use
+      `capabilities`, rather than `kind`, to see which operations and behaviors DSC reports.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
   version:
-    # Only the Test* resources seem to have this field populated.
+    title: Resource version
+    description: >-
+      The version of the discovered resource.
+    markdownDescription: |-
+      `version` identifies this resource release, not the DSC CLI version or a version requirement.
     $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
   capabilities:
+    title: Resource capabilities
+    description: >-
+      Lists the operations and behaviors DSC reports for the resource.
+    markdownDescription: |-
+      Lists the operations and behaviors DSC reports for the resource.
+
+      For example, `set` indicates support for applying desired state; `setHandlesExist` indicates
+      that the set operation handles `_exist` directly.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
   description:
     title: Resource description
     description: >-
-      A short synopsis of the DSC resource's purpose.
+      A short description of what the resource does, or null when no description is reported.
+    markdownDescription: |-
+      A short description of what the resource does, or `null` when no description is reported.
+
+      Use `description` to distinguish resources with similar type names.
     # Should this include a maximum length or a pattern that forbids newlines?
+    # An absent description is emitted as null (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:30-31).
     type: [string, 'null']
   path:
     # This value seems to mean something different for the Test* resources
     title: Path
     description: >-
       Indicates the path to the DSC resource on the file system.
-    type: [string, 'null']
+    # Non-optional string (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:28-33).
+    type: string
   directory:
     # This value seems to mean something different for the Test* resources
     title: Directory
     description: >-
       Indicates the path to the folder containing the DSC resource on the file
       system.
-    type: [string, 'null']
+    # Non-optional string (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:28-33).
+    type: string
   implementedAs:
     title: Implemented as
     description: >-
-      Indicates how the DSC resource was implemented.
+      Reports how DSC implements the resource.
+    markdownDescription: |-
+      Reports how DSC implements the resource.
+
+      A string names the custom implementation. A `null` value identifies a command-based resource.
+    # The untagged Command unit emits null; Custom emits its string payload
+    # (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:69-76).
     oneOf:
       - type: 'null'
-      - title: Standard implementation
-        description: >-
-          Indicates that the DSC resource is implemented as one of the standard
-          implementations built into DSC.
-        type: string
-        enum:
-          - command
-      
-      # Need to understand how this works to document it more usefully
-      - title: Custom implementation
-        description: >-
-          Indicates that the DSC resource uses a custom implementation. Only
-          adapted resources define this value.
-        type: object
-        required:
-          - custom
-        properties:
-          custom:
-            title: Custom implementation name
-            description: >-
-              The name of the custom implementation. This name is determined by
-              the resource adapter.
-            type: string
+      - type: string
   author:
     # Only the Test* resources seem to have this field populated.
     title: Author
     description: >-
-      Indicates the name of the person or organization that developed and
-      maintains the DSC resource.
-    type:
-      - string
-      - 'null'
+      The person or organization credited with the resource, or null when no author is reported.
+    markdownDescription: |-
+      The person or organization credited with the resource, or `null` when no author is reported.
+    type: [string, 'null']
   properties:
     # Only the Test* resources seem to have this field populated.
     title: Properties
     description: >-
-      Defines the DSC resource's property names.
-    type: [array, 'null']
+      The instance property names reported during discovery.
+    markdownDescription: |-
+      The instance property names reported during discovery.
+
+      An empty array (`[]`) means the reported list contains no names.
+    # Vec<String> serializes as an array, even when empty (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:39-40).
+    type: array
     items:
+      title: Resource property name
+      description: >-
+        The name of one instance property reported for this resource type.
+      markdownDescription: |-
+        One property name from `properties`, not the value of that property on an instance.
       type: string
       pattern: ^\w+$
+      patternErrorMessage: >-
+        Use a nonempty property name such as 'network_config'. For compatibility across validators,
+        use only ASCII letters, digits, or underscores.
   requireAdapter:
     title: Required DSC resource adapter
     description: >-
-      Defines the fully qualified type name of the DSC resource adapter the
-      DSC resource depends on.
-    oneOf:
+      The fully qualified type name of the adapter this resource requires, or null when no adapter
+      is specified.
+    markdownDescription: |-
+      The fully qualified type name of the adapter this resource requires, or `null` when no adapter
+      is specified.
+
+      `type` identifies the discovered resource; `requireAdapter` identifies its adapter.
+    anyOf:
       - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
       - type: 'null'
   manifest:
+    title: Resource manifest
+    description: >-
+      The command resource manifest DSC loaded, or null when the record includes no command manifest.
+    markdownDescription: |-
+      The command resource manifest DSC loaded, or `null` when the record includes no command manifest.
+    # An absent manifest is emitted as null (v3.1.1 dsc_lib/src/dscresources/dscresource.rs:44-45).
     oneOf:
       - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
       - type: 'null'

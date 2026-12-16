@@ -14,6 +14,10 @@ markdownDescription: | # VS Code only
   Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to
   manage resources that don't have their own manifests with DSC.
 
+  For `kind: adapter`, the manifest must define `adapter`, `get`, and `set`. A direct `test`
+  command is optional. If you omit it, DSC uses `get` to compare the current state with the
+  desired state.
+
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>
 
 type: object

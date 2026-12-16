@@ -5,7 +5,7 @@ $id:     <HOST>/<PREFIX>/<VERSION>/extension/stdout/discover.yaml
 title: Discover extension operation stdout
 description: >-
   One record emitted by an extension to tell DSC where to find a resource manifest.
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
@@ -17,25 +17,28 @@ markdownDescription: | # VS Code only
   [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
 
-
 type: object
-additionalProperties: false
 # Only path records exist in v3.1.1 (dsc_lib/src/extensions/discover.rs:16-20).
 required:
   - manifestPath
+# Describe canonical stdout, not extra fields ignored by the v3.1.1 reader (discover.rs:16-20).
+unevaluatedProperties: false
 properties:
   manifestPath:
     title: DSC manifest path
     description: >-
-      Defines the absolute path to a DSC resource manifest on the system.
+      The absolute path to the manifest file DSC should load.
     markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      Defines the absolute path to a DSC resource manifest on the system. DSC expects this value to
-      be the absolute path to a manifest file that exists. If this value is a relative path, or if
-      the manifest doesn't exist, DSC raises an error.
+      The absolute path to the manifest file DSC should load. A relative path
+      stops this extension's discovery operation with an error. If DSC cannot load the manifest,
+      discovery also stops with an error.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>#manifestPath
     type: string
+    # An empty path cannot pass the host's absolute-path check
+    # (v3.1.1 dsc_lib/src/extensions/dscextension.rs:109-118).
+    minLength: 1
