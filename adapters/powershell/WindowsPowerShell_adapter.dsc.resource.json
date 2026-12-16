@@ -59,7 +59,7 @@
             }
         ],
         "input": "stdin",
-        "implementsPretest": true,
+        "implementsPretest": false,
         "return": "state"
     },
     "test": {

@@ -395,5 +395,207 @@ Describe 'PowerShell adapter resource tests' {
     $out.results.result.actualState.Prop1 | Should -BeExactly '[this is a string literal]'
     $out.results.result.actualState.EnumProp | Should -BeExactly 'Expected'
   }
+
+  Context 'Pretest behavior during set' {
+    BeforeAll {
+      $script:pretestOldPSModulePath = $env:PSModulePath
+      $probeModuleDir = Join-Path $TestDrive 'PretestProbe' '1.0.0'
+      New-Item -ItemType Directory -Path $probeModuleDir -Force | Out-Null
+
+      @'
+@{
+    RootModule           = 'PretestProbe.psm1'
+    ModuleVersion        = '1.0.0'
+    GUID                 = '7f42a6b0-4d3e-4c11-9c2d-8840d29521a1'
+    Author               = 'Microsoft Corporation'
+    Description          = 'Probe resource for verifying adapter pretest behavior'
+    DscResourcesToExport = @('Probe')
+}
+'@ | Set-Content -LiteralPath (Join-Path $probeModuleDir 'PretestProbe.psd1') -Force
+
+      @'
+[DscResource()]
+class Probe {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [string] $LogPath
+
+    [DscProperty()]
+    [string] $DesiredValue
+
+    [DscProperty()]
+    [bool] $InDesiredState
+
+    [Probe] Get() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Get'
+        }
+        $statePath = "$($this.LogPath).state"
+        $current = if ($this.LogPath -and (Test-Path -LiteralPath $statePath)) {
+            Get-Content -LiteralPath $statePath -Raw
+        } else {
+            'initial'
+        }
+        $result = [Probe]::new()
+        $result.Name = $this.Name
+        $result.LogPath = $this.LogPath
+        $result.DesiredValue = $current
+        $result.InDesiredState = $this.InDesiredState
+        return $result
+    }
+
+    [bool] Test() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Test'
+        }
+        return $this.InDesiredState
+    }
+
+    [void] Set() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Set'
+            Set-Content -LiteralPath "$($this.LogPath).state" -Value $this.DesiredValue -NoNewline
+        }
+    }
+}
+'@ | Set-Content -LiteralPath (Join-Path $probeModuleDir 'PretestProbe.psm1') -Force
+
+      $env:PSModulePath = "$TestDrive" + [System.IO.Path]::PathSeparator + $env:PSModulePath
+    }
+
+    AfterAll {
+      $env:PSModulePath = $script:pretestOldPSModulePath
+    }
+
+    It 'Skips Set() during dsc config set when Test() returns true for <Adapter>' -ForEach @(
+      @{ Adapter = 'Microsoft.Adapter/PowerShell' }
+      @{ Adapter = 'Microsoft.DSC/PowerShell' }
+    ) {
+      $logPath = Join-Path $TestDrive ("pretest-true-{0}.log" -f ($Adapter -replace '[^a-zA-Z0-9]', '-'))
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'PretestProbe/Probe'
+            directives = @{ requireAdapter = $Adapter }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'changed'
+              InDesiredState = $true
+            }
+          }
+        )
+        outputs   = @{
+          changed = @{
+            type  = 'bool'
+            value = "[stateChanged(resourceId('PretestProbe/Probe', 'probe'))]"
+          }
+        }
+      }
+
+      $errorPath = Join-Path $TestDrive 'pretest-true-err.log'
+      $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
+      $out.outputs.changed | Should -BeFalse
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Calls Test() before Set() during dsc config set when Test() returns false for <Adapter>' -ForEach @(
+      @{ Adapter = 'Microsoft.Adapter/PowerShell' }
+      @{ Adapter = 'Microsoft.DSC/PowerShell' }
+    ) {
+      $logPath = Join-Path $TestDrive ("pretest-false-{0}.log" -f ($Adapter -replace '[^a-zA-Z0-9]', '-'))
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'PretestProbe/Probe'
+            directives = @{ requireAdapter = $Adapter }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'updated'
+              InDesiredState = $false
+            }
+          }
+        )
+        outputs   = @{
+          changed = @{
+            type  = 'bool'
+            value = "[stateChanged(resourceId('PretestProbe/Probe', 'probe'))]"
+          }
+        }
+      }
+
+      $errorPath = Join-Path $TestDrive 'pretest-false-err.log'
+      $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Contain 'Set'
+      [Array]::IndexOf($calls, 'Test') | Should -BeLessThan ([Array]::IndexOf($calls, 'Set'))
+      $out.outputs.changed | Should -BeTrue
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'updated'
+      $out.results[0].result.changedProperties | Should -Contain 'DesiredValue'
+    }
+
+    It 'Still invokes Set() directly during dsc resource set even when Test() returns true' {
+      $logPath = Join-Path $TestDrive 'resource-set-direct.log'
+      $inputJson = @{
+        Name           = 'probe1'
+        LogPath        = $logPath
+        DesiredValue   = 'direct'
+        InDesiredState = $true
+      } | ConvertTo-Json -Compress
+
+      $errorPath = Join-Path $TestDrive 'resource-set-direct-err.log'
+      $out = dsc resource set -r 'PretestProbe/Probe' -i $inputJson 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Not -Contain 'Test'
+      $calls | Should -Contain 'Set'
+      $out.afterState.DesiredValue | Should -BeExactly 'direct'
+    }
+
+    It 'Supports synthetic what-if during dsc config set --what-if without calling Set()' {
+      $logPath = Join-Path $TestDrive 'config-set-whatif.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'PretestProbe/Probe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/PowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'preview'
+              InDesiredState = $false
+            }
+          }
+        )
+      }
+
+      $errorPath = Join-Path $TestDrive 'config-set-whatif-err.log'
+      $out = dsc config set --what-if -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'preview'
+    }
+  }
 }
 
