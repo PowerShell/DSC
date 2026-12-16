@@ -24,6 +24,10 @@ The `tryWhich()` function searches for an executable in the `PATH` environment v
 the full path to the first matching executable if found. If the executable isn't discoverable, the
 function returns `null` instead of generating an error.
 
+DSC caches each command's result, including `null`, in memory for the current process. Calls with
+the same `PATH`, working directory, and home directory setting reuse that result, even if an
+executable has since been added, moved, or removed.
+
 This function is useful for:
 
 - Checking whether a required command-line tool is available before invoking it.
