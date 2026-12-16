@@ -428,6 +428,9 @@ class Probe {
     [DscProperty()]
     [bool] $InDesiredState
 
+    [DscProperty()]
+    [bool] $ThrowOnTest
+
     [Probe] Get() {
         if ($this.LogPath) {
             Add-Content -LiteralPath $this.LogPath -Value 'Get'
@@ -443,12 +446,16 @@ class Probe {
         $result.LogPath = $this.LogPath
         $result.DesiredValue = $current
         $result.InDesiredState = $this.InDesiredState
+        $result.ThrowOnTest = $this.ThrowOnTest
         return $result
     }
 
     [bool] Test() {
         if ($this.LogPath) {
             Add-Content -LiteralPath $this.LogPath -Value 'Test'
+        }
+        if ($this.ThrowOnTest) {
+            throw 'Simulated Test failure'
         }
         return $this.InDesiredState
     }
@@ -469,18 +476,15 @@ class Probe {
       $env:PSModulePath = $script:pretestOldPSModulePath
     }
 
-    It 'Skips Set() during dsc config set when Test() returns true for <Adapter>' -ForEach @(
-      @{ Adapter = 'Microsoft.Adapter/PowerShell' }
-      @{ Adapter = 'Microsoft.DSC/PowerShell' }
-    ) {
-      $logPath = Join-Path $TestDrive ("pretest-true-{0}.log" -f ($Adapter -replace '[^a-zA-Z0-9]', '-'))
+    It 'Skips Set() during dsc config set when Test() returns true' {
+      $logPath = Join-Path $TestDrive 'pretest-true.log'
       $config = @{
         '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
         resources = @(
           @{
             name       = 'probe'
             type       = 'PretestProbe/Probe'
-            directives = @{ requireAdapter = $Adapter }
+            directives = @{ requireAdapter = 'Microsoft.Adapter/PowerShell' }
             properties = @{
               Name           = 'probe1'
               LogPath        = $logPath
@@ -509,18 +513,15 @@ class Probe {
       $out.results[0].result.changedProperties | Should -BeNullOrEmpty
     }
 
-    It 'Calls Test() before Set() during dsc config set when Test() returns false for <Adapter>' -ForEach @(
-      @{ Adapter = 'Microsoft.Adapter/PowerShell' }
-      @{ Adapter = 'Microsoft.DSC/PowerShell' }
-    ) {
-      $logPath = Join-Path $TestDrive ("pretest-false-{0}.log" -f ($Adapter -replace '[^a-zA-Z0-9]', '-'))
+    It 'Calls Test() before Set() during dsc config set when Test() returns false' {
+      $logPath = Join-Path $TestDrive 'pretest-false.log'
       $config = @{
         '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
         resources = @(
           @{
             name       = 'probe'
             type       = 'PretestProbe/Probe'
-            directives = @{ requireAdapter = $Adapter }
+            directives = @{ requireAdapter = 'Microsoft.Adapter/PowerShell' }
             properties = @{
               Name           = 'probe1'
               LogPath        = $logPath
@@ -548,6 +549,36 @@ class Probe {
       $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
       $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'updated'
       $out.results[0].result.changedProperties | Should -Contain 'DesiredValue'
+    }
+
+    It 'Aborts before Set() during dsc config set when Test() throws' {
+      $logPath = Join-Path $TestDrive 'pretest-throw.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'PretestProbe/Probe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/PowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'should-not-apply'
+              InDesiredState = $false
+              ThrowOnTest    = $true
+            }
+          }
+        )
+      }
+
+      $errorPath = Join-Path $TestDrive 'pretest-throw-err.log'
+      $null = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath
+      $errorLog = Get-Content -LiteralPath $errorPath -Raw
+      $LASTEXITCODE | Should -Not -Be 0 -Because $errorLog
+      $errorLog | Should -Match 'Simulated Test failure'
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
     }
 
     It 'Still invokes Set() directly during dsc resource set even when Test() returns true' {

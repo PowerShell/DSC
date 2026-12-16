@@ -49,7 +49,7 @@
       "$Input | ./psDscAdapter/powershell.resource.ps1 Set"
     ],
     "input": "stdin",
-    "implementsPretest": false
+    "preTest": true
   },
   "test": {
     "executable": "powershell",
