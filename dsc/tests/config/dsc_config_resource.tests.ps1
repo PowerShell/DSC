@@ -629,7 +629,8 @@ if (Test-Path -LiteralPath $path) {
             $absent.inDesiredState | Should -BeTrue
             $absent.differingProperties | Should -BeNullOrEmpty
             $absent.desiredState._exist | Should -BeFalse
-            $present = dsc resource test -r Test/ConfigResource -i '{}' | ConvertFrom-Json
+            $present = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $present.inDesiredState | Should -BeFalse
         }
 

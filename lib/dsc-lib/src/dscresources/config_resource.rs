@@ -17,6 +17,7 @@ use crate::{
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
+    discovery::discovery_trait::DiscoveryFilter,
     progress::ProgressFormat,
     parser::Statement,
     resources::invoke_result::{
@@ -356,6 +357,9 @@ impl ConfigResource {
             }
         }
         let mut context = Context::new();
+        // Discovery runs while the configurator is constructed, so it has to know about a what-if
+        // by then. Otherwise it installs children that aren't available yet.
+        context.execution_type.clone_from(&parent.execution_type);
         context.dsc_version.clone_from(&parent.dsc_version);
         context.system_root.clone_from(&parent.system_root);
         context.security_context.clone_from(&parent.security_context);
@@ -428,6 +432,53 @@ impl ConfigResource {
         Ok(value)
     }
 
+    /// Read the outputs after the children were observed with get or test.
+    ///
+    /// An ordinary configuration skips its outputs during a what-if. They're the state of a
+    /// configuration resource, so they're projected here when the observation is part of a what-if.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an output fails to evaluate or holds a secure value.
+    fn observed_outputs(configurator: &mut Configurator) -> Result<Value, DscError> {
+        if configurator.context.execution_type == ExecutionKind::WhatIf {
+            configurator.project_outputs()?;
+        }
+        Self::outputs(configurator)
+    }
+
+    /// Whether DSC simulates the set of a child from its test during a what-if.
+    ///
+    /// A child with its own what-if support returns the state that it expects after the set. An
+    /// adapted child counts as simulated, because its adapter decides how the set is previewed.
+    /// When the definition uses the type with different requirements and they don't agree, the
+    /// child counts as simulated as well.
+    ///
+    /// # Arguments
+    ///
+    /// * `configurator` - The nested configurator that invoked the child.
+    /// * `resource_type` - The type of the child.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the lookup of the child resource fails.
+    fn simulates_set(configurator: &mut Configurator, resource_type: &FullyQualifiedTypeName) -> Result<bool, DscError> {
+        let filters: Vec<DiscoveryFilter> = configurator.get_config().resources.iter()
+            .filter(|definition| definition.resource_type == *resource_type)
+            .map(|definition| DiscoveryFilter::new(resource_type, definition.require_version.clone(),
+                definition.directives.as_ref().and_then(|directives| directives.require_adapter.clone())))
+            .collect();
+        for filter in &filters {
+            let native = configurator.discovery().find_resource(filter)?.is_some_and(|resource|
+                resource.has_resource_capability(&ResourceCapability::SetWhatIf)
+                    && resource.as_dsc_resource().is_some_and(|resource| resource.require_adapter.is_none()));
+            if !native {
+                return Ok(true);
+            }
+        }
+        Ok(filters.is_empty())
+    }
+
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
     /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
@@ -452,7 +503,7 @@ impl ConfigResource {
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "get").entered();
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
-        let actual_state = Self::outputs(&config)?;
+        let actual_state = Self::observed_outputs(&mut config)?;
         Self::report(&config, context, false);
         Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
     }
@@ -465,14 +516,14 @@ impl ConfigResource {
             // The engine routes `_exist: false` to delete; refuse rather than apply the present state.
             return Err(DscError::Validation(t!("configResource.existRequiresDelete", resource = resource.type_name).to_string()));
         }
-        config.context.execution_type = context.execution_type.clone();
         let what_if = config.context.execution_type == ExecutionKind::WhatIf;
         // A what-if changes nothing, and children without native what-if are simulated from their pretest.
         let result = config.invoke_set(skip_test && !what_if)?;
         if what_if {
             // The engine skips outputs during what-if, so project them from the simulated child states.
             for child in &result.results {
-                config.context.references.insert(resource_id(&child.resource_type, &child.name), what_if_view(&child.result)?);
+                let simulated = Self::simulates_set(&mut config, &child.resource_type)?;
+                config.context.references.insert(resource_id(&child.resource_type, &child.name), what_if_view(&child.result, simulated)?);
             }
             config.project_outputs()?;
         }
@@ -506,7 +557,6 @@ impl ConfigResource {
         self.check_operation(&ConfigResourceOperation::Delete)?;
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "delete").entered();
         let mut config = self.prepare(resource, input, context)?;
-        config.context.execution_type = context.execution_type.clone();
         let (messages, changed) = config.invoke_delete()?;
         // A what-if reports the change as well. The state of the instance is the same before and
         // after, so this is how the invoking configuration learns that it would be removed.
@@ -533,7 +583,7 @@ impl ConfigResource {
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "export").entered();
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
-        let mut state = Self::outputs(&config)?;
+        let mut state = Self::observed_outputs(&mut config)?;
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }
@@ -545,7 +595,7 @@ impl ConfigResource {
         let _span = tracing::info_span!("configResource", resource = %resource.type_name, version = %resource.version, source = ?resource.path, operation = "test").entered();
         let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
-        let actual_state = Self::outputs(&config)?;
+        let actual_state = Self::observed_outputs(&mut config)?;
         for child in &result.results {
             config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
         }
@@ -592,35 +642,69 @@ fn set_view(result: &SetResult) -> Result<Value, DscError> {
     }
 }
 
-/// Build the state a child is expected to have after a simulated set.
+/// Build the state a child is expected to have after a what-if set.
 ///
-/// A synthetic what-if returns only the desired properties as the after state, so the properties
-/// that the child merely observes are carried over from the before state. An observed `_exist` is
-/// carried over as `true`, because an after state that omits it means the instance exists, and an
-/// output that reads the property still has to evaluate. When the child is being removed, its
-/// after state is used as it is.
+/// A child with its own what-if support returns the state that it expects, which is used as it
+/// is. A synthetic what-if returns only the desired properties as the after state:
+///
+/// - When the child is already in the desired state, its observed state is used, because an
+///   actual set would skip the child.
+/// - When the child is being removed, its after state is used as it is.
+/// - Otherwise the desired properties are merged into the observed state, so that the properties
+///   that the child merely observes are carried over. An observed `_exist` is carried over as
+///   `true`, because an after state that omits it means the instance exists, and an output that
+///   reads the property still has to evaluate.
+///
+/// # Arguments
+///
+/// * `result` - The result of the what-if set for the child.
+/// * `simulated` - Whether DSC simulated the set from the test of the child.
 ///
 /// # Errors
 ///
 /// Returns an error when a group result can't be serialized.
-fn what_if_view(result: &SetResult) -> Result<Value, DscError> {
+fn what_if_view(result: &SetResult, simulated: bool) -> Result<Value, DscError> {
     match result {
-        SetResult::Resource(result) => {
-            let (Some(before), Some(after)) = (result.before_state.as_object(), result.after_state.as_object()) else {
-                return Ok(result.after_state.clone());
+        SetResult::Resource(response) => {
+            if !simulated {
+                return Ok(response.after_state.clone());
+            }
+            if !result.is_changed() {
+                return Ok(response.before_state.clone());
+            }
+            let (Some(before), Some(after)) = (response.before_state.as_object(), response.after_state.as_object()) else {
+                return Ok(response.after_state.clone());
             };
             if after.get(EXIST_PROPERTY) == Some(&Value::Bool(false)) {
-                return Ok(result.after_state.clone());
+                return Ok(response.after_state.clone());
             }
             let mut state = before.clone();
             if let Some(exist) = state.get_mut(EXIST_PROPERTY) {
                 *exist = Value::Bool(true);
             }
-            state.extend(after.clone());
+            merge_desired(&mut state, after);
             Ok(Value::Object(state))
         },
         SetResult::Group(children) => children.iter().map(|child| serde_json::to_value(&child.result))
             .collect::<Result<Vec<_>, _>>().map(Value::Array).map_err(DscError::from),
+    }
+}
+
+/// Merge the desired properties of a child into its observed state.
+///
+/// Nested objects are merged property by property, which is how the synthetic test compares them.
+/// Every other value, including an array, replaces the observed value.
+///
+/// # Arguments
+///
+/// * `observed` - The observed state, which receives the desired properties.
+/// * `desired` - The desired properties.
+fn merge_desired(observed: &mut Map<String, Value>, desired: &Map<String, Value>) {
+    for (name, value) in desired {
+        match (observed.get_mut(name), value) {
+            (Some(Value::Object(observed)), Value::Object(desired)) => merge_desired(observed, desired),
+            _ => { observed.insert(name.clone(), value.clone()); },
+        }
     }
 }
 
@@ -976,18 +1060,47 @@ mod tests {
         assert_eq!(result.before_state, json!({"text": "preview"}));
         assert_eq!(result.after_state, json!({"text": "preview"}));
         assert_eq!(result.changed_properties, Some(Vec::new()));
+        // Get, test, and export also run as part of a what-if and still report the outputs.
         let GetResult::Resource(result) = resource.get("", &context).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({"text": "default"}));
+        let TestResult::Resource(result) = resource.test(r#"{"text":"preview"}"#, &context).unwrap() else { panic!() };
+        assert_eq!(result.actual_state, json!({"text": "preview"}));
+        assert_eq!(result.desired_state, json!({"text": "preview"}));
 
-        let view = |before: Value, after: Value| what_if_view(&SetResult::Resource(ResourceSetResponse {
-            before_state: before, after_state: after, changed_properties: None,
-        })).unwrap();
-        assert_eq!(view(json!({"id": "observed", "value": "old", "_exist": false}), json!({"value": "new"})),
+        let view = |before: Value, after: Value, simulated: bool| what_if_view(&SetResult::Resource(ResourceSetResponse {
+            before_state: before, after_state: after, changed_properties: Some(vec!["value".to_string()]),
+        }), simulated).unwrap();
+        assert_eq!(view(json!({"id": "observed", "value": "old", "_exist": false}), json!({"value": "new"}), true),
             json!({"id": "observed", "value": "new", "_exist": true}));
-        assert_eq!(view(json!({"id": "observed", "value": "old"}), json!({"value": "new"})),
+        assert_eq!(view(json!({"id": "observed", "value": "old"}), json!({"value": "new"}), true),
             json!({"id": "observed", "value": "new"}));
-        assert_eq!(view(json!({"id": "observed", "_exist": true}), json!({"_exist": false})), json!({"_exist": false}));
-        assert_eq!(view(json!("scalar"), json!({"value": "new"})), json!({"value": "new"}));
+        assert_eq!(view(json!({"id": "observed", "_exist": true}), json!({"_exist": false}), true), json!({"_exist": false}));
+        assert_eq!(view(json!("scalar"), json!({"value": "new"}), true), json!({"value": "new"}));
+        // Nested objects keep what the child observes, and an array is replaced.
+        assert_eq!(view(json!({"settings": {"id": "observed", "value": "old"}, "items": [1, 2]}),
+            json!({"settings": {"value": "new"}, "items": [3]}), true),
+            json!({"settings": {"id": "observed", "value": "new"}, "items": [3]}));
+        // A child with its own what-if support returns the state it expects, so nothing is carried over.
+        assert_eq!(view(json!({"id": "observed", "value": "old"}), json!({"value": "new"}), false), json!({"value": "new"}));
+        // A child that is already in the desired state keeps its observed state.
+        let compliant = SetResult::Resource(ResourceSetResponse {
+            before_state: json!({"value": "same"}), after_state: json!({"value": "same", "defaulted": true}), changed_properties: None,
+        });
+        assert_eq!(what_if_view(&compliant, true).unwrap(), json!({"value": "same"}));
+    }
+
+    #[test]
+    fn config_resource_discovery_inherits_what_if() {
+        let resource = resource(definition()).unwrap();
+        let config_resource = resource.config_resource.as_ref().unwrap();
+        let mut context = Context::new();
+        let mut config = config_resource.prepare(&resource, "", &context).unwrap();
+        assert_eq!(config.discovery().execution_type, ExecutionKind::Actual);
+        context.execution_type = ExecutionKind::WhatIf;
+        // Discovery refuses to install a resource during what-if, so it has to inherit the mode.
+        let mut config = config_resource.prepare(&resource, "", &context).unwrap();
+        assert_eq!(config.discovery().execution_type, ExecutionKind::WhatIf);
+        assert_eq!(config.context.execution_type, ExecutionKind::WhatIf);
     }
 
     #[test]
