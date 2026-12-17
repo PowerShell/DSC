@@ -1,29 +1,65 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.full.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.full.yaml
 
-title: dsc resource test result (full)
-description: |-
-  Describes the return data for the full result of the `test` operation for a
-  resource instance. This data is returned:
-  
-  - For every instance in a configuration document when you use the
-    `dsc config test` command.
+title: Resource instance test result
+description: >-
+  Identifies one tested resource instance and reports its findings.
 
-  - For nested instances of a group or adapter resource when you use the
-    `dsc resource test` command.
+markdownDescription: |-
+  Each entry in the `results` array from `dsc config test` reports findings for one tested instance.
+  An instance skipped because its condition is false has no entry. A tested instance that isn't in
+  its desired state does have an entry; that finding isn't itself an execution error.
 
+  `dsc resource test` also uses this form for nested instance results from a group or adapter.
 type: object
+# Unset metadata and execution information are omitted (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:192-200).
 required:
-  - metadata
   - name
   - result
   - type
+# Only declared per-instance fields belong here (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:192-200).
+unevaluatedProperties: false
 properties:
+  # Execution details describe this test operation (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:193-194).
+  executionInformation:
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+    title: Resource execution information
+    description: >-
+      Describes the test operation for this resource instance.
+    markdownDescription: |-
+      Describes the operation on this resource instance, not the configuration operation as a whole.
+      DSC omits `executionInformation` when it is unset.
   metadata:
-    $ref: /<PREFIX>/<VERSION>/metadata/resourceInstanceResult.yaml
+    # Use the shared configuration Metadata type (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:195-196).
+    $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+    title: Resource result metadata
+    description: >-
+      Metadata associated with this instance's test result.
+    markdownDescription: |-
+      Metadata associated with this instance's result. DSC omits `metadata` when it is unset. For
+      operation details, read `executionInformation` when present.
   name:
     $ref: /<PREFIX>/<VERSION>/definitions/instanceName.yaml
+    title: Resource instance name
+    description: >-
+      The name of the tested instance.
+    markdownDescription: |-
+      The name of the tested instance. For a configuration operation, DSC reports the evaluated
+      name.
   type:
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+    title: Resource type
+    description: >-
+      The fully qualified type name of the resource.
+    markdownDescription: |-
+      The fully qualified type name of the resource. The separate `name` property identifies the
+      individual instance.
   result:
     $ref: /<PREFIX>/<VERSION>/outputs/resource/test.yaml
+    title: Test response
+    description: >-
+      The test findings for an ordinary resource or the nested results from a group or adapter.
+    markdownDescription: |-
+      For an ordinary resource, the response reports `desiredState`, `actualState`,
+      `inDesiredState`, and `differingProperties`. For a group or adapter returning nested results,
+      the response is an array of full resource instance test results.

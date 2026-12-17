@@ -8,6 +8,8 @@ Describe 'Install extensions' {
             $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
         }
         $dscCommand = (Get-Command dsc).Source
+        . "$PSScriptRoot\..\..\..\schemas\test.helpers.ps1"
+        $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
 
         function Send-InstallMcpRequest {
             param($Process, [hashtable]$Request, [switch]$AllowError)
@@ -167,13 +169,17 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
 
     It 'Validates command and JSON-RPC installers with the <SchemaKind> schema' -ForEach @(
         @{ SchemaKind = 'engine' }
-        @{ SchemaKind = 'published' }
-        @{ SchemaKind = 'authoring' }
+        @{ SchemaKind = 'generated' }
+        @{ SchemaKind = 'generated-editor' }
     ) {
         $schema = switch ($SchemaKind) {
             engine { & $dscCommand schema -t extension-manifest | Out-String }
-            published { Get-Content "$PSScriptRoot\..\..\..\schemas\v3\bundled\extension\manifest.json" -Raw }
-            authoring { Get-Content "$PSScriptRoot\..\..\..\schemas\v3\bundled\extension\manifest.vscode.json" -Raw }
+            generated {
+                Get-Content -LiteralPath (Join-Path $schemaDirectory 'bundled\extension\manifest.json') -Raw
+            }
+            generated-editor {
+                Get-Content -LiteralPath (Join-Path $schemaDirectory 'bundled\extension\manifest.vscode.json') -Raw
+            }
         }
         $manifest = Get-Content (Join-Path $fixture 'installer.dsc.extension.json') -Raw | ConvertFrom-Json -AsHashtable
         $manifest | ConvertTo-Json -Depth 20 | Test-Json -Schema $schema | Should -BeTrue
@@ -192,31 +198,86 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         }
     }
 
-    It 'Resolves installer references within authoring output bundles' {
-        foreach ($name in 'extension\stdout\discover', 'outputs\resource\list') {
-            $schema = Get-Content "$PSScriptRoot\..\..\..\schemas\v3\bundled\$name.vscode.json" -Raw
-            $instance = @{
+    It 'Validates installer identity in regenerated <SchemaPath> editor bundle' -ForEach @(
+        @{ SchemaPath = 'extension\stdout\discover'; IsResourceList = $false }
+        @{ SchemaPath = 'outputs\resource\list'; IsResourceList = $true }
+    ) {
+        $schema = Get-Content -LiteralPath (
+            Join-Path $schemaDirectory "bundled\$SchemaPath.vscode.json"
+        ) -Raw
+        $instance = if ($IsResourceList) {
+            @{
+                type = 'Test.Install/Example'
+                kind = 'resource'
+                version = '1.2.3'
+                capabilities = @('get')
+                registry = 'install-test'
+                installer = 'Test/Installer'
+                deprecationMessage = $null
+                path = $null
+                description = $null
+                directory = $null
+                implementedAs = $null
+                author = $null
+                properties = $null
+                requireAdapter = $null
+                schema = $null
+                manifest = $null
+                adaptedManifest = $null
+                adaptedContent = $null
+            }
+        } else {
+            @{
                 installer = 'Test/Installer'
                 registry = 'install-test'
-                resourceMetadata = @{ type = 'Test.Install/Example'; version = '1.2.3'; kind = 'resource'; capabilities = @('get') }
+                resourceMetadata = @{
+                    type = 'Test.Install/Example'
+                    version = '1.2.3'
+                    kind = 'resource'
+                    capabilities = @('get')
+                }
             }
-            if ($name -eq 'outputs\resource\list') { $instance = @{ installer = 'Test/Installer' } }
-            $instance | ConvertTo-Json -Depth 10 | Test-Json -Schema $schema | Should -BeTrue
-            $instance.installer = 'invalid'
-            $instance | ConvertTo-Json -Depth 10 | Test-Json -Schema $schema -ErrorAction SilentlyContinue | Should -BeFalse
         }
+        $instance | ConvertTo-Json -Depth 10 |
+            Test-Json -Schema $schema -ErrorAction Stop | Should -BeTrue
+        $instance.installer = 'invalid'
+        $instance | ConvertTo-Json -Depth 10 |
+            Test-Json -Schema $schema -ErrorAction SilentlyContinue | Should -BeFalse
     }
 
-    It 'Accepts semantic and date versions in the published installation contract' {
-        $directory = "$PSScriptRoot\..\..\..\schemas\v3"
-        $schema = Get-Content "$directory\extension\input\install.json" -Raw | ConvertFrom-Json -AsHashtable
-        $schema.properties.type = Get-Content "$directory\definitions\resourceType.json" -Raw | ConvertFrom-Json -AsHashtable
-        $schema.properties.version.anyOf[0] = Get-Content "$directory\definitions\semver.json" -Raw | ConvertFrom-Json -AsHashtable
-        $schemaJson = $schema | ConvertTo-Json -Depth 20
-        foreach ($version in '1.2.3', '2026-01-15', '2026-01-15-preview') {
-            @{ type = 'Test/Resource'; version = $version; registry = 'test' } |
-                ConvertTo-Json | Test-Json -Schema $schemaJson | Should -BeTrue
+    It 'Accepts resource version <Version> in the regenerated install request' -ForEach @(
+        @{ Version = '1.2.3' }
+        @{ Version = '2026-01-15' }
+        @{ Version = '2026-01-15-preview' }
+    ) {
+        $null = Test-Json -Json '{}' -Schema '{}'
+        $options = [Json.Schema.EvaluationOptions]::new()
+        $options.SchemaRegistry.Fetch = {
+            param($uri)
+            throw "Unavailable offline schema reference: $uri"
         }
+
+        foreach ($name in 'resourceType', 'resourceVersion', 'semver', 'dateVersion') {
+            $text = Get-Content -LiteralPath (
+                Join-Path $schemaDirectory "definitions\$name.json"
+            ) -Raw
+            $definition = [Json.Schema.JsonSchema]::FromText($text)
+            $id = (ConvertFrom-Json -InputObject $text).'$id'
+            $options.SchemaRegistry.Register([uri]$id, $definition)
+        }
+
+        $schema = [Json.Schema.JsonSchema]::FromText(
+            (Get-Content -LiteralPath (
+                Join-Path $schemaDirectory 'extension\input\install.json'
+            ) -Raw)
+        )
+        $json = @{
+            type = 'Test/Resource'
+            version = $Version
+            registry = 'test'
+        } | ConvertTo-Json
+        $instance = [System.Text.Json.Nodes.JsonNode]::Parse($json)
+        $schema.Evaluate($instance, $options).IsValid | Should -BeTrue
     }
 
     It 'Reacquires a cached version evicted during adapter discovery before selection protection' {

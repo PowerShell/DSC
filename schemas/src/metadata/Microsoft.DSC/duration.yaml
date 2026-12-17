@@ -2,18 +2,10 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/metadata/Microsoft.DSC/duration.yaml
 # Documentation
-title: Duration
-description: >-
-  Defines the duration of a DSC operation against a configuration document or resource instance as
-  a string following the format defined in ISO8601 ABNF for `duration`. For example, `PT0.611216S`
-  represents a duration of about `0.61` seconds. For more information, see:
-  https://datatracker.ietf.org/doc/html/rfc3339#appendix-A
-markdownDescription: |-
-  Defines the duration of a DSC operation against a configuration document or resource instance as
-  a string following the format defined in [ISO8601 ABNF for `duration`][01]. For example,
-  `PT0.611216S` represents a duration of about `0.61` seconds.
+$comment: >-
+  The canonical schema for `duration` is `executionInformation/duration.yaml`.
+  This reference preserves the original `metadata/Microsoft.DSC/duration.yaml` URI for existing consumers.
 
-  [01]: https://datatracker.ietf.org/doc/html/rfc3339#appendix-A
 # Definition
-type:   string
-format: duration
+# Preserve this URI while using the execution duration contract (v3.2.0 lib/dsc-lib/src/configure/config_doc.rs:163-165).
+$ref: /<PREFIX>/<VERSION>/executionInformation/duration.yaml

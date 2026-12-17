@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/fileArg.json",
+  "title": "Import file argument",
+  "description": "DSC passes the named argument followed by the absolute path of the file to import. An empty argument name passes the path alone as a positional argument.",
+  "type": "object",
+  "required": [
+    "fileArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "fileArg": {
+      "title": "Import file argument name",
+      "description": "The name of the command-line argument that accepts the file path. Use an empty string to pass the path as a positional argument.",
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/action/manifest.schema.yaml
+
+title: Action input or output schema
+description: >-
+  Defines how DSC obtains the JSON Schema for an action's input or output object.
+markdownDescription: |-
+  Defines how DSC obtains the JSON Schema for an action's input or output object.
+
+  Use `embedded` to define the schema in the manifest, or `command` to have an executable write it
+  to standard output. Specify exactly one. If the action defines `inputSchema` but omits
+  `outputSchema`, DSC uses the input schema to validate the output.
+
+examples:
+  - embedded:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+  - command:
+      executable: example-action
+      args:
+        - schema
+        - --output
+
+# SchemaKind is an externally tagged enum (9f39e338 lib/dsc-lib/src/actions/action_manifest.rs:151-163).
+type: object
+unevaluatedProperties: false
+properties:
+  command:
+    description: >-
+      Defines the command DSC runs to obtain the schema.
+    markdownDescription: |-
+      Defines the command DSC runs to obtain the schema.
+
+      Write one JSON Schema object to standard output, not an example of the action's input or
+      output. The returned schema must declare a supported dialect and set `type` to `object`.
+    # Schema commands take literal string arguments, unlike invocation commands
+    # (lib/dsc-lib/src/actions/action_manifest.rs:134-149).
+    type: object
+    required:
+      - executable
+    unevaluatedProperties: false
+    properties:
+      executable:
+        $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+      args:
+        description: >-
+          Lists the literal strings DSC passes to the schema command, in order.
+        markdownDescription: |-
+          Lists the literal strings DSC passes to the schema command, in order.
+
+          For example, `["schema", "--output"]` passes two arguments. This list does not accept the
+          argument objects available under `invoke.args`.
+        type: array
+        items:
+          oneOf:
+            - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+  embedded:
+    description: >-
+      Defines the schema directly in the manifest.
+    markdownDescription: |-
+      Defines the schema directly in the manifest.
+
+      Set `$schema` to the URI for Draft 7, 2019-09, or 2020-12 and set `type` to `object`. You do
+      not need to declare any properties. In Draft 7, put a schema reference inside `allOf` rather
+      than at the root so the object constraint still applies.
+    # Configuration supplies properties as an object and exports each result as a property map
+    # (schemas/src/config/document.resource.yaml:208-224; lib/dsc-lib/src/configure/mod.rs:173-176).
+    type: object
+    required:
+      - $schema
+      - type
+    properties:
+      $schema:
+        enum:
+          - https://json-schema.org/draft/2020-12/schema
+          - https://json-schema.org/draft/2019-09/schema
+          - http://json-schema.org/draft-07/schema#
+      type:
+        const: object
+    allOf:
+      - $comment: DSC needs a valid schema in the declared 2020-12 dialect.
+        if:
+          properties:
+            $schema:
+              const: https://json-schema.org/draft/2020-12/schema
+        then:
+          $ref: https://json-schema.org/draft/2020-12/schema
+        errorMessage: Correct the embedded schema to conform to Draft 2020-12.
+      - $comment: DSC needs a valid schema in the declared 2019-09 dialect.
+        if:
+          properties:
+            $schema:
+              const: https://json-schema.org/draft/2019-09/schema
+        then:
+          $ref: https://json-schema.org/draft/2019-09/schema
+        errorMessage: Correct the embedded schema to conform to Draft 2019-09.
+      - $comment: DSC needs a valid schema in the declared Draft 7 dialect.
+        if:
+          properties:
+            $schema:
+              const: http://json-schema.org/draft-07/schema#
+        then:
+          $ref: http://json-schema.org/draft-07/schema#
+        errorMessage: Correct the embedded schema to conform to Draft 7.
+      - $comment: A root $ref in Draft 7 would make the validator ignore the required object type.
+        if:
+          properties:
+            $schema:
+              const: http://json-schema.org/draft-07/schema#
+        then:
+          not:
+            required:
+              - $ref
+        errorMessage: In Draft 7, place the reference inside allOf so the root object type applies.
+
+allOf:
+  - $comment: DSC obtains each action schema from exactly one source.
+    oneOf:
+      - required: [command]
+      - required: [embedded]
+    errorMessage: Define either command or embedded, but not both.

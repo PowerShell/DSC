@@ -1,12 +1,42 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/extension/stdout/install.yaml
+
 title: Install extension result
-description: Identifies the installed resource manifest inside the user resource cache.
+description: >-
+  Identifies the resource manifest the extension installed in the per-user DSC cache.
+markdownDescription: |-
+  Identifies the resource manifest the extension installed in the per-user DSC cache.
+
+  For a direct command, write this result as a single JSON object to stdout. Don't write an
+  array or additional output alongside it. For JSON-RPC, return this object as the install
+  operation's result.
+
+  DSC loads the returned manifest and verifies that it contains the requested resource type
+  and version.
+
 type: object
-additionalProperties: false
+# InstallResult requires the installed manifest path
+# (c3a298e9 lib/dsc-lib/src/extensions/install.rs:88-90).
 required: [manifestPath]
+# InstallResult rejects unknown fields
+# (c3a298e9 lib/dsc-lib/src/extensions/install.rs:81-82).
+unevaluatedProperties: false
 properties:
   manifestPath:
+    title: Installed resource manifest path
+    description: >-
+      Identifies the absolute path to the installed resource manifest.
+    markdownDescription: |-
+      Identifies the absolute path to the installed resource manifest.
+
+      Return a path inside the `resource` subdirectory of the cache root DSC supplied for
+      this installation. The path must follow DSC's resource-cache layout. After resolving
+      filesystem links, it must still remain inside that subdirectory.
+
+      DSC checks the path, cache layout, and manifest contents at runtime. Passing schema
+      validation alone doesn't establish that the result identifies a valid installation.
     type: string
+    # DSC requires an absolute path, which cannot be empty
+    # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:174-178).
     minLength: 1

@@ -1,0 +1,61 @@
+id: define-bounded-integer
+task: Define an integer parameter with a default and inclusive bounds.
+bundle: bundled/config/document.vscode.json
+schemaPointer: /properties/parameters
+instancePointer: /parameters
+label: ' Define an integer parameter with a range'
+selector: &uri https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+json:
+  sample: |-
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+      "resources": [{"name": "inventory", "type": "Example/Inventory"}],
+      "parameters": @@cursor@@
+    }
+  readiness: '{"directives":{"resourceDiscovery":@@cursor@@}}'
+  readyLabel: '"duringDeployment"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+    resources:
+      - {name: inventory, type: Example/Inventory} # keep this resource
+    parameters: @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    resources: []
+    dire@@cursor@@
+  readyLabel: directives
+runs:
+  - tabs:
+      - {selected: retryCount}
+      - {selected: Number of retries after a failed attempt.}
+      - {selected: '3'}
+      - {selected: '0'}
+      - {selected: '5'}
+    expected:
+      $schema: *uri
+      resources: &resources [{name: inventory, type: Example/Inventory}]
+      parameters:
+        retryCount:
+          type: int
+          description: Number of retries after a failed attempt.
+          defaultValue: 3
+          minValue: 0
+          maxValue: 5
+  - tabs:
+      - {selected: retryCount, type: offset}
+      - {selected: Number of retries after a failed attempt., type: Offset from the baseline.}
+      - {selected: '3', type: '-2'}
+      - {selected: '0', type: '-5'}
+      - {selected: '5', type: '0'}
+    expected:
+      $schema: *uri
+      resources: *resources
+      parameters:
+        offset:
+          type: int
+          description: Offset from the baseline.
+          defaultValue: -2
+          minValue: -5
+          maxValue: 0

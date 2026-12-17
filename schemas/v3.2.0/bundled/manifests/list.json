@@ -1,0 +1,2652 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/manifests/list.json",
+  "title": "DSC manifest list",
+  "description": "Groups adapted resource, command resource, and extension manifests in one discovery file.",
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "adaptedResources": {
+      "title": "Adapted resource manifests",
+      "description": "Manifests for resources that DSC operates through an adapter.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json"
+      }
+    },
+    "resources": {
+      "title": "Command resource manifests",
+      "description": "Manifests for command resources.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json"
+      }
+    },
+    "extensions": {
+      "title": "Extension manifests",
+      "description": "Manifests for DSC extensions.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json"
+      }
+    }
+  },
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json",
+      "title": "Adapted resource manifest",
+      "description": "Describes a resource that DSC discovers through this manifest and operates through the specified adapter.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "kind",
+        "version",
+        "capabilities",
+        "path",
+        "requireAdapter",
+        "schema"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "$schema": {
+          "title": "Adapted manifest schema",
+          "description": "The published URI of the adapted resource manifest schema this document follows.",
+          "enum": [
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json"
+          ],
+          "format": "uri",
+          "type": "string"
+        },
+        "author": {
+          "title": "Author",
+          "description": "The person or organization that developed and maintains the adapted resource.",
+          "type": "string"
+        },
+        "capabilities": {
+          "title": "Resource capabilities",
+          "description": "Resource capabilities define the operations you can invoke for a resource and how the resource behaves when invoked. DSC uses the list declared in the adapted manifest.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceCapabilities.json"
+        },
+        "condition": {
+          "title": "Discovery condition",
+          "description": "DSC skips the resource if this condition evaluates to false.",
+          "type": "string"
+        },
+        "deprecationMessage": {
+          "title": "Deprecation message",
+          "description": "The message DSC displays when the deprecated resource is used.",
+          "type": "string"
+        },
+        "description": {
+          "title": "Resource Description",
+          "description": "A short synopsis of the DSC resource's purpose.",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Resource kind",
+          "description": "Specify `resource`. DSC 3.2.0 registers an adapted resource discovered through this manifest as `resource` regardless of the declared value.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json"
+        },
+        "path": {
+          "title": "Path",
+          "description": "Indicates the path to the adapted resource on the file system. DSC resolves a relative path from the directory containing this manifest. The resolved path must exist.",
+          "type": "string"
+        },
+        "requireAdapter": {
+          "title": "Required adapter",
+          "description": "Defines the fully qualified type name of the adapter that the adapted resource depends on.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+        },
+        "schema": {
+          "title": "Resource instance schema",
+          "description": "Describes instances of the adapted resource. DSC 3.2.0 preserves this object as supplied; it does not interpret it as a command to retrieve a schema.",
+          "type": "object",
+          "properties": {
+            "embedded": {
+              "title": "Embedded instance schema",
+              "description": "When the schema is nested under `embedded`, this property contains the instance schema itself.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.embedded.json"
+            }
+          },
+          "unevaluatedProperties": true
+        },
+        "type": {
+          "title": "Adapted resource type",
+          "description": "The fully qualified type name that identifies the adapted resource in a configuration.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+        },
+        "version": {
+          "title": "Adapted resource version",
+          "description": "The version of the adapted resource, not the version of its adapter or of DSC.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersion.json"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json",
+      "title": "DSC resource manifest",
+      "description": "Defines the information DSC and integrating require to process and call a DSC command resource.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "version"
+      ],
+      "properties": {
+        "$schema": {
+          "title": "Manifest Schema",
+          "description": "This property must be the canonical URL of the Command-based DSC resource Manifest schema that the manifest is implemented for.",
+          "type": "string",
+          "format": "uri",
+          "enum": [
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/vNext/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.vscode.json"
+          ]
+        },
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+        },
+        "version": {
+          "title": "Resource Semantic Version",
+          "description": "The semantic version (semver) of the DSC resource. This version identifies the DSC resource, not the version of the application it manages.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersion.json"
+        },
+        "description": {
+          "title": "Resource Description",
+          "description": "A short synopsis of the DSC resource's purpose.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json"
+        },
+        "tags": {
+          "title": "Tags",
+          "description": "Defines a list of searchable terms for the resource.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/tags.json"
+        },
+        "get": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.get.json"
+        },
+        "set": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.set.json"
+        },
+        "whatIf": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.whatIf.json"
+        },
+        "test": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.test.json"
+        },
+        "delete": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.delete.json"
+        },
+        "export": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.export.json"
+        },
+        "validate": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.validate.json"
+        },
+        "resolve": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.resolve.json"
+        },
+        "adapter": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.adapter.json"
+        },
+        "exitCodes": {
+          "title": "Exit Codes",
+          "description": "This property defines a map of valid exit codes for the DSC resource. DSC always interprets exit code `0` as a successful operation and any other exit code as an error. Use this property to indicate human-readable semantic meanings for the DSC resource's exit codes.",
+          "examples": [
+            {
+              "0": "Success",
+              "1": "Invalid parameter",
+              "2": "Invalid input",
+              "3": "Registry error",
+              "4": "JSON serialization failed"
+            }
+          ],
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/exitCodes.json"
+        },
+        "schema": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.json"
+        },
+        "metadata": {
+          "unevaluatedProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "deprecationMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "adapter"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "adapter",
+              "get",
+              "set"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "importer"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "resolve"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "adapter"
+                  ]
+                },
+                {
+                  "required": [
+                    "delete"
+                  ]
+                },
+                {
+                  "required": [
+                    "get"
+                  ]
+                },
+                {
+                  "required": [
+                    "export"
+                  ]
+                },
+                {
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "required": [
+                    "test"
+                  ]
+                },
+                {
+                  "required": [
+                    "validate"
+                  ]
+                },
+                {
+                  "required": [
+                    "whatIf"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "exporter"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "export"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "adapter"
+                  ]
+                },
+                {
+                  "required": [
+                    "delete"
+                  ]
+                },
+                {
+                  "required": [
+                    "get"
+                  ]
+                },
+                {
+                  "required": [
+                    "resolve"
+                  ]
+                },
+                {
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "required": [
+                    "test"
+                  ]
+                },
+                {
+                  "required": [
+                    "validate"
+                  ]
+                },
+                {
+                  "required": [
+                    "whatIf"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "resource",
+                  "adapter",
+                  "group"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "get"
+            ]
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json",
+      "title": "DSC extension manifest",
+      "description": "Defines the information DSC requires to process and surface a DSC extension.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "version"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "$schema": {
+          "title": "Manifest Schema",
+          "description": "This property must be the canonical URL of the Command-based DSC resource Manifest schema that the manifest is implemented for.",
+          "type": "string",
+          "format": "uri",
+          "enum": [
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/vNext/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.vscode.json"
+          ]
+        },
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/extensionType.json"
+        },
+        "version": {
+          "title": "Extension Semantic Version",
+          "description": "The semantic version (semver) of the DSC extension.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json"
+        },
+        "description": {
+          "title": "Extension description",
+          "description": "A short synopsis of the DSC extension's purpose.",
+          "type": "string"
+        },
+        "tags": {
+          "title": "Tags",
+          "description": "Defines a list of searchable terms for the extension.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/tags.json"
+        },
+        "discover": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.discover.json"
+        },
+        "exitCodes": {
+          "title": "Exit codes",
+          "description": "This property defines a map of valid exit codes for the DSC extension. DSC always interprets exit code `0` as a successful operation and any other exit code as an error. Use this property to indicate human-readable semantic meanings for the DSC extension's exit codes.",
+          "examples": [
+            {
+              "0": "Success",
+              "1": "Invalid parameter",
+              "2": "Invalid input",
+              "3": "JSON serialization failed"
+            }
+          ],
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/exitCodes.json"
+        },
+        "metadata": {
+          "title": "Extension metadata",
+          "description": "A map of additional information about the extension.",
+          "type": "object",
+          "unevaluatedProperties": true
+        },
+        "importParameters": {
+          "title": "Parameter-file import command",
+          "description": "A parameter-file import command declaration recognized by the v3.2.0 manifest format.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.import.json"
+        },
+        "import": {
+          "title": "File import command",
+          "description": "The command DSC uses to import files with the specified suffixes.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.import.json"
+        },
+        "deprecationMessage": {
+          "title": "Extension deprecation warning",
+          "description": "A warning that explains why the extension is deprecated or what to use instead.",
+          "type": "string"
+        },
+        "condition": {
+          "title": "Extension discovery condition",
+          "description": "A DSC expression that determines whether discovery loads this extension.",
+          "type": "string"
+        },
+        "secret": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.secret.json"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceCapabilities.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceCapabilities.json",
+      "title": "Resource capabilities",
+      "description": "Declare at least one capability and list each capability only once.",
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "title": "Resource capability",
+        "description": "An operation or behavior advertised by the resource.",
+        "type": "string",
+        "enum": [
+          "get",
+          "set",
+          "setHandlesExist",
+          "whatIf",
+          "test",
+          "delete",
+          "export",
+          "resolve"
+        ]
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json",
+      "title": "Resource kind",
+      "description": "Identifies the resource's role in DSC. Its capabilities describe which operations and behaviors it supports.",
+      "type": "string",
+      "enum": [
+        "adapter",
+        "exporter",
+        "group",
+        "importer",
+        "resource"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json",
+      "title": "DSC resource fully qualified type name",
+      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+)*\\/\\w+$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.embedded.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.embedded.json",
+      "title": "Embedded Instance Schema",
+      "description": "Defines the JSON Schema DSC must use to validate a JSON blob representing an instance of the DSC resource.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "properties"
+      ],
+      "properties": {
+        "$schema": {
+          "title": "DSC resource instance schema dialect",
+          "description": "Defines which dialect of JSON Schema the DSC resource is using to validate instances.",
+          "type": "string",
+          "format": "uri-reference",
+          "enum": [
+            "https://json-schema.org/draft/2020-12/schema",
+            "https://json-schema.org/draft/2019-09/schema",
+            "http://json-schema.org/draft-07/schema#"
+          ]
+        },
+        "type": {
+          "title": "Instance Type",
+          "description": "Defines the JSON type for an instance of the DSC resource. DSC resource instances always have the `object` type.",
+          "const": "object"
+        },
+        "$id": {
+          "title": "DSC resource instance schema ID",
+          "description": "Defines the unique ID for the DSC resource's instance schema. If the instance schema is published to its own public URI, set this keyword to that URI.",
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "properties": {
+          "title": "Instance Properties",
+          "description": "Defines the properties that DSC can retrieve and manage for the resource's instances. This keyword must define at least one property as a key-value pair. The key is the property's name. The value is a subschema that validates the property.",
+          "type": "object",
+          "minProperties": 1,
+          "unevaluatedProperties": {
+            "anyOf": [
+              {
+                "$ref": "https://json-schema.org/draft/2020-12/schema"
+              },
+              {
+                "$ref": "https://json-schema.org/draft/2019-09/schema"
+              },
+              {
+                "$ref": "http://json-schema.org/draft-07/schema#"
+              }
+            ]
+          },
+          "properties": {
+            "_exist": {
+              "title": "Standard Property: _exist",
+              "description": "Indicates that the DSC resource uses the standard `_exist` property to specify whether an instance should exist as a boolean value that defaults to `true`.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/exist.json"
+                }
+              ]
+            },
+            "_inDesiredState": {
+              "title": "Standard Property: _inDesiredState",
+              "description": "Indicates that the DSC resource returns this value for it's own `test` method. This read-only property is mandatory when the manifest defines the `test` property. It shouldn't be included if the DSC resource relies on DSC's synthetic testing.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/inDesiredState.json"
+                }
+              ]
+            },
+            "_purge": {
+              "title": "Standard Property: _purge",
+              "description": "Indicates that the DSC resource uses the standard `_purge` property to specify whether the DSC resource should remove all non-specified members when it manages an array of members or values.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/purge.json"
+                }
+              ]
+            },
+            "_restartRequired": {
+              "title": "Standard property: _restartRequired",
+              "description": "Declares the restart targets that the resource can report to DSC. Prefer the canonical $ref. DSC 3.2.0 also accepts an inline array declaration, as used by the shipped DISM resources.",
+              "anyOf": [
+                {
+                  "enum": [
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json"
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "array"
+                    }
+                  }
+                }
+              ]
+            },
+            "_rebootRequested": {
+              "title": "Standard property: _rebootRequested",
+              "description": "Indicates whether a resource instance requires a reboot after a set operation. To use DSC's built-in reboot notification processing, resources must define this property in their manifest.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/rebootRequested.json"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersion.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersion.json",
+      "title": "Resource version",
+      "description": "The version of a specific DSC resource release. Use a semantic version unless compatibility requires a date version.",
+      "examples": [
+        "1.2.3",
+        "2026-01-15"
+      ],
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json"
+        },
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/dateVersion.json",
+          "deprecated": true
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json",
+      "title": "Instance should exist",
+      "description": "Indicates whether the DSC resource instance should exist.",
+      "type": "boolean",
+      "default": true,
+      "enum": [
+        false,
+        true
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json",
+      "title": "Instance is in the Desired State",
+      "description": "Indicates whether the instance is in the desired state. This property is only returned by the `test` method.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "readOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json",
+      "title": "Purge",
+      "description": "Indicates that only the components described in the DSC resource should exist. If other components exist, the DSC resource is out of the desired state. When enforcing desired state, the DSC resource removes unmanaged components.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "writeOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json",
+      "title": "Restart Required",
+      "description": "Lists the systems, services, or processes that a resource reports need to restart. DSC collects these targets in execution information; the property does not perform a restart. In a resource instance schema, reference this canonical property rather than redefining it.",
+      "examples": [
+        [
+          {
+            "system": "mySystem"
+          },
+          {
+            "service": "sshd"
+          },
+          {
+            "process": {
+              "name": "myProcess",
+              "id": 1234
+            }
+          }
+        ]
+      ],
+      "readOnly": true,
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json",
+      "title": "Reboot Requested",
+      "description": "Indicates that the set operation requires a reboot before it's fully complete.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "readOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json",
+      "title": "Restart target",
+      "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "process": {
+          "title": "Process",
+          "description": "Identifies the process by its name and process ID.",
+          "type": "object",
+          "required": [
+            "name",
+            "id"
+          ],
+          "properties": {
+            "name": {
+              "title": "Process name",
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "title": "Process ID",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        },
+        "service": {
+          "title": "Service",
+          "description": "Names the service that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "title": "System",
+          "description": "Identifies the system that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json",
+      "examples": [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "1.0.0+ci.123",
+        "1.0.0-rc.1+ci.123"
+      ],
+      "type": "string",
+      "title": "Semantic version",
+      "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+      "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/dateVersion.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/dateVersion.json",
+      "title": "Date version",
+      "description": "A resource version expressed as a calendar date with an optional prerelease suffix. Prefer semantic versioning unless compatibility requires a date version.",
+      "examples": [
+        "2028-02-29",
+        "2026-02-28-rc"
+      ],
+      "type": "string",
+      "pattern": "^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/tags.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/tags.json",
+      "title": "Tags",
+      "description": "Searchable terms for the resource or extension. Specify each tag once, regardless of capitalization.",
+      "examples": [
+        [
+          "Windows",
+          "Linux",
+          "macOS",
+          "Process"
+        ]
+      ],
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "title": "Tag",
+        "description": "A nonempty searchable term. Use ASCII letters, digits, or underscores for compatibility across schema validators.",
+        "pattern": "^\\w+$",
+        "type": "string"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.get.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.get.json",
+      "title": "Get Method",
+      "description": "Defines how DSC calls the resource to get the current state of an instance. Only executable is required. A get command can run without receiving instance data.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "requireSecurityContext": {
+          "anyOf": [
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.set.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.set.json",
+      "title": "Set Method",
+      "description": "Defines how DSC calls the resource to set the desired state of an instance and interprets the command's output. Specify the executable and at least one way to pass the desired instance data.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the set command must receive the desired instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "implementsPretest": {
+          "title": "Resource performs pre-test",
+          "description": "Defines whether the DSC resource performs its own test to ensure idempotency when calling the `set` command. Set this value to `true` if the DSC resource tests input before modifying system state.",
+          "type": "boolean",
+          "default": false
+        },
+        "handlesExist": {
+          "title": "Resource handles `_exist` property",
+          "description": "Defines whether the DSC resource has its own built-in handling for the `_exist` common property. Set this value to `true` if the DSC resource handles instance deletion internally when receiving a `set` command where the instance defines the `_exist` property as `false`.",
+          "type": "boolean",
+          "default": false
+        },
+        "return": {
+          "title": "Set command output",
+          "description": "Defines whether the command returns a JSON blob of the DSC resource's state after the set operation or the state and an array of the properties the DSC resource modified.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+        },
+        "whatIfReturns": {
+          "title": "Set what-if output",
+          "description": "Specifies what the set command writes to standard output during a what-if operation. If omitted, DSC uses the format specified by return.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+        },
+        "requireSecurityContext": {
+          "title": "Required security context for set",
+          "description": "Specifies the privileges DSC requires before running the set command. If omitted, DSC accepts the calling process's current privileges.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.whatIf.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.whatIf.json",
+      "title": "What-if method",
+      "description": "Defines a standalone command that predicts how set would change an instance without changing system state. This method is deprecated. Define a whatIfArg entry in set.args instead.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. String arguments can repeat. Each supported non-string argument kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass desired instance data to the command, either as environment variables or JSON over stdin. Required unless args includes a JSON input argument.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "implementsPretest": {
+          "title": "Resource performs pre-test",
+          "description": "Defines whether the DSC resource performs its own test to ensure idempotency when calling the `set --what-if` command. Set this value to `true` if the DSC resource tests input before processing how it will modify system state.",
+          "type": "boolean",
+          "default": false
+        },
+        "handlesExist": {
+          "title": "Resource handles `_exist` property",
+          "description": "Setting handlesExist on the standalone whatIf method does not advertise deletion support. DSC reads set.handlesExist during resource discovery.",
+          "type": "boolean",
+          "default": false
+        },
+        "return": {
+          "title": "What-if command output",
+          "description": "Specifies the format of the prediction on standard output when whatIfReturns is omitted.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+        },
+        "whatIfReturns": {
+          "title": "What-if output format override",
+          "description": "Specifies the format of the prediction on standard output. Takes precedence over return.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+        },
+        "requireSecurityContext": {
+          "title": "Required security context for what-if",
+          "description": "Specifies the privileges DSC requires before running the what-if command. If omitted, DSC accepts the calling process's current privileges.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+        }
+      },
+      "deprecated": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "return"
+              ]
+            },
+            {
+              "required": [
+                "whatIfReturns"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.test.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.test.json",
+      "title": "Test Method",
+      "description": "Defines how DSC calls the resource to test whether an instance is in its desired state. Specify the executable and at least one way to pass the desired instance data.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the test command must receive the desired instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "return": {
+          "title": "Test Command Return Type",
+          "description": "Specifies how the test command reports actual state and differing properties for a resource instance. If omitted, DSC calls get after the test command to retrieve the actual state.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+        },
+        "requireSecurityContext": {
+          "title": "Required security context for test",
+          "description": "Specifies the privileges DSC requires before running the test command. If omitted, DSC accepts the calling process's current privileges.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.delete.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.delete.json",
+      "title": "Delete method",
+      "description": "Defines how DSC calls the resource to delete an instance. Specify the executable and at least one way to pass the instance data identifying what to delete: the input property, a jsonInputArg entry in args, or both.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the delete command must receive the instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "requireSecurityContext": {
+          "title": "Required security context for delete",
+          "description": "Specifies the privileges DSC requires before running the delete command. If omitted, DSC accepts the calling process's current privileges.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.export.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.export.json",
+      "title": "Export Method",
+      "description": "Defines how DSC calls the resource to enumerate its instances and retrieve their current state. Only executable is required. An export command can run without receiving instance data.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass available instance data to the command, either as environment variables or JSON over stdin. If you also define jsonInputArg, DSC sends the data both ways. If you omit both `input` and `jsonInputArg`, DSC runs the command without passing instance data. It does not default to stdin.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        },
+        "requireSecurityContext": {
+          "title": "Required security context for export",
+          "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.validate.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.validate.json",
+      "title": "Validate Method",
+      "description": "The validate method checks whether the supplied instance data is valid for the resource. It is intended for adapters and group resources. DSC can invoke it for other resource kinds, but defining it for those kinds is discouraged.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass instance data to the command, either as environment variables or JSON over stdin. If this property is omitted, the validate command must receive the instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.resolve.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.resolve.json",
+      "title": "Resolve method",
+      "description": "Defines how DSC calls an importer resource to resolve an external source into a nested DSC configuration document. Specify the executable and at least one way to pass the importer's instance data.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "input": {
+          "description": "Defines how DSC should pass instance data to the command, either as environment variables or JSON over stdin. If this property is omitted, the resolve command must receive the instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "args"
+              ],
+              "properties": {
+                "args": {
+                  "contains": {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.adapter.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.adapter.json",
+      "title": "Adapter",
+      "description": "Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage resources that don't have their own manifests with DSC.",
+      "type": "object",
+      "required": [
+        "list"
+      ],
+      "properties": {
+        "list": {
+          "title": "List Command",
+          "description": "Defines how DSC must call the DSC resource adapter to list its supported DSC resources.",
+          "type": "object",
+          "required": [
+            "executable"
+          ],
+          "properties": {
+            "executable": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Command arguments",
+              "description": "Defines the list of arguments to pass to the command to return the list of supported DSC resources."
+            }
+          }
+        },
+        "config": {
+          "title": "Expected Configuration",
+          "description": "Defines whether the adapter expects to receive a full and unprocessed configuration as a single JSON blob over stdin or a sequence of JSON Lines for each child resource's configurations.",
+          "type": "string",
+          "enum": [
+            "full",
+            "sequence"
+          ]
+        },
+        "inputKind": {
+          "type": "string",
+          "enum": [
+            "full",
+            "sequence",
+            "single"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "config": "full",
+          "list": {
+            "executable": "pwsh",
+            "args": [
+              "-NoLogo",
+              "-NonInteractive",
+              "-NoProfile",
+              "-Command",
+              "./powershellgroup.resource.ps1 List"
+            ]
+          }
+        }
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "config"
+          ]
+        },
+        {
+          "required": [
+            "inputKind"
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/exitCodes.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/exitCodes.json",
+      "title": "Exit codes",
+      "description": "Maps exit codes from resource or extension commands to human-readable descriptions. Exit code 0 indicates success; any other code indicates failure.",
+      "examples": [
+        {
+          "0": "Success",
+          "2": "Invalid input",
+          "-2147024891": "Access denied"
+        }
+      ],
+      "type": "object",
+      "default": {
+        "0": "Success",
+        "1": "Error"
+      },
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "patternProperties": {
+        "^-?[0-9]+$": {
+          "type": "string"
+        }
+      },
+      "propertyNames": {
+        "pattern": "^-?[0-9]+$"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.json",
+      "title": "Instance Schema",
+      "description": "Defines how DSC must validate a JSON blob representing an instance of the DSC resource.",
+      "examples": [
+        {
+          "command": {
+            "executable": "registry",
+            "args": [
+              "schema"
+            ]
+          }
+        },
+        {
+          "embedded": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "title": "OSInfo",
+            "type": "object",
+            "required": [],
+            "properties": {
+              "$id": {
+                "type": "string"
+              },
+              "architecture": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bitness": {
+                "$ref": "#/definitions/Bitness"
+              },
+              "codename": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "edition": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "family": {
+                "$ref": "#/definitions/Family"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "definitions": {
+              "Bitness": {
+                "type": "string",
+                "enum": [
+                  "32",
+                  "64",
+                  "unknown"
+                ]
+              },
+              "Family": {
+                "type": "string",
+                "enum": [
+                  "Linux",
+                  "macOS",
+                  "Windows"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "type": "object",
+      "properties": {
+        "command": {
+          "title": "Instance Schema Command",
+          "description": "Defines how DSC must call the DSC resource to get the JSON Schema for validating a JSON blob representing an instance of the DSC resource.",
+          "type": "object",
+          "required": [
+            "executable"
+          ],
+          "properties": {
+            "executable": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+                  },
+                  {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+                  }
+                ]
+              },
+              "title": "Command arguments",
+              "description": "Defines the list of arguments to pass to the command to return the JSON Schema for the resource."
+            }
+          }
+        },
+        "embedded": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.schema.embedded.json"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "required": [
+            "embedded"
+          ]
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json",
+      "title": "Executable Command Name",
+      "description": "The name of the command to run.",
+      "type": "string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json",
+      "title": "String argument",
+      "description": "Any item in the argument array can be a string representing a static argument to pass to the command.",
+      "type": "string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json",
+      "title": "JSON input argument",
+      "description": "DSC passes the argument name followed by the input object as a separate argument containing compact JSON on one line. When no input is available, DSC omits both arguments unless mandatory is true.",
+      "type": "object",
+      "required": [
+        "jsonInputArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "jsonInputArg": {
+          "title": "JSON input argument name",
+          "description": "The argument name DSC passes immediately before the JSON input.",
+          "type": "string"
+        },
+        "mandatory": {
+          "title": "Mandatory argument",
+          "description": "Whether to pass the argument name followed by an empty string when no JSON input is available. The default is false: DSC omits both arguments.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json",
+      "title": "Resource path argument",
+      "description": "When the resource path is available, DSC passes the argument name followed by the path. Otherwise, DSC omits both arguments.",
+      "type": "object",
+      "required": [
+        "resourcePathArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "resourcePathArg": {
+          "title": "Resource path argument name",
+          "description": "The name of the command-line argument that accepts the resource path.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json",
+      "title": "Resource type argument",
+      "description": "DSC passes the argument name followed by the fully qualified type name as a separate argument.",
+      "type": "object",
+      "required": [
+        "resourceTypeArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "resourceTypeArg": {
+          "title": "Resource type argument name",
+          "description": "The name of the command-line argument that accepts the type name, for example -ResourceType.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json",
+      "title": "Executable Command Input Type",
+      "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. When this value isn't defined, DSC doesn't send the resource any input.",
+      "type": "string",
+      "enum": [
+        "env",
+        "stdin"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json",
+      "title": "Security context",
+      "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
+      "type": "string",
+      "enum": [
+        "current",
+        "elevated",
+        "restricted"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json",
+      "title": "What-if argument",
+      "description": "Declares that the command supports what-if execution. DSC passes the argument unchanged in what-if mode and omits it during normal execution.",
+      "type": "object",
+      "required": [
+        "whatIfArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "whatIfArg": {
+          "title": "What-if command-line argument",
+          "description": "The literal argument to pass in what-if mode.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json",
+      "title": "Return Kind",
+      "type": "string",
+      "enum": [
+        "state",
+        "stateAndDiff"
+      ],
+      "$comment": "While the enumeration for return kind is the same for the `set` and `test` method, the way it\nchanges the behavior of the command isn't. The description keyword isn't included here because the\nrespective schemas for those methods document the behavior themselves."
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/extensionType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/extensionType.json",
+      "title": "DSC extension fully qualified type name",
+      "description": "The namespaced name of the DSC extension, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n  - Microsoft/Example\n  - Microsoft.DSC/Docs\n  - Microsoft.Windows.Appx/Discover",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+){0,3}\\/\\w+$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.discover.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.discover.json",
+      "title": "Discover operation command",
+      "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Discovery command arguments",
+          "description": "The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              },
+              "$comment": "The JSON input argument is optional and may appear once.",
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+              },
+              "$comment": "The resource path argument is optional and may appear once.",
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              "$comment": "The resource type argument is optional and may appear once.",
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.import.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.import.json",
+      "title": "Import method",
+      "description": "Defines how DSC calls an extension to import a file. Specify the executable and the file extensions it accepts. Use args to pass the file path to the command.",
+      "type": "object",
+      "required": [
+        "fileExtensions",
+        "executable"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The ordered command-line arguments DSC passes to the import executable.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/fileArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "$comment": "The file path argument is optional and may occur once; literal arguments may repeat.",
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/fileArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "fileExtensions": {
+          "title": "Supported file extensions",
+          "description": "One or more distinct file suffixes that select this import command.",
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "title": "Import output expression",
+          "description": "An optional DSC expression evaluated with the command's standard output as its input. If omitted, DSC returns the command output unchanged. If the command writes nothing to standard output, the import fails.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.secret.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.secret.json",
+      "title": "Secret operation command",
+      "description": "Defines how DSC must call the DSC extension to retrieve a secret value.",
+      "type": "object",
+      "required": [
+        "executable",
+        "args"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Arguments",
+          "description": "The ordered command-line arguments DSC uses to request a named secret from the extension.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "title": "Secret name argument",
+                "description": "The command-line flag that precedes the requested secret name.",
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ],
+                "properties": {
+                  "nameArg": {
+                    "title": "Secret name flag",
+                    "description": "The command-line flag that precedes the requested secret name.",
+                    "type": "string"
+                  }
+                },
+                "unevaluatedProperties": false
+              },
+              {
+                "title": "Vault name argument",
+                "description": "The command-line flag that precedes the requested vault name.",
+                "type": "object",
+                "required": [
+                  "vaultArg"
+                ],
+                "properties": {
+                  "vaultArg": {
+                    "title": "Vault name flag",
+                    "description": "The command-line flag that precedes the requested vault name.",
+                    "type": "string"
+                  }
+                },
+                "unevaluatedProperties": false
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "$comment": "Require a name flag so DSC can pass the requested secret name.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ]
+              },
+              "minContains": 1
+            },
+            {
+              "$comment": "Check the upper bound separately to distinguish duplicate names from a missing name.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ]
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "$comment": "A vault flag is optional but can appear at most once.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "vaultArg"
+                ]
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/fileArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/fileArg.json",
+      "title": "Import file argument",
+      "description": "DSC passes the named argument followed by the absolute path of the file to import. An empty argument name passes the path alone as a positional argument.",
+      "type": "object",
+      "required": [
+        "fileArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "fileArg": {
+          "title": "Import file argument name",
+          "description": "The name of the command-line argument that accepts the file path. Use an empty string to pass the path as a positional argument.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

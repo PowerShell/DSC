@@ -1,29 +1,96 @@
-# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/outputs/config/set.yaml
 
-title: Result for `dsc config set` command
+title: Configuration set result
 description: >-
-  Represents the data structure returned by the `dsc config set` command.
+  Reports the outcome for each resource instance DSC processed. In what-if mode, the reported changes
+  are predictions.
 
+markdownDescription: |-
+  By default, `dsc config set` returns a `results` entry for each resource instance DSC processed.
+  An instance skipped because its `condition` didn't evaluate to `true` has no entry.
+
+  With `--what-if`, the entries describe predicted outcomes rather than changes DSC applied. DSC
+  doesn't evaluate configuration outputs in this mode, so the result has no `outputs` property.
+
+  The published schema accepts omission, not explicit `null`, for unset `metadata` and
+  `executionInformation`. DSC 3.2.0 can serialize those fields as `null`.
 type: object
+# Publish unset operation details by omission (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:159-167).
 required:
-  - metadata
   - results
   - messages
   - hadErrors
+# Only configuration set result fields belong here (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:159-167).
+unevaluatedProperties: false
 properties:
-  metadata:
-    $ref: /<PREFIX>/<VERSION>/metadata/configurationDocumentResult.yaml
-  results:
-    title: Results
+  # Execution information here describes the whole set operation (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:160).
+  executionInformation:
+    title: Configuration execution information
     description: >-
-      The results of the `set` method for every DSC resource instance in the
-      DSC configuration document with the instance's name and type.
+      Describes the configuration set operation as a whole. Individual resource results can carry
+      their own execution information.
+    markdownDescription: |-
+      Describes the configuration operation as a whole. For details about one instance, read
+      `executionInformation` on that instance's entry in `results`.
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+  # The evaluated outputs map can contain any JSON value (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:165-166).
+  outputs:
+    title: Evaluated configuration outputs
+    description: >-
+      Maps each configuration output name to its evaluated value. DSC omits this property when there
+      are no output values.
+    markdownDescription: |-
+      Each key is a configuration output name and each value is its evaluated value, not its
+      declaration. DSC omits `outputs` when it produces no output values. A named output can have
+      the value `null`: `{"outputs":{"answer":null}}` is valid for this field; `{"outputs":null}` is
+      not.
+    type: object
+    unevaluatedProperties: true
+  metadata:
+    # Use the shared configuration Metadata type (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:161).
+    title: Configuration metadata
+    description: >-
+      Metadata for the configuration operation. Prefer executionInformation for details about the
+      operation.
+    markdownDescription: |-
+      DSC records operation details under `Microsoft.DSC` for compatibility. Prefer
+      `executionInformation` when reading those details.
+    $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+  results:
+    title: Resource instance set results
+    description: >-
+      Each entry identifies a resource instance by its evaluated name and resource type and contains
+      its set result. With --what-if, the result describes the predicted outcome, not a change that
+      DSC applied. Instances skipped because their condition is false have no entry.
+    markdownDescription: |-
+      Each entry identifies one resource instance by its evaluated `name` and resource `type`. Read
+      its `result` for that instance's outcome. An instance skipped because its `condition` did not
+      evaluate to `true` has no entry.
     type: array
     items:
+      title: Resource instance set result
+      description: >-
+        The set result for one resource instance, identified by its evaluated name and resource
+        type.
+      markdownDescription: |-
+        The full set result for one resource instance. Its `executionInformation`, when present,
+        describes that instance rather than the whole configuration.
       $ref: /<PREFIX>/<VERSION>/outputs/resource/set.full.yaml
   messages:
+    title: Resource messages
+    description: >-
+      Structured messages reported by resources during the set operation.
+    markdownDescription: |-
+      Structured resource messages recorded during this operation. An empty array means no messages
+      were recorded.
     $ref: /<PREFIX>/<VERSION>/definitions/messages.yaml
   hadErrors:
+    title: Operation had errors
+    description: >-
+      Indicates whether the returned set result records an error.
+    markdownDescription: |-
+      Indicates whether the returned result records an error. A command failure can also occur
+      before DSC returns a result object.
     $ref: /<PREFIX>/<VERSION>/definitions/hadErrors.yaml

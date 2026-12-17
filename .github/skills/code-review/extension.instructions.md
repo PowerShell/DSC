@@ -16,7 +16,8 @@ protocol and manifest format.
 
 ## Schema Updates
 
-- **Update JSON schemas when adding protocol fields**: New fields in extension stdout or args (e.g., `manifestContent`, `extensionsArg`) must be reflected in the checked-in JSON schemas under `schemas/`.
+For changes to extension stdout or arguments (for example, `manifestContent` or `extensionsArg`),
+apply the [shared schema contract checks](SKILL.md#schema-contract-checks-all-areas).
 
 ## PowerShell Extensions
 

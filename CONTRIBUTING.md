@@ -64,6 +64,9 @@ After setting up your GitHub account, follow these instructions:
    For prerequisites, test groups, and cross-platform builds,
    see [Building and testing](#building-and-testing).
 
+   For schema changes, use the [contributor review card](schemas/contributor-review.md)
+   when deciding whether to approve the next step.
+
 1. Commit your changes with a clear message
 
    ```powershell
@@ -223,6 +226,33 @@ Available Pester test groups include:
 - `extensions` - Acceptance tests for projects in the `extensions` folder.
 - `resources` - Acceptance tests for projects in the `resources` folder.
 - `grammars` - Acceptance tests for projects in the `grammars` folder.
+- `schemas` - Schema publisher regressions and bundle meta-schema validation.
+
+##### Running schema tests
+
+From the repository root, run:
+
+```powershell
+$parameters = @{
+    SkipBuild = $true
+    Test = $true
+    ExcludeRustTests = $true
+    PesterTestGroup = 'schemas'
+}
+./build.ps1 @parameters
+```
+
+This tests the publisher and checks freshly generated source bundles and every published stable
+version folder, including major and minor aliases. Compilation and Rust tests are skipped, but
+the build script's existing toolchain setup still runs.
+
+Meta-schema validation does not establish agreement with DSC's implementation, validate examples,
+or verify that instance-schema references resolve.
+
+The standalone [Schemas workflow](.github/workflows/schemas.yml) uses the same command.
+
+When adding schema tests, follow the
+[schema-testing guidance](.github/instructions/powershell-pester-5.instructions.md#testing-schemas).
 
 #### Cross-platform builds
 

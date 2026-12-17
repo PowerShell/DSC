@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/stdout/resolve.json",
+  "title": "Resolve resource operation stdout",
+  "description": "Defines the single resolved configuration object a resource writes to stdout.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/outputs/resource/resolve.json",
+  "properties": {
+    "configuration": {
+      "title": "Resolved configuration document",
+      "description": "Defines the resolved configuration document."
+    },
+    "parameters": {
+      "title": "Resolved parameters",
+      "description": "The `parameters` property defines the set of resolved parameter values for the resolved configuration document."
+    }
+  }
+}

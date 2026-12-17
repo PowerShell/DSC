@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized TagList contract (lib/dsc-lib/src/types/tag_list.rs:31).
+# v3.2.0: publish the reviewed tags contract (lib/dsc-lib/src/types/tag_list.rs:31).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/tags.yaml
+
+title: Tags
+description: >-
+  Searchable terms for the resource or extension. Specify each tag once, regardless of
+  capitalization.
+markdownDescription: |-
+  Tags are searchable terms for the resource or extension. Specify each tag once. DSC treats `macOS`
+  and `macos` as the same tag, even though JSON Schema's `uniqueItems` check treats them as
+  different strings.
+
+  For a resource, use tags such as `Windows`, `Linux`, and `macOS` to help users find it by
+  supported platform. For example, `dsc resource list --tags macOS` finds resources tagged `macOS`.
+
+examples:
+  - [Windows, Linux, macOS, Process]
+
+type: array
+uniqueItems: true
+items:
+  title: Tag
+  description: >-
+    A nonempty searchable term. Use ASCII letters, digits, or underscores for compatibility across
+    schema validators.
+  markdownDescription: |-
+    Use a single searchable term such as `network_config`. Spaces and hyphens aren't valid in a tag.
+
+    DSC accepts Unicode word characters. Validators that use ECMAScript regular expressions
+    interpret `\w` as ASCII letters, digits, and underscore. Use those characters for a tag that
+    works in both.
+  pattern: ^\w+$
+  patternErrorMessage: >-
+    Use a nonempty tag such as 'network_config'. For compatibility across validators, use only ASCII
+    letters, digits, or underscores.
+  type: string
+  defaultSnippets:
+    - label: Windows
+      description: >-
+        Indicate support for Windows.
+      body: Windows
+    - label: Linux
+      description: >-
+        Indicate support for Linux.
+      body: Linux
+    - label: macOS
+      description: >-
+        Indicate support for macOS.
+      body: macOS

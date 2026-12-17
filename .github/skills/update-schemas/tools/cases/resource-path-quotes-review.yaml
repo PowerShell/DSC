@@ -1,0 +1,10 @@
+caseFile: resource-path-quotes.yaml
+expectedEvaluations: 12
+schemaSets:
+  - {name: v320, root: schemas/v3.2.0, form: Canonical}
+  - {name: v321, root: schemas/v3.2.1, form: Canonical}
+  - {name: working, root: schemas/src, form: Source}
+comparisons:
+  - path: definitions/commandArgs/resourcePathArg.yaml
+    referenceRevision: 9f2ca978
+    allowedAnnotationPointers: [/description, /markdownDescription]

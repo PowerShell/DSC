@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:162-220).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/endDatetime.yaml
+
+title: End date and time
+description: >-
+  Defines the end date and time for the DSC operation as a timestamp following the format defined in
+  RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.
+markdownDescription: |-
+  Defines the end date and time for the DSC operation as a timestamp following the format defined in
+  [RFC3339, section 5.6 (see `date-time`)][01].
+
+  For example: `2024-04-14T08:49:51.395686600-07:00`
+
+  [01]: https://datatracker.ietf.org/doc/html/rfc3339#section-5.6
+
+type:   string
+format: date-time

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/set.full.json",
+  "title": "Resource instance set result",
+  "description": "Identifies one processed resource instance and reports its set outcome.",
+  "type": "object",
+  "required": [
+    "name",
+    "result",
+    "type"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executionInformation": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/config/executionInformation.json",
+      "title": "Resource execution information",
+      "description": "Describes the set operation for this resource instance."
+    },
+    "metadata": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/config/document.metadata.json",
+      "title": "Resource result metadata",
+      "description": "Metadata associated with this instance's set result."
+    },
+    "name": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/instanceName.json",
+      "title": "Resource instance name",
+      "description": "The name of the processed instance."
+    },
+    "type": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json",
+      "title": "Resource type",
+      "description": "The fully qualified type name of the resource."
+    },
+    "result": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/set.json",
+      "title": "Set response",
+      "description": "The set outcome for an ordinary resource or the nested results from a group or adapter."
+    }
+  }
+}

@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/manifests/list.yaml
+
+title: DSC manifest list
+description: >-
+  Groups action, adapted resource, command resource, and extension manifests in one discovery file.
+markdownDescription: |-
+  Groups action, adapted resource, command resource, and extension manifests in one discovery file.
+
+  Use a `.dsc.manifests.json`, `.dsc.manifests.yaml`, or `.dsc.manifests.yml` file. Each collection
+  is optional. Omit a collection or use `[]` if there are no manifests of that kind. An empty object
+  is valid.
+
+# All three collections are optional, so an empty object is valid
+# (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:40-46).
+type: object
+# Publish only the named collections, even though Serde ignores unknown fields.
+# (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:41-45).
+unevaluatedProperties: false
+properties:
+  # Discovery reads complete ActionManifest entries, not file paths or action list records
+  # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:56-61,841-846).
+  actions:
+    title: Action manifests
+    description: >-
+      Lists the action manifests DSC can discover from this file.
+    markdownDescription: |-
+      Lists the action manifests DSC can discover from this file.
+
+      Put one complete action manifest in this array for each action. Each entry defines an action
+      type and how DSC invokes it. Use the manifest itself, not a file path, a configuration
+      instance, or a record returned by `dsc action list`.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/action/manifest.yaml
+  # When supplied, use an array of complete adapted manifests, not null or paths
+  # (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:42-43).
+  adaptedResources:
+    title: Adapted resource manifests
+    description: >-
+      Manifests for resources that DSC operates through an adapter.
+    markdownDescription: |-
+      Put one complete adapted resource manifest in this array for each resource that DSC operates
+      through an adapter. `type` names the resource; `requireAdapter` names its adapter.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml
+  # Command resources use their own manifest contract (v3.2.0
+  # lib/dsc-lib/src/discovery/command_discovery.rs:44).
+  resources:
+    title: Command resource manifests
+    description: >-
+      Manifests for command resources.
+    markdownDescription: |-
+      Put complete command resource manifests here, not file paths or resource instances. Each
+      manifest describes a resource type, not the desired state of an instance.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+  # Extensions use their own manifest contract (v3.2.0
+  # lib/dsc-lib/src/discovery/command_discovery.rs:45).
+  extensions:
+    title: Extension manifests
+    description: >-
+      Manifests for DSC extensions.
+    markdownDescription: |-
+      Put complete extension manifests here. Each entry describes an extension DSC can discover, not
+      a resource the extension might discover.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml

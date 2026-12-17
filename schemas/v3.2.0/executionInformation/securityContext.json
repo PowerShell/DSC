@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json",
+  "title": "Security context",
+  "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
+  "type": "string",
+  "enum": [
+    "current",
+    "elevated",
+    "restricted"
+  ]
+}

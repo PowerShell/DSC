@@ -2,21 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/stdout/resolve.json",
   "title": "Resolve resource operation stdout",
-  "description": "Defines the representation of a resolved configuration document. DSC expects the JSON Line emitted to stdout for the **Resolve** operation to adhere to this schema.",
-  "type": "object",
-  "required": [
-    "configuration"
-  ],
+  "description": "Defines the single resolved configuration object a resource writes to stdout.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/resolve.json",
   "properties": {
     "configuration": {
       "title": "Resolved configuration document",
-      "description": "Defines the resolved configuration document.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/config/document.json"
+      "description": "Defines the resolved configuration document."
     },
     "parameters": {
       "title": "Resolved parameters",
-      "description": "The `parameters` property defines the set of resolved parameter values for the resolved configuration document.",
-      "type": "object"
+      "description": "The `parameters` property defines the set of resolved parameter values for the resolved configuration document."
     }
   }
 }

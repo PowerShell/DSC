@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.export.json",
   "title": "Export Method",
-  "description": "Defines how DSC must call the DSC resource to get the current state of every instance.",
+  "description": "Defines how DSC calls the resource to enumerate its instances and retrieve their current state. Only executable is required. An export command can run without receiving instance data.",
   "type": "object",
   "required": [
     "executable"
@@ -12,55 +12,131 @@
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
     },
     "args": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json"
-    },
-    "input": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
-    }
-  },
-  "oneOf": [
-    {
-      "required": [
-        "input"
-      ],
-      "not": {
-        "properties": {
-          "args": {
-            "contains": {
-              "type": "object"
-            }
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
           }
-        }
-      }
-    },
-    {
-      "not": {
-        "required": [
-          "input"
         ]
       },
-      "properties": {
-        "args": {
+      "allOf": [
+        {
           "contains": {
-            "type": "object"
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
           },
-          "minContains": 1,
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
           "maxContains": 1
         }
-      }
+      ]
     },
-    {
-      "required": [
-        "input"
-      ],
+    "input": {
+      "description": "Defines how DSC should pass available instance data to the command, either as environment variables or JSON over stdin. If you also define jsonInputArg, DSC sends the data both ways. If you omit both `input` and `jsonInputArg`, DSC runs the command without passing instance data. It does not default to stdin.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for export",
+      "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+    },
+    "schema": {
+      "title": "Export filter schema",
+      "description": "Defines the schema DSC uses to validate filter input to the export operation.",
+      "type": "object",
+      "unevaluatedProperties": false,
       "properties": {
-        "args": {
-          "contains": {
-            "type": "object"
-          },
-          "minContains": 1,
-          "maxContains": 1
+        "command": {
+          "title": "Export filter schema command",
+          "description": "Defines the command DSC runs to retrieve the export filter schema.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json#/properties/command"
+        },
+        "embedded": {
+          "title": "Embedded export filter schema",
+          "description": "Defines the export filter schema directly in the manifest.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.embedded.json"
         }
+      },
+      "allOf": [
+        {
+          "$comment": "DSC expects one source for the export filter schema, not both.",
+          "oneOf": [
+            {
+              "required": [
+                "command"
+              ]
+            },
+            {
+              "required": [
+                "embedded"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "supportsFiltering": {
+      "title": "Export supports filtering",
+      "description": "Indicates whether the resource accepts filter input when exporting instances.",
+      "type": "boolean",
+      "enum": [
+        true,
+        false
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "DSC accepts a dedicated export filter schema or a filtering flag, but not both.",
+      "not": {
+        "required": [
+          "schema",
+          "supportsFiltering"
+        ]
       }
     }
   ]

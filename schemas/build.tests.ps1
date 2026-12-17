@@ -5,18 +5,8 @@
 
 Describe 'Extension schema source generation' {
     BeforeAll {
-        $buildDirectory = (New-Item -ItemType Directory -Path "$TestDrive/schema-build").FullName
-        Copy-Item -LiteralPath "$PSScriptRoot/src" -Destination $buildDirectory -Recurse
-        Copy-Item -LiteralPath "$PSScriptRoot/build.ps1" -Destination $buildDirectory
-        $config = Get-Content -LiteralPath "$PSScriptRoot/schemas.config.yaml" -Raw |
-            yayaml\ConvertFrom-Yaml
-        $config.version = 'v3'
-        $config.bundle_schemas = @($config.bundle_schemas | Where-Object {
-            $_.ConfigFilePath -in @('extension/manifest.json', 'outputs/extension/list.json')
-        })
-        $config | yayaml\ConvertTo-Yaml -Depth 99 |
-            Set-Content -LiteralPath "$buildDirectory/schemas.config.yaml"
-        & "$buildDirectory/build.ps1" -OutputFormat Json,JsonVSCode -ErrorAction Stop | Out-Null
+        . "$PSScriptRoot\test.helpers.ps1"
+        $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
     }
 
     It 'preserves <Operation> transport selection in regenerated <SchemaFile>' -ForEach @(
@@ -25,7 +15,7 @@ Describe 'Extension schema source generation' {
         @{ Operation = 'discover'; SchemaFile = 'manifest.vscode.json' }
         @{ Operation = 'secret'; SchemaFile = 'manifest.vscode.json' }
     ) {
-        $schema = Get-Content -LiteralPath "$buildDirectory/v3/bundled/extension/$SchemaFile" -Raw
+        $schema = Get-Content -LiteralPath (Join-Path $schemaDirectory "bundled\extension\$SchemaFile") -Raw
         $manifest = Get-Content -LiteralPath "$PSScriptRoot/../extensions/test/jsonrpc/$Operation/$Operation.dsc.extension.json" -Raw |
             ConvertFrom-Json -AsHashtable
         $manifest | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction Stop |
@@ -49,13 +39,13 @@ Describe 'Extension schema source generation' {
         @{ Operation = 'discover'; SchemaFile = 'list.vscode.json' }
         @{ Operation = 'secret'; SchemaFile = 'list.vscode.json' }
     ) {
-        $schema = Get-Content -LiteralPath "$buildDirectory/v3/bundled/outputs/extension/$SchemaFile" -Raw
+        $schema = Get-Content -LiteralPath (Join-Path $schemaDirectory "bundled\outputs\extension\$SchemaFile") -Raw
         $manifest = Get-Content -LiteralPath "$PSScriptRoot/../extensions/test/jsonrpc/$Operation/$Operation.dsc.extension.json" -Raw |
             ConvertFrom-Json -AsHashtable
-        $result = @{ type = $manifest.type; manifest = $manifest }
+        $result = New-DscExtensionListTestRecord -Manifest $manifest -Operation $Operation
         $result | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction Stop |
             Should -BeTrue
-        $manifest[$Operation].jsonrpc.args = @(@{ extensionsArg = '--extensions' })
+        $result.manifest[$Operation].jsonrpc.args = @(@{ extensionsArg = '--extensions' })
         $result | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
             Should -BeFalse
     }
@@ -66,16 +56,21 @@ Describe 'Extension schema source generation' {
         @{ SchemaPath = 'outputs/extension/list.json'; IsList = $true }
         @{ SchemaPath = 'outputs/extension/list.vscode.json'; IsList = $true }
     ) {
-        $schema = Get-Content -LiteralPath "$buildDirectory/v3/bundled/$SchemaPath" -Raw
+        $schema = Get-Content -LiteralPath (Join-Path $schemaDirectory "bundled\$SchemaPath") -Raw
         $manifest = Get-Content -LiteralPath "$PSScriptRoot/../extensions/test/jsonrpc/discover/discover.dsc.extension.json" -Raw |
             ConvertFrom-Json -AsHashtable
         $powerShellManifest = Get-Content -LiteralPath "$PSScriptRoot/../extensions/powershell/powershell.dsc.extension.json" -Raw |
             ConvertFrom-Json -AsHashtable
         $manifest.discover = $powerShellManifest.discover
-        $value = if ($IsList) { @{ type = $manifest.type; manifest = $manifest } } else { $manifest }
+        $value = if ($IsList) {
+            New-DscExtensionListTestRecord -Manifest $manifest -Operation 'discover'
+        } else {
+            $manifest
+        }
         $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction Stop |
             Should -BeTrue
-        $manifest.discover.args = @(@{ jsonInputArg = '--input' })
+        $discover = if ($IsList) { $value.manifest.discover } else { $value.discover }
+        $discover.args = @(@{ jsonInputArg = '--input' })
         $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
             Should -BeFalse
     }

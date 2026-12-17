@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/properties/restartRequired.json",
+  "title": "Restart Required",
+  "description": "Lists the systems, services, or processes that a resource reports need to restart. DSC collects these targets in execution information; the property does not perform a restart. In a resource instance schema, reference this canonical property rather than redefining it.",
+  "examples": [
+    [
+      {
+        "system": "mySystem"
+      },
+      {
+        "service": "sshd"
+      },
+      {
+        "process": {
+          "name": "myProcess",
+          "id": 1234
+        }
+      }
+    ]
+  ],
+  "readOnly": true,
+  "type": "array",
+  "uniqueItems": true,
+  "items": {
+    "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/restartRequired.json"
+  }
+}

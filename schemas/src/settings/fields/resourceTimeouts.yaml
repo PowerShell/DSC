@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml
+
+title: Resource process timeouts
+description: >-
+  Specifies how long DSC waits for a JSON-RPC resource process, in milliseconds.
+markdownDescription: |-
+  Specifies how long DSC waits for a JSON-RPC resource process, in milliseconds.
+
+  DSC chooses each timeout independently. An explicit DSC setting takes precedence over the
+  resource manifest. If no settings source specifies that timeout, DSC uses the manifest value, or
+  the code default if the manifest also omits it. Configuration documents cannot override these
+  timeouts.
+
+  If a deadline expires, DSC reports a timeout error and terminates the resource process if it is
+  still running. DSC does not reuse the timed-out process.
+
+examples:
+  - requestTimeoutMS: 5000
+
+# ResourceTimeoutsFileData denies unknown fields and makes each timeout optional
+# (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:9-19).
+type: object
+unevaluatedProperties: false
+properties:
+  initializeTimeoutMS:
+    title: Initialization timeout
+    description: >-
+      Limits how long DSC waits for the response to the initialize request, in milliseconds.
+    markdownDescription: |-
+      Limits how long DSC waits for the response to the `initialize` request, in milliseconds.
+
+      Use a positive integer. The code default is `250`.
+    # NonZeroU64 (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:13-14).
+    type: integer
+    minimum: 1
+    maximum: 18446744073709551615
+  requestTimeoutMS:
+    title: Request timeout
+    description: >-
+      Limits how long DSC waits for a resource invocation to complete, in milliseconds.
+    markdownDescription: |-
+      Limits how long DSC waits for a resource invocation to complete, in milliseconds.
+
+      The timer starts when DSC begins sending the request and waits for a result or an error.
+      Progress and trace messages neither complete the request nor restart the timer. The code
+      default is `0`. Set this field to `0` to remove a per-request limit specified by the manifest;
+      omitting it leaves the manifest limit in effect unless another settings source overrides it.
+    # u64 permits zero (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:15-16).
+    type: integer
+    minimum: 0
+    maximum: 18446744073709551615
+  shutdownTimeoutMS:
+    title: Shutdown timeout
+    description: >-
+      Limits how long DSC waits for shutdown and exit, in milliseconds.
+    markdownDescription: |-
+      Limits how long DSC waits for shutdown and exit, in milliseconds.
+
+      DSC first waits for the response to `shutdown`. After that response, DSC uses the same
+      timeout again to send `exit` and wait for the process to exit. Use a positive integer. The
+      code default is `250`.
+    # NonZeroU64 (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:17-18).
+    type: integer
+    minimum: 1
+    maximum: 18446744073709551615

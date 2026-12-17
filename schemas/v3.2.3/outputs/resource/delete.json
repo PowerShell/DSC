@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.json",
+  "title": "Resource delete result",
+  "description": "The result a resource returns for a native delete what-if operation.",
+  "examples": [
+    {},
+    {
+      "_metadata": {
+        "whatIf": [
+          "Would remove the managed instance."
+        ]
+      }
+    }
+  ],
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "_metadata": {
+      "title": "Delete operation metadata",
+      "description": "Metadata DSC reports for a what-if simulation of the delete operation.",
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.whatIf.json"
+        }
+      ]
+    }
+  }
+}

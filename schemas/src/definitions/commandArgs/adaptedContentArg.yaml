@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/adaptedContentArg.yaml
+
+title: Adapted resource content argument
+description: >-
+  Passes inline adapter-specific data from the adapted resource manifest to the command.
+markdownDescription: |-
+  DSC passes the flag followed by the adapted resource manifest's `content` object as one compact
+  JSON argument. An empty object produces `{}`. If the manifest has no inline content, DSC passes
+  the flag alone.
+
+  This is data about the adapted resource, not the instance input passed by `jsonInputArg`.
+
+examples:
+  - adaptedContentArg: --adapted-resource
+
+# v3.3.0: model the single named string field of both AdaptedContent variants
+# (lib/dsc-lib/src/dscresources/resource_manifest.rs:119-123,161-165).
+type: object
+required: [adaptedContentArg]
+unevaluatedProperties: false
+properties:
+  adaptedContentArg:
+    title: Adapted content flag name
+    description: >-
+      The command-line flag that accepts the adapted resource's inline content.
+    markdownDescription: |-
+      Specify the flag name, such as `--adapted-resource`, not the JSON object itself. DSC supplies
+      the object when the adapted resource manifest includes `content`.
+    type: string

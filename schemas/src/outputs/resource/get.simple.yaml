@@ -1,25 +1,24 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.simple.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.simple.yaml
 
-title: dsc resource get result (simple)
+title: State reported for one instance
 description: >-
-  Describes the return data for a single DSC resource instance from the
-  `dsc resource get` command. This data is returned for instances that aren't
-  group resources, adapter resources, or nested inside a group or adapter
-  resource.
+  The get response containing the state reported for one resource instance.
 
-  When you use `dsc resource get` for a group or adapter resource, the command
-  returns an array of full test result objects that include the name and
-  type for the nested instances.
-
+markdownDescription: |-
+  `dsc resource get` can return this object directly. It can also appear under `result` in a full
+  instance get result. Read `actualState` for the state reported by the resource.
 type: object
 required:
   - actualState
+# Only the wrapper is closed, not the state object (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:38-46).
+unevaluatedProperties: false
 properties:
   actualState:
     title: Actual state
     description: >-
-      This property always represents the current state of the DSC resource
-      instance as returned by its `get` method. DSC validates this return value
-      against the DSC resource's schema.
+      The state reported by the resource for this instance.
+    markdownDescription: |-
+      The properties inside `actualState` depend on the resource type. For example, if a resource
+      reports `{"enabled": true}`, the simple get response is `{"actualState": {"enabled": true}}`.
     type: object

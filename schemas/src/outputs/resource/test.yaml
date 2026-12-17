@@ -1,17 +1,37 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/test.yaml
 
-title: dsc resource test result
+title: Resource test response
 description: >-
-  Describes the return data for a DSC resource instance from the
-  `dsc resource get` command. The return data is either a single object that
-  describes the tested state of a non-nested instance or an array of objects
-  that describe the tested state of the nested instances for a group or adapter
-  resource.
+  The response from dsc resource test is either the test findings for one resource instance or an
+  array of nested instance test results.
 
+markdownDescription: |-
+  For an ordinary instance, `dsc resource test` reports `desiredState`, `actualState`,
+  `inDesiredState`, and `differingProperties`. A group or adapter can instead return an array of
+  named instance results.
 anyOf:
   - $ref: /<PREFIX>/<VERSION>/outputs/resource/test.simple.yaml
-  - type: array
+    title: Test findings for one instance
+    description: >-
+      Reports the desired and actual state, whether they match, and the differing properties.
+    markdownDescription: |-
+      An ordinary response contains `desiredState`, `actualState`, `inDesiredState`, and
+      `differingProperties`. An `inDesiredState` value of `false` is a test finding, not itself an
+      execution error.
+  - title: Nested instance test results
+    description: >-
+      A full test result for each nested instance reported by a group or adapter.
+    markdownDescription: |-
+      An empty array (`[]`) means no nested results were reported. Each entry identifies one instance
+      by `name` and `type`. Its `result` can itself contain nested results.
+    type: array
     items:
       $ref: /<PREFIX>/<VERSION>/outputs/resource/test.full.yaml
+      title: Resource instance test result
+      description: >-
+        Identifies one nested resource instance and reports its test findings.
+      markdownDescription: |-
+        The `name` and `type` identify the nested instance. Its `result` contains that instance's
+        test response, which can itself contain nested results.

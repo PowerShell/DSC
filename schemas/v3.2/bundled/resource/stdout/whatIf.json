@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/stdout/whatIf.json",
+  "title": "Set (what-if mode) resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Set** operation in what-if mode.",
+  "oneOf": [
+    {
+      "title": "state output",
+      "description": "When the selected return format is `state` or `stateAndDiff`, write the predicted instance state as a JSON object.",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "When the selected return format is `stateAndDiff`, write an array of distinct property names predicted to change on the second line, after the predicted state.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ],
+  "$defs": {}
+}

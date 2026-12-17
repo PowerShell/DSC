@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceKind.json",
+  "title": "Resource kind",
+  "description": "Identifies the resource's role in DSC. Its capabilities describe which operations and behaviors it supports.",
+  "type": "string",
+  "enum": [
+    "adapter",
+    "exporter",
+    "group",
+    "importer",
+    "resource"
+  ]
+}

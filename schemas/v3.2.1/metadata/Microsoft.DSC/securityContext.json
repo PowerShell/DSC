@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/metadata/Microsoft.DSC/securityContext.json",
+  "$comment": "The security context schema moved to executionInformation as DSC moves away from storing\nDSC-specific execution details in metadata. This reference preserves the original schema URI for\nexisting consumers.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/securityContext.json"
+}

@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:162-220).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/version.yaml
+
+title: DSC Version
+description: >-
+  Defines the version of DSC that ran the command. This value is always the semantic version of the
+  DSC command, like `3.0.0-preview.7`.
+markdownDescription: |-
+  Defines the version of DSC that ran the command. This value is always the semantic version of the
+  DSC command, like `3.0.0-preview.7`.
+
+$ref: /<PREFIX>/<VERSION>/definitions/semver.yaml

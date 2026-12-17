@@ -4,9 +4,7 @@ $id:         <HOST>/<PREFIX>/<VERSION>/config/document.metadata.yaml
 
 title: Configuration metadata
 description: >-
-  Defines a set of key-value pairs for the configuration. Except for the `Microsoft.DSC`
-  property, this metadata isn't validated. You can pass any data into this property of a
-  configuration document.
+  Annotations about a configuration or resource instance.
 
 type: object
 properties:
@@ -14,17 +12,15 @@ properties:
     type: object
     title: DSC metadata
     description: >-
-      The `Microsoft.DSC` metadata property contains directives and information that DSC itself
-      uses when processing a configuration document. Unlike other metadata key-value pairs, DSC
-      validates these properties.
-    markdownDescription: |
+      Metadata reserved for DSC when processing a configuration or resource instance.
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      The `Microsoft.DSC` metadata property contains directives and information that DSC itself
-      uses when processing a configuration document. Unlike other metadata key-value pairs, DSC
-      validates these properties.
+      `Microsoft.DSC` is reserved for DSC. Only documented fields are valid here. All are optional:
+      omit fields with no value instead of setting them to `null`. An empty object (`{}`) is valid.
+      Put custom annotations alongside `Microsoft.DSC`, not inside it.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/config/metadata?<DOCS_VERSION_PIN>#microsoft.dsc
 
@@ -33,71 +29,105 @@ properties:
       securityContext:
         $ref: /<PREFIX>/<VERSION>/metadata/Microsoft.DSC/securityContext.yaml
         default: current
+        deprecated: true
+        deprecationMessage: >-
+          Use directives.securityContext on the same configuration or resource instance instead.
         description: >-
-          This property defines the security context a configuration requires. If you invoke a DSC
-          operation against the configuration document in a security context that conflicts with
-          this metadata, DSC raises an error when it validates the configuration document.
-
-          The default security context is `current`.
-        markdownDescription: |
+          The caller privileges required for this configuration or resource instance.
+        markdownDescription: |-
           ***
           [_Online Documentation_][01]
           ***
 
-          This property defines the security context a configuration requires. If you invoke a DSC
-          operation against the configuration document in a security context that conflicts with
-          this metadata, DSC raises an error when it validates the configuration document.
-
-          The default security context is `current`.
+          DSC still checks the caller's privileges but warns when this metadata setting is used. Use
+          `directives.securityContext` on the same configuration or resource instance instead. If
+          both settings are present at that scope, their values must match. DSC does not change the
+          caller's privileges. The default, `current`, requires no particular privilege level.
 
           [01]: <DOCS_BASE_URL>/reference/schemas/config/metadata?<DOCS_VERSION_PIN>#microsoft.dsc
         markdownEnumDescriptions:
-          - | # current
-            <!-- force a line break -->
+          - |- # current
+              <!-- force a line break -->
 
-            > ### Current security context
-            >
-            > Indicates that the configuration document is usable under any security context. You
-            > can invoke DSC operations against the document when elevated as root or an
-            > administrator and as a normal user or account.
+              > ### Current security context
+              >
+              > Indicates that the configuration document is usable under any security context. You
+              > can invoke DSC operations against the document when elevated as root or an
+              > administrator and as a normal user or account.
 
-          - | # Elevated
-            <!-- force a line break -->
+          - |- # elevated
+              <!-- force a line break -->
 
-            > ### Elevated security context
-            >
-            > Indicates that the configuration document is usable only in an elevated security
-            > context. You can invoke DSC operations against the document when elevated as root or
-            > an administrator. When you invoke DSC operations against the document as a
-            > non-elevated user or account, DSC raises an error when it validates the configuration
-            > document.
+              > ### Elevated security context
+              >
+              > Indicates that the configuration document is usable only in an elevated security
+              > context. You can invoke DSC operations against the document when elevated as root or
+              > an administrator. When you invoke DSC operations against the document as a
+              > non-elevated user or account, DSC raises an error when it validates the
+              > configuration document.
 
-          - | # Restricted
-            <!-- force a line break -->
+          - |- # restricted
+              <!-- force a line break -->
 
-            > ### Restricted security context
-            >
-            > Indicates that the configuration document is usable only in a non-elevated security
-            > context. You can invoke DSC operations against the document as a non-elevated user or
-            > account. When you invoke DSC operations against the document as root or an
-            > administrator, DSC raises an error when it validates the configuration document.
+              > ### Restricted security context
+              >
+              > Indicates that the configuration document is usable only in a non-elevated security
+              > context. You can invoke DSC operations against the document as a non-elevated user
+              > or account. When you invoke DSC operations against the document as root or an
+              > administrator, DSC raises an error when it validates the configuration document.
+      # v3.2.0: apply the reviewed version rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset version (lib/dsc-lib/src/configure/config_doc.rs:135-136).
+      version:
+        type: string
+      # v3.2.0: apply the reviewed startDatetime rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset start time (lib/dsc-lib/src/configure/config_doc.rs:132-133).
+      startDatetime:
+        type: string
+      # v3.2.0: apply the reviewed restartRequired rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits absent restart targets (lib/dsc-lib/src/configure/config_doc.rs:123-124).
+      restartRequired:
+        type: array
+        items:
+          $ref: /<PREFIX>/<VERSION>/definitions/restartRequired.yaml
+      # v3.2.0: apply the reviewed operation rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset operation (lib/dsc-lib/src/configure/config_doc.rs:120-121).
+      operation:
+        $ref: /<PREFIX>/<VERSION>/executionInformation/operation.yaml
+      # v3.2.0: apply the reviewed executionType rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset execution type (lib/dsc-lib/src/configure/config_doc.rs:117-118).
+      executionType:
+        $ref: /<PREFIX>/<VERSION>/executionInformation/executionType.yaml
+      # v3.2.0: apply the reviewed endDatetime rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset end time (lib/dsc-lib/src/configure/config_doc.rs:114-115).
+      endDatetime:
+        type: string
+      # v3.2.0: apply the reviewed duration rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset duration (lib/dsc-lib/src/configure/config_doc.rs:111-112).
+      duration:
+        type: string
+      # v3.2.0: apply the reviewed copyLoops rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+      # DSC omits an unset map but preserves arbitrary JSON values inside it
+      # (lib/dsc-lib/src/configure/config_doc.rs:126-127).
+      copyLoops:
+        type: object
+        unevaluatedProperties: true
 
 # VS Code only
-markdownDescription: |
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
 
-  Defines a set of key-value pairs for the configuration. Except for the `Microsoft.DSC`
-  property, this metadata isn't validated. You can pass any data into this property of a
-  configuration document.
-
-  The `Microsoft.DSC` metadata property contains metadata directives and information that DSC
-  itself uses when processing the configuration document. For more information, see
-  [Microsoft.DSC][02]
+  Use metadata to annotate a configuration or resource instance. Custom keys can hold any JSON
+  value, including `null`. Put them alongside the reserved [Microsoft.DSC][02] key. Inside
+  `Microsoft.DSC`, omit fields with no value rather than setting them to `null`; `{}` is valid.
 
   [01]: <DOCS_BASE_URL>/reference/schemas/config/metadata?<DOCS_VERSION_PIN>
   [02]: <DOCS_BASE_URL>/reference/schemas/config/metadata?<DOCS_VERSION_PIN>#microsoft.dsc
+# v3.2.0: apply the reviewed unevaluatedProperties rule (lib/dsc-lib/src/configure/config_doc.rs:109-160,249-255).
+# Custom metadata keys hold arbitrary JSON values (lib/dsc-lib/src/configure/config_doc.rs:252-253).
+unevaluatedProperties: true
+
 defaultSnippets:
   - label: ' New metadata property'
     markdownDescription: |-

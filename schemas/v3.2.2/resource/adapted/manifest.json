@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json",
+  "title": "Adapted resource manifest",
+  "description": "Describes a resource that DSC discovers through this manifest and operates through the specified adapter.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "type",
+    "kind",
+    "version",
+    "capabilities",
+    "path",
+    "requireAdapter",
+    "schema"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "$schema": {
+      "title": "Adapted manifest schema",
+      "description": "The published URI of the adapted resource manifest schema this document follows.",
+      "enum": [
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json"
+      ],
+      "format": "uri",
+      "type": "string"
+    },
+    "author": {
+      "title": "Author",
+      "description": "The person or organization that developed and maintains the adapted resource.",
+      "type": "string"
+    },
+    "capabilities": {
+      "title": "Resource capabilities",
+      "description": "Resource capabilities define the operations you can invoke for a resource and how the resource behaves when invoked. DSC uses the list declared in the adapted manifest.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceCapabilities.json"
+    },
+    "condition": {
+      "title": "Discovery condition",
+      "description": "DSC skips the resource if this condition evaluates to false.",
+      "type": "string"
+    },
+    "deprecationMessage": {
+      "title": "Deprecation message",
+      "description": "The message DSC displays when the deprecated resource is used.",
+      "type": "string"
+    },
+    "description": {
+      "title": "Resource Description",
+      "description": "A short synopsis of the DSC resource's purpose.",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Resource kind",
+      "description": "Specify `resource`. DSC 3.2.0 registers an adapted resource discovered through this manifest as `resource` regardless of the declared value.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceKind.json"
+    },
+    "path": {
+      "title": "Path",
+      "description": "Indicates the path to the adapted resource on the file system. DSC resolves a relative path from the directory containing this manifest. The resolved path must exist.",
+      "type": "string"
+    },
+    "requireAdapter": {
+      "title": "Required adapter",
+      "description": "Defines the fully qualified type name of the adapter that the adapted resource depends on.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceType.json"
+    },
+    "schema": {
+      "title": "Resource instance schema",
+      "description": "Describes instances of the adapted resource. DSC 3.2.0 preserves this object as supplied; it does not interpret it as a command to retrieve a schema.",
+      "type": "object",
+      "properties": {
+        "embedded": {
+          "title": "Embedded instance schema",
+          "description": "When the schema is nested under `embedded`, this property contains the instance schema itself.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.schema.embedded.json"
+        }
+      },
+      "unevaluatedProperties": true
+    },
+    "type": {
+      "title": "Adapted resource type",
+      "description": "The fully qualified type name that identifies the adapted resource in a configuration.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceType.json"
+    },
+    "version": {
+      "title": "Adapted resource version",
+      "description": "The version of the adapted resource, not the version of its adapter or of DSC.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/resourceVersion.json"
+    }
+  }
+}

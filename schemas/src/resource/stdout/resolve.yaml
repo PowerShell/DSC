@@ -4,20 +4,18 @@ $id:     <HOST>/<PREFIX>/<VERSION>/resource/stdout/resolve.yaml
 
 title: Resolve resource operation stdout
 description: >-
-  Defines the representation of a resolved configuration document. DSC expects the JSON Line emitted to
-  stdout for the **Resolve** operation to adhere to this schema.
-markdownDescription: | # VS Code only
-  ***
-  [_Online Documentation_][00]
-  ***
+  Defines the single resolved configuration object a resource writes to stdout.
+markdownDescription: |-
+  Write one JSON object containing `configuration` and, optionally, `parameters`. DSC parses
+  the entire stream as one object: the object may span lines, but a second JSON value is not
+  valid. Each entry in `parameters` is an evaluated value, not a declaration. Omit
+  `parameters` or use `{}` when there are no values to pass.
 
-  Defines the representation of a resolved configuration document. DSC expects the JSON Line
-  emitted to stdout for the **Resolve** operation to adhere to this schema.
+  [Online documentation][00]
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/resolve?<DOCS_VERSION_PIN>
-
-type: object
-required: [configuration]
+# The entire stream is parsed as one ResolveResult (v3.2.0 lib/dsc-lib/src/dscresources/command_resource.rs:741).
+$ref: /<PREFIX>/<VERSION>/outputs/resource/resolve.yaml
 
 properties:
   configuration:
@@ -34,7 +32,6 @@ properties:
       the **Resolve** operation output.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/resolve?<DOCS_VERSION_PIN>#configuration
-    $ref: /<PREFIX>/<VERSION>/config/document.yaml
   parameters:
     title: Resolved parameters
     description: >-
@@ -55,4 +52,3 @@ properties:
       parameter.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/resolve?<DOCS_VERSION_PIN>#parameters
-    type: object

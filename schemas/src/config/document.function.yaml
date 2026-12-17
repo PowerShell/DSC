@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized UserFunction contract
+# (lib/dsc-lib/src/configure/config_doc.rs:258).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:258).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/document.function.yaml
+
+title: User-defined function namespace
+description: >-
+  Groups user-defined functions under a namespace used in DSC expressions.
+markdownDescription: |-
+  Groups user-defined functions under a namespace used in DSC expressions. Each entry in the
+  configuration's `functions` array requires both `namespace` and `members`. Put function
+  definitions inside `members`, not alongside it.
+
+examples:
+  - namespace: greetings
+    members:
+      hello:
+        output:
+          type: string
+          value: Hello
+
+type: object
+required:
+  - namespace
+  - members
+# Publish only the fields of UserFunction; Serde ignores unknown fields
+# (lib/dsc-lib/src/configure/config_doc.rs:256-261).
+unevaluatedProperties: false
+properties:
+  members:
+    title: Functions in the namespace
+    description: >-
+      Maps each function name in the namespace to its definition.
+    markdownDescription: |-
+      Maps each function name in the namespace to its definition. Each key is the name after the
+      dot. It must contain one or more ASCII letters or digits; unlike a namespace, it cannot
+      contain an underscore. In `[greetings.hello()]`, the member is `hello`. An empty map is valid
+      and defines no functions.
+    propertyNames:
+      # After the dot in namespace.member(), the functionName rule accepts only ASCII
+      # letters and digits (grammars/tree-sitter-dscexpression/grammar.js:27).
+      pattern: '^[A-Za-z0-9]+$'
+      patternErrorMessage: >-
+        Use one or more ASCII letters or digits for the function name after the dot.
+    unevaluatedProperties:
+      $ref: /<PREFIX>/<VERSION>/definitions/functions/user/definition.yaml
+    type: object
+  namespace:
+    title: Function namespace
+    description: >-
+      The name before the dot in a user-defined function call.
+    markdownDescription: |-
+      The name before the dot in a user-defined function call. Start with an ASCII letter or
+      underscore. Subsequent characters may also be digits. In `[greetings.hello()]`, the namespace
+      is `greetings`.
+    type: string
+    # The functionName rule in grammars/tree-sitter-dscexpression/grammar.js:26
+    # requires this identifier before the dot in a namespace.member() call.
+    pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    patternErrorMessage: >-
+      Start the namespace with an ASCII letter or underscore. Use only ASCII letters, digits, or
+      underscores after that.

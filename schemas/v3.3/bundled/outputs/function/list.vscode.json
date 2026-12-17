@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/outputs/function/list.json",
+  "title": "DSC function list result",
+  "description": "Describes one built-in function returned by dsc function list, including its name, categories, accepted arguments, and possible return types.",
+  "markdownDescription": "`dsc function list` returns one object for each matching built-in function. In JSON Lines output,\neach line is a separate result; the results are not wrapped in an array. To inspect one result as\nformatted JSON, run `dsc function list concat -o pretty-json`. The default interactive table shows\na summary rather than the full object.",
+  "examples": [
+    {
+      "category": [
+        "array",
+        "string"
+      ],
+      "name": "concat",
+      "description": "Concatenates two or more strings or arrays",
+      "syntax": "concat( <string | array>, <string | array>, ... )",
+      "constraints": "All arguments must be of the same type (all strings or all arrays)",
+      "minArgs": 2,
+      "maxArgs": 18446744073709551615,
+      "acceptedArgOrderedTypes": [
+        [
+          "string",
+          "array"
+        ],
+        [
+          "string",
+          "array"
+        ]
+      ],
+      "remainingArgAcceptedTypes": [
+        "string",
+        "array"
+      ],
+      "returnTypes": [
+        "string",
+        "array"
+      ]
+    }
+  ],
+  "type": "object",
+  "required": [
+    "category",
+    "name",
+    "description",
+    "syntax",
+    "constraints",
+    "minArgs",
+    "maxArgs",
+    "acceptedArgOrderedTypes",
+    "remainingArgAcceptedTypes",
+    "returnTypes"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "category": {
+      "title": "Function categories",
+      "description": "The categories the function belongs to. A function can belong to more than one category.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.3/definitions/functions/builtin/category.json"
+      }
+    },
+    "name": {
+      "title": "Function name",
+      "description": "The name used to call the function in a DSC expression, for example concat.",
+      "type": "string"
+    },
+    "description": {
+      "title": "Function description",
+      "description": "A short, localized summary of what the function does.",
+      "type": "string"
+    },
+    "syntax": {
+      "title": "Function syntax",
+      "description": "Shows how to call the function, including the order of its arguments.",
+      "markdownDescription": "Shows how to call the function, including the order of its arguments. For example, in\n`concat( <string | array>, <string | array>, ... )`, the first two arguments are required\nand `...` means the call can take more arguments.",
+      "type": "string"
+    },
+    "constraints": {
+      "title": "Function constraints",
+      "description": "Describes restrictions on how the function can be called. DSC returns null when no constraints are listed.",
+      "markdownDescription": "Describes restrictions on how the function can be called. DSC returns `null` when no constraints\nare listed.\n\nFor example, `concat` accepts strings or arrays, but a single call can't mix the two.\nFor `add`, the field is present and `null`.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "minArgs": {
+      "title": "Minimum argument count",
+      "description": "The fewest arguments the function accepts.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "maxArgs": {
+      "title": "Maximum argument count",
+      "description": "The greatest number of arguments the function accepts. When the function sets no upper limit, DSC reports the platform's largest unsigned pointer-sized integer (18446744073709551615 on a 64-bit build).",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "acceptedArgOrderedTypes": {
+      "title": "Accepted types by argument position",
+      "description": "Each inner array lists the types accepted at one argument position, starting with the first.",
+      "markdownDescription": "Each inner array lists the types accepted at one argument position, starting with the first.\nFor `concat`, the first two positions each list `[\"string\", \"array\"]`. This doesn't mean the\ntypes can be mixed: `concat` accepts either strings throughout or arrays of strings\nthroughout.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.3/definitions/functions/builtin/argKind.json"
+        }
+      }
+    },
+    "remainingArgAcceptedTypes": {
+      "title": "Accepted types for additional arguments",
+      "description": "Lists the types accepted after the ordered argument positions. DSC returns null when no additional argument types are declared.",
+      "markdownDescription": "Lists the types accepted after the ordered argument positions. DSC returns `null` when no\nadditional argument types are declared.\n\nFor `concat`, the third and subsequent arguments accept `string` or `array`.\nFor `filter`, the field is present and `null`.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.3/definitions/functions/builtin/argKind.json"
+      }
+    },
+    "returnTypes": {
+      "title": "Possible return types",
+      "description": "Lists the possible types of the single result.",
+      "markdownDescription": "Lists the possible types of the single result. For `concat`, string inputs produce a string\nand array inputs produce an array.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.3/definitions/functions/builtin/argKind.json"
+      }
+    }
+  },
+  "$defs": {
+    "PowerShell": {
+      "DSC": {
+        "main": {
+          "schemas": {
+            "v3.3": {
+              "definitions": {
+                "functions": {
+                  "builtin": {
+                    "category.json": {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "title": "Built-in function category",
+                      "description": "A category that describes what a built-in DSC function does. A function can belong to more than one category.",
+                      "markdownDescription": "A category that describes what a built-in DSC function does. A function can belong to more than\none category.\n\nFor example, `filter` belongs to both `array` and `lambda` because it uses a lambda\nexpression to select items from an array.",
+                      "type": "string",
+                      "enum": [
+                        "array",
+                        "cidr",
+                        "comparison",
+                        "date",
+                        "deployment",
+                        "lambda",
+                        "logical",
+                        "numeric",
+                        "object",
+                        "resource",
+                        "string",
+                        "system"
+                      ],
+                      "markdownEnumDescriptions": [
+                        "<!-- force a line break -->\n\nWorks with arrays, for example by selecting or transforming their items.",
+                        "<!-- force a line break -->\n\nWorks with IP address ranges in CIDR notation, for example by calculating\na host address or subnet.",
+                        "<!-- force a line break -->\n\nCompares values, for example to determine whether they are equal.",
+                        "<!-- force a line break -->\n\nWorks with dates and times, for example by returning the current UTC time.",
+                        "<!-- force a line break -->\n\nAccesses configuration data or execution context, such as parameters and variables.",
+                        "<!-- force a line break -->\n\nDefines or uses lambda expressions, or accesses their variables.",
+                        "<!-- force a line break -->\n\nEvaluates logical conditions, for example by combining or negating Boolean values.",
+                        "<!-- force a line break -->\n\nPerforms calculations on numbers.",
+                        "<!-- force a line break -->\n\nWorks with objects and their properties.",
+                        "<!-- force a line break -->\n\nIdentifies or references a DSC resource instance.",
+                        "<!-- force a line break -->\n\nWorks with text, for example by combining or splitting strings.",
+                        "<!-- force a line break -->\n\nAccesses the execution environment, for example by reading an environment variable\nor locating an executable."
+                      ]
+                    },
+                    "argKind.json": {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "title": "Built-in function value type",
+                      "description": "The name of a type that a built-in DSC function accepts as an argument or can return.",
+                      "markdownDescription": "The name of a type that a built-in DSC function accepts as an argument or can return.\n\nFor example, `\"boolean\"` means the value is `true` or `false`; the function metadata\ncontains the type name, not the value itself.",
+                      "type": "string",
+                      "enum": [
+                        "array",
+                        "boolean",
+                        "lambda",
+                        "null",
+                        "number",
+                        "object",
+                        "string"
+                      ],
+                      "markdownEnumDescriptions": [
+                        "<!-- force a line break -->\n\nAn ordered list of values, such as `[\"east\", \"west\"]`.",
+                        "<!-- force a line break -->\n\nA logical value: `true` or `false`.",
+                        "<!-- force a line break -->\n\nA DSC lambda expression that a function can evaluate.",
+                        "<!-- force a line break -->\n\nThe JSON value `null`. In function metadata, this type is named `\"null\"`.",
+                        "<!-- force a line break -->\n\nA numeric value, such as `42`.",
+                        "<!-- force a line break -->\n\nA collection of named properties and their values, such as `{\"enabled\":true}`.",
+                        "<!-- force a line break -->\n\nA text value, such as `\"east\"`."
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

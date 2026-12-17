@@ -1,51 +1,60 @@
 {
-  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json",
+  "title": "Discover operation command",
+  "description": "Defines how DSC calls the extension to discover resource manifests.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "unevaluatedProperties": false,
   "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+    },
     "args": {
-      "type": [
-        "array",
-        "null"
-      ],
+      "title": "Discovery command arguments",
+      "description": "DSC passes these arguments to the discovery command in the order listed.",
+      "type": "array",
       "items": {
-        "anyOf": [
+        "oneOf": [
           {
-            "type": "string"
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
           },
           {
             "type": "object",
             "required": [
               "extensionsArg"
             ],
+            "unevaluatedProperties": false,
             "properties": {
               "extensionsArg": {
-                "description": "The argument that accepts the extensions list as a comma-separated string.",
+                "title": "Manifest extensions argument name",
+                "description": "The command-line flag that accepts the list of manifest filename suffixes.",
                 "type": "string"
               },
               "includeQuotes": {
-                "description": "Whether DSC surrounds the extensions list with quotes.",
+                "title": "Include quotes around the suffix list",
+                "description": "Whether DSC wraps the suffix list in literal double quotes.",
                 "type": "boolean",
-                "default": false
+                "default": false,
+                "enum": [
+                  true,
+                  false
+                ]
               }
             }
           }
         ]
-      }
-    },
-    "executable": {
-      "description": "The command to run to get the state of the resource.",
-      "type": "string"
-    },
-    "network": {
-      "description": "Whether discovery accesses the network. Network discovery runs after local discovery and is skipped for resource lookups that are already satisfied.",
-      "type": "boolean",
-      "default": false
+      },
+      "contains": {
+        "type": "object",
+        "required": [
+          "extensionsArg"
+        ]
+      },
+      "minContains": 0,
+      "maxContains": 1
     }
-  },
-  "required": [
-    "executable"
-  ],
-  "title": "DiscoverMethod",
-  "type": "object"
+  }
 }

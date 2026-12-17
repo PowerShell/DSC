@@ -6,12 +6,12 @@
   "oneOf": [
     {
       "title": "state output",
-      "description": "For the **Test** operation, DSC always expects the resource to emit a JSON Line to stdout representing the actual state of the resource instance with the `_inDesiredState` canonical resource property included in the returned object.",
+      "description": "With `state` or `stateAndDiff`, write the actual instance state first. If supplied, a boolean `_inDesiredState` determines the finding. Without an explicit return format, DSC gets the actual state from get.",
       "type": "object"
     },
     {
       "title": "diff output",
-      "description": "When a command resource defines `test.return` in its manifest as `stateAndDiff`, DSC expects the resource to emit a second JSON Line to stdout representing the names of the resource properties that the operation changed on the system.",
+      "description": "With `stateAndDiff`, write an array of distinct differing property names on the second line. The array can be empty; its length does not override a boolean `_inDesiredState` in the state object.",
       "type": "array",
       "uniqueItems": true,
       "items": {

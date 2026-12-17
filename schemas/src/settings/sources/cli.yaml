@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/sources/cli.yaml
+
+title: Command-line settings
+description: >-
+  Reports the settings supplied through DSC's global command-line options.
+markdownDescription: |-
+  Reports the settings supplied through DSC's global command-line options.
+
+  Each property uses the option's long name, including its leading `--`. An option that wasn't
+  supplied is omitted. For example, `-l info` and `--trace-level info` are both reported as
+  `{"--trace-level":"info"}`. This object describes the command-line request, not the effective
+  settings after resolution.
+
+examples:
+  - {}
+  - --trace-level: info
+  - --ignore-settings-file: false
+
+# CommandLineData reports only supplied settings options, under their explicit Serde names
+# (9f39e338 lib/dsc-lib/src/settings/sources/command_line.rs:116-193; dsc/src/args.rs:59-83).
+readOnly: true
+type: object
+unevaluatedProperties: false
+properties:
+  --trace-level:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing/level.yaml
+    title: Trace level
+    description: >-
+      The minimum trace severity requested on the command line.
+    markdownDescription: |-
+      The minimum trace severity requested on the command line.
+  --trace-format:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing/format.yaml
+    title: Trace format
+    description: >-
+      The trace output format requested on the command line.
+    markdownDescription: |-
+      The trace output format requested on the command line.
+  --ignore-settings-file:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/ignoreSettingsFile.yaml
+    title: Ignore settings file
+    description: >-
+      Whether the command line requested that DSC skip preference settings files.
+    markdownDescription: |-
+      Whether the command line requested that DSC skip preference settings files.
+
+      This request never skips the system policy file. If policy sets `forbidIgnoreSettingsFile` to
+      `true`, DSC loads and resolves the preference settings files that exist despite the request.

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ResourceVersionReq contract
+# (lib/dsc-lib/src/types/resource_version_req.rs:92).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/types/resource_version_req.rs:92).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/resourceVersionReq.yaml
+
+title: Resource version requirement
+description: >-
+  Specifies which releases of a DSC resource match. Use a semantic version requirement unless the
+  resource uses date versions.
+markdownDescription: |-
+  For a semantically versioned resource, use `=1.2.3` to select that exact
+  version or combine comparisons to select a range. For example,
+  `>=1.2.0, <2.0.0` matches `1.2.3` but not `2.0.0`. A semantic version
+  requirement never matches a date version.
+
+  For a resource that uses date versions, specify the exact date version without an operator. The
+  prerelease suffix is case-sensitive: `2026-01-15-rc` matches neither `2026-01-15` nor
+  `2026-01-15-RC`.
+
+examples:
+  - '=1.2.3'
+  - '>=1.2.0, <2.0.0'
+  - '2026-01-15-rc'
+
+anyOf:
+  # v3.3.0: use the renamed schema (lib/dsc-lib/src/types/semantic_version_req.rs:404).
+  - $ref: /<PREFIX>/<VERSION>/definitions/semverReq.yaml
+  - $ref: /<PREFIX>/<VERSION>/definitions/dateVersion.yaml
+    deprecated: true
+    deprecationMessage: >-
+      Prefer a semantic version requirement when the resource publishes
+      semantic versions. Use an exact date version only for compatibility
+      with a date-versioned release.

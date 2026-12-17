@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ExecutionInformation contract
+# (lib/dsc-lib/src/configure/config_doc.rs:162).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:162).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/executionInformation.yaml
+
+title: Execution information
+description: >-
+  Details DSC reports about a configuration operation or an individual resource operation.
+markdownDescription: |-
+  Details DSC reports about a configuration operation or an individual resource operation. On a
+  configuration result, the fields describe the operation as a whole. On a resource result, they
+  describe that instance's operation. All fields are optional: `{}` is valid, but unrecognized
+  top-level fields are not.
+
+examples:
+  - operation: set
+    executionType: actual
+    restartRequired:
+      - service: sshd
+
+type: object
+# Publish only the declared fields; Serde ignores unknown fields
+# (lib/dsc-lib/src/configure/config_doc.rs:159-193).
+unevaluatedProperties: false
+properties:
+  copyLoops:
+    title: Copy loop indices
+    description: >-
+      The zero-based iteration index for each named copy loop that produced this resource instance.
+    markdownDescription: |-
+      The zero-based iteration index for each named copy loop that produced this resource instance.
+      For example, `{"webServers": 0}` identifies the first iteration of `webServers`. The keys are
+      loop names, not fixed execution-information fields.
+    type: object
+    # Loop expansion records the zero-based iteration index under the loop name
+    # (lib/dsc-lib/src/configure/depends_on.rs:220).
+    unevaluatedProperties:
+      type: integer
+      minimum: 0
+  duration:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/duration.yaml
+  endDatetime:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/endDatetime.yaml
+  executionType:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/executionType.yaml
+  operation:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/operation.yaml
+  restartRequired:
+    title: Reported restart targets
+    description: >-
+      The systems, services, or processes that resources reported need to restart.
+    markdownDescription: |-
+      The systems, services, or processes that resources reported need to restart. A configuration
+      result can list the same target more than once when multiple resources report it. A listed
+      target is a restart requirement, not a record that the restart occurred.
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/restartRequired.yaml
+    type: array
+  securityContext:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+  startDatetime:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/startDatetime.yaml
+  # A configuration resource can report child changes that its outputs do not reveal.
+  # DSC omits the field when unset (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:215-217;
+  # lib/dsc-lib/src/dscresources/config_resource.rs:313-317; lib/dsc-lib/src/configure/mod.rs:966-969).
+  stateChanged:
+    title: Child resource state change
+    description: >-
+      Reports whether any child resource reported a change during a set operation.
+    markdownDescription: |-
+      Reports whether any child resource reported a change during a set operation.
+
+      A reusable configuration resource can report `true` even when its `beforeState` and
+      `afterState` are identical. Those states describe its outputs, which need not expose
+      every change a child resource makes.
+
+      If this field is absent, DSC did not report whether a child changed. Do not treat
+      omission as `false`.
+    type: boolean
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          At least one child resource reported a change.
+      - |- # false
+          <!-- force a line break -->
+
+          No child resource reported a change.
+  version:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/version.yaml
+  # v3.2.0 accepts any JSON value. Future Rust change: accept a string or an array
+  # of strings on the wire and normalize either form to Vec<String> internally.
+  whatIf:
+    title: Planned changes
+    description: >-
+      Resource-reported information about changes an operation would make in what-if mode.
+    markdownDescription: |-
+      Resource-reported information about changes an operation would make in what-if mode. DSC 3.2.0
+      defines no common format for this value. It may be any JSON value, including `null` or an
+      object with resource-defined keys. Do not assume it is a list of messages.

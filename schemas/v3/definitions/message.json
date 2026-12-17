@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/message.json",
   "title": "Message",
-  "description": "A message emitted by a DSC resource with associated metadata.",
+  "description": "A structured message from a resource instance, identifying its source, text, and severity.",
   "type": "object",
   "required": [
     "name",
@@ -10,6 +10,7 @@
     "message",
     "level"
   ],
+  "unevaluatedProperties": false,
   "properties": {
     "name": {
       "title": "Message source instance name",
