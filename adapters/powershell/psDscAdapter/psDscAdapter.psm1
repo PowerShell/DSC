@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 7
+$script:CurrentCacheSchemaVersion = 8
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -63,6 +63,7 @@ function Add-AstMember {
         }
         $skipProperty = $true
         $isRequiredProperty = $false
+        $isKey = $false
         $isReadOnly = $false
         foreach ($attr in $property.Attributes) {
             if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?DscProperty(Attribute)?$') {
@@ -73,6 +74,9 @@ function Add-AstMember {
                     }
                     if ($attrArg.ArgumentName -eq 'NotConfigurable' -and $attrArg.Argument.SafeGetValue()) {
                         $isReadOnly = $true
+                    }
+                    if ($attrArg.ArgumentName -eq 'Key' -and $attrArg.Argument.SafeGetValue()) {
+                        $isKey = $true
                     }
                 }
             }
@@ -86,9 +90,11 @@ function Add-AstMember {
         $prop.PropertyType = $property.PropertyType.TypeName.Name
         $prop.IsMandatory = $isRequiredProperty
         $prop.IsReadOnly = $isReadOnly
+        $prop.IsKey = $isKey
         $enumTypeName = $prop.PropertyType -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1' -replace '\[\]$', ''
         $enumType = $TypeDefinitionsByName[$enumTypeName]
-        if ($enumType.IsEnum) {
+        $isFlags = $enumType.Attributes.TypeName.Name -match '^(System\.)?Flags(Attribute)?$'
+        if ($enumType.IsEnum -and -not $isFlags) {
             $prop.Values = @($enumType.Members.Name)
         }
         $prop.IsClass = $null -ne $enumType -and -not $enumType.IsEnum
@@ -97,11 +103,16 @@ function Add-AstMember {
                 $prop.AllowNull = $true
             }
             if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?ValidateSet(Attribute)?$') {
-                $prop.Values = @($attr.PositionalArguments | ForEach-Object { $_.SafeGetValue() })
-                foreach ($argument in $attr.NamedArguments) {
-                    if ($argument.ArgumentName -eq 'IgnoreCase') {
-                        $prop.IgnoreCase = $argument.Argument.SafeGetValue()
+                try {
+                    $values = @($attr.PositionalArguments | ForEach-Object { $_.SafeGetValue() })
+                    foreach ($argument in $attr.NamedArguments) {
+                        if ($argument.ArgumentName -eq 'IgnoreCase') {
+                            $prop.IgnoreCase = $argument.Argument.SafeGetValue()
+                        }
                     }
+                    $prop.Values = $values
+                } catch {
+                    Write-Warning -Message "Cannot resolve ValidateSet for '$($TypeAst.Name).$($property.Name)': $_. PowerShell will validate this constraint."
                 }
             }
         }
@@ -769,6 +780,7 @@ class DscResourcePropertyInfo {
     [string] $Name
     [string] $PropertyType
     [bool] $IsMandatory
+    [bool] $IsKey
     [bool] $AllowNull
     [bool] $IsReadOnly
     [bool] $IsClass

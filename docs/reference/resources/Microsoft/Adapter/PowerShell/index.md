@@ -82,7 +82,7 @@ for each platform.
 |  macOS   | `$HOME/.dsc/PSAdapterCache.json`         |
 | Windows  | `%LOCALAPPDATA%\dsc\PSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `6`. If the version of the cache on a
+The adapter versions the cache. The current version is `8`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -177,6 +177,9 @@ configuration document with the following exceptions:
    `DscProperty(NotConfigurable)` are annotated `readOnly`.
 
    Enumeration values remain case insensitive unless `ValidateSet` specifies `IgnoreCase = $false`.
+   Flags enums allow combined names such as `Read, Write` and are validated by PowerShell rather
+   than constrained to individual members. Dynamic `ValidateSet` arguments that can't be resolved
+   from the resource AST produce a warning and are also validated by PowerShell.
    Module-defined class properties use object schemas without nested member constraints. External
    enums and types without a known JSON representation are validated by the underlying PowerShell
    resource.
@@ -191,14 +194,118 @@ configuration document with the following exceptions:
    bypass validation sets for non-null values.
 
    **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
-   Update configurations and output consumers to use the names and nullability reported by
-   `dsc resource schema`. Deprecated full-configuration wrapper output is unchanged.
+   See [Migrating existing configurations](#migrating-existing-configurations) for worked examples.
+   Deprecated full-configuration wrapper output is unchanged.
 
    Export filters can omit key and mandatory properties; the resource validates its own filters.
    Exported instances must still conform to the full resource schema. If resource metadata prevents
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
    schema so other resources remain discoverable. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
+
+   Class-based schemas distinguish keys from other mandatory properties. The DSC-specific
+   `x-dsc-getRequired` annotation lists the names required for a `get` filter. DSC uses that list
+   instead of the full `required` list for single-resource adapted `get` input only. Set/test input
+   and get/export output still use the full resource schema. MOF metadata that doesn't distinguish
+   keys from mandatory properties retains all mandatory names in the get-filter list.
+
+## Migrating existing configurations
+
+This change affects resource instances invoked directly through `Microsoft.Adapter/PowerShell` or
+`Microsoft.Adapter/WindowsPowerShell`, including direct `dsc resource` commands. It doesn't require
+renaming properties inside the `resources` input of the deprecated `Microsoft.DSC/PowerShell` or
+`Microsoft.Windows/WindowsPowerShell` full-configuration wrappers. Those wrappers retain their
+existing input handling and output casing.
+
+### Rename direct resource properties
+
+For example, a Windows PowerShell Service instance that previously used PowerShell casing:
+
+```yaml
+resources:
+  - name: Print spooler
+    type: PSDesiredStateConfiguration/Service
+    properties:
+      Name: Spooler
+      State: Running
+```
+
+must use the names in its generated schema:
+
+```yaml
+resources:
+  - name: Print spooler
+    type: PSDesiredStateConfiguration/Service
+    properties:
+      name: Spooler
+      state: Running
+```
+
+Only resource property names change: the instance's `name` and `type` fields, resource type name, and
+enumeration value `Running` aren't renamed. On Windows, inspect all names with:
+
+```powershell
+$schema = dsc resource schema -r PSDesiredStateConfiguration/Service | ConvertFrom-Json
+$schema.properties.PSObject.Properties.Name
+$schema.required
+```
+
+The same rule applies to CLI input: use `-i '{"name":"Spooler"}'`, not
+`-i '{"Name":"Spooler"}'`. Required-property errors such as `"name" is a required property` can
+mean that `Name` is present with the wrong casing, not that the intended value is absent.
+An additional-properties error for `State` similarly means that `state` must be used. Unknown
+names are rejected instead of bypassing their property constraints.
+
+### Find casing changes across a document
+
+Rather than correcting one reported error at a time, this PowerShell 7 example compares top-level
+direct PowerShell resource instances in an existing JSON configuration against their generated
+schemas. Run it where those resources are installed. It skips wrapper and non-PowerShell resource
+schemas and reports names only, without modifying the file or printing property values:
+
+```powershell
+$document = Get-Content ./configuration.json -Raw | ConvertFrom-Json -AsHashtable
+foreach ($instance in $document.resources) {
+    if ($instance.type -in 'Microsoft.DSC/PowerShell', 'Microsoft.Windows/WindowsPowerShell') {
+        continue
+    }
+    $schemaJson = dsc resource schema -r $instance.type
+    if ($LASTEXITCODE -ne 0) { throw "Cannot retrieve schema for $($instance.type)" }
+    $resourceSchema = $schemaJson | ConvertFrom-Json -AsHashtable
+    if (-not $resourceSchema.ContainsKey('x-dsc-getRequired')) { continue }
+    $names = @($resourceSchema.properties.Keys)
+    foreach ($oldName in $instance.properties.Keys) {
+        if ($names -ccontains $oldName) { continue }
+        $matchesByCase = @($names | Where-Object { $_ -ieq $oldName })
+        [pscustomobject]@{
+            Resource = $instance.name
+            OldName = $oldName
+            SchemaName = if ($matchesByCase.Count) { $matchesByCase -join ', ' } else { '(unknown property)' }
+        }
+    }
+}
+```
+
+Review unknown names separately; not every unknown name is a casing change. Repeat the check for
+direct resource instances in included or nested configurations. Schemas describe types and
+nullability too: omit unset optional properties instead of sending `null` unless the schema allows
+it. Renaming alone doesn't correct invalid values.
+
+### Update output consumers
+
+Direct get/test output now uses `actualState.name`, not `actualState.Name`; set output uses the same
+names in `beforeState` and `afterState`, and exported resource properties use those names too.
+Empty and single-element arrays remain arrays, and enum array elements serialize as names.
+
+PowerShell property access on the objects returned by `ConvertFrom-Json` is case insensitive, so
+`$result.actualState.Name` continues to find `name`. Case-sensitive consumers must change: for
+example, use `jq '.actualState.name'` instead of `jq '.actualState.Name'`. Scripts that enumerate
+property names, compare raw JSON, or look up case-sensitive dictionary keys must also use the schema
+spelling.
+
+Unset optional null properties are omitted unless explicitly nullable. Consumers must handle a
+missing property as well as an explicit null; don't assume that every optional schema property
+appears in output. The deprecated full-configuration wrappers' output is unchanged.
 
 ## Exit codes
 

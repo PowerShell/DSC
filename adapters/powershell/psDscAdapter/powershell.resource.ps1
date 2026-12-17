@@ -160,11 +160,11 @@ $ps = [PowerShell]::Create().AddScript({
             return $Property.AllowNull -or ($Property.IsMandatory -and $Property.PropertyType -match '^\[?(?:System\.)?Nullable\[')
         }
 
-        function Test-ScriptBasedResource {
+        function Test-LcmResource {
             param($ResourceInfo)
 
-            # JSON caches serialize the ScriptBased enum member as 0.
-            return $ResourceInfo.ImplementationDetail -in @('ScriptBased', 0)
+            # JSON caches serialize ScriptBased and Binary enum members as 0 and 2.
+            return $ResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)
         }
 
         function ConvertTo-ResourceState {
@@ -180,12 +180,24 @@ $ps = [PowerShell]::Create().AddScript({
                 if ($ExcludeLcmProperties -and $name -in @('DependsOn', 'PsDscRunAsCredential')) {
                     continue
                 }
-                $value = if ($State -is [System.Collections.IDictionary]) { $State[$name] } else { $State.$name }
+                if ($State -is [System.Collections.IDictionary]) {
+                    $value = $State[$name]
+                } else {
+                    $value = $State.$name
+                }
                 $property = $Properties | Where-Object -Property Name -EQ $name | Select-Object -First 1
                 if ($null -eq $value -and -not $property.IsMandatory -and -not (Test-PropertyAllowsNull -Property $property)) {
                     continue
                 }
-                $canonicalState[(ConvertTo-CanonicalPropertyName -Name $name)] = $value
+                if ($value -is [array]) {
+                    $value = @($value | ForEach-Object {
+                        if ($_ -is [System.Enum]) { $_.ToString() } else { ,$_ }
+                    })
+                } elseif ($value -is [System.Enum]) {
+                    $value = $value.ToString()
+                }
+                $propertyName = if ($property) { $property.Name } else { $name }
+                $canonicalState[(ConvertTo-CanonicalPropertyName -Name $propertyName)] = $value
             }
             return $canonicalState
         }
@@ -259,6 +271,21 @@ $ps = [PowerShell]::Create().AddScript({
                     }
                     $schema.enum = @($numericValues)
                     if ($AllowNull) { $schema.enum += $null }
+                } elseif ($schema.type -contains 'boolean') {
+                    $booleanValues = @(
+                        foreach ($value in @($true, $false)) {
+                            if (($IgnoreCase -and $Values -contains $value.ToString()) -or
+                                (-not $IgnoreCase -and $Values -ccontains $value.ToString())) {
+                                $value
+                            }
+                        }
+                    )
+                    if ($AllowNull) { $booleanValues += $null }
+                    if ($booleanValues.Count -gt 0) {
+                        $schema.enum = $booleanValues
+                    } else {
+                        $schema.not = @{}
+                    }
                 } else {
                     # Enum values provide editor completions; the pattern accepts case variants.
                     $schema.anyOf = @(@{ enum = @($Values) })
@@ -282,8 +309,9 @@ $ps = [PowerShell]::Create().AddScript({
                     '_inDesiredState' = @{ type = 'boolean'; readOnly = $true }
                 }
                 $requiredProperties = @()
+                $keyProperties = @()
                 foreach ($prop in $ResourceInfo.Properties) {
-                    if ((Test-ScriptBasedResource -ResourceInfo $ResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
+                    if ((Test-LcmResource -ResourceInfo $ResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
                         continue
                     }
                     $propertyName = ConvertTo-CanonicalPropertyName -Name $prop.Name
@@ -295,12 +323,16 @@ $ps = [PowerShell]::Create().AddScript({
                     if ($prop.IsMandatory) {
                         $requiredProperties += $propertyName
                     }
+                    if ($prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)) {
+                        $keyProperties += $propertyName
+                    }
                 }
                 $schema = @{
                     '$schema' = 'https://json-schema.org/draft/2020-12/schema'
                     type = 'object'
                     properties = $propertySchemas
                     additionalProperties = $false
+                    'x-dsc-getRequired' = @($keyProperties)
                 }
                 if ($requiredProperties.Count -gt 0) {
                     $schema.required = @($requiredProperties)
@@ -311,6 +343,7 @@ $ps = [PowerShell]::Create().AddScript({
                 return @{
                     '$schema' = 'https://json-schema.org/draft/2020-12/schema'
                     type = 'object'
+                    properties = @{ '_metadata' = $false }
                 }
             }
         }
@@ -382,7 +415,7 @@ $ps = [PowerShell]::Create().AddScript({
 
                     $properties = @()
                     foreach ($prop in $DscResourceInfo.Properties) {
-                        if ((Test-ScriptBasedResource -ResourceInfo $DscResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
+                        if ((Test-LcmResource -ResourceInfo $DscResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
                             continue
                         }
                         $properties += ConvertTo-CanonicalPropertyName -Name $prop.Name
@@ -421,7 +454,7 @@ $ps = [PowerShell]::Create().AddScript({
                     $resourceInfo = ($dscResourceCache | Where-Object -Property Type -EQ $ResourceType |
                         Select-Object -First 1).DscResourceInfo
                     $resourceProperties = $resourceInfo.Properties
-                    $excludeLcmProperties = Test-ScriptBasedResource -ResourceInfo $resourceInfo
+                    $excludeLcmProperties = Test-LcmResource -ResourceInfo $resourceInfo
 
                     $desiredState = $psDscAdapter.invoke(   { param($jsonInput, $type) Get-DscResourceObject -jsonInput $jsonInput -type $type }, $jsonInput, $ResourceType )
                     if ($null -eq $desiredState) {

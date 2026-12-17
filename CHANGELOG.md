@@ -123,7 +123,9 @@ changes since the last release, see the [diff on GitHub][unreleased].
   Single-resource get, set, test, and export output uses camelCase names and omits unset optional
   null properties unless explicitly nullable. Deprecated full-configuration wrapper output is
   unchanged. Migrate existing configurations and output consumers to the generated schema's
-  property names and nullability.
+  property names and nullability. The adapter reference pages include worked migration examples.
+  Single-resource get filters require only keys; set/test still require all mandatory properties,
+  and get/export output is checked against the full resource schema.
 
   Related PR: [#1775](https://github.com/PowerShell/DSC/pull/1775)
 

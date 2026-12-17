@@ -16,7 +16,7 @@ use crate::settings::global as global_settings;
 use super::{
     dscresource::{get_diff, get_diff_with_schema, redact, DscResource},
     resource_manifest::{
-        GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
+        AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
 };
 use tracing::{error, warn, info, debug, trace};
@@ -98,14 +98,14 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     let args = if use_jsonrpc(resource, &get.executable, context) { None }
         else { process_get_args(get.args.as_ref(), filter, command_resource, context)? };
     if !filter.is_empty() {
-        verify_json_from_manifest(resource, filter, context)?;
+        verify_json(resource, filter, context, true)?;
         command_input = native_input(resource, &get.executable, get.input.as_ref(), filter, context)?;
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
     let (_exit_code, stdout, stderr) = invoke_native(resource, "get", Some(filter), context, None, None, &get.executable, ||
         invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
-    if resource.kind == Kind::Resource {
+    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.verifyOutputUsing", resource = &resource.type_name, executable = &get.executable));
         verify_json_from_manifest(resource, &stdout, context)?;
     }
@@ -815,7 +815,7 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                 return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &export.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
             }
         };
-        if resource.kind == Kind::Resource {
+        if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
             debug!("{}", t!("dscresources.commandResource.exportVerifyOutput", resource = &resource.type_name, executable = &export.executable));
             verify_json_from_manifest(resource, line, context)?;
         }
@@ -1313,6 +1313,16 @@ fn get_command_input(input_kind: Option<&InputKind>, input: &str) -> Result<Comm
 }
 
 fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
+    verify_json(resource, json, context, false)
+}
+
+fn is_single_resource_adapter(resource: &DscResource, context: &Context) -> bool {
+    context.target_resource.as_ref().is_some_and(|target| target.kind == Kind::Resource)
+        && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
+            .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
+}
+
+fn verify_json(resource: &DscResource, json: &str, context: &Context, get_filter: bool) -> Result<(), DscError> {
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
         json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
@@ -1338,7 +1348,12 @@ fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Conte
 
     // otherwise, use schema validation
     let schema = get_schema(resource, context)?;
-    let schema: Value = serde_json::from_str(&schema)?;
+    let mut schema: Value = serde_json::from_str(&schema)?;
+    if get_filter && is_single_resource_adapter(resource, context)
+        && let Some(required) = schema.get("x-dsc-getRequired").and_then(Value::as_array).cloned() {
+            // Adapted get filters require keys, not mandatory desired-state values.
+            schema["required"] = Value::Array(required);
+        }
     let compiled_schema = match Validator::new(&schema) {
         Ok(schema) => schema,
         Err(e) => {

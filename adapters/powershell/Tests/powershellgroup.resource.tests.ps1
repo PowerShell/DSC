@@ -391,7 +391,7 @@ Describe 'PowerShell adapter resource tests' {
     }
 
     It 'Specifying version works' {
-        $out = dsc resource get -r TestClassResource/TestClassResource --version '=0.0.1' | ConvertFrom-Json
+        $out = dsc resource get -r TestClassResource/TestClassResource --version '=0.0.1' -i '{"name":"test"}' | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $out.actualState.Ensure | Should -BeExactly 'Present'
     }

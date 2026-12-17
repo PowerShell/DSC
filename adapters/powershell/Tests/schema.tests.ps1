@@ -31,6 +31,12 @@ enum SchemaEnsure {
     Absent
 }
 
+[Flags()]
+enum SchemaAccess {
+    Read = 1
+    Write = 2
+}
+
 class SchemaBase {
     [DscProperty(Key)]
     [string] $Name
@@ -45,7 +51,7 @@ class SchemaBase {
 [DscResource()]
 class TestSchemaResource : SchemaBase {
     [DscProperty(Mandatory)]
-    [string] $RequiredValue
+    [string] $RequiredValue = 'observed'
 
     [DscProperty()]
     [bool] $Enabled
@@ -58,11 +64,14 @@ class TestSchemaResource : SchemaBase {
 
     [DscProperty()]
     [ValidateSet(1, 2)]
-    [int] $Selection
+    [int] $Selection = 1
 
     [DscProperty()]
     [ValidateSet('One', 'Two')]
-    [string] $Choice
+    [string] $Choice = 'One'
+
+    [DscProperty()]
+    [SchemaAccess] $Access
 
     [DscProperty()]
     [System.Management.Automation.ValidateSetAttribute('One', 'Two', IgnoreCase = $false)]
@@ -113,7 +122,13 @@ class TestSchemaResource : SchemaBase {
     }
 
     static [object[]] Export([TestSchemaResource] $Filter) {
-        return @([pscustomobject]@{ Name = $Filter.Name; RequiredValue = 'value'; Selection = 1; Choice = 'One' })
+        if ($Filter.Name -eq 'missing-key') {
+            return @([pscustomobject]@{ RequiredValue = 'value'; Selection = 1; Choice = 'One' })
+        }
+        if ($Filter.Name -eq 'invalid-value') {
+            return @([pscustomobject]@{ Name = 'invalid'; RequiredValue = 'value'; Count = 'invalid'; Selection = 1; Choice = 'One' })
+        }
+        return @([pscustomobject]@{ Name = $Filter.Name; RequiredValue = 'value'; Selection = 1; Choice = 'One'; Names = @(); Ensures = @([SchemaEnsure]::Present) })
     }
 }
 
@@ -161,7 +176,7 @@ class TestNullableResource {
         $nullableResource = $resources | Where-Object -Property type -EQ 'TestSchemaResource/TestNullableResource'
         $nullableSchema = $nullableResource.schema | ConvertTo-Json -Depth 100 -Compress
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
-        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-ScriptBasedResource', 'ConvertTo-ResourceState', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
+        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-LcmResource', 'ConvertTo-ResourceState', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
             $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
             . ([scriptblock]::Create($functionAst.Extent.Text))
         }
@@ -187,8 +202,9 @@ class TestNullableResource {
     }
 
     It 'Rejects the removed Validate operation' {
-        $null = & pwsh -NoProfile -File $scriptPath -Operation Validate 2>&1
+        $output = & pwsh -NoProfile -File $scriptPath -Operation Validate 2>&1
         $LASTEXITCODE | Should -Not -Be 0
+        $output -join "`n" | Should -Match '(?s)Cannot validate argument on parameter .Operation.*Validate.*ValidateSet'
     }
 
     It 'Allows legacy resource instances without export filters in <Manifest>' -ForEach @(
@@ -266,8 +282,10 @@ class TestNullableResource {
     }
 
     It 'Filters only LCM metadata for <Representation> implementation metadata' -ForEach @(
-        @{ Representation = 'named'; ScriptImplementation = 'ScriptBased'; ClassImplementation = 'ClassBased' }
-        @{ Representation = 'JSON-cached numeric'; ScriptImplementation = 0; ClassImplementation = 1 }
+        @{ Representation = 'named script'; ScriptImplementation = 'ScriptBased'; ClassImplementation = 'ClassBased' }
+        @{ Representation = 'JSON-cached script'; ScriptImplementation = 0; ClassImplementation = 1 }
+        @{ Representation = 'named binary'; ScriptImplementation = 'Binary'; ClassImplementation = 'ClassBased' }
+        @{ Representation = 'JSON-cached binary'; ScriptImplementation = 2; ClassImplementation = 1 }
     ) {
         $metadata = @{
             ImplementationDetail = $ScriptImplementation
@@ -282,14 +300,14 @@ class TestNullableResource {
         $mofSchema.properties.Keys | Should -Not -Contain 'dependsOn'
         $mofSchema.properties.Keys | Should -Not -Contain 'psDscRunAsCredential'
         Test-Json -Json '{"name":"test","state":"running"}' -Schema ($mofSchema | ConvertTo-Json -Depth 100) -ErrorAction Stop | Should -BeTrue
-        $mofState = ConvertTo-ResourceState -State @{ Name = 'test'; DependsOn = 'LCM'; PsDscRunAsCredential = 'LCM' } -Properties $metadata.Properties -ExcludeLcmProperties (Test-ScriptBasedResource -ResourceInfo $metadata)
+        $mofState = ConvertTo-ResourceState -State @{ Name = 'test'; DependsOn = 'LCM'; PsDscRunAsCredential = 'LCM' } -Properties $metadata.Properties -ExcludeLcmProperties (Test-LcmResource -ResourceInfo $metadata)
         $mofState.Keys | Should -Not -Contain 'dependsOn'
         $mofState.Keys | Should -Not -Contain 'psDscRunAsCredential'
         $metadata.ImplementationDetail = $ClassImplementation
         $classSchema = ConvertTo-ResourceSchema -ResourceInfo $metadata -Type 'Test/Class'
         $classSchema.properties.Keys | Should -Contain 'dependsOn'
         $classSchema.properties.Keys | Should -Contain 'psDscRunAsCredential'
-        $classState = ConvertTo-ResourceState -State @{ Name = 'test'; DependsOn = @('value') } -Properties $metadata.Properties -ExcludeLcmProperties (Test-ScriptBasedResource -ResourceInfo $metadata)
+        $classState = ConvertTo-ResourceState -State @{ Name = 'test'; DependsOn = @('value') } -Properties $metadata.Properties -ExcludeLcmProperties (Test-LcmResource -ResourceInfo $metadata)
         $classState.Keys | Should -Contain 'dependsOn'
     }
 
@@ -305,6 +323,7 @@ class TestNullableResource {
         $warnings | Should -HaveCount 1
         $warnings[0].Message | Should -Match 'Test/Broken.*Invalid metadata'
         Test-Json -Json '{"unknown":"allowed"}' -Schema ($broken | ConvertTo-Json) -ErrorAction Stop | Should -BeTrue
+        Test-Json -Json '{"_metadata":{}}' -Schema ($broken | ConvertTo-Json -Depth 10) -ErrorAction Ignore | Should -BeFalse
         $healthy.required | Should -Be @('name')
         $healthy.properties.name.type | Should -BeExactly 'string'
     }
@@ -316,9 +335,79 @@ class TestNullableResource {
         $readProperties = [scriptblock]::Create('param($Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $reader.Extent.Text + "`n" + 'GetClassBasedProperties -filePath $Path -className TestSchemaResource')
         $windowsProperties = & $readProperties (Join-Path $modulePath 'TestSchemaResource.psd1')
         ($windowsProperties | Where-Object Name -EQ Name).IsMandatory | Should -BeTrue
+        ($windowsProperties | Where-Object Name -EQ Name).IsKey | Should -BeTrue
         ($windowsProperties | Where-Object Name -EQ Observed).IsReadOnly | Should -BeTrue
         ($windowsProperties | Where-Object Name -EQ ExactChoice).IgnoreCase | Should -BeFalse
         ($windowsProperties | Where-Object Name -EQ Details).IsClass | Should -BeTrue
+        ($windowsProperties | Where-Object Name -EQ Access).Values | Should -BeNullOrEmpty
+    }
+
+    It 'Warns about dynamic ValidateSet without losing other property metadata in <AdapterModule>' -ForEach @(
+        @{ AdapterModule = 'psDscAdapter.psm1'; ReaderName = 'Add-AstMember' }
+        @{ AdapterModule = 'win_psDscAdapter.psm1'; ReaderName = 'GetClassBasedProperties' }
+    ) {
+        $dynamicPath = Join-Path $TestDrive 'Dynamic.psm1'
+        @'
+class ValuesGenerator : System.Management.Automation.IValidateSetValuesGenerator {
+    [string[]] GetValidValues() { return @('One', 'Two') }
+}
+
+class Dynamic {
+    [DscProperty(Key)] [string] $Name
+    [DscProperty()] [ValidateSet([ValuesGenerator])] [string] $Choice
+    [DscProperty()] [int] $Count
+}
+'@ | Set-Content $dynamicPath
+        $moduleAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath "psDscAdapter/$AdapterModule"), [ref]$null, [ref]$null)
+        $propertyClass = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'DscResourcePropertyInfo' }, $true)
+        $reader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $ReaderName }, $true)
+        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $reader.Extent.Text + @'
+
+if ($ReaderName -eq 'Add-AstMember') {
+    $typeAst = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null).
+        Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'Dynamic' }, $true)
+    $properties = [System.Collections.Generic.List[DscResourcePropertyInfo]]::new()
+    Add-AstMember -TypeDefinitionsByName @{ Dynamic = $typeAst } -TypeAst $typeAst -Properties $properties
+    return $properties
+}
+GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className Dynamic
+'@)
+        Mock Import-Module { [pscustomobject]@{ Path = $dynamicPath } }
+        $output = @(& $readMetadata $ReaderName $dynamicPath 3>&1)
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $properties = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+        $warnings | Should -HaveCount 1
+        $warnings[0].Message | Should -Match 'Cannot resolve ValidateSet.*Dynamic.Choice'
+        $properties.Name | Should -Be @('Name', 'Choice', 'Count')
+        ($properties | Where-Object Name -EQ Choice).Values | Should -BeNullOrEmpty
+        $dynamicSchema = ConvertTo-ResourceSchema -ResourceInfo @{ Properties = $properties } -Type 'Test/Dynamic'
+        Test-Json -Json '{"name":"test","choice":"resolved by PowerShell","count":1}' -Schema ($dynamicSchema | ConvertTo-Json -Depth 100) -ErrorAction Stop | Should -BeTrue
+    }
+
+    It 'Preserves arrays and metadata spelling in <Shape> output' -ForEach @(
+        @{ Shape = 'dictionary' }
+        @{ Shape = 'object' }
+    ) {
+        $state = @{ Names = @('one'); Choices = @(); sourcelocation = 'test' }
+        if ($Shape -eq 'object') { $state = [pscustomobject]$state }
+        $normalized = ConvertTo-ResourceState -State $state -Properties @([pscustomobject]@{ Name = 'SourceLocation' })
+        $json = $normalized | ConvertTo-Json -Depth 10 -Compress
+        $json | Should -Match '"names":\["one"\]'
+        $json | Should -Match '"choices":\[\]'
+        $normalized.Keys -ccontains 'sourceLocation' | Should -BeTrue
+    }
+
+    It 'Maps boolean validation sets for <Case>' -ForEach @(
+        @{ Case = 'scalar'; Type = 'bool'; Values = @('True', 'False'); IgnoreCase = $true; AllowNull = $false; Valid = 'true'; Invalid = '"True"' }
+        @{ Case = 'array'; Type = 'bool[]'; Values = @('true'); IgnoreCase = $true; AllowNull = $false; Valid = '[true]'; Invalid = '[false]' }
+        @{ Case = 'explicit null'; Type = 'bool'; Values = @('True'); IgnoreCase = $true; AllowNull = $true; Valid = 'null'; Invalid = 'false' }
+        @{ Case = 'case-sensitive values'; Type = 'bool'; Values = @('True', 'false'); IgnoreCase = $false; AllowNull = $false; Valid = 'true'; Invalid = 'false' }
+        @{ Case = 'no assignable boolean'; Type = 'bool'; Values = @('true'); IgnoreCase = $false; AllowNull = $true; Valid = 'null'; Invalid = 'true' }
+    ) {
+        $booleanSchema = ConvertTo-PropertySchema -PropertyType $Type -Values $Values -IgnoreCase $IgnoreCase -AllowNull $AllowNull |
+            ConvertTo-Json -Depth 100
+        Test-Json -Json $Valid -Schema $booleanSchema -ErrorAction Stop | Should -BeTrue
+        Test-Json -Json $Invalid -Schema $booleanSchema -ErrorAction Ignore | Should -BeFalse
     }
 
     It 'Accepts explicit nullability for <Case>' -ForEach @(
@@ -487,14 +576,39 @@ class TestNullableResource {
         Test-Json -Json ($exported | ConvertTo-Json -Depth 100) -Schema $schema -ErrorAction Stop | Should -BeTrue
     }
 
+    It 'Rejects exported instances with <Reason>' -ForEach @(
+        @{ Reason = 'a missing key'; Name = 'missing-key'; ErrorText = 'null is not of type "string"' }
+        @{ Reason = 'an invalid value'; Name = 'invalid-value'; ErrorText = 'integer' }
+    ) {
+        $null = dsc resource export -r 'TestSchemaResource/TestSchemaResource' -i "{`"name`":`"$Name`"}" 2> (Join-Path $TestDrive 'invalid-export.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw (Join-Path $TestDrive 'invalid-export.log') | Should -Match $ErrorText
+    }
+
+    It 'Accepts key-only get filters but requires mandatory desired-state values' {
+        $out = dsc resource get -r 'TestSchemaResource/TestSchemaResource' -i '{"name":"test"}' 2> (Join-Path $TestDrive 'get-filter.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'get-filter.log'))
+        ($out | ConvertFrom-Json).actualState.name | Should -BeExactly 'test'
+        foreach ($operation in 'get', 'set', 'test') {
+            $inputJson = if ($operation -eq 'get') { '{"count":1}' } else { '{"name":"test"}' }
+            $null = dsc resource $operation -r 'TestSchemaResource/TestSchemaResource' -i $inputJson 2> (Join-Path $TestDrive 'missing-required.log')
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -Raw (Join-Path $TestDrive 'missing-required.log') | Should -Match 'required'
+        }
+    }
+
     It 'Rejects invalid resource input through the DSC CLI' {
         $null = dsc resource get -r 'TestSchemaResource/TestSchemaResource' -i '{"name":"test","requiredValue":"value","count":"bad"}' 2> (Join-Path $TestDrive 'invalid-error.log')
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -Raw (Join-Path $TestDrive 'invalid-error.log') | Should -Match 'integer'
     }
 
-    It 'Allows configuration metadata without passing it to the PowerShell resource' {
-        $json = '{"$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json","resources":[{"name":"test","type":"TestSchemaResource/TestSchemaResource","metadata":{"test":"value"},"properties":{"name":"test","requiredValue":"value","selection":1,"choice":"One"}}]}'
+    It 'Accepts key-only configuration get <MetadataCase>' -ForEach @(
+        @{ MetadataCase = 'with metadata'; Metadata = ',"metadata":{"test":"value"}' }
+        @{ MetadataCase = 'without metadata'; Metadata = '' }
+    ) {
+        $json = '{"$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json","resources":[{"name":"test","type":"TestSchemaResource/TestSchemaResource"' +
+            $Metadata + ',"properties":{"name":"test"}}]}'
         $out = dsc config get -i $json 2> (Join-Path $TestDrive 'metadata-error.log')
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'metadata-error.log'))
         ($out | ConvertFrom-Json).results[0].result.actualState.name | Should -BeExactly 'test'
@@ -505,7 +619,7 @@ class TestNullableResource {
         @{ Operation = 'test'; State = 'actualState' }
         @{ Operation = 'set'; State = 'afterState' }
     ) {
-        $json = '{"name":"test","requiredValue":"value","selection":1,"choice":"One","ipAddress":"192.0.2.1","Resource-Name":"unchanged"}'
+        $json = '{"name":"test","requiredValue":"value","selection":1,"choice":"One","ipAddress":"192.0.2.1","Resource-Name":"unchanged","names":[],"choices":["One"],"ensures":["Present","Absent"],"access":"Read, Write"}'
         $out = dsc resource $Operation -r 'TestSchemaResource/TestSchemaResource' -i $json 2> (Join-Path $TestDrive 'operation-error.log')
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'operation-error.log'))
         $actualState = ($out | ConvertFrom-Json).$State
@@ -513,6 +627,11 @@ class TestNullableResource {
         $actualState.PSObject.Properties.Name -ccontains 'ipAddress' | Should -BeTrue
         $actualState.'Resource-Name' | Should -BeExactly 'unchanged'
         $actualState.PSObject.Properties.Name | Should -Not -Contain 'options'
+        $actualState.names | Should -HaveCount 0
+        $actualState.PSObject.Properties.Name | Should -Contain 'names'
+        $actualState.choices | Should -Be @('One')
+        $actualState.ensures | Should -Be @('Present', 'Absent')
+        $actualState.access | Should -Match 'Read.*Write'
         Test-Json -Json ($actualState | ConvertTo-Json -Depth 100) -Schema $schema -ErrorAction Stop | Should -BeTrue
         if ($Operation -eq 'test') {
             $actualState._inDesiredState | Should -BeTrue

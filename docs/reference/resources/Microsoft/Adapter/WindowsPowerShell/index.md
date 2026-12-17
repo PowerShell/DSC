@@ -80,7 +80,7 @@ The following table defines the cache path for the Windows platform.
 | :------: | :---------------------------------------------- |
 | Windows  | `%LOCALAPPDATA%\dsc\WindowsPSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `4`. If the version of the cache on a
+The adapter versions the cache. The current version is `6`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -185,9 +185,12 @@ configuration document with the following exceptions:
    invoking the resource. The schema includes DSC's `_inDesiredState` test output property. DSC
    omits `_metadata` injection when the resource schema rejects it. Class properties marked
    `DscProperty(NotConfigurable)` are annotated `readOnly`.
-   Script-based resource schemas omit the LCM-only `DependsOn` and `PsDscRunAsCredential` properties.
+   Script-based and binary resource schemas omit the LCM-only `DependsOn` and
+   `PsDscRunAsCredential` properties.
 
    Enumeration values remain case insensitive unless `ValidateSet` specifies `IgnoreCase = $false`.
+   Flags enum combinations are left to PowerShell validation. Unresolved dynamic `ValidateSet`
+   arguments produce a warning instead of preventing discovery of other resources.
    Module-defined class properties use object schemas without nested member constraints. External
    enums and types without a known JSON representation are validated by the underlying PowerShell
    resource.
@@ -210,6 +213,23 @@ configuration document with the following exceptions:
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
    schema so other resources remain discoverable. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
+
+   Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
+   for single-resource adapted get filters. Set/test input and get/export output still use the full
+   resource schema. MOF metadata that doesn't distinguish keys from mandatory properties retains
+   all mandatory names in the get-filter list.
+
+## Migrating existing configurations
+
+Direct adapted resource instances must use the generated schema's property spelling, such as
+`name` and `state` for `PSDesiredStateConfiguration/Service` instead of `Name` and `State`. This
+includes direct CLI input. Properties inside the deprecated `Microsoft.Windows/WindowsPowerShell`
+full-configuration wrapper retain their existing handling and output casing.
+
+See the PowerShell adapter's
+[migration guide](../PowerShell/index.md#migrating-existing-configurations) for before/after YAML,
+required/additional-property error explanations, a script that reports every top-level property
+name needing migration, and guidance for PowerShell versus case-sensitive output consumers.
 
 ## Exit codes
 
