@@ -90,7 +90,7 @@
       "oci_registry.dsc.resource.json",
       "csp.dsc.resource.json",
       "appx.dsc.extension.json",
-      "appx-discover.ps1",
+      "appx-discover.exe",
       "dsc.exe",
       "dsc_default.settings.json",
       "dsc.settings.json",
@@ -414,9 +414,12 @@
       "Kind": "Extension",
       "RelativePath": "extensions/appx",
       "SupportedPlatformOS": "Windows",
+      "IsRust": true,
+      "Binaries": [
+        "appx-discover"
+      ],
       "CopyFiles": {
         "Windows": [
-          "appx-discover.ps1",
           "appx.dsc.extension.json"
         ]
       }

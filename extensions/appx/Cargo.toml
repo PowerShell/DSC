@@ -1,0 +1,28 @@
+[package]
+name = "appx-discover"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+winresource = { workspace = true }
+
+[package.metadata.i18n]
+available-locales = ["en-us"]
+default-locale = "en-us"
+load-path = "locales"
+
+[dependencies]
+clap = { workspace = true }
+rust-i18n = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "ApplicationModel",
+    "Foundation_Collections",
+    "Management_Deployment",
+    "Storage_Search",
+] }
+
+[lints.clippy]
+pedantic = "warn"
