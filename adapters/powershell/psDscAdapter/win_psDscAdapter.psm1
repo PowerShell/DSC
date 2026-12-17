@@ -3,7 +3,7 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 6
+$script:CurrentCacheSchemaVersion = 7
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -37,6 +37,50 @@ function ConvertTo-SemanticVersionString {
         $version.Minor,
         $patch
     )
+}
+
+function Merge-MofPropertyMetadata {
+    param($Properties, $CimProperties)
+
+    foreach ($property in $Properties) {
+        $cimProperty = $CimProperties | Where-Object -Property Name -EQ $property.Name | Select-Object -First 1
+        [pscustomobject]@{
+            Name = $property.Name
+            PropertyType = $property.PropertyType
+            IsMandatory = $property.IsMandatory
+            IsKey = if ($cimProperty) { [bool]$cimProperty.Qualifiers['Key'].Value } else { $property.IsMandatory }
+            Values = $property.Values
+        }
+    }
+    foreach ($property in $CimProperties) {
+        if ($Properties.Name -contains $property.Name -or
+            -not $property.Qualifiers['Read'].Value -or $property.Qualifiers['Write'].Value) {
+            continue
+        }
+        $typeName = [string]$property.CimType
+        $isArray = $typeName.EndsWith('Array')
+        $typeName = switch ($typeName -replace 'Array$', '') {
+            'SInt8' { 'sbyte' }
+            'SInt16' { 'short' }
+            'SInt32' { 'int' }
+            'SInt64' { 'long' }
+            'UInt8' { 'byte' }
+            'Real32' { 'single' }
+            'Real64' { 'double' }
+            'Char16' { 'char' }
+            'Instance' { 'CimInstance' }
+            'Reference' { 'CimInstance' }
+            default { $_ }
+        }
+        [pscustomobject]@{
+            Name = $property.Name
+            PropertyType = $typeName + $(if ($isArray) { '[]' })
+            IsMandatory = $false
+            IsKey = $false
+            IsReadOnly = $true
+            Values = @()
+        }
+    }
 }
 
 <# public function Invoke-DscCacheRefresh
@@ -255,6 +299,23 @@ function Invoke-DscCacheRefresh {
                     }
 
                     $dscResourceInfo.Capabilities = GetClassBasedCapabilities -filePath $dscResource.Path -className $dscResource.Name
+                }
+
+                if ($dscResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)) {
+                    try {
+                        $classes = foreach ($mof in Get-ChildItem -LiteralPath $dscResource.ParentPath -Filter '*.schema.mof' -File) {
+                            [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::ReadCimSchemaMof($mof.FullName)
+                        }
+                        $cimClass = $classes | Where-Object { $_.CimSystemProperties.ClassName -eq $dscResource.ResourceType } |
+                            Select-Object -First 1
+                        if (-not $cimClass) {
+                            throw "MOF class '$($dscResource.ResourceType)' not found."
+                        }
+                        $dscResourceInfo.Properties = @(Merge-MofPropertyMetadata -Properties $dscResourceInfo.Properties -CimProperties $cimClass.CimClassProperties)
+                        $dscResourceInfo.OutputSchemaComplete = $true
+                    } catch {
+                        Write-Warning -Message "Cannot read MOF output metadata for '$moduleName/$($dscResource.Name)': $_. Unrecognized output properties will remain unrestricted."
+                    }
                 }
 
                 # fill in resource files (and their last-write-times) that will be used for up-do-date checks
@@ -826,8 +887,9 @@ function GetClassBasedProperties {
                 $prop.IsMandatory = $isRequiredProperty
                 $prop.IsReadOnly = $isReadOnly
                 $prop.IsKey = $isKey
-                $enumTypeName = $prop.PropertyType -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1' -replace '\[\]$', ''
+                $enumTypeName = $prop.PropertyType -replace '\[\]$', '' -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
                 $enumType = $typeDefinitionsByName[$enumTypeName]
+                $prop.IsEnum = $null -ne $enumType -and $enumType.IsEnum
                 $isFlags = $enumType.Attributes.TypeName.Name -match '^(System\.)?Flags(Attribute)?$'
                 if ($enumType.IsEnum -and -not $isFlags) {
                     $prop.Values = @($enumType.Members.Name)
@@ -965,12 +1027,14 @@ class DscResourcePropertyInfo {
     [bool] $AllowNull
     [bool] $IsReadOnly
     [bool] $IsClass
+    [bool] $IsEnum
     [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
 }
 
 # dsc resource type (settable clone)
 class DscResourceInfo {
+    [bool] $OutputSchemaComplete
     [dscResourceType] $ImplementationDetail
     [string] $ResourceType
     [string] $Name

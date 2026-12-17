@@ -125,9 +125,17 @@ changes since the last release, see the [diff on GitHub][unreleased].
   unchanged. Migrate existing configurations and output consumers to the generated schema's
   property names and nullability. The adapter reference pages include worked migration examples.
   Single-resource get filters require only keys; set/test still require all mandatory properties,
-  and get/export output is checked against the full resource schema.
+  and exports must satisfy the desired-state schema. Observed get/test state uses an output schema
+  that allows non-key nulls and defaults without weakening input constraints.
 
   Related PR: [#1775](https://github.com/PowerShell/DSC/pull/1775)
+
+- **Breaking change for adapter authors:** DSC now validates get and export output for all
+  single-input adapters against the adapted target's schema, not just for PowerShell adapters.
+  Previously these outputs could bypass validation. Ensure returned instances match their
+  schemas. Adapters can provide `x-dsc-outputSchema` for observed get/test state and
+  `x-dsc-getRequired` for get-filter keys; set/test input and exported desired-state instances
+  still use the target's full schema.
 
 - Extensions that implement the `secret` capability must now define the `args` property for the
   `secret` command with exactly one secret name input argument (`nameArg`) and at most one vault

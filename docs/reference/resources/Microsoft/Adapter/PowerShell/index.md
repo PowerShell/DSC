@@ -82,7 +82,7 @@ for each platform.
 |  macOS   | `$HOME/.dsc/PSAdapterCache.json`         |
 | Windows  | `%LOCALAPPDATA%\dsc\PSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `8`. If the version of the cache on a
+The adapter versions the cache. The current version is `9`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -190,8 +190,11 @@ configuration document with the following exceptions:
    `[AllowNull()]` attribute or are both required and declared with a `Nullable[<PropertyType>]`
    type. Optional nullable value types can be omitted but don't accept explicit `null`. The adapter
    returns camelCase property names and omits unset optional null properties unless they explicitly
-   allow null. Allowing a null array doesn't allow null array items, and allowing null doesn't
-   bypass validation sets for non-null values.
+   allow null. Allowing a null array doesn't allow null array items unless the element type is
+   nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
+
+   SecureString input must be a string, not its serialized `Length` object. Credential and
+   SecureString fields are marked `writeOnly`; schema-validation diagnostics omit sensitive values.
 
    **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
    See [Migrating existing configurations](#migrating-existing-configurations) for worked examples.
@@ -205,9 +208,17 @@ configuration document with the following exceptions:
 
    Class-based schemas distinguish keys from other mandatory properties. The DSC-specific
    `x-dsc-getRequired` annotation lists the names required for a `get` filter. DSC uses that list
-   instead of the full `required` list for single-resource adapted `get` input only. Set/test input
-   and get/export output still use the full resource schema. MOF metadata that doesn't distinguish
+   instead of the full `required` list for single-resource adapted `get` input only, including when
+   no input is supplied. Set/test input and export output still use the full desired-state schema.
+   MOF metadata that doesn't distinguish
    keys from mandatory properties retains all mandatory names in the get-filter list.
+
+   The `x-dsc-outputSchema` annotation describes observed state returned by get/test, including
+   the get calls used by set. It requires keys and checks known JSON types, but allows null non-key
+   values and doesn't apply input validation sets to observed defaults. A resource can therefore
+   return a mandatory non-key value as null, or an optional integer at its default `0`, without
+   invalidating a successful get. SecureString output is a serialized object rather than accepted
+   string input. Export remains strict so exported instances can be used as desired-state input.
 
 ## Migrating existing configurations
 
@@ -305,7 +316,9 @@ spelling.
 
 Unset optional null properties are omitted unless explicitly nullable. Consumers must handle a
 missing property as well as an explicit null; don't assume that every optional schema property
-appears in output. The deprecated full-configuration wrappers' output is unchanged.
+appears in output. Observed state isn't necessarily valid desired-state input: supply mandatory
+non-key values and convert serialized secret representations before reusing get/test output as input.
+The deprecated full-configuration wrappers' output is unchanged.
 
 ## Exit codes
 

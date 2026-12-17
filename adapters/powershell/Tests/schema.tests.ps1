@@ -39,7 +39,7 @@ enum SchemaAccess {
 
 class SchemaBase {
     [DscProperty(Key)]
-    [string] $Name
+    [string] $Name = 'default-key'
 
     [DscProperty()]
     [string] $Inherited
@@ -51,7 +51,7 @@ class SchemaBase {
 [DscResource()]
 class TestSchemaResource : SchemaBase {
     [DscProperty(Mandatory)]
-    [string] $RequiredValue = 'observed'
+    [string] $RequiredValue
 
     [DscProperty()]
     [bool] $Enabled
@@ -64,11 +64,11 @@ class TestSchemaResource : SchemaBase {
 
     [DscProperty()]
     [ValidateSet(1, 2)]
-    [int] $Selection = 1
+    [int] $Selection
 
     [DscProperty()]
     [ValidateSet('One', 'Two')]
-    [string] $Choice = 'One'
+    [string] $Choice
 
     [DscProperty()]
     [SchemaAccess] $Access
@@ -113,7 +113,14 @@ class TestSchemaResource : SchemaBase {
 
     [string] $NotDscProperty
 
-    [TestSchemaResource] Get() { return $this }
+    [TestSchemaResource] Get() {
+        if ($this.Name -eq 'observed-defaults') {
+            $instance = [TestSchemaResource]::new()
+            $instance.Name = $this.Name
+            return $instance
+        }
+        return $this
+    }
     [void] Set() {}
     [bool] Test() { return $true }
 
@@ -127,6 +134,9 @@ class TestSchemaResource : SchemaBase {
         }
         if ($Filter.Name -eq 'invalid-value') {
             return @([pscustomobject]@{ Name = 'invalid'; RequiredValue = 'value'; Count = 'invalid'; Selection = 1; Choice = 'One' })
+        }
+        if ($Filter.Name -eq 'invalid-desired') {
+            return @([pscustomobject]@{ Name = 'invalid'; RequiredValue = 'value'; Selection = 0; Choice = 'One' })
         }
         return @([pscustomobject]@{ Name = $Filter.Name; RequiredValue = 'value'; Selection = 1; Choice = 'One'; Names = @(); Ensures = @([SchemaEnsure]::Present) })
     }
@@ -176,7 +186,7 @@ class TestNullableResource {
         $nullableResource = $resources | Where-Object -Property type -EQ 'TestSchemaResource/TestNullableResource'
         $nullableSchema = $nullableResource.schema | ConvertTo-Json -Depth 100 -Compress
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
-        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-LcmResource', 'ConvertTo-ResourceState', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
+        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-LcmResource', 'Test-LcmProperty', 'ConvertTo-ResourceState', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
             $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
             . ([scriptblock]::Create($functionAst.Extent.Text))
         }
@@ -279,6 +289,51 @@ class TestNullableResource {
         $mofState = ConvertTo-ResourceState -State @{ Name = 'test'; DependsOn = 'LCM'; PsDscRunAsCredential = 'LCM' } -Properties @() -ExcludeLcmProperties $true
         $mofState.Keys | Should -Not -Contain 'dependsOn'
         $mofState.Keys | Should -Not -Contain 'psDscRunAsCredential'
+    }
+
+    It 'Preserves MOF read-only properties while removing provider bookkeeping' {
+        $windowsAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath 'psDscAdapter/win_psDscAdapter.psm1'), [ref]$null, [ref]$null)
+        $reader = $windowsAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Merge-MofPropertyMetadata' }, $true)
+        . ([scriptblock]::Create($reader.Extent.Text))
+        $properties = @(
+            [pscustomobject]@{ Name = 'Name'; PropertyType = '[string]'; IsMandatory = $true; Values = @() }
+            [pscustomobject]@{ Name = 'GetScript'; PropertyType = '[string]'; IsMandatory = $true; Values = @() }
+        )
+        $cimProperties = @(
+            [pscustomobject]@{ Name = 'Name'; Qualifiers = @{ Key = @{ Value = $true } } }
+            [pscustomobject]@{ Name = 'GetScript'; Qualifiers = @{ Write = @{ Value = $true } } }
+            [pscustomobject]@{ Name = 'Result'; CimType = 'String'; Qualifiers = @{ Read = @{ Value = $true } } }
+        )
+        $merged = @(Merge-MofPropertyMetadata -Properties $properties -CimProperties $cimProperties)
+        $mofSchema = ConvertTo-ResourceSchema -Type 'Test/Script' -ResourceInfo @{
+            ImplementationDetail = 'ScriptBased'; OutputSchemaComplete = $true; Properties = $merged
+        }
+        $mofSchema.properties.result.readOnly | Should -BeTrue
+        $mofSchema.'x-dsc-getRequired' | Should -Be @('name')
+        $observed = ConvertTo-ResourceState -State @{
+            Name = 'test'; Result = 'observed'; PSComputerName = 'localhost'
+            ModuleName = 'Test'; ModuleVersion = '1.0'
+        } -Properties $merged -ExcludeLcmProperties $true
+        $observed.Keys | Should -HaveCount 2
+        $observed.result | Should -BeExactly 'observed'
+        Test-Json -Json ($observed | ConvertTo-Json) -Schema ($mofSchema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
+            Should -BeTrue
+        $classState = ConvertTo-ResourceState -State @{ ModuleName = 'legitimate' } -Properties @()
+        $classState.moduleName | Should -BeExactly 'legitimate'
+    }
+
+    It 'Validates nullable-element arrays for <PropertyType>' -ForEach @(
+        @{ PropertyType = 'Nullable[int][]' }
+        @{ PropertyType = 'System.Nullable[int][]' }
+        @{ PropertyType = '[Nullable[int][]]' }
+    ) {
+        $arraySchema = ConvertTo-PropertySchema -PropertyType $PropertyType -Values @('1', '2')
+        $arraySchemaJson = $arraySchema | ConvertTo-Json -Depth 20
+        Test-Json -Json '[1,null,2]' -Schema $arraySchemaJson -ErrorAction Stop | Should -BeTrue
+        foreach ($invalid in '1', '{}', 'null', '[3]', '["1"]') {
+            Test-Json -Json $invalid -Schema $arraySchemaJson -ErrorAction Ignore | Should -BeFalse
+        }
+        Test-PropertyAllowsNull -Property @{ PropertyType = $PropertyType; IsMandatory = $true } | Should -BeFalse
     }
 
     It 'Filters only LCM metadata for <Representation> implementation metadata' -ForEach @(
@@ -438,8 +493,10 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
     }
 
     It 'Accepts the serialized representation of a SecureString in resource output' {
-        Test-Json -Json '{"name":"test","requiredValue":"value","secret":{"Length":6}}' -Schema $schema -ErrorAction Stop |
+        $json = '{"name":"test","requiredValue":"value","secret":{"Length":6}}'
+        Test-Json -Json $json -Schema ($resource.schema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
             Should -BeTrue
+        Test-Json -Json $json -Schema $schema -ErrorAction Ignore | Should -BeFalse
     }
 
     It 'Rejects <Reason>' -ForEach @(
@@ -536,6 +593,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
                     $scriptResource = $windowsResources | ConvertFrom-Json |
                         Where-Object -Property type -EQ 'TestScriptBaseDSC/CredentialValidation'
                     $scriptResource.schema.properties.Credential.type | Should -Contain 'object'
+                    $scriptResource.schema.properties.result.readOnly | Should -BeTrue
                     $scriptResource.schema.properties.PSObject.Properties.Name | Should -Not -Contain 'dependsOn'
                     $scriptResource.schema.properties.PSObject.Properties.Name | Should -Not -Contain 'psDscRunAsCredential'
                     $scriptSchema = $scriptResource.schema | ConvertTo-Json -Depth 100
@@ -579,6 +637,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
     It 'Rejects exported instances with <Reason>' -ForEach @(
         @{ Reason = 'a missing key'; Name = 'missing-key'; ErrorText = 'null is not of type "string"' }
         @{ Reason = 'an invalid value'; Name = 'invalid-value'; ErrorText = 'integer' }
+        @{ Reason = 'a desired-state constraint violation'; Name = 'invalid-desired'; ErrorText = 'not one of' }
     ) {
         $null = dsc resource export -r 'TestSchemaResource/TestSchemaResource' -i "{`"name`":`"$Name`"}" 2> (Join-Path $TestDrive 'invalid-export.log')
         $LASTEXITCODE | Should -Not -Be 0
@@ -589,12 +648,51 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $out = dsc resource get -r 'TestSchemaResource/TestSchemaResource' -i '{"name":"test"}' 2> (Join-Path $TestDrive 'get-filter.log')
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'get-filter.log'))
         ($out | ConvertFrom-Json).actualState.name | Should -BeExactly 'test'
+        ($out | ConvertFrom-Json).actualState.requiredValue | Should -BeNullOrEmpty
         foreach ($operation in 'get', 'set', 'test') {
             $inputJson = if ($operation -eq 'get') { '{"count":1}' } else { '{"name":"test"}' }
             $null = dsc resource $operation -r 'TestSchemaResource/TestSchemaResource' -i $inputJson 2> (Join-Path $TestDrive 'missing-required.log')
             $LASTEXITCODE | Should -Not -Be 0
             Get-Content -Raw (Join-Path $TestDrive 'missing-required.log') | Should -Match 'required'
         }
+    }
+
+    It 'Rejects absent get keys for <InputCase>' -ForEach @(
+        @{ InputCase = 'no input'; Arguments = @() }
+        @{ InputCase = 'an empty object'; Arguments = @('-i', '{}') }
+    ) {
+        $null = dsc resource get -r 'TestSchemaResource/TestSchemaResource' @Arguments 2> (Join-Path $TestDrive 'absent-key.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw (Join-Path $TestDrive 'absent-key.log') | Should -Match 'name.*required|required.*name'
+    }
+
+    It 'Accepts observed defaults without weakening desired input for <Operation>' -ForEach @(
+        @{ Operation = 'get' }
+        @{ Operation = 'test' }
+    ) {
+        $out = dsc resource $Operation -r 'TestSchemaResource/TestSchemaResource' -i '{"name":"observed-defaults","requiredValue":"value"}' 2> (Join-Path $TestDrive 'observed-defaults.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'observed-defaults.log'))
+        $observed = ($out | ConvertFrom-Json).actualState
+        $observed.requiredValue | Should -BeNullOrEmpty
+        $observed.selection | Should -Be 0
+        $observedJson = $observed | ConvertTo-Json -Depth 100
+        Test-Json -Json $observedJson -Schema ($resource.schema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
+            Should -BeTrue
+        Test-Json -Json $observedJson -Schema $schema -ErrorAction Ignore | Should -BeFalse
+    }
+
+    It 'Redacts rejected sensitive values in <Property> diagnostics at <TraceLevel> level' -ForEach @(
+        @{ Property = 'credential'; JsonValue = '"diagnostic-canary-credential"'; Canary = 'diagnostic-canary-credential'; TraceLevel = 'error' }
+        @{ Property = 'credential'; JsonValue = '"diagnostic-canary-credential"'; Canary = 'diagnostic-canary-credential'; TraceLevel = 'trace' }
+        @{ Property = 'secret'; JsonValue = '{"Length":"diagnostic-canary-secret"}'; Canary = 'diagnostic-canary-secret'; TraceLevel = 'error' }
+        @{ Property = 'secret'; JsonValue = '{"Length":"diagnostic-canary-secret"}'; Canary = 'diagnostic-canary-secret'; TraceLevel = 'trace' }
+    ) {
+        $json = '{"name":"test","' + $Property + '":' + $JsonValue + '}'
+        $null = dsc -l $TraceLevel resource get -r 'TestSchemaResource/TestSchemaResource' -i $json 2> (Join-Path $TestDrive 'sensitive-error.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-error.log')
+        $diagnostic | Should -Match 'redacted'
+        $diagnostic | Should -Not -Match $Canary
     }
 
     It 'Rejects invalid resource input through the DSC CLI' {

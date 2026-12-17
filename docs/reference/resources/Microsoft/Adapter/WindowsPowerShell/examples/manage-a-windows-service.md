@@ -112,12 +112,9 @@ results:
       description: This service spools print jobs and handles interaction with the printer.  If you turn off this service, you won't be able to print or see your printers.
       displayName: Print Spooler
       name: Spooler
-      psComputerName: localhost
       builtInAccount: LocalSystem
       startupType: Manual
       state: Running
-      moduleVersion: '1.1'
-      moduleName: PSDesiredStateConfiguration
       path: C:\WINDOWS\System32\spoolsv.exe
       dependencies:
       - RPCSS
@@ -173,12 +170,9 @@ results:
       description: This service spools print jobs and handles interaction with the printer.  If you turn off this service, you won't be able to print or see your printers.
       displayName: Print Spooler
       name: Spooler
-      psComputerName: localhost
       builtInAccount: LocalSystem
       startupType: Manual
       state: Running
-      moduleVersion: '1.1'
-      moduleName: PSDesiredStateConfiguration
       path: C:\WINDOWS\System32\spoolsv.exe
       dependencies:
       - RPCSS
@@ -187,12 +181,9 @@ results:
       description: This service spools print jobs and handles interaction with the printer.  If you turn off this service, you won't be able to print or see your printers.
       displayName: Print Spooler
       name: Spooler
-      psComputerName: localhost
       builtInAccount: LocalSystem
       startupType: Automatic
       state: Running
-      moduleVersion: '1.1'
-      moduleName: PSDesiredStateConfiguration
       path: C:\WINDOWS\System32\spoolsv.exe
       dependencies:
       - RPCSS
@@ -243,12 +234,9 @@ results:
       description: This service spools print jobs and handles interaction with the printer.  If you turn off this service, you won't be able to print or see your printers.
       displayName: Print Spooler
       name: Spooler
-      psComputerName: localhost
       builtInAccount: LocalSystem
       startupType: Automatic
       state: Running
-      moduleVersion: '1.1'
-      moduleName: PSDesiredStateConfiguration
       path: C:\WINDOWS\System32\spoolsv.exe
       dependencies:
       - RPCSS

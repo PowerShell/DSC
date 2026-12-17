@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 8
+$script:CurrentCacheSchemaVersion = 9
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -91,8 +91,9 @@ function Add-AstMember {
         $prop.IsMandatory = $isRequiredProperty
         $prop.IsReadOnly = $isReadOnly
         $prop.IsKey = $isKey
-        $enumTypeName = $prop.PropertyType -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1' -replace '\[\]$', ''
+        $enumTypeName = $prop.PropertyType -replace '\[\]$', '' -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
         $enumType = $TypeDefinitionsByName[$enumTypeName]
+        $prop.IsEnum = $null -ne $enumType -and $enumType.IsEnum
         $isFlags = $enumType.Attributes.TypeName.Name -match '^(System\.)?Flags(Attribute)?$'
         if ($enumType.IsEnum -and -not $isFlags) {
             $prop.Values = @($enumType.Members.Name)
@@ -784,6 +785,7 @@ class DscResourcePropertyInfo {
     [bool] $AllowNull
     [bool] $IsReadOnly
     [bool] $IsClass
+    [bool] $IsEnum
     [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
 }

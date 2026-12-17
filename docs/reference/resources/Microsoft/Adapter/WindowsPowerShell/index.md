@@ -80,7 +80,7 @@ The following table defines the cache path for the Windows platform.
 | :------: | :---------------------------------------------- |
 | Windows  | `%LOCALAPPDATA%\dsc\WindowsPSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `6`. If the version of the cache on a
+The adapter versions the cache. The current version is `7`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -89,7 +89,7 @@ The adapter checks whether the cache is stale on each run and refreshes it if:
 - Any module is added or removed from the `PSModulePath`.
 - Any related file in a cached PSDSC resource module has been updated since the cache was written.
   The adapter watches the `LastWriteTime` property of module files with the following extensions:
-  `.ps1`, `.psd1`, and `.psm1`.
+  `.ps1`, `.psd1`, `.psm1`, and `.mof`.
 
 You can directly call the adapter script to clear the cache with the **Operation** parameter value
 set to `ClearCache`:
@@ -185,8 +185,9 @@ configuration document with the following exceptions:
    invoking the resource. The schema includes DSC's `_inDesiredState` test output property. DSC
    omits `_metadata` injection when the resource schema rejects it. Class properties marked
    `DscProperty(NotConfigurable)` are annotated `readOnly`.
-   Script-based and binary resource schemas omit the LCM-only `DependsOn` and
-   `PsDscRunAsCredential` properties.
+   Script-based and binary schemas/output omit LCM and provider bookkeeping such as `DependsOn`,
+   `PsDscRunAsCredential`, `PSComputerName`, `ModuleName`, and `ModuleVersion`. Legitimate MOF
+   read-only properties, such as Script's `Result`, are included with `readOnly` metadata.
 
    Enumeration values remain case insensitive unless `ValidateSet` specifies `IgnoreCase = $false`.
    Flags enum combinations are left to PowerShell validation. Unresolved dynamic `ValidateSet`
@@ -201,23 +202,31 @@ configuration document with the following exceptions:
    `[AllowNull()]` attribute or are both required and declared with a `Nullable[<PropertyType>]`
    type. Optional nullable value types can be omitted but don't accept explicit `null`. The adapter
    returns camelCase property names and omits unset optional null properties unless they explicitly
-   allow null. Allowing a null array doesn't allow null array items, and allowing null doesn't
-   bypass validation sets for non-null values.
+   allow null. Allowing a null array doesn't allow null array items unless the element type is
+   nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
+   SecureString input accepts strings rather than serialized `Length` objects. Credential and
+   SecureString schemas mark sensitive values `writeOnly` so validation diagnostics can redact them.
 
    **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
    Update configurations and output consumers to use the names and nullability reported by
    `dsc resource schema`. Deprecated full-configuration wrapper output is unchanged.
 
-   Export filters can omit key and mandatory properties; the resource validates its own filters.
+   **Export filtering is unsupported.** This adapter invokes parameterless `Export()` and doesn't
+   forward a supplied filter. Don't use an export filter to limit discovery: all instances can be
+   returned.
    Exported instances must still conform to the full resource schema. If resource metadata prevents
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
    schema so other resources remain discoverable. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
 
    Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
-   for single-resource adapted get filters. Set/test input and get/export output still use the full
-   resource schema. MOF metadata that doesn't distinguish keys from mandatory properties retains
-   all mandatory names in the get-filter list.
+   for single-resource adapted get filters, including when no input is supplied. Set/test input and
+   export output still use the full desired-state schema. The `x-dsc-outputSchema` annotation
+   describes observed get/test state: keys are required, known property types are checked, and
+   non-key null values and defaults aren't rejected by desired-state constraints. If MOF output
+   metadata can't be read, the adapter warns and leaves unrecognized output properties unrestricted.
+   MOF metadata that doesn't distinguish keys from mandatory properties retains all mandatory names
+   in the get-filter list.
 
 ## Migrating existing configurations
 

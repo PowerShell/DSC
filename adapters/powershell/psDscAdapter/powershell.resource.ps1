@@ -157,7 +157,8 @@ $ps = [PowerShell]::Create().AddScript({
         function Test-PropertyAllowsNull {
             param($Property)
 
-            return $Property.AllowNull -or ($Property.IsMandatory -and $Property.PropertyType -match '^\[?(?:System\.)?Nullable\[')
+            $typeName = $Property.PropertyType -replace '^\[(.*)\]$', '$1'
+            return $Property.AllowNull -or ($Property.IsMandatory -and -not $typeName.EndsWith('[]') -and $typeName -match '^(?:System\.)?Nullable\[')
         }
 
         function Test-LcmResource {
@@ -165,6 +166,15 @@ $ps = [PowerShell]::Create().AddScript({
 
             # JSON caches serialize ScriptBased and Binary enum members as 0 and 2.
             return $ResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)
+        }
+
+        function Test-LcmProperty {
+            param([string]$Name)
+
+            return $Name -in @(
+                'DependsOn', 'PsDscRunAsCredential', 'PSComputerName', 'PSShowComputerName',
+                'RunspaceId', 'ModuleName', 'ModuleVersion', 'ResourceId', 'SourceInfo', 'ConfigurationName'
+            )
         }
 
         function ConvertTo-ResourceState {
@@ -177,7 +187,7 @@ $ps = [PowerShell]::Create().AddScript({
             $canonicalState = @{}
             $stateProperties = if ($State -is [System.Collections.IDictionary]) { $State.Keys } else { $State.PSObject.Properties.Name }
             foreach ($name in $stateProperties) {
-                if ($ExcludeLcmProperties -and $name -in @('DependsOn', 'PsDscRunAsCredential')) {
+                if ($ExcludeLcmProperties -and (Test-LcmProperty -Name $name)) {
                     continue
                 }
                 if ($State -is [System.Collections.IDictionary]) {
@@ -209,25 +219,32 @@ $ps = [PowerShell]::Create().AddScript({
                 [string[]]$Values,
                 [bool]$AllowNull,
                 [bool]$IsClass,
+                [bool]$IsEnum,
+                [switch]$ForOutput,
                 [bool]$IgnoreCase = $true
             )
 
             # Windows PowerShell metadata can wrap type names in brackets.
             $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
-            $typeName = $typeName -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
             if ($typeName.EndsWith('[]')) {
+                $elementType = $typeName.Substring(0, $typeName.Length - 2)
                 return @{
                     type = if ($AllowNull) { @('array', 'null') } else { 'array' }
-                    items = ConvertTo-PropertySchema -PropertyType $typeName.Substring(0, $typeName.Length - 2) -Values $Values -IsClass $IsClass -IgnoreCase $IgnoreCase
+                    items = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
                 }
             }
+            $typeName = $typeName -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
 
             $schema = switch -Regex ($typeName -replace '^System\.', '') {
                 '^(string|char|datetime|datetimeoffset|guid|uri)$' {
                     @{ type = 'string' }
                     break
                 }
-                '^(securestring|security\.securestring|timespan|version)$' {
+                '^(securestring|security\.securestring)$' {
+                    @{ type = if ($ForOutput) { 'object' } else { 'string' }; writeOnly = $true }
+                    break
+                }
+                '^(timespan|version)$' {
                     # These accept string input but serialize as objects in resource output.
                     @{ type = @('string', 'object') }
                     break
@@ -245,12 +262,14 @@ $ps = [PowerShell]::Create().AddScript({
                     break
                 }
                 '^(hashtable|collections\.hashtable|pscredential|management\.automation\.pscredential|ciminstance|microsoft\.management\.infrastructure\.ciminstance)$' {
-                    @{ type = 'object' }
+                    $objectSchema = @{ type = 'object' }
+                    if ($typeName -match '(^|\.)pscredential$') { $objectSchema.writeOnly = $true }
+                    $objectSchema
                     break
                 }
                 default {
                     # Custom and embedded types can have resource-specific JSON representations.
-                    if ($IsClass) { @{ type = 'object' } } else { @{} }
+                    if ($IsEnum) { @{ type = 'string' } } elseif ($IsClass) { @{ type = 'object' } } else { @{} }
                 }
             }
 
@@ -258,7 +277,7 @@ $ps = [PowerShell]::Create().AddScript({
                 $schema.type = @($schema.type) + 'null'
             }
 
-            if ($Values.Count -gt 0) {
+            if (-not $ForOutput -and $Values.Count -gt 0) {
                 if ($schema.type -contains 'integer' -or $schema.type -contains 'number') {
                     $numericValues = [System.Collections.Generic.List[decimal]]::new()
                     foreach ($value in $Values) {
@@ -308,22 +327,29 @@ $ps = [PowerShell]::Create().AddScript({
                 $propertySchemas = @{
                     '_inDesiredState' = @{ type = 'boolean'; readOnly = $true }
                 }
+                $outputProperties = @{
+                    '_inDesiredState' = @{ type = 'boolean'; readOnly = $true }
+                }
                 $requiredProperties = @()
                 $keyProperties = @()
+                $isLcmResource = Test-LcmResource -ResourceInfo $ResourceInfo
                 foreach ($prop in $ResourceInfo.Properties) {
-                    if ((Test-LcmResource -ResourceInfo $ResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
+                    if ($isLcmResource -and (Test-LcmProperty -Name $prop.Name)) {
                         continue
                     }
                     $propertyName = ConvertTo-CanonicalPropertyName -Name $prop.Name
                     $allowNull = Test-PropertyAllowsNull -Property $prop
-                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase)
+                    $isKey = $prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)
+                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase)
+                    $outputProperties[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -AllowNull (-not $isKey) -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -ForOutput
                     if ($prop.IsReadOnly) {
                         $propertySchemas[$propertyName].readOnly = $true
+                        $outputProperties[$propertyName].readOnly = $true
                     }
                     if ($prop.IsMandatory) {
                         $requiredProperties += $propertyName
                     }
-                    if ($prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)) {
+                    if ($isKey) {
                         $keyProperties += $propertyName
                     }
                 }
@@ -333,6 +359,12 @@ $ps = [PowerShell]::Create().AddScript({
                     properties = $propertySchemas
                     additionalProperties = $false
                     'x-dsc-getRequired' = @($keyProperties)
+                    'x-dsc-outputSchema' = @{
+                        type = 'object'
+                        properties = $outputProperties
+                        required = @($keyProperties)
+                        additionalProperties = $isLcmResource -and $ResourceInfo.OutputSchemaComplete -ne $true
+                    }
                 }
                 if ($requiredProperties.Count -gt 0) {
                     $schema.required = @($requiredProperties)
@@ -415,7 +447,7 @@ $ps = [PowerShell]::Create().AddScript({
 
                     $properties = @()
                     foreach ($prop in $DscResourceInfo.Properties) {
-                        if ((Test-LcmResource -ResourceInfo $DscResourceInfo) -and $prop.Name -in @('DependsOn', 'PsDscRunAsCredential')) {
+                        if ((Test-LcmResource -ResourceInfo $DscResourceInfo) -and (Test-LcmProperty -Name $prop.Name)) {
                             continue
                         }
                         $properties += ConvertTo-CanonicalPropertyName -Name $prop.Name
