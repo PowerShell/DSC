@@ -181,11 +181,17 @@ $ps = [PowerShell]::Create().AddScript({
             param(
                 $State,
                 $Properties,
-                [bool]$ExcludeLcmProperties
+                [bool]$ExcludeLcmProperties,
+                $KeyValues
             )
 
             $canonicalState = @{}
-            $stateProperties = if ($State -is [System.Collections.IDictionary]) { $State.Keys } else { $State.PSObject.Properties.Name }
+            $stateProperties = @(if ($State -is [System.Collections.IDictionary]) { $State.Keys } else { $State.PSObject.Properties.Name })
+            if ($ExcludeLcmProperties -and $null -ne $KeyValues) {
+                $stateProperties += @($Properties | Where-Object {
+                    ($_.IsKey -or ($null -eq $_.IsKey -and $_.IsMandatory)) -and $_.Name -notin $stateProperties
+                } | Select-Object -ExpandProperty Name)
+            }
             foreach ($name in $stateProperties) {
                 if ($ExcludeLcmProperties -and (Test-LcmProperty -Name $name)) {
                     continue
@@ -196,6 +202,10 @@ $ps = [PowerShell]::Create().AddScript({
                     $value = $State.$name
                 }
                 $property = $Properties | Where-Object -Property Name -EQ $name | Select-Object -First 1
+                if ($null -eq $value -and $ExcludeLcmProperties -and
+                    ($property.IsKey -or ($null -eq $property.IsKey -and $property.IsMandatory))) {
+                    $value = $KeyValues.$name
+                }
                 if ($null -eq $value -and -not $property.IsMandatory -and -not (Test-PropertyAllowsNull -Property $property)) {
                     continue
                 }
@@ -228,10 +238,13 @@ $ps = [PowerShell]::Create().AddScript({
             $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
             if ($typeName.EndsWith('[]')) {
                 $elementType = $typeName.Substring(0, $typeName.Length - 2)
-                return @{
+                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
+                $arraySchema = @{
                     type = if ($AllowNull) { @('array', 'null') } else { 'array' }
-                    items = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
+                    items = $itemSchema
                 }
+                if ($itemSchema.writeOnly) { $arraySchema.writeOnly = $true }
+                return $arraySchema
             }
             $typeName = $typeName -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
 
@@ -515,7 +528,7 @@ $ps = [PowerShell]::Create().AddScript({
                         }
                         exit 0
                     }
-                    $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties
+                    $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -KeyValues $desiredState.Properties
                     if ($Operation -eq 'Test') {
                         $result['_inDesiredState'] = $inDesiredState
                     }

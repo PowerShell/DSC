@@ -130,12 +130,13 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   Related PR: [#1775](https://github.com/PowerShell/DSC/pull/1775)
 
-- **Breaking change for adapter authors:** DSC now validates get and export output for all
+- **Breaking change for adapter authors:** DSC now validates get/set/test/export state for all
   single-input adapters against the adapted target's schema, not just for PowerShell adapters.
   Previously these outputs could bypass validation. Ensure returned instances match their
   schemas. Adapters can provide `x-dsc-outputSchema` for observed get/test state and
   `x-dsc-getRequired` for get-filter keys; set/test input and exported desired-state instances
-  still use the target's full schema.
+  still use the target's full schema, including synthetic-test input. Invalid set before-state
+  is rejected before mutation.
 
 - Extensions that implement the `secret` capability must now define the `args` property for the
   `secret` command with exactly one secret name input argument (`nameArg`) and at most one vault

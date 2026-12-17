@@ -194,7 +194,11 @@ configuration document with the following exceptions:
    nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
 
    SecureString input must be a string, not its serialized `Length` object. Credential and
-   SecureString fields are marked `writeOnly`; schema-validation diagnostics omit sensitive values.
+   SecureString fields, including arrays, are marked `writeOnly`; schema-validation diagnostics
+   omit sensitive values. This protection doesn't extend to earlier expression tracing of plaintext
+   configuration literals or secure-parameter defaults. Avoid debug/trace logging of configurations
+   containing plaintext secrets; expression-tracing redaction is tracked separately in
+   [#1886](https://github.com/PowerShell/DSC/issues/1886).
 
    **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
    See [Migrating existing configurations](#migrating-existing-configurations) for worked examples.

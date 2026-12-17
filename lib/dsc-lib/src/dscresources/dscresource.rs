@@ -478,6 +478,7 @@ impl ResourceInvoke for DscResource {
 
                 // if test is not directly implemented, then we need to handle it here
                 if manifest.test.is_none() {
+                    command_resource::verify_json_from_manifest(self, expected, context)?;
                     let get_result = self.get(expected, context)?;
                     let mut desired_state = serde_json::from_str(expected)?;
                     let actual_state = match get_result {
@@ -740,6 +741,69 @@ pub fn redact(value: &Value) -> Value {
     }
 
     value.clone()
+}
+
+pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
+    fn redact_node(
+        value: &mut Value, schema: &Value, root: &Value,
+        visited: &mut HashSet<(*const Value, *const Value)>,
+    ) {
+        // Recursive schemas can revisit a schema for a different child value.
+        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema));
+        if !visited.insert(pair) {
+            return;
+        }
+        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
+            *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+        } else {
+            if let Some(pointer) = schema.get("$ref").and_then(Value::as_str).and_then(|r| r.strip_prefix('#'))
+                && let Some(referenced) = root.pointer(pointer) {
+                    redact_node(value, referenced, root, visited);
+            }
+            if let Value::Object(properties) = value
+                && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
+                    for (name, value) in properties {
+                        if let Some((_, property_schema)) = schemas.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)) {
+                            redact_node(value, property_schema, root, visited);
+                        }
+                    }
+            }
+            if let Value::Array(items) = value
+                && let Some(item_schema) = schema.get("items") {
+                    for item in items {
+                        redact_node(item, item_schema, root, visited);
+                    }
+            }
+            for keyword in ["allOf", "anyOf", "oneOf"] {
+                if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
+                    for branch in branches {
+                        redact_node(value, branch, root, visited);
+                    }
+                }
+            }
+            for keyword in ["if", "then", "else"] {
+                if let Some(branch) = schema.get(keyword) {
+                    redact_node(value, branch, root, visited);
+                }
+            }
+        }
+        visited.remove(&pair);
+    }
+
+    // Redact wrappers even in properties that have no matching schema.
+    let mut redacted = redact(value);
+    redact_node(&mut redacted, schema, schema, &mut HashSet::new());
+    redacted
+}
+
+pub(crate) fn schema_error_message(error: &impl std::fmt::Display, value: &Value, schema: &Value) -> String {
+    if contains_secure_value(value) {
+        t!("dscresources.commandResource.redactedSchemaErrorMessage").to_string()
+    } else if redact_with_schema(value, schema) != *value {
+        t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()
+    } else {
+        error.to_string()
+    }
 }
 
 /// Gets the input kind for an adapter resource
@@ -1021,7 +1085,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
     debug!("{}: {source}", t!("dscresources.dscresource.validatingSchema"));
-    trace!("{}", t!("dscresources.dscresource.json", json = redact(json)));
+    trace!("{}", t!("dscresources.dscresource.json", json = redact_with_schema(json, schema)));
     trace!("{}", t!("dscresources.dscresource.schema", schema = schema));
     let compiled_schema = match Validator::new(schema) {
         Ok(compiled_schema) => compiled_schema,
@@ -1031,7 +1095,8 @@ pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), D
     };
 
     if let Err(err) = compiled_schema.validate(json) {
-        return Err(DscError::Validation(format!("{}: '{source}' {err}", t!("dscresources.dscresource.validationFailed"))));
+        return Err(DscError::Validation(format!("{}: '{source}' {}", t!("dscresources.dscresource.validationFailed"),
+            schema_error_message(&err, json, schema))));
     }
 
     Ok(())
@@ -1381,6 +1446,53 @@ fn diff_without_schema_reports_missing_property() {
     let actual = json!({"name": "test"});
     let diff = get_diff_with_schema(&expected, &actual, None);
     assert_eq!(diff, vec!["enabled".to_string()]);
+}
+
+#[test]
+fn schema_redaction_preserves_wrappers_and_resolves_recursive_compositions() {
+    use serde_json::json;
+    let schema = json!({
+        "$defs": {
+            "secret": {"type": "integer", "writeOnly": true},
+            "node": {
+                "allOf": [{"$ref": "#/$defs/node"}],
+                "properties": {
+                    "password": {"anyOf": [{"$ref": "#/$defs/secret"}]},
+                    "child": {"$ref": "#/$defs/node"}
+                }
+            }
+        },
+        "properties": {
+            "known": {"type": "integer"},
+            "node": {"$ref": "#/$defs/node"}
+        }
+    });
+    let input = json!({
+        "known": {"secureString": "canary-string"},
+        "unknown": {"secureObject": {"password": "canary-object"}},
+        "node": {"password": "canary-parent", "child": {"password": "canary-child"}}
+    });
+    let output = redact_with_schema(&input, &schema);
+    assert_eq!(output, json!({
+        "known": SECURE_VALUE_REDACTED,
+        "unknown": SECURE_VALUE_REDACTED,
+        "node": {"password": SECURE_VALUE_REDACTED, "child": {"password": SECURE_VALUE_REDACTED}}
+    }));
+}
+
+#[test]
+fn schema_validation_errors_redact_referenced_sensitive_values() {
+    use serde_json::json;
+    for keyword in ["allOf", "anyOf", "oneOf"] {
+        let schema = json!({
+            "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+            "properties": {"password": {keyword: [{"$ref": "#/$defs/secret"}]}}
+        });
+        let input = json!({"password": "validation-canary"});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("validation-canary"), "{error}");
+    }
 }
 
 #[test]

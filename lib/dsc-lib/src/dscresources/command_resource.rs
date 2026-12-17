@@ -13,9 +13,8 @@ use crate::dscerror::DscError;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
-use crate::configure::parameters::SECURE_VALUE_REDACTED;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, redact, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, redact, redact_with_schema, schema_error_message, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -234,7 +233,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     let (exit_code, stdout, stderr) = invoke_native(resource, "get", Some(desired), context, None, None, &get.executable, ||
         invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
 
-    if resource.kind == Kind::Resource {
+    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.setVerifyGet", resource = &resource.type_name, executable = &get.executable));
         verify_json(resource, &stdout, context, ValidationKind::Output)?;
     }
@@ -282,7 +281,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     match return_kind {
         Some(ReturnKind::State) => {
 
-            if resource.kind == Kind::Resource {
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.setVerifyOutput", operation = operation_type, resource = &command_resource.type_name, executable = &set.executable));
                 verify_json(resource, &stdout, context, ValidationKind::Output)?;
             }
@@ -310,7 +309,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.setUnexpectedOutput").to_string()));
             };
 
-            if resource.kind == Kind::Resource {
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 verify_json(resource, actual_line, context, ValidationKind::Output)?;
             }
 
@@ -441,7 +440,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.testNoActualState").to_string()));
             };
 
-            if resource.kind == Kind::Resource {
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &resource.type_name, executable = &test.executable));
                 verify_json(resource, actual_value, context, ValidationKind::Output)?;
             }
@@ -501,6 +500,7 @@ fn get_desired_state(actual: &Value) -> Result<Option<bool>, DscError> {
 }
 
 fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Context) -> Result<TestResult, DscError> {
+    verify_json_from_manifest(resource, expected, context)?;
     let get_result = invoke_get(resource, expected, context)?;
     let actual_state = match get_result {
         GetResult::Group(results) => {
@@ -1314,7 +1314,7 @@ fn get_command_input(input_kind: Option<&InputKind>, input: &str) -> Result<Comm
     })
 }
 
-fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
+pub(super) fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
     verify_json(resource, json, context, ValidationKind::Input)
 }
 
@@ -1325,28 +1325,39 @@ enum ValidationKind {
     Output,
 }
 
+#[test]
+fn synthetic_adapter_tests_validate_full_input_before_get() {
+    use crate::resources::resource_invoke::ResourceInvoke;
+    use serde_json::json;
+
+    let mut adapter = DscResource::new();
+    adapter.type_name = "Test/SyntheticInputAdapter".parse().unwrap();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/SyntheticInputAdapter", "version": "1.0.0",
+        "adapter": {"inputKind": "single"},
+        "get": {"executable": "synthetic-test-must-not-invoke-get"}
+    })).unwrap());
+    let mut target = DscResource::new();
+    target.type_name = "Test/SyntheticInputTarget".parse().unwrap();
+    target.schema = Some(serde_json::from_value(json!({
+        "type": "object", "required": ["name", "requiredValue"],
+        "properties": {"name": {"type": "string"}, "requiredValue": {"type": "string"}},
+        "x-dsc-getRequired": ["name"]
+    })).unwrap());
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    let input = r#"{"name":"test"}"#;
+    for result in [adapter.test(input, &context), invoke_test(&adapter, input, &context)] {
+        assert!(matches!(result, Err(DscError::Schema(_))), "{result:?}");
+    }
+}
+
 fn is_single_resource_adapter(resource: &DscResource, context: &Context) -> bool {
     context.target_resource.as_ref().is_some_and(|target| target.kind == Kind::Resource)
         && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
             .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
-}
-
-fn redact_schema_values(value: &Value, schema: &Value) -> Value {
-    if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
-        return Value::String(SECURE_VALUE_REDACTED.to_string());
-    }
-    match value {
-        Value::Object(properties) => Value::Object(properties.iter().map(|(name, value)| {
-            let property_schema = schema.get("properties").and_then(Value::as_object)
-                .and_then(|properties| properties.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)))
-                .map(|(_, schema)| schema);
-            (name.clone(), property_schema.map_or_else(|| redact(value), |schema| redact_schema_values(value, schema)))
-        }).collect()),
-        Value::Array(items) => Value::Array(items.iter().map(|item| {
-            schema.get("items").map_or_else(|| redact(item), |schema| redact_schema_values(item, schema))
-        }).collect()),
-        _ => redact(value),
-    }
 }
 
 fn verify_json(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind) -> Result<(), DscError> {
@@ -1396,17 +1407,10 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
         },
     };
     let json: Value = serde_json::from_str(json)?;
-    let redacted_json = redact_schema_values(&json, &schema);
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
-        json = redacted_json : {:?}));
+        json = redact_with_schema(&json, &schema) : {:?}));
     if let Err(err) = compiled_schema.validate(&json) {
-        let mut error_message = err.to_string();
-        if error_message.contains("\"secureString\"") || error_message.contains("\"secureObject\"") {
-            error_message = t!("dscresources.commandResource.redactedSchemaErrorMessage").to_string();
-        } else if redacted_json != json {
-            error_message = t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string();
-        }
-        return Err(DscError::Schema(error_message));
+        return Err(DscError::Schema(schema_error_message(&err, &json, &schema)));
     }
 
     Ok(())

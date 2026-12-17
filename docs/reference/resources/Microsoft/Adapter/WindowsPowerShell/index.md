@@ -205,7 +205,11 @@ configuration document with the following exceptions:
    allow null. Allowing a null array doesn't allow null array items unless the element type is
    nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
    SecureString input accepts strings rather than serialized `Length` objects. Credential and
-   SecureString schemas mark sensitive values `writeOnly` so validation diagnostics can redact them.
+   SecureString schemas, including arrays, mark sensitive values `writeOnly` so validation
+   diagnostics can redact them. Earlier expression tracing can still expose plaintext configuration
+   literals or secure-parameter defaults. Avoid debug/trace logging of configurations containing
+   plaintext secrets; this separate limitation is tracked in
+   [#1886](https://github.com/PowerShell/DSC/issues/1886).
 
    **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
    Update configurations and output consumers to use the names and nullability reported by
@@ -224,6 +228,8 @@ configuration document with the following exceptions:
    export output still use the full desired-state schema. The `x-dsc-outputSchema` annotation
    describes observed get/test state: keys are required, known property types are checked, and
    non-key null values and defaults aren't rejected by desired-state constraints. If MOF output
+   omits keys or returns null keys, observed state restores those keys from the request. This doesn't
+   apply to class resources or exports, which must supply their own keys. If MOF output
    metadata can't be read, the adapter warns and leaves unrecognized output properties unrestricted.
    MOF metadata that doesn't distinguish keys from mandatory properties retains all mandatory names
    in the get-filter list.

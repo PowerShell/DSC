@@ -24,6 +24,7 @@ Describe 'PowerShell adapter embedded schemas' {
     ModuleVersion = '1.0.0'
     DscResourcesToExport = @('TestSchemaResource', 'TestNullableResource')
 }
+
 '@ | Set-Content -Path (Join-Path $modulePath 'TestSchemaResource.psd1')
         @'
 enum SchemaEnsure {
@@ -104,6 +105,12 @@ class TestSchemaResource : SchemaBase {
 
     [DscProperty()]
     [SecureString] $Secret
+
+    [DscProperty()]
+    [SecureString[]] $Secrets
+
+    [DscProperty()]
+    [PSCredential[]] $Credentials
 
     [DscProperty()]
     [string] $IPAddress
@@ -334,6 +341,27 @@ class TestNullableResource {
             Test-Json -Json $invalid -Schema $arraySchemaJson -ErrorAction Ignore | Should -BeFalse
         }
         Test-PropertyAllowsNull -Property @{ PropertyType = $PropertyType; IsMandatory = $true } | Should -BeFalse
+    }
+
+    It 'Restores only missing/null LCM keys from the request for <Case>' -ForEach @(
+        @{ Case = 'missing keys'; State = @{ Result = 'observed' }; Expected = 'requested' }
+        @{ Case = 'null keys'; State = [pscustomobject]@{ GetScript = $null; Result = 'observed' }; Expected = 'requested' }
+        @{ Case = 'returned keys'; State = @{ GetScript = 'returned'; Result = 'observed' }; Expected = 'returned' }
+    ) {
+        $properties = @(
+            [pscustomobject]@{ Name = 'GetScript'; PropertyType = 'string'; IsKey = $true; IsMandatory = $true }
+            [pscustomobject]@{ Name = 'Result'; PropertyType = 'string' }
+        )
+        $request = [pscustomobject]@{ getScript = 'requested' }
+        $observed = ConvertTo-ResourceState -State $State -Properties $properties -ExcludeLcmProperties $true -KeyValues $request
+        $observed.getScript | Should -BeExactly $Expected
+        $observed.result | Should -BeExactly 'observed'
+        if ($Case -eq 'missing keys') {
+            $exported = ConvertTo-ResourceState -State $State -Properties $properties -ExcludeLcmProperties $true
+            $exported.Keys | Should -Not -Contain 'getScript'
+            $classState = ConvertTo-ResourceState -State $State -Properties $properties -KeyValues $request
+            $classState.Keys | Should -Not -Contain 'getScript'
+        }
     }
 
     It 'Filters only LCM metadata for <Representation> implementation metadata' -ForEach @(
@@ -686,13 +714,46 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         @{ Property = 'credential'; JsonValue = '"diagnostic-canary-credential"'; Canary = 'diagnostic-canary-credential'; TraceLevel = 'trace' }
         @{ Property = 'secret'; JsonValue = '{"Length":"diagnostic-canary-secret"}'; Canary = 'diagnostic-canary-secret'; TraceLevel = 'error' }
         @{ Property = 'secret'; JsonValue = '{"Length":"diagnostic-canary-secret"}'; Canary = 'diagnostic-canary-secret'; TraceLevel = 'trace' }
+        @{ Property = 'secrets'; JsonValue = '"diagnostic-canary-array"'; Canary = 'diagnostic-canary-array'; TraceLevel = 'error' }
+        @{ Property = 'secrets'; JsonValue = '"diagnostic-canary-array"'; Canary = 'diagnostic-canary-array'; TraceLevel = 'trace' }
+        @{ Property = 'credentials'; JsonValue = '"diagnostic-canary-array"'; Canary = 'diagnostic-canary-array'; TraceLevel = 'error' }
+        @{ Property = 'credentials'; JsonValue = '"diagnostic-canary-array"'; Canary = 'diagnostic-canary-array'; TraceLevel = 'trace' }
+        @{ Property = 'count'; JsonValue = '{"secureString":"diagnostic-canary-wrapper"}'; Canary = 'diagnostic-canary-wrapper'; TraceLevel = 'trace' }
+        @{ Property = 'count'; JsonValue = '{"secureObject":{"token":"diagnostic-canary-wrapper"}}'; Canary = 'diagnostic-canary-wrapper'; TraceLevel = 'trace' }
     ) {
         $json = '{"name":"test","' + $Property + '":' + $JsonValue + '}'
         $null = dsc -l $TraceLevel resource get -r 'TestSchemaResource/TestSchemaResource' -i $json 2> (Join-Path $TestDrive 'sensitive-error.log')
         $LASTEXITCODE | Should -Not -Be 0
         $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-error.log')
-        $diagnostic | Should -Match 'redacted'
+        $diagnostic | Should -Match 'redacted|secureString.*not compatible'
         $diagnostic | Should -Not -Match $Canary
+    }
+
+    It 'Redacts configuration <Operation> diagnostics at <TraceLevel> level <MetadataCase>' -ForEach @(
+        @{ Operation = 'validate'; TraceLevel = 'error'; MetadataCase = 'without metadata'; Metadata = '' }
+        @{ Operation = 'validate'; TraceLevel = 'trace'; MetadataCase = 'without metadata'; Metadata = '' }
+        @{ Operation = 'get'; TraceLevel = 'error'; MetadataCase = 'with metadata'; Metadata = ',"metadata":{"test":"value"}' }
+        @{ Operation = 'get'; TraceLevel = 'trace'; MetadataCase = 'with metadata'; Metadata = ',"metadata":{"test":"value"}' }
+    ) {
+        $json = '{"$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json","resources":[{"name":"test","type":"TestSchemaResource/TestSchemaResource"' +
+            $Metadata + ',"properties":{"name":"test","requiredValue":"value","credential":"config-diagnostic-canary"}}]}'
+        if ($TraceLevel -eq 'trace') {
+            $configuration = $json | ConvertFrom-Json
+            $configuration | Add-Member -NotePropertyName parameters -NotePropertyValue @{
+                credential = @{ type = 'secureString'; defaultValue = @{ secureString = 'config-diagnostic-canary' } }
+            }
+            $configuration.resources[0].properties.credential = "[parameters('credential').secureString]"
+            $json = $configuration | ConvertTo-Json -Depth 20
+        }
+        $out = dsc -l $TraceLevel config $Operation -i $json 2> (Join-Path $TestDrive 'config-sensitive-error.log')
+        if ($Operation -eq 'validate') {
+            ($out | ConvertFrom-Json).valid | Should -BeFalse
+        } else {
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+        $diagnostic = ($out -join "`n") + (Get-Content -Raw (Join-Path $TestDrive 'config-sensitive-error.log'))
+        $diagnostic | Should -Match 'redacted'
+        $diagnostic | Should -Not -Match 'config-diagnostic-canary'
     }
 
     It 'Rejects invalid resource input through the DSC CLI' {
@@ -751,5 +812,76 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
             $propertyNames | Should -Not -Contain $name
         }
         Test-Json -Json ($actualState | ConvertTo-Json -Depth 100) -Schema $nullableSchema -ErrorAction Stop | Should -BeTrue
+    }
+}
+
+Describe 'Single-input adapter state validation' {
+    BeforeAll {
+        $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        $resourcePath = Join-Path $TestDrive 'single-adapter'
+        New-Item -ItemType Directory -Path $resourcePath | Out-Null
+        $env:DSC_RESTRICTED_PATH = $resourcePath + [IO.Path]::PathSeparator + $PSHOME
+        $env:DSC_RESOURCE_PATH = $null
+        $fixture = Join-Path $resourcePath 'adapter.ps1'
+        $marker = Join-Path $resourcePath 'mutation.txt'
+        @'
+param($Operation, $InvalidOperation, $ReturnKind)
+if ($Operation -eq 'list') {
+    Get-Content -Raw (Join-Path $PSScriptRoot 'target.json')
+    return
+}
+if ($Operation -eq 'set') {
+    'mutated' | Set-Content (Join-Path $PSScriptRoot 'mutation.txt')
+}
+$state = @{ name = 'test'; requiredValue = 'value'; count = 1 }
+if ($Operation -eq $InvalidOperation) { $state.count = 'invalid' }
+$state | ConvertTo-Json -Compress
+if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
+'@ | Set-Content $fixture
+        $properties = @{ name = @{ type = 'string' }; requiredValue = @{ type = 'string' }; count = @{ type = 'integer' } }
+        @{
+            type = 'Test/StateTarget'; kind = 'resource'; version = '1.0.0'
+            requireAdapter = 'Test/StateAdapter'; capabilities = @('get', 'set', 'test')
+            implementedAs = 'Command'
+            schema = @{
+                type = 'object'; properties = $properties; required = @('name', 'requiredValue')
+                'x-dsc-getRequired' = @('name')
+                'x-dsc-outputSchema' = @{ type = 'object'; properties = $properties; required = @('name') }
+            }
+        } | ConvertTo-Json -Depth 20 -Compress | Set-Content (Join-Path $resourcePath 'target.json')
+    }
+
+    AfterAll {
+        $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
+        $env:DSC_RESOURCE_PATH = $oldResourcePath
+    }
+
+    It 'Rejects invalid <Phase> state for <Operation> with <ReturnKind> without an unexpected mutation' -ForEach @(
+        @{ Phase = 'before'; Operation = 'set'; ReturnKind = 'state'; InvalidOperation = 'get'; Mutated = $false }
+        @{ Phase = 'after'; Operation = 'set'; ReturnKind = 'state'; InvalidOperation = 'set'; Mutated = $true }
+        @{ Phase = 'after'; Operation = 'set'; ReturnKind = 'stateAndDiff'; InvalidOperation = 'set'; Mutated = $true }
+        @{ Phase = 'actual'; Operation = 'test'; ReturnKind = 'stateAndDiff'; InvalidOperation = 'test'; Mutated = $false }
+    ) {
+        if (Test-Path $marker) { Remove-Item -LiteralPath $marker }
+        $commands = @{}
+        foreach ($method in 'get', 'set', 'test') {
+            $commands[$method] = @{
+                executable = 'pwsh'
+                args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', $method, '-InvalidOperation', $InvalidOperation, '-ReturnKind', $ReturnKind)
+            }
+            if ($method -ne 'get') { $commands[$method].return = $ReturnKind }
+        }
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
+            adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'list') } }
+            get = $commands.get; set = $commands.set; test = $commands.test
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
+        $null = dsc resource $Operation -r Test/StateTarget -i '{"name":"test","requiredValue":"value"}' 2> (Join-Path $TestDrive 'state-error.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw (Join-Path $TestDrive 'state-error.log') | Should -Match 'integer'
+        Test-Path $marker | Should -Be $Mutated -Because (Get-Content -Raw (Join-Path $TestDrive 'state-error.log'))
     }
 }
