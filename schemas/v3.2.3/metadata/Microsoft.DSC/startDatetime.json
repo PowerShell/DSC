@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/metadata/Microsoft.DSC/startDatetime.json",
+  "$comment": "The canonical schema for `startDatetime` is `executionInformation/startDatetime.yaml`. This reference preserves the original `metadata/Microsoft.DSC/startDatetime.yaml` URI for existing consumers.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/executionInformation/startDatetime.json"
+}

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.delete.json",
+  "title": "Delete method",
+  "description": "Defines how DSC calls the resource to delete an instance. Specify the executable and at least one way to pass the instance data identifying what to delete: the input property, a jsonInputArg entry in args, or both.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "input": {
+      "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the delete command must receive the instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for delete",
+      "description": "Specifies the privileges DSC requires before running the delete command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "input"
+          ]
+        },
+        {
+          "required": [
+            "args"
+          ],
+          "properties": {
+            "args": {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

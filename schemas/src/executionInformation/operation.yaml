@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized Operation contract (lib/dsc-lib/src/configure/config_doc.rs:44).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:44).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/operation.yaml
+
+title: Operation
+description: >-
+  Identifies the DSC operation.
+markdownDescription: |-
+  Identifies the DSC operation.
+
+  Configuration results report the top-level operation: `get`, `set`, `test`, or `export`. For
+  example, a `set` run reports `set` even if it deletes a resource instance or invokes an action.
+  A what-if run also reports `set` for a set operation; `executionType` distinguishes the preview
+  from normal execution.
+
+type: string
+enum:
+  - get
+  - set
+  - test
+  - export
+  # Operation also serializes delete and invoke, independently of action supportedOperations
+  # (9f39e338 lib/dsc-lib/src/configure/config_doc.rs:45-70).
+  - delete
+  - invoke
+markdownEnumDescriptions:
+  - |- # get
+      <!-- force a line break -->
+
+      Retrieve the current state of the resource instances in the configuration.
+  - |- # set
+      <!-- force a line break -->
+
+      Bring the resource instances into the desired state, or preview the changes
+      in what-if mode.
+  - |- # test
+      <!-- force a line break -->
+
+      Check whether the resource instances are in the desired state without changing them.
+  - |- # export
+      <!-- force a line break -->
+
+      Produce a configuration document from the resource instances' current state.
+  - |- # delete
+      <!-- force a line break -->
+
+      Remove a resource instance.
+  - |- # invoke
+      <!-- force a line break -->
+
+      Run a DSC action.

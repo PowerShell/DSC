@@ -1,0 +1,101 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ImportMethod contract (lib/dsc-lib/src/extensions/import.rs:25).
+# v3.2.0: publish the reviewed manifest.import contract (lib/dsc-lib/src/extensions/import.rs:25).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/extension/manifest.import.yaml
+
+title: Import method
+description: >-
+  Defines how DSC calls an extension to import a file. Specify the executable and the file
+  extensions it accepts. Use args to pass the file path to the command.
+markdownDescription: |-
+  Defines how DSC calls an extension to import a file. Specify the executable and the file
+  extensions it accepts. Use `args` to pass the file path to the command. The command writes the
+  imported content to standard output. DSC returns that content unchanged unless you define an
+  `output` expression.
+
+  ```json
+  {
+    "executable": "myimporter",
+    "args": ["convert", { "fileArg": "--file" }],
+    "fileExtensions": ["toml"]
+  }
+  ```
+
+  For `settings.toml`, DSC runs `myimporter` with three arguments: `convert`, `--file`, and the
+  absolute path to `settings.toml`.
+
+type: object
+required:
+  - fileExtensions
+  - executable
+# Publish only the fields of ImportMethod; Rust ignores unknown fields
+# (lib/dsc-lib/src/extensions/import.rs:23-35).
+unevaluatedProperties: false
+properties:
+  executable:
+    # Import invokes this command (lib/dsc-lib/src/extensions/import.rs:86-94).
+    $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+    markdownDescription: |-
+      Defines the name of the command to run. Specify a command name, an absolute path, or a path
+      relative to the extension manifest's directory. If DSC cannot find the executable using
+      `PATH`, it checks for it relative to that directory.
+  # Publish absent optional fields by omission, not null
+  # (lib/dsc-lib/src/extensions/import.rs:31-34).
+  args:
+    title: Executable Command Arguments
+    description: >-
+      The ordered command-line arguments DSC passes to the import executable.
+    markdownDescription: |-
+      DSC passes these arguments to the import executable in order. Literal strings may repeat.
+      Include at most one `fileArg`. With `{"fileArg":"--file"}`, DSC passes `--file` and the
+      absolute path as two arguments. With `{"fileArg":""}`, it passes the path alone. If `fileArg`
+      is absent, DSC does not append the path.
+    type: array
+    items:
+      # ImportArgKind supports only a literal string or a file argument
+      # (lib/dsc-lib/src/extensions/import.rs:39-48).
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/fileArg.yaml
+    # Publish at most one path flag; Rust processes every supplied fileArg
+    # (lib/dsc-lib/src/extensions/import.rs:114-140).
+    allOf:
+      - $comment: |-
+          The file path argument is optional and may occur once; literal arguments may repeat.
+        contains:
+          $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/fileArg.yaml
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The import command defines more than one file argument. Keep only one 'fileArg' entry in
+          'args'.
+  fileExtensions:
+    title: Supported file extensions
+    description: >-
+      One or more distinct file suffixes that select this import command.
+    markdownDescription: |-
+      List one or more distinct file suffixes that select this import command. DSC compares the text
+      after the final dot, without the dot. Matching is case-sensitive: `"yaml"` matches
+      `config.dsc.yaml` but not `config.dsc.YAML`. An empty list is invalid; `[""]` can match a path
+      with no extension.
+    type: array
+    # Publish each suffix once; matching uses case-sensitive membership
+    # (lib/dsc-lib/src/extensions/import.rs:66-68).
+    uniqueItems: true
+    # Discovery discards import settings with no suffixes
+    # (lib/dsc-lib/src/discovery/command_discovery.rs:849-855).
+    minItems: 1
+    items:
+      type: string
+  output:
+    title: Import output expression
+    description: >-
+      An optional DSC expression evaluated with the command's standard output as its input. If
+      omitted, DSC returns the command output unchanged. If the command writes nothing to standard
+      output, the import fails.
+    markdownDescription: |-
+      An optional DSC expression evaluated with the command's standard output as its input. If you
+      omit `output`, DSC returns the command output unchanged. If the command writes nothing to
+      standard output, the import fails; DSC does not evaluate the expression.
+    type: string

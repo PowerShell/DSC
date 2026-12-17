@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json",
+  "title": "Adapted resource content argument",
+  "description": "Passes inline adapter-specific data from the adapted resource manifest to the command.",
+  "examples": [
+    {
+      "adaptedContentArg": "--adapted-resource"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "adaptedContentArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "adaptedContentArg": {
+      "title": "Adapted content flag name",
+      "description": "The command-line flag that accepts the adapted resource's inline content.",
+      "type": "string"
+    }
+  }
+}

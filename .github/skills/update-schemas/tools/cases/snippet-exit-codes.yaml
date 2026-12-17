@@ -1,0 +1,54 @@
+id: describe-command-exit-codes
+task: Explain command failures with exit codes and messages; preserve each decimal code as a string key.
+bundle: bundled/resource/manifest.vscode.json
+schemaPointer: /properties/exitCodes
+instancePointer: /exitCodes
+label: " Describe the command's exit codes"
+selector: &uri https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+json:
+  sample: |-
+    {
+      "$schema": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json",
+      "type": "Example/Inventory",
+      "version": "0.1.0",
+      "get": {"executable": "inventory", "input": "stdin"},
+      "exitCodes": @@cursor@@
+    }
+  readiness: '{"kind":@@cursor@@}'
+  readyLabel: '"adapter"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    $schema: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+    type: Example/Inventory
+    version: 0.1.0
+    get: {executable: inventory, input: stdin} # keep this command
+    exitCodes: @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    type: Example/Inventory
+    ver@@cursor@@
+  readyLabel: version
+runs:
+  - tabs:
+      - {selected: '1'}
+      - {selected: Command failed}
+      - {selected: '2'}
+      - {selected: Invalid input}
+    expected:
+      $schema: *uri
+      type: Example/Inventory
+      version: 0.1.0
+      get: &get {executable: inventory, input: stdin}
+      exitCodes: {'0': Success, '1': Command failed, '2': Invalid input}
+  - tabs:
+      - {selected: '1', type: '-2147024891'}
+      - {selected: Command failed, type: Access denied}
+      - {selected: '2', type: '17'}
+      - {selected: Invalid input, type: Inventory unavailable}
+    expected:
+      $schema: *uri
+      type: Example/Inventory
+      version: 0.1.0
+      get: *get
+      exitCodes: {'0': Success, '-2147024891': Access denied, '17': Inventory unavailable}

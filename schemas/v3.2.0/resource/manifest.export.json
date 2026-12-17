@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.export.json",
+  "title": "Export Method",
+  "description": "Defines how DSC calls the resource to enumerate its instances and retrieve their current state. Only executable is required. An export command can run without receiving instance data.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "input": {
+      "description": "Defines how DSC should pass available instance data to the command, either as environment variables or JSON over stdin. If you also define jsonInputArg, DSC sends the data both ways. If you omit both `input` and `jsonInputArg`, DSC runs the command without passing instance data. It does not default to stdin.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for export",
+      "description": "Specifies the privileges DSC requires before running the export command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+    }
+  }
+}

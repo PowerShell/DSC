@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs.json",
+  "title": "Executable Command Arguments",
+  "description": "The arguments to pass to the executable, in order. Each item is a literal string or a named JSON input argument.",
+  "type": "array",
+  "items": {
+    "oneOf": [
+      {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/stringArg.json"
+      },
+      {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/jsonInputArg.json"
+      }
+    ]
+  }
+}

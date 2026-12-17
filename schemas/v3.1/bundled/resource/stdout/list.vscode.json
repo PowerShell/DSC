@@ -76,7 +76,6 @@
               "definitions": {
                 "resourceType.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/resourceType.json",
                   "title": "DSC resource fully qualified type name",
                   "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User\n",
                   "type": "string",
@@ -86,7 +85,6 @@
                 },
                 "resourceKind.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/resourceKind.json",
                   "title": "Resource kind",
                   "description": "Defines whether the resource is a normal DSC resource, a group resource, or an adapter resource. This property is only required for group resources.",
                   "type": "string",
@@ -108,7 +106,6 @@
                 },
                 "semver.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/semver.json",
                   "type": "string",
                   "title": "Semantic Version",
                   "description": "A valid semantic version (semver) string.\n\nFor reference, see https://semver.org/\n",
@@ -118,7 +115,6 @@
                 },
                 "resourceCapabilities.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/resourceCapabilities.json",
                   "title": "Resource capabilities",
                   "description": "Define the operations you can invoke for a resource and how the resource behaves when invoked.",
                   "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC resources always have at least one capability. Resource capabilities define the operations\nyou can invoke for a resource and how the resource behaves when invoked.\n\nFor more information about the operations you can invoke for a resource, see\n[DSC resource operations][01].\n\n<!-- Link reference definitions -->\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/resourceCapabilities?view=dsc-3.0&preserve-view=true\n[00]: https://learn.microsoft.com/powershell/dsc/concepts/resources/operations?view=dsc-3.0&preserve-view=true",

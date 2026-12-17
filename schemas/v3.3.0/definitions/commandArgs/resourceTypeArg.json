@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/resourceTypeArg.json",
+  "title": "Resource type argument",
+  "description": "DSC passes the argument name followed by the fully qualified type name as a separate argument.",
+  "type": "object",
+  "required": [
+    "resourceTypeArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "resourceTypeArg": {
+      "title": "Resource type argument name",
+      "description": "The name of the command-line argument that accepts the type name, for example -ResourceType.",
+      "type": "string"
+    }
+  }
+}

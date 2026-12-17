@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/resourceVersionArg.yaml
+
+title: Resource version argument
+description: >-
+  Passes the resource's version to the command as a named argument.
+markdownDescription: |-
+  DSC passes the flag followed by the resource's version. For example, if the resource version is
+  `1.2.3`, `{"resourceVersionArg": "--resource-version"}` passes two arguments: `--resource-version`
+  and `1.2.3`. This is the resource's version, not the DSC CLI version or a version requirement.
+
+examples:
+  - resourceVersionArg: --resource-version
+
+# v3.3.0: model the single named string field of all three ResourceVersion variants
+# (lib/dsc-lib/src/dscresources/resource_manifest.rs:144-148,186-190,214-218).
+type: object
+required: [resourceVersionArg]
+unevaluatedProperties: false
+properties:
+  resourceVersionArg:
+    title: Resource version flag name
+    description: >-
+      The command-line flag that accepts the resource version.
+    markdownDescription: |-
+      Specify the flag name, such as `--resource-version`, not a version number. DSC supplies the
+      resource's version as the next argument.
+    type: string

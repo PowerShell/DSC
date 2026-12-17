@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/outputs/config/get.json",
+  "title": "Configuration get result",
+  "description": "Reports the state of the resource instances DSC queried and any evaluated configuration outputs.",
+  "type": "object",
+  "required": [
+    "results",
+    "messages",
+    "hadErrors"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executionInformation": {
+      "title": "Configuration execution information",
+      "description": "Describes the configuration get operation as a whole. Individual resource results can carry their own execution information.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/executionInformation.json"
+    },
+    "outputs": {
+      "title": "Evaluated configuration outputs",
+      "description": "Maps each configuration output name to its evaluated value. DSC omits this property when there are no output values.",
+      "type": "object",
+      "unevaluatedProperties": true
+    },
+    "metadata": {
+      "title": "Configuration metadata",
+      "description": "Metadata for the configuration operation. Prefer executionInformation for details about the operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/document.metadata.json"
+    },
+    "results": {
+      "title": "Resource instance get results",
+      "description": "Each entry identifies a resource instance by its evaluated name and resource type and contains its get result. Instances skipped because their condition is false have no entry.",
+      "type": "array",
+      "items": {
+        "title": "Resource instance get result",
+        "description": "The get result for one resource instance, identified by its evaluated name and resource type.",
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/outputs/resource/get.full.json"
+      }
+    },
+    "messages": {
+      "title": "Resource messages",
+      "description": "Structured messages reported by resources during the get operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/messages.json"
+    },
+    "hadErrors": {
+      "title": "Operation had errors",
+      "description": "Indicates whether the returned get result records an error.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/hadErrors.json"
+    }
+  }
+}

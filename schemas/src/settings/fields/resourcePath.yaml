@@ -1,0 +1,182 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml
+
+title: Resource path
+description: >-
+  Configures where DSC discovers manifests and which executables it can launch.
+markdownDescription: |-
+  Configures where DSC discovers manifests and which executables it can launch.
+
+  DSC discovers manifest files by searching directories for files with known extensions. When
+  invoking commands for a manifest, DSC can resolve a command by name or relative to the manifest
+  file. All three fields are optional in a settings file.
+
+  The examples below show how the three settings work together.
+
+  - **Use the code defaults.**
+
+    With these values, DSC searches the directories in `PATH` and the directory where DSC is
+    installed. An empty `directories` list does not turn off discovery.
+
+    ```yaml
+    resourcePath:
+      directories: []
+      appendEnvPath: true
+      restricted: false
+    ```
+
+  - **Search additional directories for manifests.**
+
+    With `restricted` set to `false`, `directories` adds the two folders to the manifest search. It
+    does not limit which executables DSC can invoke.
+
+    ```yaml
+    resourcePath:
+      directories: ['D:\infra\resources', 'D:\infra\tools']
+      appendEnvPath: true
+      restricted: false
+    ```
+
+  - **Restrict discovery and execution.**
+
+    Setting `restricted` to `true` limits both manifest discovery and executable invocation to files
+    directly inside the folders listed in `directories`. Subfolders are not included unless listed
+    separately. DSC does not automatically include `PATH` or its installation directory. If a
+    requested executable is outside the listed folders, DSC returns an error instead of invoking it.
+
+    ```yaml
+    resourcePath:
+      directories: ['D:\infra\resources', 'D:\infra\tools']
+      appendEnvPath: false
+      restricted: true
+    ```
+
+examples:
+  - directories: []
+    appendEnvPath: true
+    restricted: false
+  - directories: ['D:\infra\resources', 'D:\infra\tools']
+    appendEnvPath: true
+    restricted: false
+  - directories: ['D:\infra\resources', 'D:\infra\tools']
+    appendEnvPath: false
+    restricted: true
+
+# ResourcePathFileData is closed, with individually optional fields
+# (9f39e338 lib/dsc-lib/src/settings/fields/resource_path.rs:139-168 and
+# lib/dsc-lib/src/settings/fields/macros/define_container_field.rs:329-331).
+type: object
+unevaluatedProperties: false
+properties:
+  directories:
+    title: Search directories
+    description: >-
+      Lists directories DSC searches for manifests.
+    markdownDescription: |-
+      Lists directories DSC searches for manifests.
+
+      List each directory only once. Specify these directories in a policy or preference settings
+      file, or supply them in `DSC_RESOURCE_PATH`, separated by the platform's path separator (`;`
+      on Windows or `:` on Linux and macOS). The code default is an empty list. In unrestricted
+      mode, DSC also searches its installation directory and, when `appendEnvPath` is `true`, the
+      directories in `PATH`.
+
+      When `restricted` is `true`, the resolved list must not be empty. To use built-in resources
+      and extensions, include the DSC installation directory. To use a command that is not adjacent
+      to its manifest, include the directory containing the command. For example, if the manifest is
+      in `D:\infra\resources` and invokes `D:\infra\tools\helper.exe`, list both directories.
+    # The file stores a Vec<PathBuf>; nonempty is checked after resolution in restricted mode
+    # (9f39e338 lib/dsc-lib/src/settings/fields/resource_path.rs:179 and
+    # lib/dsc-lib/src/discovery/command_discovery.rs:166-177).
+    type: array
+    # Authoring rule: do not repeat a directory string, even though the Rust Vec permits it.
+    uniqueItems: true
+    items:
+      type: string
+  appendEnvPath:
+    title: Append PATH to the manifest search
+    description: >-
+      Adds directories from the PATH environment variable to the manifest search.
+    markdownDescription: |-
+      Adds directories from the `PATH` environment variable to the manifest search.
+
+      The code default is `true`. In unrestricted mode, DSC appends the directories in `PATH` to the
+      directories it searches for manifests. Set `appendEnvPath` to `false` to skip that step. For
+      example, if `directories` lists only `D:\infra\resources`, DSC still searches that directory
+      and its installation directory. This does not prevent a manifest from invoking a command found
+      in `PATH`.
+
+      When `restricted` is `true`, DSC uses only the resolved `directories` list for discovery and
+      execution. Do not set both fields to `true` in the same settings file.
+    # A supplied appendEnvPath is a boolean (9f39e338 resource_path.rs:192).
+    type: boolean
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          Add the directories in `PATH` to the manifest search. The code default is `true`.
+          Do not set `appendEnvPath` and `restricted` to `true` in the same settings file.
+      - |- # false
+          <!-- force a line break -->
+
+          Do not add directories from `PATH` to the manifest search. In unrestricted mode, DSC
+          still searches the listed `directories` and its installation directory. This value does
+          not prevent a manifest from invoking an executable found in `PATH`.
+
+          In restricted mode, DSC discovers manifests and permits executable launches only for
+          files directly inside the listed `directories`.
+  restricted:
+    title: Restrict discovery and execution
+    description: >-
+      Limits manifest discovery and executable launches to the resolved directories.
+    markdownDescription: |-
+      Limits manifest discovery and executable launches to the resolved directories.
+
+      The code default is `false`. When `restricted` resolves to `true`, DSC searches only the
+      resolved `directories` for manifests and permits commands to run only from those directories.
+      This excludes `PATH` and the DSC installation directory unless you list the directories you
+      need. For example, listing `D:\infra\tools` allows DSC to invoke `D:\infra\tools\helper.exe`,
+      but not `D:\infra\tools\bin\helper.exe`. DSC returns an error unless `bin` is also listed.
+
+      To request restricted mode through the environment, set `DSC_RESTRICTED_PATH` to the list of
+      directories. In a settings file, omit `appendEnvPath` or set it to `false` when setting
+      `restricted` to `true`.
+    # A supplied restricted is a boolean (9f39e338 resource_path.rs:201).
+    type: boolean
+    enum:
+      - true
+      - false
+    markdownEnumDescriptions:
+      - |- # true
+          <!-- force a line break -->
+
+          Limit manifest discovery and executable launches to files directly inside the folders in
+          the resolved `directories` list. The list must not be empty after DSC resolves settings.
+          List subfolders separately. If a manifest requests an executable outside the listed
+          folders, DSC returns an error instead of launching it.
+
+          DSC does not automatically include folders from `PATH` or its installation folder.
+          In the same settings file, omit `appendEnvPath` or set it to `false`.
+      - |- # false
+          <!-- force a line break -->
+
+          Use `directories` to find manifests without limiting which executables DSC can launch.
+          DSC also searches its installation folder for manifests. If `appendEnvPath` is `true`,
+          DSC includes the folders in `PATH` in that search. The code default for `restricted`
+          is `false`.
+
+# Equivalent to both file-level conditionals (9f39e338 resource_path.rs:141-165).
+allOf:
+  - $comment: |-
+      In restricted mode DSC searches only the listed directories, so it cannot also append PATH.
+    not:
+      required: [restricted, appendEnvPath]
+      properties:
+        restricted: {const: true}
+        appendEnvPath: {const: true}
+    errorMessage: >-
+      When restricted is true, omit appendEnvPath or set it to false in this settings file.

@@ -1,17 +1,35 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.yaml
 
-title: dsc resource get result
+title: Resource get response
 description: >-
-  Describes the return data for a DSC resource instance from the
-  `dsc resource get` command. The return data is either a single object that
-  describes the actual state of a non-nested instance or an array of objects
-  that describe the actual state of the nested instances for a group or adapter
-  resource.
+  The response from dsc resource get contains the reported state of one instance or an array of
+  nested instance results.
 
+markdownDescription: |-
+  For an ordinary instance, `dsc resource get` returns an object containing `actualState`, not the
+  bare state object. A group or adapter can instead return an array of named instance results.
 anyOf:
   - $ref: /<PREFIX>/<VERSION>/outputs/resource/get.simple.yaml
-  - type: array
+    title: State reported for one instance
+    description: >-
+      Contains the state reported by the resource in its actualState property.
+    markdownDescription: |-
+      Read `actualState` for the state reported by the resource. The properties inside `actualState`
+      depend on the resource type.
+  - title: Nested instance get results
+    description: >-
+      A full get result for each nested instance reported by a group or adapter.
+    markdownDescription: |-
+      An empty array (`[]`) means no nested results were reported. Each entry identifies one instance
+      by `name` and `type`. Its `result` can itself contain nested results.
+    type: array
     items:
       $ref: /<PREFIX>/<VERSION>/outputs/resource/get.full.yaml
+      title: Resource instance get result
+      description: >-
+        Identifies one nested resource instance and reports its get response.
+      markdownDescription: |-
+        The `name` and `type` identify the nested instance. Its `result` contains that instance's
+        get response, which can itself contain nested results.

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/config/directive.json",
+  "title": "Configuration directives",
+  "description": "Settings that control resource discovery and specify what the configuration requires from DSC and its environment.",
+  "examples": [
+    {
+      "version": ">=3.2.0, <3.3.0"
+    },
+    {
+      "resourceDiscovery": "duringDeployment",
+      "securityContext": "restricted"
+    }
+  ],
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "resourceDiscovery": {
+      "title": "Resource discovery timing",
+      "description": "The point during a configuration operation when DSC discovers resources.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3/directive/resourceDiscovery.json"
+    },
+    "securityContext": {
+      "title": "Required security context",
+      "description": "The security context required to run the configuration.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3/executionInformation/securityContext.json"
+    },
+    "version": {
+      "title": "Required DSC version",
+      "description": "The semantic version requirement for DSC itself.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3/definitions/semverReq.json"
+    }
+  }
+}

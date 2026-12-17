@@ -6,34 +6,37 @@ title: Adapter
 description: >-
   Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to
   manage resources that don't have their own manifests with DSC.
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
 
-  Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to
-  manage resources that don't have their own manifests with DSC.
+  Defines the DSC resource as a DSC resource adapter. A DSC resource adapter enables users to manage
+  resources that don't have their own manifests with DSC.
+
+  The `list` command is optional. Omit it if the adapter does not provide a command to list the
+  resources it supports.
 
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>
 
 type: object
-required:
-  - list
-  - config
 properties:
+  # v3.3.0: authors can omit list because Adapter.list is Option<ListMethod>
+  # (lib/dsc-lib/src/dscresources/resource_manifest.rs:443-448).
   list:
     title: List Command
     description: >-
-      Defines how DSC must call the DSC resource adapter to list its supported DSC resources.
-    markdownDescription: | # VS Code only
+      Defines how DSC calls the adapter to list the resources it supports.
+    markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      Defines how DSC must call the DSC resource adapter to list its supported DSC resources.
+      If the adapter provides a list command, specify its `executable` here. If you omit `list`,
+      DSC does not invoke a list command for this adapter.
 
-      For more information about the output DSC expects from the resource for this command,
-      see [List resource operation stdout][01].
+      For more information about the output DSC expects from the resource for this command, see
+      [List resource operation stdout][01].
 
       [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#list
       [01]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/list?<DOCS_VERSION_PIN>
@@ -43,15 +46,14 @@ properties:
     properties:
       executable:
         $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
-        markdownDescription: |
+        markdownDescription: |-
           ***
           [_Online Documentation_][01]
           ***
 
-          Defines the name of the command to run. The value must be the name of a command discoverable
-          in the system's `PATH` environment variable or the full path to the command. A file extension
-          is only required when the command isn't recognizable by the operating system as an
-          executable.
+          Defines the name of the command to run. Specify a command name, an absolute path, or a
+          path relative to the resource manifest's directory. If DSC cannot find the executable
+          using `PATH`, it checks for it relative to that directory.
 
           [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#executable
       args:
@@ -62,12 +64,13 @@ properties:
         description: >-
           Defines the list of arguments to pass to the command to return the list of supported DSC
           resources.
-        markdownDescription: |
+        markdownDescription: |-
           ***
           [_Online Documentation_][01]
           ***
 
-          Defines an array of strings to pass as arguments to the command. DSC passes the arguments to
+          Defines an array of strings to pass as arguments to the command. DSC passes the arguments
+          to
           the command in the order they're specified.
 
           For example, the given the following definition:
@@ -86,42 +89,29 @@ properties:
           ```
 
           [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#args
-  config:
-    title: Expected Configuration
-    description: >-
-      Defines whether the adapter expects to receive a full and unprocessed configuration as a
-      single JSON blob over stdin or a sequence of JSON Lines for each child resource's
-      configurations.
+  # v3.2.0: publish the reviewed inputKind rule (lib/dsc-lib/src/dscresources/resource_manifest.rs:325).
+  inputKind:
     type: string
     enum:
       - full
       - sequence
-    # VS Code only
-    markdownDescription: |
-      ***
-      [_Online Documentation_][01]
-      ***
-
-      Defines whether the adapter expects to receive a full and unprocessed configuration as a
-      single JSON blob over stdin or a sequence of JSON Lines for each child resource's
-      configurations.
-
-      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#config
+      - single
     markdownEnumDescriptions:
-      - | # full
-          _Full and unprocessed config as a JSON blob_
+      - |- # full
+          <!-- force a line break -->
 
-          > Indicates that the adapter expects a JSON blob containing the full and unprocessed
-          > configuration as a single JSON blob over `stdin`.
-      - | # sequence
-          _Resource instances as JSON Lines_
+          The adapter accepts full unprocessed configuration.
+      - |- # sequence
+          <!-- force a line break -->
 
-          > Indicates that the adapter expects each resource's configuration as a [JSON Line][01]
-          > over `stdin`.
+          The adapter accepts configuration as a sequence.
+      - |- # single
+          <!-- force a line break -->
 
-          [01]: https://jsonlines.org/
+          The adapter accepts a single resource input.
 
 examples:
+  - inputKind: single
   - config: full
     list:
       executable: pwsh
@@ -132,22 +122,52 @@ examples:
         - -Command
         - ./powershellgroup.resource.ps1 List
 
-defaultSnippets: # VS Code only
-  - label: ' Define without arguments'
-    markdownDescription: |
-      Define the adapter config kind and `list` command for the resource when no arguments are
-      required.
+
+# Serde requires one AdapterInputKind and reads config as an alias for inputKind
+# (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:492-507).
+allOf:
+  - $comment: Reject duplicate names independently of their values.
+    not:
+      required: [inputKind, config]
+    errorMessage: "'inputKind' and 'config' name the same field. Use only 'inputKind' in new manifests."
+  - $comment: Either spelling supplies the required adapter input mode.
+    anyOf:
+      - required: [inputKind]
+      - required: [config]
+    errorMessage: Specify 'inputKind' to select the adapter input mode.
+  - $comment: Validate the compatibility spelling against the canonical property.
+    properties:
+      config:
+        title: Alias for inputKind
+        description: >-
+          Alias for inputKind. Specify one spelling, not both.
+        markdownDescription: |-
+          ***
+          [_Online Documentation_][00]
+          ***
+
+          Alias for `inputKind`. Specify one spelling, not both.
+
+          [00]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/adapter?<DOCS_VERSION_PIN>#config
+        $ref: '#/properties/inputKind'
+defaultSnippets:
+  - label: ' List adapted resources without command arguments'
+    markdownDescription: |-
+      List the resources this adapter supports by running its executable without arguments.
+      `inputKind` selects how the adapter receives resource input, not what DSC passes to `list`.
+      Choose `single` for a JSON-RPC adapter.
     body:
-      config: ${1|full,sequence}
+      inputKind: '${1|single,full,sequence|}'
       list:
         executable: ${2:executable_name}
 
-  - label: ' Define with arguments'
-    markdownDescription: |
-      Define the adapter config kind and `list` command for the resource when at least one
-      argument is required.
+  - label: ' List adapted resources with literal command arguments'
+    markdownDescription: |-
+      List the resources this adapter supports by passing literal arguments to its executable.
+      `inputKind` selects how the adapter receives resource input, not what DSC passes to `list`.
+      Choose `single` for a JSON-RPC adapter.
     body:
-      config: ${1|full,sequence}
+      inputKind: '${1|single,full,sequence|}'
       list:
         executable: ${2:executable_name}
         args:

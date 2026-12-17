@@ -4,82 +4,237 @@ $id:     <HOST>/<PREFIX>/<VERSION>/extension/stdout/discover.yaml
 
 title: Discover extension operation stdout
 description: >-
-  Represents a DSC manifest path, manifest content, or remote resource listing metadata.
-markdownDescription: | # VS Code only
+  Reports a manifest or metadata for a remote resource.
+markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Represents a DSC manifest path or manifest content. DSC expects every JSON Line emitted to stdout
-  for the **Discover** operation to adhere to this schema. An extension indicates that it supports
-  the **Discover** operation by defining the [discover][01] field in its manifest.
+  Reports a manifest or metadata for a remote resource.
 
-  The output must define exactly one of `manifestPath`, `manifestContent`, or `resourceMetadata`.
-  Remotely discovered resources can include their registry friendly name in `registry`.
+  For the [discover][01] command, write one JSON object per stdout line. Each record must contain
+  exactly one of `manifestPath`, `manifestContent`, or `resourceMetadata`. You can mix these forms
+  in the same run. With `resourceMetadata`, include `registry` in the same record.
 
-  If the extension doesn't discover any resources, it shouldn't emit any data to stdout.
+  If there are no results, write nothing to stdout and exit with code `0`. Do not write `[]` or
+  a blank line.
 
-  Unless the extension raises an error, it should exit with code `0`, even when no resources are
-  discovered.
+  A metadata record lets DSC list a remote resource without installing it. Returning an extension
+  manifest, directly or in a manifest list, does not register another extension.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
 
-
 type: object
-additionalProperties: false
+# v3.3.0: DiscoverResult flattens one ManifestKind variant
+# (lib/dsc-lib/src/extensions/discover.rs:42-61).
 oneOf:
   - required: [manifestPath]
   - required: [manifestContent]
+  # ResourceMetadata is the third ManifestKind variant (202a8185 extensions/discover.rs:80-88).
   - required: [resourceMetadata]
-dependentRequired:
-  resourceMetadata: [registry]
+# The host accepts metadata only for a named remote registry
+# (202a8185 lib/dsc-lib/src/extensions/discover.rs:197-202).
+if: { required: [resourceMetadata] }
+then:
+  required: [registry]
+  properties:
+    registry:
+      type: string
+      allOf:
+        - $comment: A registry name must contain at least one non-whitespace character.
+          pattern: '\S'
+          errorMessage: Specify a registry name that is not empty or whitespace-only.
+        - $comment: The local registry name is reserved, regardless of case or surrounding whitespace.
+          not: { pattern: '^\s*[Ll][Oo][Cc][Aa][Ll]\s*$' }
+          errorMessage: Specify a remote registry name instead of the reserved name 'local'.
+# Remote inline discovery uses the resource-only loader (202a8185
+# lib/dsc-lib/src/extensions/discover.rs:215-228;
+# lib/dsc-lib/src/discovery/command_discovery.rs:1028-1042).
+allOf:
+  - $comment: |-
+      DSC imports remote inline manifests as resource metadata. Only the exact registry name
+      "local" selects local manifest loading when a registry is specified.
+    if:
+      required:
+        - manifestContent
+        - registry
+      properties:
+        registry:
+          type: string
+          not:
+            const: local
+    then:
+      properties:
+        manifestContent:
+          anyOf:
+            - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+            - $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml
+          errorMessage: >-
+            For a remote registry, return a command or adapted resource manifest as manifestContent.
+  # DSC skips paths from remote registries (202a8185 lib/dsc-lib/src/extensions/discover.rs:245-250).
+  - $comment: |-
+      DSC reads manifest paths only for local discovery. When a path record specifies a registry,
+      the host compares its name with the exact string "local".
+    if:
+      required:
+        - manifestPath
+    then:
+      properties:
+        registry:
+          const: local
+          errorMessage: For manifestPath, omit registry or set it to 'local'.
+unevaluatedProperties: false
 properties:
+  # DiscoverResult omits installer when unset
+  # (c3a298e9 lib/dsc-lib/src/extensions/discover.rs:116-118).
   installer:
-    description: The install extension responsible for this remote resource.
+    title: Resource installer
+    description: >-
+      Identifies the extension that installs this remote resource.
+    markdownDescription: |-
+      Identifies the extension that installs this remote resource.
+
+      Specify the install extension's fully qualified type name, such as `Example/Installer`.
+      The extension must advertise the `install` capability. It can differ from the extension
+      that discovers the resource.
+
+      If you don't assign an install extension, omit this property.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
+  # DiscoverResult omits registry when unset; publish omission rather than explicit null
+  # (202a8185 lib/dsc-lib/src/extensions/discover.rs:110-115).
+  registry:
+    title: Registry name
+    description: >-
+      Identifies the registry associated with this discovery record.
+    markdownDescription: |-
+      Identifies the registry associated with this discovery record.
+
+      For `resourceMetadata`, specify the friendly name of the remote registry. For `manifestPath`,
+      omit `registry` or set it to exactly `local`. For `manifestContent`, omit `registry` for
+      local discovery or specify the registry that supplied the manifest.
+    type: string
+  # Reuse the Rust-backed resource identity, version and capability item schemas, not list
+  # output's nonempty/unique array policy (202a8185 lib/dsc-lib/src/extensions/discover.rs:93-101).
   resourceMetadata:
-    description: Listing metadata for an uninstalled resource in a remote registry.
+    title: Remote resource metadata
+    description: >-
+      Describes an uninstalled resource available from a remote registry.
+    markdownDescription: |-
+      Describes an uninstalled resource available from a remote registry.
+
+      Use this record to list the resource without returning its manifest. Set `registry` on the
+      discovery record alongside `resourceMetadata`, not inside this object.
     type: object
-    additionalProperties: false
-    required: [type, version, kind, capabilities]
+    unevaluatedProperties: false
+    required:
+      - type
+      - version
+      - kind
+      - capabilities
     properties:
       type:
         $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
       version:
-        $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
       kind:
         $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
       capabilities:
+        title: Remote resource capabilities
+        description: >-
+          Lists the operations and behaviors the registry advertises for this resource.
+        markdownDescription: |-
+          Lists the operations and behaviors the registry advertises for this resource.
+
+          If the registry advertises no capabilities, return an empty array (`[]`) rather than
+          omitting this property.
         type: array
         items:
-          enum: [get, set, setHandlesExist, setWhatIf, test, delete, deleteWhatIf, export, resolve]
+          $ref: '/<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml#/items'
       requireAdapter:
+        title: Required adapter
+        description: >-
+          Identifies the adapter this resource requires.
+        markdownDescription: |-
+          Identifies the adapter this resource requires.
+
+          Specify the adapter's fully qualified type name. If the resource doesn't require an
+          adapter, omit this property or return `null`.
         oneOf:
           - $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
           - type: 'null'
       description:
-        type: [string, 'null']
+        title: Resource description
+        description: >-
+          Describes what the discovered resource does.
+        markdownDescription: |-
+          Describes what the discovered resource does.
+
+          If the registry provides no description, omit this property or return `null`.
+        oneOf:
+          - type: string
+          - type: 'null'
       author:
-        type: [string, 'null']
-  registry:
-    description: The registry friendly name for a remotely discovered resource.
-    type: [string, 'null']
-  manifestContent:
-    description: The resource manifest content.
-    type: object
+        title: Resource author
+        description: >-
+          Identifies the author of the discovered resource.
+        markdownDescription: |-
+          Identifies the author of the discovered resource.
+
+          If the registry provides no author information, omit this property or return `null`.
+        oneOf:
+          - type: string
+          - type: 'null'
   manifestPath:
     title: DSC manifest path
     description: >-
-      Defines the absolute path to a DSC resource manifest on the system.
+      The absolute path to the manifest file DSC should load.
     markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
 
-      Defines the absolute path to a DSC resource manifest on the system. DSC expects this value to
-      be the absolute path to a manifest file that exists. If this value is a relative path, or if
-      the manifest doesn't exist, DSC raises an error.
+      The absolute path to the manifest file DSC should load.
+
+      Use `manifestPath` only for local discovery. To report a resource from a remote registry,
+      return its manifest in `manifestContent` or describe it with `resourceMetadata` instead.
+
+      For a standalone action, use a file ending in `.dsc.action.json`, `.dsc.action.yaml`, or
+      `.dsc.action.yml`. For a reusable configuration resource, use a file ending in
+      `.dsc.configresource.json`, `.dsc.configresource.yaml`, or `.dsc.configresource.yml`.
+
+      A relative path stops this extension's discovery operation. If DSC cannot load an absolute
+      path, it logs the failure and continues with the next record.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>#manifestPath
     type: string
+    # An empty path cannot pass the host's absolute-path check
+    # (v3.3.0 lib/dsc-lib/src/extensions/discover.rs:134-137).
+    minLength: 1
+  # v3.3.0: inline discovery uses load_manifest_content, which tries these four contracts
+  # (lib/dsc-lib/src/extensions/discover.rs:124-132; lib/dsc-lib/src/discovery/command_discovery.rs:664-686).
+  manifestContent:
+    title: Inline DSC manifest
+    description: >-
+      The manifest object DSC should load without reading a file.
+    markdownDescription: |-
+      The manifest object DSC should load without reading a file.
+
+      When `registry` is omitted or is exactly `local`, supply an action manifest, adapted resource
+      manifest, command resource manifest, extension manifest, manifest list, or reusable
+      configuration resource document.
+
+      For any other registry name, supply a command or adapted resource manifest. DSC imports it
+      as metadata without installing the resource. In either case, return the manifest object
+      itself, not a string containing JSON or a record from `dsc action list`.
+    anyOf:
+      # Inline discovery loads a complete authored action manifest, not an action list record
+      # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:810-815).
+      - $ref: /<PREFIX>/<VERSION>/action/manifest.yaml
+      # Inline discovery loads a complete configuration resource, not just its nested manifest
+      # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:813-817).
+      - $ref: /<PREFIX>/<VERSION>/configResource/configResource.yaml
+      - $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml
+      - $ref: /<PREFIX>/<VERSION>/manifests/list.yaml

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/definitions/returnKind.json",
+  "title": "Return Kind",
+  "type": "string",
+  "enum": [
+    "state",
+    "stateAndDiff"
+  ],
+  "$comment": "While the enumeration for return kind is the same for the `set` and `test` method, the way it\nchanges the behavior of the command isn't. The description keyword isn't included here because the\nrespective schemas for those methods document the behavior themselves."
+}

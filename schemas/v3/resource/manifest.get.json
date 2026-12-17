@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.get.json",
   "title": "Get Method",
-  "description": "Defines how DSC must call the DSC resource to get the current state of an instance.",
+  "description": "Defines how DSC calls the resource to get the current state of an instance. Only executable is required. A get command can run without receiving instance data.",
   "type": "object",
   "required": [
     "executable"
@@ -12,56 +12,79 @@
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
     },
     "args": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json"
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/adaptedContentArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceVersionArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
     },
     "input": {
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/inputKind.json"
-    }
-  },
-  "oneOf": [
-    {
-      "required": [
-        "input"
-      ],
-      "not": {
-        "properties": {
-          "args": {
-            "contains": {
-              "type": "object"
-            }
-          }
-        }
-      }
     },
-    {
-      "not": {
-        "required": [
-          "input"
-        ]
-      },
-      "properties": {
-        "args": {
-          "contains": {
-            "type": "object"
-          },
-          "minContains": 1,
-          "maxContains": 1
+    "requireSecurityContext": {
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+        },
+        {
+          "type": "null"
         }
-      }
-    },
-    {
-      "required": [
-        "input"
-      ],
-      "properties": {
-        "args": {
-          "contains": {
-            "type": "object"
-          },
-          "minContains": 1,
-          "maxContains": 1
-        }
-      }
+      ]
     }
-  ]
+  }
 }

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/delete.json",
+  "title": "Resource delete result",
+  "description": "When a resource simulates a delete, dsc resource delete --what-if writes a result object. A successful actual delete writes no result object to stdout.",
+  "markdownDescription": "When a resource simulates a delete, `dsc resource delete --what-if` writes a result object.\nA successful actual delete writes no result object to stdout.\n\nThe result's `_metadata.whatIf` property can describe what the resource would change. If the\nresult has no metadata, DSC writes `{}`. If DSC simulates the delete itself instead of using\nthe resource's simulation, it writes no result object.",
+  "examples": [
+    {},
+    {
+      "_metadata": {
+        "whatIf": [
+          "Would remove the managed instance."
+        ]
+      }
+    }
+  ],
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "_metadata": {
+      "title": "Delete operation metadata",
+      "description": "Metadata DSC reports for a what-if simulation of the delete operation.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3/outputs/resource/delete.whatIf.json"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "PowerShell": {
+      "DSC": {
+        "main": {
+          "schemas": {
+            "v3": {
+              "outputs": {
+                "resource": {
+                  "delete.whatIf.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "Delete what-if metadata",
+                    "description": "Metadata describing what a resource would change if it deleted the instance.",
+                    "type": "object",
+                    "unevaluatedProperties": false,
+                    "properties": {
+                      "whatIf": {
+                        "title": "Planned changes",
+                        "description": "Describes the changes the resource would make. The resource chooses the format; DSC 3.2.0 accepts any JSON value.",
+                        "markdownDescription": "Describes planned changes, not changes already made. The resource chooses the format. The\n`whatIf` value can be any JSON value, including `null`; do not assume it is a string or a\nlist of messages.",
+                        "examples": [
+                          [
+                            "Would remove the managed instance."
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

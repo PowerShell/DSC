@@ -1,0 +1,8 @@
+{
+  "name": "dsc-snippet-review",
+  "publisher": "dsc-schema-tools",
+  "version": "0.0.1",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "description": "Development-only host for paired DSC snippet tests; contributes no completions."
+}

@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/fields/ignoreSettingsFile.yaml
+
+title: Ignore settings file
+description: >-
+  Indicates whether DSC should ignore preference settings files.
+markdownDescription: |-
+  Indicates whether DSC should ignore preference settings files.
+
+  When policy sets `forbidIgnoreSettingsFile` to `true`, DSC loads and resolves any
+  existing machine, user, and workspace preference settings files, even if
+  `ignoreSettingsFile` is `true`. This setting never skips the system policy file.
+
+# This field wraps a bool; the macro lists true first to align the localized enum descriptions
+# (9f39e338 lib/dsc-lib/src/settings/fields/ignore_settings_file.rs:6-9 and
+# lib/dsc-lib/src/settings/fields/macros/define_boolean_field.rs:174-190).
+type: boolean
+enum:
+  - true
+  - false
+markdownEnumDescriptions:
+  - |- # true
+      <!-- force a line break -->
+
+      Skip loading and resolving existing machine, user, and workspace preference settings
+      files unless policy sets `forbidIgnoreSettingsFile` to `true`.
+  - |- # false
+      <!-- force a line break -->
+
+      Load and resolve the machine, user, and workspace preference settings files that
+      exist. The code default is `false`.

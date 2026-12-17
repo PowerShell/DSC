@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/sources/preferenceFile.yaml
+
+title: Preference settings file
+description: >-
+  Defines DSC preferences for the machine, user, or workspace scope.
+markdownDescription: |-
+  Defines DSC preferences for the machine, user, or workspace scope.
+
+  Specify only the settings you want to configure at this scope. For example, to request warning
+  and error trace messages without choosing a trace format, set only `tracing.level`:
+
+  ```yaml
+  tracing:
+    level: warn
+  ```
+
+  A higher-priority settings source can override a preference. In particular, a preference file
+  cannot override a value enforced by system policy.
+
+examples:
+  - tracing:
+      level: warn
+
+# Reject unrecognized settings in authored files instead of silently ignoring them.
+# For the four optional fields, see lib/dsc-lib/src/settings/sources/preference_file.rs:74-124.
+type: object
+unevaluatedProperties: false
+properties:
+  resourceReuse:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourceReuse.yaml
+  resourceTimeouts:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml
+  tracing:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing.yaml
+  resourcePath:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml
+
+defaultSnippets:
+  - label: ' Choose how much diagnostic output DSC writes'
+    markdownDescription: |-
+      Choose the least severe messages to include. For example, `warn` includes warnings and errors.
+      This preference sets the trace level without setting the trace format.
+    body:
+      tracing:
+        level: '${1|warn,error,info,debug,trace|}'

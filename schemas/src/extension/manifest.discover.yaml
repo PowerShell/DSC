@@ -2,101 +2,176 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/extension/manifest.discover.yaml
 
-title: Discover operation command
+title: Discover operation
 description: >-
-  Defines how DSC must call the DSC extension to discover the paths to resource manifests.
-markdownDescription: | # VS Code only
+  Defines how DSC calls an extension to discover actions and resources.
+markdownDescription: |-
   ***
   [_Online Documentation_][00]
   ***
 
-  Defines how DSC must call the DSC extension to discover the paths to resource manifests. An
-  extension that defines this field in its manifest has the `discover` capability.
-  
-  By default, DSC only discovers resource manifests in the `PATH` environment variable. If the
-  `DSC_RESOURCE_PATH` environment variable is defined, DSC searches those paths for resource
-  manifests instead.
+  Defines how DSC calls an extension to discover actions and resources.
 
-  If initial discovery finds any extension manifests that have the `discover` capability, DSC uses
-  those extensions to discover resources that aren't available in `PATH` or `DSC_RESOURCE_PATH`.
+  An extension can define discovery as a direct command or as a JSON-RPC operation:
 
-  For more information about the output DSC expects the extension to emit for this command, see
-  [Discover extension operation stdout][01].
+  - For a direct command, set `executable` and, if needed, `args`. The command writes one
+    [discovery record][01] per line to standard output.
+  - For JSON-RPC, define the launcher under `jsonrpc`. DSC uses it to start the extension, which
+    returns an array of discovery records in its response.
+
+  For either transport, set `network: true` alongside `executable` or `jsonrpc` if discovery uses
+  the network. DSC runs network discovery after local discovery. The default is `false`.
 
   [00]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
-  [00]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
+  [01]: <DOCS_BASE_URL>/reference/schemas/extension/stdout/discover?<DOCS_VERSION_PIN>
 
+examples:
+  - executable: example-extension
+    args:
+      - discover
+      - extensionsArg: --extensions
+  - jsonrpc:
+      executable: example-extension
+      args:
+        - serve
 type: object
-required:
-  - executable
+# Publish only the fields of DiscoverMethod; Rust ignores unknown fields
+# (v3.1.1 dsc_lib/src/extensions/discover.rs:9-14).
+unevaluatedProperties: false
 properties:
+  # DiscoverMethod removes network before selecting either transport
+  # (202a8185 lib/dsc-lib/src/extensions/discover.rs:49-65).
   network:
-    description: >-
-      Whether discovery accesses the network. Network discovery runs after local discovery
-      and is skipped for resource lookups that are already satisfied.
     type: boolean
     default: false
+  # ExtensionMethod uses the shared launcher as the value of jsonrpc
+  # (9f39e338 lib/dsc-lib/src/extensions/jsonrpc.rs:14-16).
+  jsonrpc:
+    $ref: /<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
   executable:
     $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines the name of the command to run. The value must be the name of a command discoverable
-      in the system's `PATH` environment variable or the full path to the command. A file extension
-      is only required when the command isn't recognizable by the operating system as an
-      executable.
+      Defines the name of the command to run. Specify a command name, an absolute path, or a path
+      relative to the extension manifest's directory. If DSC cannot find the executable using
+      `PATH`, it checks for it relative to that directory.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#executable
   args:
-    type: [array, 'null']
-    items:
-      anyOf:
-        - type: string
-        - type: object
-          required:
-            - extensionsArg
-          properties:
-            extensionsArg:
-              description: >-
-                The argument that accepts the extensions list as a comma-separated string.
-              type: string
-            includeQuotes:
-              description: >-
-                Whether DSC surrounds the extensions list with quotes.
-              type: boolean
-              default: false
-    markdownDescription: |
+    title: Discovery command arguments
+    description: >-
+      DSC passes these arguments to the discovery command in the order listed.
+    markdownDescription: |-
       ***
-      [_Online Documentation_][01]
+      [_Online Documentation_][00]
       ***
 
-      Defines an array of strings and extensions argument objects to pass to the command. DSC
-      passes the arguments in the order they're specified. An object with `extensionsArg` names
-      the argument that receives the comma-separated list of resource manifest extensions.
-      Set `includeQuotes` to `true` when that list must be surrounded by quotes.
+      DSC passes these arguments to the discovery command in the order listed.
 
-      For example, the given the following definition:
+      Omit `args` or use `[]` when the command needs no arguments.
+
+      - A literal string is passed unchanged as one argument and may repeat.
+      - An `extensionsArg` object passes the flag followed by DSC's comma-separated list of
+        recognized manifest filename suffixes. Specify this object at most once. DSC includes
+        `.json`, `.yaml`, and `.yml` for each of these filename endings:
+        - Standalone actions: `.dsc.action`
+        - Adapted resources: `.dsc.adaptedresource`
+        - Extensions: `.dsc.extension`
+        - Manifest lists: `.dsc.manifests`
+        - Command resources: `.dsc.resource`
+        - Reusable configuration resources: `.dsc.configresource`
+
+      For example, given this definition:
 
       ```json
       {
         "executable": "myextension",
-        "args":       ["discover", "--all"],
+        "args":       ["discover", { "extensionsArg": "--extensions" }]
       }
       ```
 
-      DSC invokes the command for the resource as:
+      DSC passes `discover`, `--extensions`, and the entire suffix list as three arguments.
 
-      ```bash
-      myextension discover --all
-      ```
+      [00]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
+    # v3.2.0: publish the reviewed type rule (lib/dsc-lib/src/extensions/discover.rs:37).
+    type: array
+    # v3.3.0: DiscoverArgKind accepts literal strings and an extensions-list flag, not resource
+    # method argument objects (lib/dsc-lib/src/extensions/discover.rs:66-76).
+    items:
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - type: object
+          required: [extensionsArg]
+          unevaluatedProperties: false
+          properties:
+            extensionsArg:
+              title: Manifest extensions argument name
+              description: >-
+                The command-line flag that accepts the list of manifest filename suffixes.
+              markdownDescription: |-
+                The command-line flag that accepts the list of manifest filename suffixes.
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>#args
+                For example, with `extensionsArg: --extensions`, DSC passes `--extensions` as one
+                argument and the comma-separated suffix list as the next.
+              type: string
+            # v3.3.0: quoting is optional and defaults to false (lib/dsc-lib/src/extensions/discover.rs:72-74).
+            includeQuotes:
+              title: Include quotes around the suffix list
+              description: >-
+                Whether DSC wraps the suffix list in literal double quotes.
+              markdownDescription: |-
+                Whether DSC wraps the suffix list in literal double quotes.
 
-defaultSnippets: # VS Code only
+                The list is one argument either way. Omit `includeQuotes` or set it to `false` to
+                pass the list without quotes. Set it to `true` only if the command expects the quote
+                characters as part of the argument value.
+              type: boolean
+              default: false
+              enum: [true, false]
+              markdownEnumDescriptions:
+                - |- # true
+                    <!-- force a line break -->
+
+                    DSC wraps the suffix list in literal double quotes.
+                - |- # false
+                    <!-- force a line break -->
+
+                    DSC passes the suffix list without quotes. This is the default.
+    # Authoring rule: request the same suffix list at most once, even though DSC expands each
+    # occurrence (v3.3.0 lib/dsc-lib/src/extensions/discover.rs:172-190).
+    allOf:
+      - $comment: Request the manifest suffix list at most once; literal arguments may repeat.
+        contains:
+          type: object
+          required: [extensionsArg]
+        minContains: 0
+        maxContains: 1
+        errorMessage:
+          maxContains: Keep only one 'extensionsArg' entry in the discover command's 'args' array.
+
+# Discovery selects one transport; the RPC wrapper rejects sibling fields
+# (9f39e338 lib/dsc-lib/src/extensions/extension_manifest.rs:54;
+# lib/dsc-lib/src/extensions/jsonrpc.rs:19-41).
+allOf:
+  - $comment: Discovery requires a transport.
+    anyOf:
+      - required: [executable]
+      - required: [jsonrpc]
+    errorMessage: Define 'discover.executable' for a direct command or 'discover.jsonrpc' for JSON-RPC.
+  - $comment: The direct command and JSON-RPC transports are mutually exclusive.
+    not: { required: [executable, jsonrpc] }
+    errorMessage: Choose either 'discover.executable' or 'discover.jsonrpc', not both.
+  - $comment: The preceding rule handles executable; network applies to either transport.
+    if: { required: [jsonrpc] }
+    then:
+      propertyNames: { enum: [jsonrpc, network, executable] }
+    errorMessage: When using 'discover.jsonrpc', only 'network' may accompany the launcher.
+defaultSnippets:
   - label: ' Define without arguments'
-    markdownDescription: |
+    markdownDescription: |-
       Define the `discover` command for the extension when no arguments are required.
     body:
       executable: ${2:executable_name}

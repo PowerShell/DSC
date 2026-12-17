@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/validate.json",
+  "title": "Resource validation result",
+  "description": "Reports whether the supplied configuration passed validation and can explain the finding.",
+  "examples": [
+    {
+      "valid": true
+    },
+    {
+      "valid": false,
+      "reason": "The port must be between 1 and 65535."
+    }
+  ],
+  "type": "object",
+  "required": [
+    "valid"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "valid": {
+      "title": "Validation outcome",
+      "description": "Whether the supplied resource configuration passed validation.",
+      "type": "boolean"
+    },
+    "reason": {
+      "title": "Validation reason",
+      "description": "An optional explanation of the validation outcome.",
+      "markdownDescription": "Read `valid` for the finding. A string `reason` can explain either outcome; it is not required\nwhen `valid` is `false`. The published schema accepts an omitted `reason`, but not\n`reason: null`. DSC 3.2.0 can emit `reason: null` from `dsc config validate`.",
+      "type": "string"
+    }
+  },
+  "$defs": {}
+}

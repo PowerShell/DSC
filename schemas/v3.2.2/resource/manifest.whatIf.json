@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.whatIf.json",
+  "title": "What-if method",
+  "description": "Defines a standalone command that predicts how set would change an instance without changing system state. This method is deprecated. Define a whatIfArg entry in set.args instead.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. String arguments can repeat. Each supported non-string argument kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/whatIfArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/whatIfArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "input": {
+      "description": "Defines how DSC should pass desired instance data to the command, either as environment variables or JSON over stdin. Required unless args includes a JSON input argument.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/inputKind.json"
+    },
+    "implementsPretest": {
+      "title": "Resource performs pre-test",
+      "description": "Defines whether the DSC resource performs its own test to ensure idempotency when calling the `set --what-if` command. Set this value to `true` if the DSC resource tests input before processing how it will modify system state.",
+      "type": "boolean",
+      "default": false
+    },
+    "handlesExist": {
+      "title": "Resource handles `_exist` property",
+      "description": "Setting handlesExist on the standalone whatIf method does not advertise deletion support. DSC reads set.handlesExist during resource discovery.",
+      "type": "boolean",
+      "default": false
+    },
+    "return": {
+      "title": "What-if command output",
+      "description": "Specifies the format of the prediction on standard output when whatIfReturns is omitted.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/returnKind.json"
+    },
+    "whatIfReturns": {
+      "title": "What-if output format override",
+      "description": "Specifies the format of the prediction on standard output. Takes precedence over return.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/returnKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for what-if",
+      "description": "Specifies the privileges DSC requires before running the what-if command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/executionInformation/securityContext.json"
+    }
+  },
+  "deprecated": true,
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "input"
+          ]
+        },
+        {
+          "required": [
+            "args"
+          ],
+          "properties": {
+            "args": {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/commandArgs/jsonInputArg.json"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": [
+            "return"
+          ]
+        },
+        {
+          "required": [
+            "whatIfReturns"
+          ]
+        }
+      ]
+    }
+  ]
+}

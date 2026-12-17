@@ -1,17 +1,35 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/set.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/set.yaml
 
-title: dsc resource set result
+title: Resource set response
 description: >-
-  Describes the return data for a DSC resource instance from the
-  `dsc resource set` command. The return data is either a single object that
-  describes the enforced state of a non-nested instance or an array of objects
-  that describe the enforced state of the nested instances for a group or
-  adapter resource.
+  Reports the set outcome for one resource instance or an array of nested instance results.
 
+markdownDescription: |-
+  For an ordinary instance, `dsc resource set` reports `beforeState` and `afterState`. With
+  `--what-if`, `afterState` is a prediction, not an applied change. A group or adapter can instead
+  return an array of named instance results.
 anyOf:
   - $ref: /<PREFIX>/<VERSION>/outputs/resource/set.simple.yaml
-  - type: array
+    title: Set outcome for one instance
+    description: >-
+      Reports the before and after states for one resource instance.
+    markdownDescription: |-
+      `beforeState` and `afterState` describe one instance. With `--what-if`, `afterState` is the
+      predicted state.
+  - title: Nested instance set results
+    description: >-
+      A full set result for each nested instance reported by a group or adapter.
+    markdownDescription: |-
+      An empty array (`[]`) means no nested results were reported. Each entry identifies one instance
+      by `name` and `type`. Its `result` can itself contain nested results.
+    type: array
     items:
       $ref: /<PREFIX>/<VERSION>/outputs/resource/set.full.yaml
+      title: Resource instance set result
+      description: >-
+        Identifies one nested resource instance and reports its set outcome.
+      markdownDescription: |-
+        The `name` and `type` identify the nested instance. Its `result` contains that instance's
+        set response, which can itself contain nested results.

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/stdout/set.json",
+  "title": "Set resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Set** operation.",
+  "oneOf": [
+    {
+      "title": "Null output",
+      "description": "When `set.return` is omitted for an actual set, write no result. DSC calls get; do not print `null`.",
+      "type": "null"
+    },
+    {
+      "title": "state output",
+      "description": "For an actual set with `state` or `stateAndDiff`, write the resulting instance state as a JSON object.",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "For an actual set with `stateAndDiff`, write an array of distinct changed property names on the second line, after the state object.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ],
+  "$defs": {}
+}

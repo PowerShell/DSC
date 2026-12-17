@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/config/document.output.json",
+  "title": "Configuration output",
+  "description": "Declares one named configuration output and its DSC data type.",
+  "examples": [
+    {
+      "type": "string",
+      "value": "[parameters('environment')]"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "condition": {
+      "title": "Output condition",
+      "description": "A DSC expression that determines whether this output is included.",
+      "type": "string"
+    },
+    "type": {
+      "title": "Output data type",
+      "description": "The DSC data type of the evaluated output.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/parameters/dataTypes.json"
+    },
+    "value": {
+      "title": "Output value",
+      "description": "Literal text or a DSC expression that produces the output value.",
+      "type": "string"
+    },
+    "copy": {
+      "title": "Output copy loop",
+      "description": "A copy-loop declaration in place of a single output value.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/config/document.copy.json"
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "A copy declaration excludes a value; without copy, a value is required.",
+      "if": {
+        "required": [
+          "copy"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "value"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "value"
+        ]
+      }
+    }
+  ]
+}

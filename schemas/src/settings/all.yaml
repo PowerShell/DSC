@@ -1,0 +1,242 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/all.yaml
+
+title: DSC settings
+description: >-
+  Reports the settings DSC loaded from each source and the values that took effect.
+markdownDescription: |-
+  Reports the settings DSC loaded from each source and the values that took effect.
+
+  Read `resolved` to see each setting's effective value and the scope that supplied it. Read the
+  corresponding source to see what it supplied, including values that did not take effect.
+
+  The settings sources, from lowest to highest precedence, are:
+
+  1. `default`: the DSC code defaults.
+  2. `machine`: the machine preference file.
+  3. `user`: the user preference file.
+  4. `workspace`: the workspace preference file.
+  5. `environment`: the DSC settings supplied through environment variables.
+  6. `cli`: the settings supplied through command-line options.
+  7. `policy`: the system policy file.
+
+  For example, suppose the workspace file sets `tracing.level` to `info` and policy sets it to
+  `warn`. The `workspace` and `policy` entries show their respective values. The report shows
+  `{"value":"warn","scope":"policy"}` at `resolved.tracing.level`.
+
+# DscSettings serializes every key. An absent Option becomes null rather than an omitted property
+# (9f39e338 lib/dsc-lib/src/settings/dsc_settings.rs:96-108,131-297).
+readOnly: true
+type: object
+required:
+  - default
+  - machine
+  - user
+  - workspace
+  - environment
+  - cli
+  - policy
+  - resolved
+unevaluatedProperties: false
+properties:
+  default:
+    $ref: /<PREFIX>/<VERSION>/settings/sources/default.yaml
+    title: Code default settings
+    description: >-
+      Reports the code defaults built into DSC.
+    markdownDescription: |-
+      Reports the code defaults built into DSC.
+
+      Read `default` to see the values DSC starts with. Read `resolved` to see which values took
+      effect. A higher-priority source can explicitly supply the same value as the code default, so
+      compare the resolved `scope`, not just the `value`, to tell which source supplied it.
+
+      These are code defaults, not values that the schema inserts into preference or policy files.
+      Each setting in those files is optional.
+
+      The following example shows the code defaults DSC reports:
+
+      ```yaml
+      resourceReuse: true
+      resourceTimeouts:
+        initializeTimeoutMS: 250
+        requestTimeoutMS: 0
+        shutdownTimeoutMS: 250
+      forbidIgnoreSettingsFile: false
+      ignoreSettingsFile: false
+      tracing:
+        level: warn
+        format: default
+      resourcePath:
+        directories: []
+        appendEnvPath: true
+        restricted: false
+      ```
+  # For the remaining fields, null represents None; it must not also match the value schema.
+  machine:
+    title: Machine preferences
+    description: >-
+      Reports the settings DSC loaded from the machine preference settings file.
+    markdownDescription: |-
+      Reports the settings DSC loaded from the machine preference settings file.
+
+      A value of `null` means DSC did not load the machine preference settings file, so DSC
+      discovered no settings for the machine scope. The file might not exist, DSC might have skipped
+      preference files, or the file could not be loaded. An empty object (`{}`) means DSC loaded the
+      file but it supplied no settings.
+
+      Machine preferences take precedence over the code defaults. A higher-priority source can
+      override an individual setting. Read its `scope` under `resolved` to see whether the machine
+      preference took effect.
+
+      The machine preference file location depends on the operating system:
+
+      - Windows: `%ProgramData%\dsc\dsc.settings.json`
+      - macOS: `/Library/Application Support/dsc/dsc.settings.json`
+      - Linux and other Unix-like systems: `/etc/dsc/dsc.settings.json`
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/preferenceFile.yaml
+      - type: 'null'
+  user:
+    title: User preferences
+    description: >-
+      Reports the settings DSC loaded from the user preference settings file.
+    markdownDescription: |-
+      Reports the settings DSC loaded from the user preference settings file.
+
+      A value of `null` means DSC did not load the user preference settings file, so DSC discovered
+      no settings for the user scope. An empty object (`{}`) means DSC loaded the file but it
+      supplied no settings.
+
+      User preferences take precedence over machine preferences and code defaults. Workspace
+      preferences, environment variables, command-line options, and policy can override individual
+      settings. Read a setting's `scope` under `resolved` to see whether the user preference took
+      effect.
+
+      If `XDG_CONFIG_HOME` is set, DSC looks for `dsc.settings.json` in the `dsc` subfolder of that
+      directory on every platform. Otherwise, DSC uses the platform-specific path:
+
+      - Windows: `%APPDATA%\dsc\dsc.settings.json`
+      - macOS: `$HOME/Library/Application Support/dsc/dsc.settings.json`
+      - Linux and other Unix-like systems: `$HOME/.config/dsc/dsc.settings.json`
+
+      If neither `XDG_CONFIG_HOME` nor the platform-specific variable is set, DSC does not load a
+      user settings file.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/preferenceFile.yaml
+      - type: 'null'
+  workspace:
+    title: Workspace preferences
+    description: >-
+      Reports the settings DSC loaded from the workspace preference settings file.
+    markdownDescription: |-
+      Reports the settings DSC loaded from the workspace preference settings file.
+
+      A value of `null` means DSC did not load the workspace preference settings file, so DSC
+      discovered no settings for the workspace scope. An empty object (`{}`) means DSC loaded the
+      file but it supplied no settings.
+
+      DSC looks for `dsc.settings.json` in its current working directory. Running DSC from a
+      different directory can therefore select a different workspace preference file.
+
+      Workspace preferences take precedence over user preferences, machine preferences, and code
+      defaults. Environment variables, command-line options, and policy can override individual
+      settings. Read a setting's `scope` under `resolved` to see whether the workspace preference
+      took effect.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/preferenceFile.yaml
+      - type: 'null'
+  environment:
+    title: Environment settings
+    description: >-
+      Reports the settings DSC read from environment variables.
+    markdownDescription: |-
+      Reports the settings DSC read from environment variables.
+
+      A value of `null` means DSC did not load any settings from the environment. Otherwise, the
+      object contains the variables DSC read, using their names and parsed values. For example,
+      setting `DSC_RESOURCE_REUSE` to `0` produces `"DSC_RESOURCE_REUSE": false`. Leaving it unset
+      omits that property.
+
+      DSC reads the following settings variables:
+
+      - `DSC_TRACE_LEVEL` selects the minimum severity of the trace messages DSC emits.
+      - `DSC_TRACE_FORMAT` selects how DSC formats trace messages written to `stderr`.
+      - `DSC_RESOURCE_REUSE` permits or forbids reuse of JSON-RPC resource processes.
+      - `DSC_RESOURCE_PATH` supplies directories for manifest discovery.
+      - `DSC_RESTRICTED_PATH` restricts manifest discovery and executable launches to files directly
+        inside the listed directories.
+      - `DSC_IGNORE_SETTINGS_FILE`, when set to `true` or `1`, indicates that DSC should skip
+        preference settings files. It does not skip the system policy file.
+
+      This entry reports what the environment supplied, not what took effect. `DSC_RESOURCE_PATH`
+      and `DSC_RESTRICTED_PATH` are mutually exclusive. If both are set, DSC uses
+      `DSC_RESTRICTED_PATH` and discards `DSC_RESOURCE_PATH` when resolving the resource path
+      settings. Read `resolved` to see the effective values.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/environment.yaml
+      - type: 'null'
+  # Serde names command_line "cli" in the report (lib/dsc-lib/src/settings/dsc_settings.rs:259).
+  cli:
+    title: Command-line settings
+    description: >-
+      Reports the settings supplied through DSC's global command-line options.
+    markdownDescription: |-
+      Reports the settings supplied through DSC's global command-line options.
+
+      The report uses the property name `cli`. Each option appears under its long name, including
+      the leading `--`. For example, passing `--trace-level info` produces
+      `{"--trace-level":"info"}`. Options that were not supplied are omitted from the object. An
+      empty object (`{}`) means no settings options were supplied; `null` means no command-line
+      settings source was provided.
+
+      DSC reads the following settings options:
+
+      - `--trace-level` selects the minimum severity of the trace messages DSC emits.
+      - `--trace-format` selects how DSC formats trace messages written to `stderr`.
+      - `--ignore-settings-file` indicates that DSC should skip preference settings files. It does
+        not skip the system policy file.
+
+      This entry reports what the caller supplied, not what took effect. For example, if policy
+      forbids skipping preference files, `cli` still reports the option, but
+      `resolved.ignoreSettingsFile.value` is `false`.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/cli.yaml
+      - type: 'null'
+  policy:
+    title: Policy settings
+    description: >-
+      Reports the settings DSC loaded from the system policy file.
+    markdownDescription: |-
+      Reports the settings DSC loaded from the system policy file.
+
+      A value of `null` means DSC did not load the system policy file. An empty object (`{}`) means
+      DSC loaded the file but it supplied no settings. Skipping preference settings files does not
+      skip the system policy file.
+
+      Settings supplied by policy take precedence over all other settings sources. For example, if
+      policy sets `tracing.level` to `warn` and the command line requests `debug`, the `cli` entry
+      still shows the request, but `resolved.tracing.level` reports
+      `{"value":"warn","scope":"policy"}`.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/sources/policyFile.yaml
+      - type: 'null'
+  # Before resolution, DscSettings::new initializes resolved to None (dsc_settings.rs:310-320).
+  resolved:
+    title: Resolved settings
+    description: >-
+      Reports the effective DSC settings and the scope that supplied each value.
+    markdownDescription: |-
+      Reports the effective DSC settings and the scope that supplied each value.
+
+      A library caller that serializes the settings before resolution sees `null` here. The DSC
+      CLI resolves settings during startup. When only code defaults apply, each leaf setting
+      still has a `value` and a `scope` of `default`.
+
+      For example, `{"value":"warn","scope":"default"}` at `resolved.tracing.level` means DSC used
+      the code default. If a workspace preference explicitly supplied `warn` and no higher-priority
+      source overrode it, the value would still be `warn`, but the scope would be `workspace`.
+    oneOf:
+      - $ref: /<PREFIX>/<VERSION>/settings/resolved/settings.yaml
+      - type: 'null'

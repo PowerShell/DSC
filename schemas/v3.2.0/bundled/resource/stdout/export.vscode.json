@@ -1,0 +1,706 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/stdout/export.json",
+  "title": "Export resource operation stdout",
+  "description": "Represents the actual state of a resource instance in DSC. DSC expects every JSON Line emitted to stdout for the **Export** operation to adhere to this schema.",
+  "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC expects a resource implementing the **Export** operation to return a series of JSON Lines.\n\nThe data that DSC expects depends on whether the resource kind is defined as `exporter`:\n\n- When the resource kind is `exporter`, DSC expects the resource to return JSON Lines\n  representing DSC resource instance definitions to recursively export.\n- When the resource kind isn't `exporter`, DSC expects the resource to return JSON Lines\n  representing the actual state of every instance of the resource on the system.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/command?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/embedded?view=dsc-3.0&preserve-view=true\n",
+  "anyOf": [
+    {
+      "title": "Typical resource expected output",
+      "description": "Defines the expected output for a resource whose `kind` isn't `exporter` as the actual state of every existing instance of that resource on the system.",
+      "type": "object",
+      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC expects a typical resource implementing the **Export** operation to return a series of\nJSON Lines.\n\nEach JSON Line represents the actual state of a resource instance in DSC. DSC expects every\nJSON Line emitted to stdout for the **Export** operation to adhere to this schema.\n\nThe output must be a JSON object. The object must be a valid representation of an instance of\nthe resource.\n\nCommand resources define their instance schema with the [schema.command][01] or\n[schema.embedded][02] fields in their resource manifest. If a command resource returns JSON that\nis invalid against the resource instance schema, DSC raises an error.\n\nAdapted resource instances are validated by their adapter when the adapter invokes them.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true#typical-resource-expected-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/command?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/embedded?view=dsc-3.0&preserve-view=true\n"
+    },
+    {
+      "title": "Exporter resource expected output",
+      "description": "Defines the expected output for an `exporter` resource as a resource instance definition to recursively invoke the **Export** operation for.",
+      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.resource.json",
+      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDSC expects an exporter resource (one with the `kind` field in its manifest set to\n`exporter`) to return a series of JSON Lines.\n\nEach JSON Line represents a DSC resource instance definition to recursively invoke the\n**Export** operation for. DSC expects every JSON Line emitted to stdout for the **Export**\noperation to adhere to this schema.\n\nThe output must be a JSON object adhering to [DSC resource instance][01] schema, rather than\nthe instance schema for a specific resource. DSC expects the object to define at least the\n[name][02] and [type][03] fields. If the object defines the [properties][04] field, DSC\npasses those properties to the resource when recursively exporting it so that the resource\nmay filter the exported instance results.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/export?view=dsc-3.0&preserve-view=true#exporter-resource-expected-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#name\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#type\n[04]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#properties-1\n"
+    }
+  ],
+  "$defs": {
+    "PowerShell": {
+      "DSC": {
+        "main": {
+          "schemas": {
+            "v3.2.0": {
+              "config": {
+                "document.resource.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC resource instance",
+                  "description": "Defines an instance of a DSC resource in a configuration.",
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "name"
+                  ],
+                  "properties": {
+                    "type": {
+                      "title": "Resource type",
+                      "description": "The fully qualified name of the DSC resource to use, such as `Microsoft/OSInfo`.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+                    },
+                    "name": {
+                      "title": "Instance name",
+                      "description": "The name that identifies this resource instance together with its resource type.",
+                      "markdownDescription": "Use a literal instance name, or, on a resource with `copy`, a DSC expression that evaluates to\na string for each iteration. `copy.name` identifies the loop and does not replace this\nrequired field.",
+                      "type": "string"
+                    },
+                    "dependsOn": {
+                      "title": "Instance depends on",
+                      "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each entry must be a `resourceId()` expression. The same expression string cannot appear twice in one `dependsOn` array.",
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^\\[resourceId\\(\\s*'\\w+(\\.\\w+){0,2}\\/\\w+'\\s*,\\s*'[a-zA-Z0-9 ]+'\\s*\\)\\]$",
+                        "patternErrorMessage": "Use the type and name of the instance to wait for. For example:\n\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"",
+                        "defaultSnippets": [
+                          {
+                            "label": " New dependency",
+                            "markdownDescription": "Defines a new dependency for the resource instance.\n\n```yaml\n\"[resourceId('dependencyInstance/Type', 'dependencyInstanceName')]\"\n```",
+                            "bodyText": "\"[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]\""
+                          }
+                        ]
+                      },
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a list of DSC resource instances that DSC must successfully process before processing\nthis instance. Each entry must be a `resourceId()` expression. The same expression string\ncannot appear twice in one `dependsOn` array.\n\nFor example, to wait for the `Microsoft.Windows/Registry` instance named `Tailspin Key`:\n\n```yaml\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"\n```\n\nBoth arguments identify the instance to wait for, not the instance declaring `dependsOn`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#dependson"
+                    },
+                    "properties": {
+                      "title": "Managed instance properties",
+                      "description": "Holds the instance data for the resource named by `type`.",
+                      "type": "object",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\n`properties` holds the instance data for the resource named by `type`. The configuration\nschema lets you omit it. If supplied, it must be an object, not `null`. The configuration\nschema accepts `{}`, but the selected resource's own schema can require specific properties.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#properties-1",
+                      "unevaluatedProperties": true
+                    },
+                    "resources": {
+                      "title": "Child resource instances",
+                      "description": "Lists the child resource instances declared under this instance.",
+                      "markdownDescription": "Lists the child resource instances declared under this instance. Each child is a resource\ndeclaration with its own `type` and `name`. Omit `resources` or use `[]` when this instance\nhas no children. `null` is not valid.",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.resource.json"
+                      }
+                    },
+                    "requireVersion": {
+                      "title": "Required resource version",
+                      "description": "Specifies which versions of the resource named by `type` DSC can use for this instance.",
+                      "markdownDescription": "Specifies which versions of the resource named by `type` DSC can use, not the version of DSC\nitself. For example, `requireVersion: '=1.1.2'` selects that exact semantic version. Omit both\n`requireVersion` and `apiVersion` if the instance needs no version constraint. Use at most one\nspelling; prefer `requireVersion` in new configurations.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersionReq.json"
+                    },
+                    "metadata": {
+                      "title": "Resource instance metadata",
+                      "description": "Annotations about this resource instance rather than the configuration as a whole.",
+                      "markdownDescription": "Use `metadata` for annotations about this resource instance. Put the data the resource manages\nin `properties` instead. Omit `metadata` or use `{}` when there are no annotations. Custom\nkeys accept any JSON value, including `null`, but `metadata` itself cannot be `null`. The\nreserved `Microsoft.DSC` key has its own schema.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.metadata.json"
+                    },
+                    "executionInformation": {
+                      "title": "Resource execution information",
+                      "description": "Records details about DSC's processing of this instance, such as the operation, duration, and any reported restart targets.",
+                      "markdownDescription": "DSC reports details about this instance here, such as its operation, duration, or reported\nrestart targets. For example, an exported instance can include timing information. Omit\n`executionInformation` when authoring a configuration. To specify how DSC should run the\ninstance, use `directives` instead.",
+                      "readOnly": true,
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/executionInformation.json"
+                    },
+                    "directives": {
+                      "title": "Resource instance directives",
+                      "description": "Settings that control how DSC locates and runs this resource instance.",
+                      "markdownDescription": "Settings that control how DSC locates and runs this resource instance. Both directives are\noptional. Omit `directives` or use `{}` when neither is needed. Only `requireAdapter` and\n`securityContext` are accepted here. Put directives on the resource declaration, not inside\nits `properties` instance data.",
+                      "examples": [
+                        {
+                          "requireAdapter": "Microsoft.DSC/PowerShell",
+                          "securityContext": "elevated"
+                        }
+                      ],
+                      "type": "object",
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "requireAdapter": {
+                          "title": "Required adapter",
+                          "description": "The fully qualified type name of the adapter required for this resource instance.",
+                          "markdownDescription": "The fully qualified type name of the adapter required for this resource instance. `type`\nnames the resource; `directives.requireAdapter` names its adapter. For example,\n`Microsoft.DSC/PowerShell` identifies the adapter, not the resource it manages.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+                        },
+                        "securityContext": {
+                          "title": "Required security context",
+                          "description": "The privileges required to run this resource instance.",
+                          "markdownDescription": "The privileges required to run this resource instance. `current` accepts the caller's\nexisting context. `elevated` and `restricted` require the caller to already be in that\ncontext. DSC checks privileges; it does not change them.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                        }
+                      }
+                    },
+                    "copy": {
+                      "title": "Resource copy loop",
+                      "description": "Repeats this resource declaration for the specified number of iterations.",
+                      "markdownDescription": "DSC 3.2.0 supports resource copy loops but warns that they are deprecated. DSC creates one\ninstance per iteration; a `count` of zero creates none. `copy.name` identifies the loop and\ndoes not replace the required resource `name`. Omit `mode` and `batchSize`: DSC 3.2.0 rejects\nboth on resource loops.",
+                      "deprecated": true,
+                      "deprecationMessage": "Resource copy loops are deprecated and will be removed in a future release. Avoid using them in new configurations. See https://github.com/PowerShell/DSC/issues/1429.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json"
+                    },
+                    "condition": {
+                      "title": "Resource processing condition",
+                      "description": "A DSC expression that controls whether DSC processes this resource instance.",
+                      "markdownDescription": "Supply a DSC expression as a string, or omit `condition` to process the instance without a\ncondition. Only the boolean `true` lets processing proceed. Any other result, including the\nstring `\"true\"`, skips the instance. If DSC cannot evaluate the expression, it reports an\nerror instead of skipping the instance.",
+                      "type": "string"
+                    }
+                  },
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines an instance of a DSC resource in a configuration.\n\nEach entry in a configuration document's `resources` array declares a resource instance. The array\nis required, but it can be empty.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true",
+                  "unevaluatedProperties": false,
+                  "allOf": [
+                    {
+                      "$comment": "Check for both spellings separately so an invalid value alone does not trigger the\nduplicate-name diagnostic.",
+                      "not": {
+                        "type": "object",
+                        "required": [
+                          "requireVersion",
+                          "apiVersion"
+                        ]
+                      },
+                      "errorMessage": "'requireVersion' and 'apiVersion' name the same resource version requirement. Remove one; prefer 'requireVersion' in new configurations."
+                    },
+                    {
+                      "oneOf": [
+                        {
+                          "$comment": "No version requirement is specified; both spellings are absent.",
+                          "properties": {
+                            "requireVersion": false,
+                            "apiVersion": false
+                          }
+                        },
+                        {
+                          "$comment": "The recommended requireVersion property is present, so its apiVersion alias is forbidden.",
+                          "required": [
+                            "requireVersion"
+                          ],
+                          "properties": {
+                            "apiVersion": false
+                          }
+                        },
+                        {
+                          "$comment": "The apiVersion alias uses the same version requirement schema and cannot accompany\nrequireVersion.",
+                          "required": [
+                            "apiVersion"
+                          ],
+                          "properties": {
+                            "requireVersion": false,
+                            "apiVersion": {
+                              "title": "Alias for requireVersion",
+                              "description": "An alternative spelling of `requireVersion` that constrains the resource version.",
+                              "markdownDescription": "`apiVersion` is an alias for `requireVersion`. It constrains the resource named by\n`type`, not DSC itself. For example, `apiVersion: '=1.1.2'` selects that exact\nsemantic version. Omit both names if the instance needs no version constraint. Never\nspecify both; prefer `requireVersion` in new configurations.",
+                              "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersionReq.json"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$comment": "Only a resource copy declaration can use an expression in place of a literal name.",
+                      "if": {
+                        "required": [
+                          "copy"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "name": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/instanceName.json"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$",
+                                "patternErrorMessage": "For a computed resource name, use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than `[[`."
+                              }
+                            ],
+                            "errorMessage": "Use a literal instance name or a bracketed DSC expression that evaluates to a string for each copy iteration."
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "name": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/instanceName.json"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "defaultSnippets": [
+                    {
+                      "label": " New resource instance",
+                      "markdownDescription": "Defines a new instance of a DSC resource for the configuration.\n\n```yaml\ntype: Contoso/Example\nname: Example instance\nproperties:\n  propertyName: propertyValue\n```",
+                      "body": {
+                        "type": "${1:Contoso/Example}",
+                        "name": "${2:Example instance}",
+                        "properties": {
+                          "${3:propertyName}": "${4:propertyValue}"
+                        }
+                      }
+                    },
+                    {
+                      "label": " New dependent resource instance",
+                      "markdownDescription": "Defines a new instance of a DSC resource for the configuration that depends on another\ninstance.\n\n```yaml\ntype:      Contoso/Example\nname:      Example instance\ndependsOn:\n  - \"[resourceId('dependencyInstance/Type', 'dependencyInstanceName')]\"\nproperties:\n  propertyName: propertyValue\n```",
+                      "body": {
+                        "type": "${1:Contoso/Example}",
+                        "name": "${2:Example instance}",
+                        "dependsOn": [
+                          "[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]"
+                        ],
+                        "properties": {
+                          "${5:propertyName}": "${6:propertyValue}"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "document.metadata.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration metadata",
+                  "description": "Annotations about a configuration or resource instance.",
+                  "type": "object",
+                  "properties": {
+                    "Microsoft.DSC": {
+                      "type": "object",
+                      "title": "DSC metadata",
+                      "description": "Metadata reserved for DSC when processing a configuration or resource instance.",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\n`Microsoft.DSC` is reserved for DSC. Only documented fields are valid here. All are optional:\nomit fields with no value instead of setting them to `null`. An empty object (`{}`) is valid.\nPut custom annotations alongside `Microsoft.DSC`, not inside it.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "securityContext": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/metadata/Microsoft.DSC/securityContext.json",
+                          "default": "current",
+                          "deprecated": true,
+                          "deprecationMessage": "Use directives.securityContext on the same configuration or resource instance instead.",
+                          "description": "The caller privileges required for this configuration or resource instance.",
+                          "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC still checks the caller's privileges but warns when this metadata setting is used. Use\n`directives.securityContext` on the same configuration or resource instance instead. If\nboth settings are present at that scope, their values must match. DSC does not change the\ncaller's privileges. The default, `current`, requires no particular privilege level.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                          "markdownEnumDescriptions": [
+                            "<!-- force a line break -->\n\n> ### Current security context\n>\n> Indicates that the configuration document is usable under any security context. You\n> can invoke DSC operations against the document when elevated as root or an\n> administrator and as a normal user or account.",
+                            "<!-- force a line break -->\n\n> ### Elevated security context\n>\n> Indicates that the configuration document is usable only in an elevated security\n> context. You can invoke DSC operations against the document when elevated as root or\n> an administrator. When you invoke DSC operations against the document as a\n> non-elevated user or account, DSC raises an error when it validates the\n> configuration document.",
+                            "<!-- force a line break -->\n\n> ### Restricted security context\n>\n> Indicates that the configuration document is usable only in a non-elevated security\n> context. You can invoke DSC operations against the document as a non-elevated user\n> or account. When you invoke DSC operations against the document as root or an\n> administrator, DSC raises an error when it validates the configuration document."
+                          ]
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "startDatetime": {
+                          "type": "string"
+                        },
+                        "restartRequired": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json"
+                          }
+                        },
+                        "operation": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/operation.json"
+                        },
+                        "executionType": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/executionType.json"
+                        },
+                        "endDatetime": {
+                          "type": "string"
+                        },
+                        "duration": {
+                          "type": "string"
+                        },
+                        "copyLoops": {
+                          "type": "object",
+                          "unevaluatedProperties": true
+                        }
+                      }
+                    }
+                  },
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nUse metadata to annotate a configuration or resource instance. Custom keys can hold any JSON\nvalue, including `null`. Put them alongside the reserved [Microsoft.DSC][02] key. Inside\n`Microsoft.DSC`, omit fields with no value rather than setting them to `null`; `{}` is valid.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                  "unevaluatedProperties": true,
+                  "defaultSnippets": [
+                    {
+                      "label": " New metadata property",
+                      "markdownDescription": "Defines a key-value pair for the metadata:\n\n```yaml\nmetadataName: value\n```",
+                      "body": {
+                        "${1:metadataName}": "${2:value}"
+                      }
+                    },
+                    {
+                      "label": " New metadata property (object)",
+                      "markdownDescription": "Defines a new key-value pair for the metadata where the value is an object.\n\n```yaml\nmetadataName:\n  key: value\n```",
+                      "body": {
+                        "${1:metadataName}": {
+                          "${2:key}": "${3:value}"
+                        }
+                      }
+                    },
+                    {
+                      "label": " New metadata property (array)",
+                      "markdownDescription": "Defines a new key-value pair for the metadata where the value is an array.\n\n```yaml\nmetadataName:\n  - firstValue\n  - secondValue\n```",
+                      "body": {
+                        "${1:metadataName}": [
+                          "${2:firstValue}",
+                          "${3:secondValue}"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "executionInformation.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Execution information",
+                  "description": "Details DSC reports about a configuration operation or an individual resource operation.",
+                  "markdownDescription": "Details DSC reports about a configuration operation or an individual resource operation. On a\nconfiguration result, the fields describe the operation as a whole. On a resource result, they\ndescribe that instance's operation. All fields are optional: `{}` is valid, but unrecognized\ntop-level fields are not.",
+                  "examples": [
+                    {
+                      "operation": "set",
+                      "executionType": "actual",
+                      "restartRequired": [
+                        {
+                          "service": "sshd"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "object",
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "copyLoops": {
+                      "title": "Copy loop indices",
+                      "description": "The zero-based iteration index for each named copy loop that produced this resource instance.",
+                      "markdownDescription": "The zero-based iteration index for each named copy loop that produced this resource instance.\nFor example, `{\"webServers\": 0}` identifies the first iteration of `webServers`. The keys are\nloop names, not fixed execution-information fields.",
+                      "type": "object",
+                      "unevaluatedProperties": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/duration.json"
+                    },
+                    "endDatetime": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/endDatetime.json"
+                    },
+                    "executionType": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/executionType.json"
+                    },
+                    "operation": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/operation.json"
+                    },
+                    "restartRequired": {
+                      "title": "Reported restart targets",
+                      "description": "The systems, services, or processes that resources reported need to restart.",
+                      "markdownDescription": "The systems, services, or processes that resources reported need to restart. A configuration\nresult can list the same target more than once when multiple resources report it. A listed\ntarget is a restart requirement, not a record that the restart occurred.",
+                      "items": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json"
+                      },
+                      "type": "array"
+                    },
+                    "securityContext": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                    },
+                    "startDatetime": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/startDatetime.json"
+                    },
+                    "version": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/version.json"
+                    },
+                    "whatIf": {
+                      "title": "Planned changes",
+                      "description": "Resource-reported information about changes an operation would make in what-if mode.",
+                      "markdownDescription": "Resource-reported information about changes an operation would make in what-if mode. DSC 3.2.0\ndefines no common format for this value. It may be any JSON value, including `null` or an\nobject with resource-defined keys. Do not assume it is a list of messages."
+                    }
+                  }
+                },
+                "document.copy.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration copy loop",
+                  "description": "A named loop declaration on a resource instance or configuration output.",
+                  "markdownDescription": "A named loop declaration on a resource instance or configuration output. For a resource, DSC\ncreates one instance per iteration. For an output, DSC 3.2.0 warns and skips the output; it does\nnot execute the loop or return an empty array.",
+                  "examples": [
+                    {
+                      "name": "servers",
+                      "count": 3
+                    }
+                  ],
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "count"
+                  ],
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "name": {
+                      "title": "Loop name",
+                      "description": "The name that identifies the loop in copy expressions.",
+                      "markdownDescription": "The name that identifies the loop in copy expressions. Use this name with `copyIndex()` to\nread the current zero-based iteration index.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "count": {
+                      "title": "Iteration count",
+                      "description": "The number of iterations, given as an integer or a DSC expression.",
+                      "markdownDescription": "The number of iterations, given as an integer or a DSC expression. Use a nonnegative count.\nZero is valid and creates no resource instances. DSC evaluates an expression at runtime; the\nschema cannot check its result.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json/$defs/IntOrExpression",
+                      "minimum": 0
+                    },
+                    "mode": {
+                      "title": "Execution mode",
+                      "description": "The declared execution mode for the loop.",
+                      "markdownDescription": "The declared execution mode for the loop. The schema recognizes `serial` and `parallel`, but\nDSC 3.2.0 rejects either setting on a resource copy loop. Omit `mode` for resource loops in\nthis release.",
+                      "type": "string",
+                      "enum": [
+                        "serial",
+                        "parallel"
+                      ]
+                    },
+                    "batchSize": {
+                      "title": "Batch size",
+                      "description": "The declared number of instances in a loop batch.",
+                      "markdownDescription": "The declared number of instances in a loop batch. DSC 3.2.0 rejects `batchSize` on a resource\ncopy loop. Supplying a batch size does not enable batching.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json/$defs/IntOrExpression"
+                    }
+                  },
+                  "$defs": {
+                    "IntOrExpression": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "definitions": {
+                "resourceType.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC resource fully qualified type name",
+                  "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
+                  "type": "string",
+                  "pattern": "^\\w+(\\.\\w+)*\\/\\w+$",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe namespaced name of the DSC resource, using the syntax:\n\n```yaml\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n```\n\nFor example:\n\n- `Microsoft/OSInfo`\n- `Microsoft.SqlServer/Database`\n- `Microsoft.SqlServer.Database/User`\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/resourcetype?view=dsc-3.0&preserve-view=true",
+                  "patternErrorMessage": "Invalid type name. Valid resource type names always define an owner and a name separated by a\nslash, like `Microsoft/OSInfo`. Type names may optionally include the group, area, and subarea\nsegments to namespace the resource under the owner, like `Microsoft.Windows/Registry`."
+                },
+                "resourceVersionReq.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Resource version requirement",
+                  "description": "Specifies which releases of a DSC resource match. Use a semantic version requirement unless the resource uses date versions.",
+                  "markdownDescription": "For a semantically versioned resource, use `=1.2.3` to select that exact\nversion or combine comparisons to select a range. For example,\n`>=1.2.0, <2.0.0` matches `1.2.3` but not `2.0.0`. A semantic version\nrequirement never matches a date version.\n\nFor a resource that uses date versions, specify the exact date version without an operator. The\nprerelease suffix is case-sensitive: `2026-01-15-rc` matches neither `2026-01-15` nor\n`2026-01-15-RC`.",
+                  "examples": [
+                    "=1.2.3",
+                    ">=1.2.0, <2.0.0",
+                    "2026-01-15-rc"
+                  ],
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/semverRequirement.json"
+                    },
+                    {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/dateVersion.json",
+                      "deprecated": true,
+                      "deprecationMessage": "Prefer a semantic version requirement when the resource publishes semantic versions. Use an exact date version only for compatibility with a date-versioned release."
+                    }
+                  ]
+                },
+                "instanceName.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Instance name",
+                  "description": "The short, human-readable name for a DSC resource instance. Must be unique within a DSC Configuration document. Must be a non-empty string containing only letters, numbers, and spaces.",
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9 ]+$",
+                  "minLength": 1,
+                  "patternErrorMessage": "Invalid value for instance name. An instance name must be a non-empty string containing only\nletters, numbers, and spaces.",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the short, human-readable name for a DSC resource instance. This property must be unique\nwithin a DSC configuration document. If any resource instances share the same name, DSC raises an\nerror.\n\nThe instance name must be a non-empty string containing only letters, numbers, and spaces.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#name"
+                },
+                "semverRequirement.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Semantic version requirement",
+                  "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
+                  "markdownDescription": "Start each comparison with `=`, `>`, `>=`, `<`, `<=`, `^`, or `~`.\nTo select one version, write `=1.2.3`, not `1.2.3`. To select a range,\nseparate comparisons with commas. For example, `>=1.2.3, <2.0.0`\nmatches `1.2.3` and `1.9.0`, but not `2.0.0`.\n\nUse `*`, not `x` or `X`, for a wildcard, as in `=1.2.*`. A prerelease\nsuffix requires a full major.minor.patch version, as in `=1.2.3-rc.1`.\nDon't include build metadata such as `+build` in a requirement.",
+                  "examples": [
+                    "=1.2.3",
+                    ">=1.2.3, <2.0.0",
+                    "^1.2",
+                    "~2.3"
+                  ],
+                  "type": "string",
+                  "pattern": "^(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?)(?:\\s*,\\s*(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?))*$",
+                  "patternErrorMessage": "Start each comparison with an operator, such as '=1.2.3'. Separate comparisons with commas, as in '>=1.2.3, <2.0.0'."
+                },
+                "dateVersion.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Date version",
+                  "description": "A resource version expressed as a calendar date with an optional prerelease suffix. Prefer semantic versioning unless compatibility requires a date version.",
+                  "markdownDescription": "Use `YYYY-MM-DD` for a release or append a hyphen and one or more ASCII letters for a prerelease,\nas in `2026-02-28-rc`. The year must be from `1000` through `9999`. Use two digits each for the\nmonth and day.\n\nThe date must exist. For example, `2028-02-29` is valid, but `2026-02-29` isn't a leap day. Both\nmatch the schema pattern; DSC rejects the second when it parses the version.\n\nPrefer semantic versioning unless compatibility requires a date version.",
+                  "examples": [
+                    "2028-02-29",
+                    "2026-02-28-rc"
+                  ],
+                  "type": "string",
+                  "pattern": "^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$",
+                  "patternErrorMessage": "Use YYYY-MM-DD with a year from 1000 through 9999 and two digits each for month and day. An optional prerelease suffix must be a hyphen followed by one or more ASCII letters, as in 2026-02-28-rc."
+                },
+                "restartRequired.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Restart target",
+                  "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+                  "markdownDescription": "Identifies one restart target. Specify exactly one of `system`, `service`, or `process`. For a\nsystem or service, give its name. For a process, give both its `name` and its `id`.\n\nReporting a target tells DSC that a restart is needed. It does not restart the target.",
+                  "type": "object",
+                  "unevaluatedProperties": false,
+                  "minProperties": 1,
+                  "maxProperties": 1,
+                  "properties": {
+                    "process": {
+                      "title": "Process",
+                      "description": "Identifies the process by its name and process ID.",
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "id"
+                      ],
+                      "properties": {
+                        "name": {
+                          "title": "Process name",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "id": {
+                          "title": "Process ID",
+                          "type": "integer",
+                          "format": "uint32",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "service": {
+                      "title": "Service",
+                      "description": "Names the service that needs to restart.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "system": {
+                      "title": "System",
+                      "description": "Identifies the system that needs to restart.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "semver.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "markdownDescription": "Specify all three numbers as `MAJOR.MINOR.PATCH`, for example `1.0.0`. Don't include a comparison\noperator or wildcard: this value identifies one version, not a range.\n\nAppend a prerelease suffix with `-` and build metadata with `+`.\nWhen both are present, the prerelease comes first, as in `1.0.0-rc.1+ci.123`.\nSee [Semantic Versioning](https://semver.org/) for the full syntax.",
+                  "examples": [
+                    "1.0.0",
+                    "1.0.0-rc.1",
+                    "1.0.0+ci.123",
+                    "1.0.0-rc.1+ci.123"
+                  ],
+                  "type": "string",
+                  "title": "Semantic version",
+                  "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+                  "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+                  "patternErrorMessage": "Specify a complete semantic version such as '1.0.0' or '1.0.0-rc.1+ci.123'. Include major, minor, and patch numbers without a comparison operator.",
+                  "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+                }
+              },
+              "executionInformation": {
+                "securityContext.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Security context",
+                  "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
+                  "markdownDescription": "In a directive, the security context required for the operation. DSC checks the privileges of the\ncalling process; it does not change them.\n\nIn execution information, the security context in which DSC ran. On the local node,\n`context().security` reports the effective privileges as either `elevated` or `restricted`.",
+                  "type": "string",
+                  "enum": [
+                    "current",
+                    "elevated",
+                    "restricted"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nUse the security context of the calling process without requesting elevation.\nThe caller can already be elevated; this value does not require either privilege level.",
+                    "<!-- force a line break -->\n\nAdministrator privileges in an elevated session on Windows, or `root` privileges\non non-Windows systems.",
+                    "<!-- force a line break -->\n\nStandard user privileges: a non-elevated session on Windows, or a non-root\naccount on non-Windows systems."
+                  ]
+                },
+                "operation.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Operation",
+                  "description": "Identifies the operation DSC ran for the configuration.",
+                  "markdownDescription": "Identifies the operation DSC ran for the configuration. For example, a set operation reports `set`\neven in what-if mode. The `executionType` property distinguishes a preview from normal execution.",
+                  "type": "string",
+                  "enum": [
+                    "get",
+                    "set",
+                    "test",
+                    "export"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nRetrieve the current state of the resource instances in the configuration.",
+                    "<!-- force a line break -->\n\nBring the resource instances into the desired state, or preview the changes\nin what-if mode.",
+                    "<!-- force a line break -->\n\nCheck whether the resource instances are in the desired state without changing them.",
+                    "<!-- force a line break -->\n\nProduce a configuration document from the resource instances' current state."
+                  ]
+                },
+                "executionType.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Execution type",
+                  "description": "Reports whether DSC ran the operation normally or in what-if mode.",
+                  "markdownDescription": "Reports whether DSC ran the operation normally (`actual`) or previewed its changes (`whatIf`). For\nexample, `dsc config set --what-if` previews the changes that a set operation would make.",
+                  "type": "string",
+                  "enum": [
+                    "actual",
+                    "whatIf"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nDSC ran the operation normally. This does not imply that anything changed:\na get operation reads state, and a test operation checks it.",
+                    "<!-- force a line break -->\n\nDSC reported the changes the operation would make without applying them."
+                  ]
+                },
+                "duration.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$comment": "JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only\nwhole seconds. DSC reports fractional seconds, so applying that format would reject values\nsuch as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and\n`-PT0.000000001S`.\n\nThe expanded pattern below uses named groups and line breaks for readability:\n\n```regex\n^\n(?:\n  (?<zero>P0D)\n  |\n  (?<sign>-)?\n  (?<timePrefix>PT)\n  (?<wholeSeconds>[0-9]+)\n  (?<fraction>\\.[0-9]{1,9})?\n  (?<unit>S)\n)\n$\n```\n\n- `^` and `$` anchor both alternatives to the start and end of the string.\n- `zero` matches `P0D`, the value DSC emits for zero elapsed time.\n- `sign` allows a leading minus sign only in the seconds alternative.\n- `timePrefix` matches the literal `PT` that introduces the time component.\n- `wholeSeconds` requires one or more digits before the fraction or unit, even for values below\n  one second.\n- `fraction` optionally matches a decimal point followed by one to nine digits.\n- `unit` matches the final `S` for seconds.",
+                  "title": "Duration",
+                  "description": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with a minus sign.",
+                  "markdownDescription": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, `PT0.611216S`\nrepresents 0.611216 seconds. DSC emits `P0D` for zero duration and prefixes a negative duration\nwith a minus sign.",
+                  "type": "string",
+                  "pattern": "^(?:P0D|-?PT[0-9]+(?:\\.[0-9]{1,9})?S)$",
+                  "patternErrorMessage": "Use P0D or a duration in seconds such as PT12S, PT0.611216S, or -PT0.5S. A fractional part, if present, must have 1 to 9 digits."
+                },
+                "endDatetime.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "End date and time",
+                  "description": "Defines the end date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+                  "markdownDescription": "Defines the end date and time for the DSC operation as a timestamp following the format defined in\n[RFC3339, section 5.6 (see `date-time`)][01].\n\nFor example: `2024-04-14T08:49:51.395686600-07:00`\n\n[01]: https://datatracker.ietf.org/doc/html/rfc3339#section-5.6",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "startDatetime.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Start date and time",
+                  "description": "Defines the start date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+                  "markdownDescription": "Defines the start date and time for the DSC operation as a timestamp following the format defined\nin [RFC3339, section 5.6 (see `date-time`)][01].\n\nFor example: `2024-04-14T08:49:51.395686600-07:00`\n\n[01]: https://datatracker.ietf.org/doc/html/rfc3339#section-5.6",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC Version",
+                  "description": "Defines the version of DSC that ran the command. This value is always the semantic version of the DSC command, like `3.0.0-preview.7`.",
+                  "markdownDescription": "Defines the version of DSC that ran the command. This value is always the semantic version of the\nDSC command, like `3.0.0-preview.7`.",
+                  "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json"
+                }
+              },
+              "metadata": {
+                "Microsoft.DSC": {
+                  "securityContext.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$comment": "The security context schema moved to executionInformation as DSC moves away from storing\nDSC-specific execution details in metadata. This reference preserves the original schema URI for\nexisting consumers.",
+                    "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

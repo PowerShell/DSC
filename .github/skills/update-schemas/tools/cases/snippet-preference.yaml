@@ -1,0 +1,33 @@
+id: choose-trace-level
+task: Choose how much diagnostic output DSC writes, without changing its format.
+bundle: bundled/settings/sources/preferenceFile.vscode.json
+schemaPointer: ''
+instancePointer: /tracing/level
+label: ' Choose how much diagnostic output DSC writes'
+choice:
+  tabStop: 1
+  values: [warn, error, info, debug, trace]
+json:
+  sample: '@@cursor@@'
+  readiness: '{"tracing":{"level":@@cursor@@}}'
+  readyLabel: '"warn"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    tracing: {}
+    @@cursor@@
+  readyLabel: resourceReuse
+runs:
+  - tabs: [{selected: warn}]
+    expected: {tracing: {level: warn}}
+  - tabs: [{selected: warn, type: debug}]
+    expected: {tracing: {level: debug}}
+  - tabs: [{selected: warn, type: error}]
+    expected: {tracing: {level: error}}
+  - tabs: [{selected: warn, type: info}]
+    expected: {tracing: {level: info}}
+  - tabs: [{selected: warn, type: trace}]
+    expected: {tracing: {level: trace}}

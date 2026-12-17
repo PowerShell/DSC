@@ -144,6 +144,50 @@ Context 'Integration tests' -Skip { }
 - **Stop on Critical**: Use `-ErrorAction Stop` for pre-conditions
 - **Test Exceptions**: Use `{ Code } | Should -Throw` for exception testing
 
+## Testing Schemas
+
+### Schema Test Inputs
+
+- For behavior tests of current code, generate temporary schemas with the
+  [schema test helper](../../schemas/test.helpers.ps1). Do not use a published alias as a substitute
+  for current authored sources.
+- For historical behavior, identify the target release and use matching schema inputs and
+  fixtures. Do not change a historical contract merely to accommodate a newer worktree's tests.
+- Treat authored manifests and serialized CLI output as distinct contracts. Capture actual output
+  or use a complete serialized fixture, including required defaults and explicit nulls; wrapping
+  an authored manifest in a partial output record is not equivalent.
+
+### Schema Assertions
+
+- Pair rejection cases with a passing control for the same schema. Keep the rejected instance
+  otherwise valid and change only what is needed to exercise the intended rule.
+- When the validator exposes structured diagnostics, assert the relevant instance path and
+  failing keyword rather than localized message text.
+- Schema loading, unresolved references, and validator setup failures must fail the test,
+  not count as expected instance rejection.
+
+### Schema Form Coverage
+
+- Exercise changed contracts in each applicable form: canonical schemas, ordinary bundles,
+  and editor bundles. Share positive and negative cases through data-driven tests.
+- Resolve canonical dependencies explicitly. Test each bundle in isolation, without canonical
+  siblings or network resolution that could hide missing or incorrect references.
+- Meta-schema validity does not establish instance behavior. Assert acceptance and rejection
+  of the intended inputs or actual serialized output separately.
+
+### Schema Fixture Isolation
+
+- Share generated schemas and read-only inputs in `BeforeAll`. Create fresh mutable manifests
+  and output records per test, or deep-copy them before mutation; do not mutate shared test-case data.
+- Write altered fixture files under `$TestDrive`, not into tracked fixture directories.
+
+### Durable Schema Coverage
+
+- Cover changed schema behavior with focused regression tests in an existing automated suite.
+  The tests should fail without the change; session probes and saved reports are not substitutes.
+- Keep one-off release comparisons and reconciliation inventories as review evidence unless
+  they protect behavior that needs ongoing automated coverage.
+
 ## Best Practices
 
 - **Descriptive Names**: Use clear test descriptions that explain behavior

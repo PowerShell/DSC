@@ -16,9 +16,8 @@ schema caching, and settings resolution. Changes here have broad impact.
 
 ## Settings Precedence
 
-- **Full precedence chain**: Policy > CommandLine > Environment > Workspace > User > Install. Missing scopes allow bypasses.
-- **Resolved fields vs containers**: Each leaf setting should be individually resolvable with source scope tracked.
-- **`allow_override` enforcement**: When false (policy-scoped), must prevent override from both env vars and CLI args.
+For changes that load, resolve, report, or consume settings, apply the
+[settings review guidance](settings.instructions.md).
 
 ## Discovery
 

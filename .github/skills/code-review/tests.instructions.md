@@ -26,6 +26,8 @@ Tests run cross-platform (Windows, Linux, macOS) in CI.
 
 ## Assertions
 
+- **Schema tests**: Review inputs, assertions, schema forms, fixture isolation, and durable coverage
+  against the [schema-testing guidance](../../instructions/powershell-pester-5.instructions.md#testing-schemas).
 - **Test name must match assertions**: If named "X happens only once," assertions must verify the constraint.
 - **Assert `$LASTEXITCODE`**: Always check exit code in addition to output content for CLI tests.
 - **Prove the intended failure mode**: Negative tests must fail for the exact reason under test, not a broader fallback.

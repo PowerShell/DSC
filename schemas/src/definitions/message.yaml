@@ -4,7 +4,11 @@ $id: <HOST>/<PREFIX>/<VERSION>/definitions/message.yaml
 
 title: Message
 description: >-
-  A message emitted by a DSC resource with associated metadata.
+  A structured message from a resource instance, identifying its source, text, and severity.
+markdownDescription: |-
+  `name` identifies the instance and `type` identifies its resource type. `message` contains the
+  nonempty text; `level` is `error`, `warning`, or `information`. All four fields are required.
+  Additional fields are not accepted.
 
 type: object
 required:
@@ -12,6 +16,8 @@ required:
   - type
   - message
   - level
+# ResourceMessage denies fields beyond these four (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:22-31).
+unevaluatedProperties: false
 properties:
   name:
     title: Message source instance name

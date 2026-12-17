@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/delete.yaml
+
+title: Resource delete result
+description: >-
+  When a resource simulates a delete, dsc resource delete --what-if writes a result object.
+  A successful actual delete writes no result object to stdout.
+markdownDescription: |-
+  When a resource simulates a delete, `dsc resource delete --what-if` writes a result object.
+  A successful actual delete writes no result object to stdout.
+
+  The result's `_metadata.whatIf` property can describe what the resource would change. If the
+  result has no metadata, DSC writes `{}`. If DSC simulates the delete itself instead of using
+  the resource's simulation, it writes no result object.
+
+examples:
+  - {}
+  - _metadata:
+      whatIf: ["Would remove the managed instance."]
+
+# Only native what-if emits this record; an actual delete emits nothing
+# (v3.2.0 dsc/src/resource_command.rs:278-289).
+type: object
+# DeleteResult has no fields other than _metadata (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:163-170).
+unevaluatedProperties: false
+properties:
+  # Unset metadata is omitted; present metadata uses the what-if wrapper
+  # (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:166-170).
+  _metadata:
+    title: Delete operation metadata
+    description: >-
+      Metadata DSC reports for a what-if simulation of the delete operation.
+    anyOf:
+      - $ref: /<PREFIX>/<VERSION>/outputs/resource/delete.whatIf.yaml

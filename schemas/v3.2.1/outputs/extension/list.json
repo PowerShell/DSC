@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/outputs/extension/list.json",
+  "title": "Extension list result",
+  "description": "Describes one extension discovered by dsc extension list.",
+  "type": "object",
+  "required": [
+    "type",
+    "version",
+    "capabilities",
+    "import",
+    "path",
+    "deprecation_message",
+    "description",
+    "directory",
+    "author",
+    "manifest"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": {
+      "title": "Extension type",
+      "description": "The fully qualified type name of the discovered extension.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/extensionType.json"
+    },
+    "version": {
+      "title": "Extension version",
+      "description": "The semantic version of this extension release.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/semver.json"
+    },
+    "capabilities": {
+      "title": "Extension capabilities",
+      "description": "The operations the extension advertises.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/extensionCapabilities.json"
+    },
+    "import": {
+      "title": "Extension import settings",
+      "description": "The import command and the file extensions it handles, or null if no settings are available.",
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/extension/manifest.import.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deprecation_message": {
+      "title": "Extension deprecation message",
+      "description": "The extension author's deprecation message, or null if none was provided.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "title": "Extension description",
+      "description": "A short summary of the extension's purpose, or null if none was reported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "title": "Extension manifest path",
+      "description": "The path to the manifest DSC loaded.",
+      "type": "string"
+    },
+    "directory": {
+      "title": "Extension manifest directory",
+      "description": "The directory containing the extension manifest.",
+      "type": "string"
+    },
+    "author": {
+      "title": "Extension author",
+      "description": "The person or organization credited with the extension, or null if no author was reported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "manifest": {
+      "title": "Extension manifest",
+      "description": "The extension manifest DSC loaded during discovery.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/extension/manifest.json"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/exitCodes.json",
+  "title": "Exit codes",
+  "description": "Maps exit codes from resource or extension commands to human-readable descriptions. Exit code 0 indicates success; any other code indicates failure.",
+  "examples": [
+    {
+      "0": "Success",
+      "2": "Invalid input",
+      "-2147024891": "Access denied"
+    }
+  ],
+  "type": "object",
+  "default": {
+    "0": "Success",
+    "1": "Error"
+  },
+  "unevaluatedProperties": false,
+  "minProperties": 1,
+  "patternProperties": {
+    "^-?[0-9]+$": {
+      "type": "string"
+    }
+  },
+  "propertyNames": {
+    "pattern": "^-?[0-9]+$"
+  }
+}
