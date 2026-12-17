@@ -823,8 +823,10 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Extension => {
                 self.discover(kind, type_name_filter)?;
-                for (extension_name, extension) in &locked_clone!(EXTENSIONS) {
-                    resources.insert(extension_name.clone(), vec![ImportedManifest::Extension(extension.clone())]);
+                for (extension_name, extension) in locked_clone!(EXTENSIONS) {
+                    if type_name_filter.is_match(&extension_name) {
+                        resources.insert(extension_name, vec![ImportedManifest::Extension(extension)]);
+                    }
                 }
             }
             DiscoveryKind::Resource => {
