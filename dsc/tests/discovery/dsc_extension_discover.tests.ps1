@@ -252,6 +252,8 @@ $action | ConvertTo-Json -Compress -Depth 10
     It 'Failed extension discovery should not fail overall discovery' {
         try {
             $oldPath = $env:PATH
+            $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESTRICTED_PATH = $null
             $extensionManifest = @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
                 type = 'Test/MissingExecutable'
@@ -268,6 +270,7 @@ $action | ConvertTo-Json -Compress -Depth 10
             (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Test/MissingExecutable' failed to discover resources: Command: Operation Executable 'dsc-test-missing-discover-executable' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
         } finally {
             $env:PATH = $oldPath
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
         }
     }
 

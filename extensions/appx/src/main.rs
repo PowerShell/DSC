@@ -89,13 +89,18 @@ mod appx {
 
         let package_manager = PackageManager::new()
             .map_err(|error| t!("main.packageManagerFailed", error = error.to_string()).to_string())?;
+        let find_failed = |error: windows::core::Error| t!("main.findPackagesFailed", error = error.to_string()).to_string();
         // An empty user security identifier refers to the current user.
         let packages = package_manager
             .FindPackagesByUserSecurityIdWithPackageTypes(&HSTRING::new(), PackageTypes::Main | PackageTypes::Framework)
-            .map_err(|error| t!("main.findPackagesFailed", error = error.to_string()).to_string())?;
+            .map_err(find_failed)?;
 
+        // Iterate explicitly because the `IIterable` adapter panics or silently stops on failures.
+        let iterator = packages.First().map_err(find_failed)?;
         let mut stdout = std::io::stdout().lock();
-        for package in packages {
+        while iterator.HasCurrent().map_err(find_failed)? {
+            let package = iterator.Current().map_err(find_failed)?;
+            iterator.MoveNext().map_err(find_failed)?;
             // `InstalledPath` requires Windows 10 2004; fall back to `InstalledLocation` on older builds.
             let install_path = package
                 .InstalledPath()
@@ -135,6 +140,47 @@ mod appx {
             .collect();
         manifests.sort();
         manifests
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::find_manifests;
+        use std::fs;
+        use windows::{
+            core::HSTRING,
+            Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM},
+        };
+
+        #[test]
+        fn finds_only_visible_top_level_manifests_sorted() {
+            let dir = std::env::temp_dir().join(format!("appx-discover-test-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(dir.join("nested")).unwrap();
+            fs::create_dir_all(dir.join("folder.dsc.resource.json")).unwrap();
+            for name in ["b.dsc.resource.json", "A.DSC.Resource.JSON", "hidden.dsc.resource.json", "system.dsc.resource.json", "other.txt"] {
+                fs::write(dir.join(name), "{}").unwrap();
+            }
+            fs::write(dir.join("nested").join("nested.dsc.resource.json"), "{}").unwrap();
+            unsafe {
+                SetFileAttributesW(&HSTRING::from(dir.join("hidden.dsc.resource.json").as_os_str()), FILE_ATTRIBUTE_HIDDEN).unwrap();
+                SetFileAttributesW(&HSTRING::from(dir.join("system.dsc.resource.json").as_os_str()), FILE_ATTRIBUTE_SYSTEM).unwrap();
+            }
+
+            let manifests = find_manifests(&dir, &[".dsc.resource.json".to_string()]);
+            let _ = fs::remove_dir_all(&dir);
+
+            let expected: Vec<String> = ["A.DSC.Resource.JSON", "b.dsc.resource.json"]
+                .iter()
+                .map(|name| dir.join(name).to_string_lossy().to_string())
+                .collect();
+            assert_eq!(manifests, expected);
+        }
+
+        #[test]
+        fn missing_directory_returns_no_manifests() {
+            let dir = std::env::temp_dir().join("appx-discover-test-missing-directory");
+            assert!(find_manifests(&dir, &[".dsc.resource.json".to_string()]).is_empty());
+        }
     }
 }
 
