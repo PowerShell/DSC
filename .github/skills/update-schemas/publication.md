@@ -171,6 +171,20 @@ sections; a null section means it was not run. Count actual human approval decis
 invocations separately from setup, troubleshooting and the measurement itself. Do not assume one
 prompt per command or change approval settings to obtain a lower count.
 
+## Repository schema tests
+
+For current-checkout regression checks, run the
+[repository schema-test command](../../../CONTRIBUTING.md#running-schema-tests).
+It covers publisher regressions and meta-schema validity for freshly generated source bundles
+and every published stable version folder. The
+[Schemas workflow](../../workflows/schemas.yml) runs the same command.
+
+When adding or reviewing tests, follow the
+[schema-testing guidance](../../instructions/powershell-pester-5.instructions.md#testing-schemas).
+
+This suite does not replace target-release fixture checks or the contract and reference
+checks below.
+
 ## What constitutes a pass?
 
 1. **Inventory and identities.**
@@ -192,7 +206,11 @@ prompt per command or change approval settings to obtain a lower count.
 
    Resolve canonical `$ref`s offline using a registry keyed by `$id`. Test **each bundle alone**,
    with only standard dialects available; loading sibling canonical files hides missing
-   dependencies. Respect nested `$id` when resolving local fragments. For
+   dependencies. Keep embedded editor-bundle schemas directly under `$defs`, using escaped
+   full-path keys rather than arbitrary grouping objects. References through unrecognized
+   structures have [undefined behavior][reference-targets]. Include native `Test-Json` checks of
+   recursive editor references; the historical-bundle evaluator's caching workaround is not
+   sufficient evidence of portability. Respect nested `$id` when resolving local fragments. For
    `other.json#/properties/author`, bundle `other.json` once and preserve the complete reference.
    Verify editor rebasing for both recursive and cross-document references. Test root and nested
    `examples` against the subschema *and reference scope* where each appears. A literal `$ref`
@@ -392,3 +410,4 @@ A pass does not stage or commit anything and is not evidence that the source sna
 [10]: tools/cases/v330-semver-review.yaml
 [11]: tools/Test-DscSchemaStagedPublication.ps1
 [12]: tools/Test-DscSchemaStagedSource.ps1
+[reference-targets]: https://json-schema.org/draft/2020-12/json-schema-core#section-9.4.2

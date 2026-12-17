@@ -33,7 +33,7 @@ function Initialize-CaseRegistry {
     $options = [Json.Schema.EvaluationOptions]::new()
     $options.EvaluateAs = [Json.Schema.SpecVersion]::Draft202012
     $options.OutputFormat = [Json.Schema.OutputFormat]::Hierarchical
-    # Editor bundles rebase pointers through grouping keys that are not schema keywords.
+    # Historical editor bundles rebase pointers through grouping keys that are not schema keywords.
     $options.AllowReferencesIntoUnknownKeywords = $Editor
     $options.SchemaRegistry.Fetch = [Json.Schema.SchemaRegistry]::Global.Fetch
     return @{Options=$options; ByPath=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -64,7 +64,7 @@ function Add-CaseSchema {
             throw "Duplicate schema identity '$id' (also '$($Registry.ById[$id.AbsoluteUri])')."
         }
         if ($Form -ceq 'EditorBundle') {
-            # A document caches subschemas reached by pointer through VS Code's grouping keys.
+            # A document caches subschemas reached by pointer through historical grouping keys.
             # Re-parsing those targets on each recursive $ref can exhaust JsonSchema.Net's stack.
             $document = [Json.Schema.JsonNodeBaseDocument]::new($node,$id)
             $Registry.Options.SchemaRegistry.Register($id,$document)

@@ -426,22 +426,12 @@ begin {
                         if (-not $pointers.ContainsKey($target.Owner)) {
                             $source = $SchemaRegistry.Map[$target.Owner]
                             $path = ([uri]$target.Owner).AbsolutePath
-                            $segments = $path.Substring(1).Split('/')
-                            $tokens = foreach ($segment in $segments) {
-                                $segment.Replace('~', '~0').Replace('/', '~1')
-                            }
-                            $pointer = '#/$defs/' + ($tokens -join '/')
-                            $parent = $MergedSchema['$defs']
-                            for ($i = 0; $i -lt $segments.Length - 1; $i++) {
-                                $segment = $segments[$i]
-                                if (-not $parent.Contains($segment)) {
-                                    $parent.Add($segment, [Specialized.OrderedDictionary]::new())
-                                }
-                                $parent = $parent[$segment]
-                            }
+                            $key = $path.Substring(1)
+                            $pointer = '#/$defs/' + $key.Replace('~', '~0').Replace('/', '~1')
 
                             $copy = Copy-JsonSchemaValue -Value $source
-                            $parent.Add($segments[-1], $copy)
+                            # Referenced schemas must not sit beneath unrecognized path-grouping keywords.
+                            $MergedSchema['$defs'].Add($key, $copy)
                             $pointers.Add($target.Owner, $pointer)
                             $pending.Enqueue(@{ Schema = $copy; Owner = $target.Owner })
                         }
