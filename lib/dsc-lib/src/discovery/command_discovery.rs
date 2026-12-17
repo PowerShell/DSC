@@ -560,6 +560,7 @@ impl ResourceDiscovery for CommandDiscovery {
         }
         if self.discovery_mode == ResourceDiscoveryMode::PreDeployment
             && local_discovery_complete.as_deref() == Some(&true) {
+            self.extensions_discovered = true;
             return Ok(());
         }
         if let Some(complete) = local_discovery_complete.as_deref_mut() {
@@ -569,11 +570,6 @@ impl ResourceDiscovery for CommandDiscovery {
             locked_clear!(ADAPTERS);
             locked_clear!(RESOURCES);
             locked_clear!(FILESYSTEM_RESOURCES);
-        }
-
-        // if kind is Resource or Action, we need to discover extensions first
-        if (*kind == DiscoveryKind::Resource || *kind == DiscoveryKind::Action) && (self.discovery_mode == ResourceDiscoveryMode::DuringDeployment || locked_is_empty!(EXTENSIONS)){
-            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
         }
 
         info!("{}", t!("discovery.commandDiscovery.discoverResources", kind = kind : {:?}, filter = filter.to_string()));
@@ -587,7 +583,6 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Extension => {
                 progress.write_activity(t!("discovery.commandDiscovery.extensionSearching").to_string().as_str());
-                self.extensions_discovered = true;
             }
             DiscoveryKind::Resource => {
                 progress.write_activity(t!("discovery.commandDiscovery.progressSearching").to_string().as_str());
@@ -615,7 +610,7 @@ impl ResourceDiscovery for CommandDiscovery {
                         };
                         let file_name_lowercase = file_name.to_lowercase();
                         if DSC_MANIFEST_LIST_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) ||
-                            (matches!(kind, DiscoveryKind::Action | DiscoveryKind::Resource) &&(DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_CONFIG_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)))) ||
+                            (matches!(kind, DiscoveryKind::Action | DiscoveryKind::Resource) &&(DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_CONFIG_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)))) ||
                             (kind == &DiscoveryKind::Extension && DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext))) {
                             trace!("{}", t!("discovery.commandDiscovery.foundManifest", path = path.to_string_lossy()));
                             let imported_manifests = match load_manifest_with_cache(&path, Some(&lookup_cache)) {
@@ -639,7 +634,7 @@ impl ResourceDiscovery for CommandDiscovery {
                                         }
                                     },
                                     ImportedManifest::Extension(extension) => {
-                                        if filter.is_match(&extension.type_name) {
+                                        if *kind != DiscoveryKind::Extension || filter.is_match(&extension.type_name) {
                                             trace!("{}", t!("discovery.commandDiscovery.extensionFound", extension = extension.type_name, version = extension.version));
                                             // we only keep newest version of the extension so compare the version and only keep the newest
                                             if let Some(existing_extension) = extensions.get_mut(&extension.type_name) {
@@ -682,10 +677,13 @@ impl ResourceDiscovery for CommandDiscovery {
         match kind {
             DiscoveryKind::Extension => {
                 locked_extend!(EXTENSIONS, extensions);
+                self.extensions_discovered |= *filter == TypeNameFilter::default();
             }
             DiscoveryKind::Resource | DiscoveryKind::Action => {
                 locked_extend!(ADAPTERS, adapters);
                 locked_extend!(FILESYSTEM_RESOURCES, resources);
+                locked_extend!(EXTENSIONS, extensions);
+                self.extensions_discovered = true;
                 self.discover_extensions(filter, false, None, resource_matches_filter)?;
             },
         }
@@ -825,8 +823,10 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Extension => {
                 self.discover(kind, type_name_filter)?;
-                for (extension_name, extension) in &locked_clone!(EXTENSIONS) {
-                    resources.insert(extension_name.clone(), vec![ImportedManifest::Extension(extension.clone())]);
+                for (extension_name, extension) in locked_clone!(EXTENSIONS) {
+                    if type_name_filter.is_match(&extension_name) {
+                        resources.insert(extension_name, vec![ImportedManifest::Extension(extension)]);
+                    }
                 }
             }
             DiscoveryKind::Resource => {
@@ -908,7 +908,7 @@ impl ResourceDiscovery for CommandDiscovery {
     }
 
     fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
-        if locked_is_empty!(EXTENSIONS) {
+        if !self.extensions_discovered && locked_is_empty!(EXTENSIONS) {
             self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
         }
         Ok(locked_clone!(EXTENSIONS))
