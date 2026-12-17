@@ -527,6 +527,12 @@ $ErrorActionPreference = 'Stop'
 $instance = $input | Out-String | ConvertFrom-Json
 Add-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG -Value "$Operation $($instance.name)"
 $path = Join-Path $env:DSC_CONFIG_RESOURCE_TEST_ITEMS "$($instance.name).item"
+if ($Operation -eq 'set' -and $instance._exist -eq $false) {
+    # Only the manifest that handles _exist in set gets here.
+    Remove-Item -LiteralPath $path -ErrorAction Ignore
+    @{ name = $instance.name; value = ''; _exist = $false; _restartRequired = @(@{ system = $instance.name }) } | ConvertTo-Json -Compress
+    return
+}
 if ($Operation -eq 'set') {
     Set-Content -LiteralPath $path -Value $instance.value
 }
@@ -556,6 +562,23 @@ if (Test-Path -LiteralPath $path) {
                     }
                 }
             } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'removable.dsc.resource.json')
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/ConfigResourceRemovableBySet'
+                version = '1.0.0'
+                get = & $method 'get'
+                set = (& $method 'set') + @{ return = 'state'; handlesExist = $true }
+                schema = @{
+                    embedded = @{
+                        type = 'object'
+                        additionalProperties = $false
+                        properties = @{
+                            name = @{ type = 'string' }; value = @{ type = 'string' }; _exist = @{ type = 'boolean' }
+                            _restartRequired = @{ type = 'array' }
+                        }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'removablebyset.dsc.resource.json')
         }
 
         BeforeEach {
@@ -640,6 +663,43 @@ if (Test-Path -LiteralPath $path) {
             )
             Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Not -Match '^delete'
             Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Should -HaveCount 2
+            # Children that are already gone still differ from their present-state properties.
+            $null = dsc resource delete -r Test/ConfigResource -i '{}' 2> $errorFile
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result = dsc resource delete -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result._metadata.whatIf | Should -BeNullOrEmpty
+        }
+
+        It 'reports a what-if removal through a configuration as a change' {
+            $consumer = New-ConfigResourceConsumer
+            $consumer.resources[0].properties = @{ _exist = $false }
+            $result = dsc config set -w -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result.results[0].executionInformation.stateChanged | Should -BeTrue
+            $result.results[0].metadata.whatIf | Should -Be @(
+                "Would remove resource 'second' of type 'Test/ConfigResourceRemovable'"
+                "Would remove resource 'first' of type 'Test/ConfigResourceRemovable'"
+            )
+            Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Should -HaveCount 2
+        }
+
+        It 'keeps the restart requirement of a child that handles _exist in set' {
+            $definition.resources = @(
+                @{ name = 'first'; type = 'Test/ConfigResourceRemovableBySet'; properties = @{ name = 'first'; value = "[parameters('publicValue')]" } }
+            )
+            $definition.outputs.publicValue.value = "[reference(resourceId('Test/ConfigResourceRemovableBySet', 'first')).value]"
+            $definition.outputs._exist.value = "[reference(resourceId('Test/ConfigResourceRemovableBySet', 'first'))._exist]"
+            Save-ConfigResourceDefinition $definition
+            $consumer = New-ConfigResourceConsumer
+            $consumer.resources[0].properties = @{ _exist = $false }
+            $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            Test-Path -LiteralPath (Join-Path $env:DSC_CONFIG_RESOURCE_TEST_ITEMS 'first.item') | Should -BeFalse
+            # The get that follows the delete requires no restart and must not erase this one.
+            $result.results[0].executionInformation.restartRequired.system | Should -Contain 'first'
+            $result.executionInformation.restartRequired.system | Should -Contain 'first'
+            $result.results[0].executionInformation.stateChanged | Should -BeTrue
         }
 
         It 'rejects a non-boolean _exist before invoking children' {

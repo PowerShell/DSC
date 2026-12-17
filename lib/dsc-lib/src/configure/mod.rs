@@ -1255,6 +1255,7 @@ impl Configurator {
             removals.push(PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed });
         }
 
+        let what_if = self.context.execution_type == ExecutionKind::WhatIf;
         let mut messages = Vec::new();
         let mut changed = false;
         for PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed } in removals.into_iter().rev() {
@@ -1264,23 +1265,35 @@ impl Configurator {
             let desired = add_metadata(&*dsc_resource, Some(properties), resource.metadata.clone(), &self.context)?;
             let (reported, would_remove) = if dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
                 debug!("{}", t!("configure.mod.handlesExist"));
-                let result = dsc_resource.set(&desired, false, &self.context)?;
-                let reported = match &result {
-                    SetResult::Resource(response) => response.after_state.pointer("/_metadata/whatIf").cloned(),
+                let mut result = dsc_resource.set(&desired, false, &self.context)?;
+                // A simulated set compares every desired property, so it also reports a change for
+                // an instance that is already gone.
+                let would_remove = result.is_changed() && (existed || !what_if);
+                let reported = match &mut result {
+                    SetResult::Resource(response) => {
+                        // The restart requirements and what-if messages arrive with the state.
+                        let mut metadata = Metadata { microsoft: None, other: Map::new() };
+                        get_metadata_from_result(Some(&mut self.context), &mut response.after_state, &mut metadata, &mut ExecutionInformation::new())?;
+                        metadata.other.remove("whatIf")
+                    },
                     SetResult::Group(_) => None,
                 };
-                (reported, result.is_changed())
+                (reported, would_remove)
             } else {
                 debug!("{}", t!("configure.mod.implementsDelete"));
                 match dsc_resource.delete(&desired, &self.context)? {
                     DeleteResultKind::ResourceWhatIf(result) => (result.metadata.and_then(|metadata| metadata.what_if), existed),
-                    DeleteResultKind::SyntheticWhatIf(result) => (None, !get_in_desired_state(&result)),
+                    // The simulated delete has the same blind spot as the simulated set above.
+                    DeleteResultKind::SyntheticWhatIf(result) => (None, existed && !get_in_desired_state(&result)),
                     DeleteResultKind::ResourceActual => (None, existed),
                 }
             };
-            take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new());
+            // A nested configuration resource knows whether its own children changed, which its
+            // state doesn't always show.
+            let would_remove = take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
+                .unwrap_or(would_remove);
             changed |= would_remove;
-            if self.context.execution_type != ExecutionKind::WhatIf {
+            if !what_if {
                 continue;
             }
             match reported {

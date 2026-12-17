@@ -430,15 +430,21 @@ impl ConfigResource {
 
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
-    /// A pending change is kept, because removing an instance through `_exist` invokes get,
-    /// delete, and get again before the invoking configuration reads the outcome.
+    /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
+    /// delete, and get again before the invoking configuration reads the outcome. Without that,
+    /// the final get would erase the change and the restart requirements that the delete reported.
     fn report(configurator: &Configurator, parent: &Context, changed: bool) {
         let mut outcome = parent.config_resource_outcome.lock().unwrap();
-        let changed = changed || outcome.as_ref().is_some_and(|pending| pending.changed);
-        *outcome = Some(ConfigResourceOutcome {
-            changed,
-            restart_required: configurator.context.restart_required.clone(),
-        });
+        let pending = outcome.take();
+        let changed = changed || pending.as_ref().is_some_and(|pending| pending.changed);
+        let mut restart_required = pending.and_then(|pending| pending.restart_required);
+        for restart in configurator.context.restart_required.iter().flatten() {
+            let restarts = restart_required.get_or_insert_with(Vec::new);
+            if !restarts.contains(restart) {
+                restarts.push(restart.clone());
+            }
+        }
+        *outcome = Some(ConfigResourceOutcome { changed, restart_required });
     }
 
     pub(crate) fn get(&self, resource: &DscResource, input: &str, context: &Context) -> Result<GetResult, DscError> {
@@ -502,12 +508,14 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.context.execution_type = context.execution_type.clone();
         let (messages, changed) = config.invoke_delete()?;
+        // A what-if reports the change as well. The state of the instance is the same before and
+        // after, so this is how the invoking configuration learns that it would be removed.
+        Self::report(&config, context, changed);
         if config.context.execution_type == ExecutionKind::WhatIf {
             let metadata = (!messages.is_empty())
                 .then(|| DeleteWhatIfResult { what_if: Some(Value::Array(unique_messages(messages))) });
             return Ok(DeleteResultKind::ResourceWhatIf(DeleteResult { metadata }));
         }
-        Self::report(&config, context, changed);
         Ok(DeleteResultKind::ResourceActual)
     }
 
@@ -587,9 +595,10 @@ fn set_view(result: &SetResult) -> Result<Value, DscError> {
 /// Build the state a child is expected to have after a simulated set.
 ///
 /// A synthetic what-if returns only the desired properties as the after state, so the properties
-/// that the child merely observes are carried over from the before state. A stale `_exist` isn't
-/// carried over, because an after state that omits it means the instance exists. When the child is
-/// being removed, its after state is used as it is.
+/// that the child merely observes are carried over from the before state. An observed `_exist` is
+/// carried over as `true`, because an after state that omits it means the instance exists, and an
+/// output that reads the property still has to evaluate. When the child is being removed, its
+/// after state is used as it is.
 ///
 /// # Errors
 ///
@@ -604,7 +613,9 @@ fn what_if_view(result: &SetResult) -> Result<Value, DscError> {
                 return Ok(result.after_state.clone());
             }
             let mut state = before.clone();
-            state.remove(EXIST_PROPERTY);
+            if let Some(exist) = state.get_mut(EXIST_PROPERTY) {
+                *exist = Value::Bool(true);
+            }
             state.extend(after.clone());
             Ok(Value::Object(state))
         },
@@ -972,9 +983,38 @@ mod tests {
             before_state: before, after_state: after, changed_properties: None,
         })).unwrap();
         assert_eq!(view(json!({"id": "observed", "value": "old", "_exist": false}), json!({"value": "new"})),
+            json!({"id": "observed", "value": "new", "_exist": true}));
+        assert_eq!(view(json!({"id": "observed", "value": "old"}), json!({"value": "new"})),
             json!({"id": "observed", "value": "new"}));
         assert_eq!(view(json!({"id": "observed", "_exist": true}), json!({"_exist": false})), json!({"_exist": false}));
         assert_eq!(view(json!("scalar"), json!({"value": "new"})), json!({"value": "new"}));
+    }
+
+    #[test]
+    fn config_resource_report_keeps_the_pending_outcome() {
+        use crate::configure::config_doc::RestartRequired;
+
+        let resource = resource(full_definition()).unwrap();
+        let config_resource = resource.config_resource.as_ref().unwrap();
+        let parent = Context::new();
+        let restart = |system: &str| RestartRequired::System(system.to_string());
+        let mut removal = config_resource.prepare(&resource, "", &parent).unwrap();
+        removal.context.restart_required = Some(vec![restart("removed")]);
+        ConfigResource::report(&removal, &parent, true);
+        // The get that follows a delete changes nothing and requires no restart of its own.
+        let mut observed = config_resource.prepare(&resource, "", &parent).unwrap();
+        ConfigResource::report(&observed, &parent, false);
+        observed.context.restart_required = Some(vec![restart("removed"), restart("observed")]);
+        ConfigResource::report(&observed, &parent, false);
+        let outcome = parent.config_resource_outcome.lock().unwrap().take().unwrap();
+        assert!(outcome.changed);
+        assert_eq!(outcome.restart_required, Some(vec![restart("removed"), restart("observed")]));
+
+        // A what-if delete reports its outcome too, so that the caller sees the simulated change.
+        let mut context = Context::new();
+        context.execution_type = ExecutionKind::WhatIf;
+        assert!(resource.delete("", &context).is_ok());
+        assert!(context.config_resource_outcome.lock().unwrap().is_some());
     }
 
     #[test]

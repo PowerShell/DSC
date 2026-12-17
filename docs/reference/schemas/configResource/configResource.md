@@ -150,7 +150,7 @@ Each child uses its own what-if support, or the synthetic what-if that DSC deriv
   after the simulated set. `changedProperties` lists the outputs that would change.
 - A synthetic what-if returns only the desired properties of a child. For the after-state
   projection, DSC keeps the properties that the child only observes, so that outputs reading them
-  still evaluate. DSC doesn't keep a stale `_exist` value.
+  still evaluate. An observed `_exist` is projected as `true`, because the child would exist.
 - The what-if messages of the children are returned once each in `_metadata.whatIf`, which is how
   resources with their own what-if support return them.
 
@@ -181,7 +181,9 @@ With `delete` declared and `_exist` set to `false`:
   `differingProperties` lists only `_exist` when a child still exists.
 - **Delete** with what-if removes nothing and returns the messages of the children in
   `_metadata.whatIf`. For a child without its own what-if support, DSC adds a message that names the
-  child when it would be removed.
+  child when it would be removed. A child that is already gone gets no message. In a configuration,
+  the instance reports `stateChanged` as `true` when a child would be removed, while `beforeState`
+  and `afterState` are the same because nothing was removed.
 
 Outputs still have to evaluate after the children are removed. Read child properties with functions
 such as `tryGet()` and `coalesce()` when a removed child doesn't return them.
