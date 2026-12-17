@@ -10,8 +10,8 @@ use crate::{
         DSC_RESOURCE_EXTENSIONS,
         DSC_CONFIG_RESOURCE_EXTENSIONS,
         ImportedManifest,
-        load_manifest,
-        load_manifest_content,
+        load_manifest_with_cache,
+        load_manifest_content_with_cache,
         load_registry_resource_manifest
     },
     dscerror::DscError,
@@ -36,7 +36,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 use tracing::{info, trace, warn};
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema, DscRepoSchema)]
@@ -188,6 +188,7 @@ impl DscExtension {
             if stdout.is_empty() {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
+                let lookup_cache = Arc::default();
                 for line in stdout.lines() {
                     trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
@@ -228,7 +229,7 @@ impl DscExtension {
                                     }
                                 }
                             } else {
-                                match load_manifest_content(&manifest_value) {
+                                match load_manifest_content_with_cache(&manifest_value, Some(&lookup_cache)) {
                                     Ok(manifests) => manifests,
                                     Err(err) => {
                                         warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));
@@ -258,7 +259,7 @@ impl DscExtension {
                                 return Err(DscError::Extension(t!("extensions.dscextension.discoverNotAbsolutePath", extension = self.type_name.clone(), path = manifest_path.display()).to_string()));
                             }
                             // Currently we don't support extensions discovering other extensions
-                            let manifests = match load_manifest(&manifest_path) {
+                            let manifests = match load_manifest_with_cache(&manifest_path, Some(&lookup_cache)) {
                                 Ok(manifests) => manifests,
                                 Err(err) => {
                                     info!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));

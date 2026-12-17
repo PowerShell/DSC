@@ -3,10 +3,11 @@
 
 use time::OffsetDateTime;
 use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::DscResource,extensions::dscextension::DscExtension};
+use crate::functions::try_which::LookupCache;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
-use std::{collections::HashMap, path::PathBuf, sync::OnceLock};
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, OnceLock}};
 
 use super::config_doc::{DataType, RestartRequired, SecurityContextKind};
 
@@ -65,6 +66,7 @@ pub struct Context {
     /// the `dsc` CLI, sets it with
     /// [`Configurator::new_with_dsc_version`](crate::configure::Configurator::new_with_dsc_version).
     pub dsc_version: SemanticVersion,
+    pub(crate) executable_lookup_cache: Option<Arc<LookupCache>>,
     pub execution_type: ExecutionKind,
     pub extensions: Vec<DscExtension>,
     pub lambda_raw_args: std::cell::RefCell<Option<Vec<crate::parser::functions::FunctionArg>>>,
@@ -141,6 +143,7 @@ impl Context {
             copy: HashMap::new(),
             copy_current_loop_name: String::new(),
             dsc_version: dsc_lib_version(),
+            executable_lookup_cache: None,
             execution_type: ExecutionKind::Actual,
             extensions: Vec::new(),
             lambda_raw_args: std::cell::RefCell::new(None),

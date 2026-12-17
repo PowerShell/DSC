@@ -13,6 +13,7 @@ use crate::dscresources::command_resource::invoke_command;
 use crate::dscerror::DscError;
 use crate::extensions::dscextension::{self, DscExtension, Capability as ExtensionCapability};
 use crate::extensions::extension_manifest::ExtensionManifest;
+use crate::functions::try_which::LookupCache;
 use crate::progress::{ProgressBar, ProgressFormat};
 use crate::schemas::dsc_repo::DscRepoSchema;
 use crate::schemas::transforms::idiomaticize_externally_tagged_enum;
@@ -25,7 +26,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::{HashMap, HashSet}, sync::{LazyLock, Mutex, RwLock, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{HashMap, HashSet}, sync::{Arc, LazyLock, Mutex, RwLock, atomic::{AtomicU64, Ordering}}};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{create_dir_all, read, read_to_string, write};
@@ -596,6 +597,7 @@ impl ResourceDiscovery for CommandDiscovery {
         let mut adapters = DiscoveryCache::new();
         let mut resources = DiscoveryCache::new();
         let mut extensions = DiscoveryExtensionCache::new();
+        let lookup_cache = Arc::default();
 
         for path in CommandDiscovery::get_resource_paths()? {
             if path.exists() && path.is_dir() {
@@ -616,7 +618,7 @@ impl ResourceDiscovery for CommandDiscovery {
                             (matches!(kind, DiscoveryKind::Action | DiscoveryKind::Resource) &&(DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_CONFIG_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) || DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)))) ||
                             (kind == &DiscoveryKind::Extension && DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext))) {
                             trace!("{}", t!("discovery.commandDiscovery.foundManifest", path = path.to_string_lossy()));
-                            let imported_manifests = match load_manifest(&path) {
+                            let imported_manifests = match load_manifest_with_cache(&path, Some(&lookup_cache)) {
                                 Ok(r) => r,
                                 Err(e) => {
                                     // At this point we can't determine whether or not the bad manifest contains
@@ -1104,10 +1106,12 @@ fn insert_resource(resources: &mut DiscoveryCache, resource: Box<dyn ResourceInv
     }
 }
 
-fn evaluate_condition(condition: Option<&str>) -> Result<bool, DscError> {
+fn evaluate_condition(condition: Option<&str>, lookup_cache: Option<&Arc<LookupCache>>) -> Result<bool, DscError> {
     if let Some(cond) = condition {
         let mut statement = Statement::new()?;
-        let result = statement.parse_and_execute(cond, &Context::new())?;
+        let mut context = Context::new();
+        context.executable_lookup_cache = lookup_cache.cloned();
+        let result = statement.parse_and_execute(cond, &context)?;
         if let Some(bool_result) = result.as_bool() {
             return Ok(bool_result);
         }
@@ -1149,33 +1153,37 @@ pub fn load_registry_resource_manifest(content: &Value) -> Result<DscResource, D
 /// # Errors
 /// * Returns a `DscError` if the manifest could not be loaded or parsed.
 pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, DscError> {
+    load_manifest_content_with_cache(content, None)
+}
+
+pub(crate) fn load_manifest_content_with_cache(content: &Value, lookup_cache: Option<&Arc<LookupCache>>) -> Result<Vec<ImportedManifest>, DscError> {
     if content.get("manifest").is_some() {
         let config_resource: crate::dscresources::config_resource::ConfigResource = serde_json::from_value(content.clone())?;
         return Ok(vec![ImportedManifest::Resource(config_resource.load(None)?)]);
     }
     if let Ok(action) = serde_json::from_value::<ActionManifest>(content.clone()) {
-        if !evaluate_condition(action.condition.as_deref())? {
+        if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = action.condition.unwrap_or_default(), resource = action.type_name));
             return Ok(vec![]);
         }
         let action = load_action_manifest(None, &action)?;
         return Ok(vec![ImportedManifest::Action(action)]);
     } else if let Ok(resource) = serde_json::from_value::<AdaptedDscResourceManifest>(content.clone()) {
-        if !evaluate_condition(resource.condition.as_deref())? {
+        if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = resource.condition.unwrap_or_default(), resource = resource.type_name));
             return Ok(vec![]);
         }
         let resource = load_adapted_resource_manifest(None, &resource)?;
         return Ok(vec![ImportedManifest::Resource(resource)]);
     } else if let Ok(resource) = serde_json::from_value::<ResourceManifest>(content.clone()) {
-        if !evaluate_condition(resource.condition.as_deref())? {
+        if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = resource.condition.unwrap_or_default(), resource = resource.resource_type));
             return Ok(vec![]);
         }
         let resource = load_resource_manifest(None, &resource, true)?;
         return Ok(vec![ImportedManifest::Resource(resource)]);
     } else if let Ok(extension) = serde_json::from_value::<ExtensionManifest>(content.clone()) {
-        if !evaluate_condition(extension.condition.as_deref())? {
+        if !evaluate_condition(extension.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = extension.condition.unwrap_or_default(), resource = extension.r#type));
             return Ok(vec![]);
         }
@@ -1185,7 +1193,7 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
         let mut resources: Vec<ImportedManifest> = vec![];
         if let Some(actions) = manifest_list.actions {
             for action_manifest in actions {
-                if !evaluate_condition(action_manifest.condition.as_deref())? {
+                if !evaluate_condition(action_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = action_manifest.condition.unwrap_or_default(), resource = action_manifest.type_name));
                     continue;
                 }
@@ -1195,7 +1203,7 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
         }
         if let Some(adapted_resources) = manifest_list.adapted_resources {
             for adapted_resource in adapted_resources {
-                if !evaluate_condition(adapted_resource.condition.as_deref())? {
+                if !evaluate_condition(adapted_resource.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = adapted_resource.condition.unwrap_or_default(), resource = adapted_resource.type_name));
                     continue;
                 }
@@ -1205,7 +1213,7 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
         }
         if let Some(resource_manifests) = manifest_list.resources {
             for resource_manifest in resource_manifests {
-                if !evaluate_condition(resource_manifest.condition.as_deref())? {
+                if !evaluate_condition(resource_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = resource_manifest.condition.unwrap_or_default(), resource = resource_manifest.resource_type));
                     continue;
                 }
@@ -1215,7 +1223,7 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
         }
         if let Some(extension_manifests) = manifest_list.extensions {
             for extension_manifest in extension_manifests {
-                if !evaluate_condition(extension_manifest.condition.as_deref())? {
+                if !evaluate_condition(extension_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMetManifestContent", condition = extension_manifest.condition.unwrap_or_default(), resource = extension_manifest.r#type));
                     continue;
                 }
@@ -1242,7 +1250,11 @@ pub fn load_manifest_content(content: &Value) -> Result<Vec<ImportedManifest>, D
 ///
 /// * Returns a `DscError` if the manifest could not be loaded or parsed.
 pub fn load_manifest(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
-    let mut manifests = load_manifest_file(path)?;
+    load_manifest_with_cache(path, None)
+}
+
+pub(crate) fn load_manifest_with_cache(path: &Path, lookup_cache: Option<&Arc<LookupCache>>) -> Result<Vec<ImportedManifest>, DscError> {
+    let mut manifests = load_manifest_file(path, lookup_cache)?;
     if crate::cache::is_resource_path(path) {
         for manifest in &mut manifests {
             if let ImportedManifest::Resource(resource) = manifest {
@@ -1253,7 +1265,7 @@ pub fn load_manifest(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
     Ok(manifests)
 }
 
-fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
+fn load_manifest_file(path: &Path, lookup_cache: Option<&Arc<LookupCache>>) -> Result<Vec<ImportedManifest>, DscError> {
     let contents = read_to_string(path)?;
     let Some(file_name_lowercase) = path.file_name().and_then(OsStr::to_str).map(|s| s.to_lowercase()) else {
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));
@@ -1283,7 +1295,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
                 }
             }
         };
-        if !evaluate_condition(action.condition.as_deref())? {
+        if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = action.condition.unwrap_or_default(), resource = action.type_name));
             return Ok(vec![]);
         }
@@ -1306,7 +1318,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
                 }
             }
         };
-        if !evaluate_condition(resource.condition.as_deref())? {
+        if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = resource.condition.unwrap_or_default(), resource = resource.type_name));
             return Ok(vec![]);
         }
@@ -1329,7 +1341,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
                 }
             }
         };
-        if !evaluate_condition(manifest.condition.as_deref())? {
+        if !evaluate_condition(manifest.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = manifest.condition.unwrap_or_default(), resource = manifest.resource_type));
             return Ok(vec![]);
         }
@@ -1352,7 +1364,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
                 }
             }
         };
-        if !evaluate_condition(manifest.condition.as_deref())? {
+        if !evaluate_condition(manifest.condition.as_deref(), lookup_cache)? {
                 debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = manifest.condition.unwrap_or_default(), resource = manifest.r#type));
                 return Ok(vec![]);
         }
@@ -1378,7 +1390,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
         };
         if let Some(actions) = &manifest_list.actions {
             for action in actions {
-                if !evaluate_condition(action.condition.as_deref())? {
+                if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = action.condition.as_ref() : {:?}, resource = action.type_name));
                     continue;
                 }
@@ -1388,7 +1400,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
         }
         if let Some(adapted_resources) = &manifest_list.adapted_resources {
             for resource in adapted_resources {
-                if !evaluate_condition(resource.condition.as_deref())? {
+                if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = resource.condition.as_ref() : {:?}, resource = resource.type_name));
                     continue;
                 }
@@ -1398,7 +1410,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
         }
         if let Some(resource_manifests) = &manifest_list.resources {
             for res_manifest in resource_manifests {
-                if !evaluate_condition(res_manifest.condition.as_deref())? {
+                if !evaluate_condition(res_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = res_manifest.condition.as_ref() : {:?}, resource = res_manifest.resource_type));
                     continue;
                 }
@@ -1408,7 +1420,7 @@ fn load_manifest_file(path: &Path) -> Result<Vec<ImportedManifest>, DscError> {
         }
         if let Some(extension_manifests) = &manifest_list.extensions {
             for ext_manifest in extension_manifests {
-                if !evaluate_condition(ext_manifest.condition.as_deref())? {
+                if !evaluate_condition(ext_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = ext_manifest.condition.as_ref() : {:?}, resource = ext_manifest.r#type));
                     continue;
                 }
