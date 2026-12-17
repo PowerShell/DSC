@@ -52,7 +52,7 @@ Describe 'Tests for listing resources' {
         $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
         try {
             $env:DSC_RESTRICTED_PATH = $TestDrive
-            $resources = dsc -l trace resource list Test/SinglePass --output-format json 2> $TestDrive/trace.log |
+            $resources = dsc -l trace --trace-format plaintext resource list Test/SinglePass --output-format json 2> $TestDrive/trace.log |
                 ConvertFrom-Json
             $trace = Get-Content -Raw -Path $TestDrive/trace.log
 

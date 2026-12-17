@@ -583,7 +583,6 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Extension => {
                 progress.write_activity(t!("discovery.commandDiscovery.extensionSearching").to_string().as_str());
-                self.extensions_discovered = true;
             }
             DiscoveryKind::Resource => {
                 progress.write_activity(t!("discovery.commandDiscovery.progressSearching").to_string().as_str());
@@ -678,6 +677,7 @@ impl ResourceDiscovery for CommandDiscovery {
         match kind {
             DiscoveryKind::Extension => {
                 locked_extend!(EXTENSIONS, extensions);
+                self.extensions_discovered |= *filter == TypeNameFilter::default();
             }
             DiscoveryKind::Resource | DiscoveryKind::Action => {
                 locked_extend!(ADAPTERS, adapters);
