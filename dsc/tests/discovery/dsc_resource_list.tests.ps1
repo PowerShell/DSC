@@ -23,7 +23,12 @@ Describe 'Tests for listing resources' {
         ($resources | Where-Object { $_.type -eq 'Microsoft.DSC/PowerShell' }).Kind | Should -BeExactly 'adapter'
     }
 
-    It 'scans a bundled manifest once when listing resources' {
+    It 'scans a <bundleKind> bundle once when listing resources' -TestCases @(
+        @{ bundleKind = 'mixed'; includeExtension = $true }
+        @{ bundleKind = 'resource-only'; includeExtension = $false }
+    ) {
+        param($bundleKind, $includeExtension)
+
         $manifestPath = Join-Path $TestDrive 'singlePass.dsc.manifests.json'
         $resourceManifest = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
@@ -32,12 +37,15 @@ Describe 'Tests for listing resources' {
             get       = @{ executable = 'unused' }
             schema    = @{ embedded = @{ type = 'object' } }
         }
-        $extensionManifest = @{
-            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
-            type      = 'Test/SinglePassExtension'
-            version   = '1.0.0'
+        $bundle = @{ resources = @($resourceManifest) }
+        if ($includeExtension) {
+            $bundle.extensions = @(@{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type      = 'Test/SinglePassExtension'
+                version   = '1.0.0'
+            })
         }
-        @{ resources = @($resourceManifest); extensions = @($extensionManifest) } |
+        $bundle |
             ConvertTo-Json -Depth 10 |
             Set-Content -Path $manifestPath
 
@@ -50,7 +58,9 @@ Describe 'Tests for listing resources' {
 
             $LASTEXITCODE | Should -Be 0 -Because $trace
             $resources.type | Should -Contain 'Test/SinglePass'
-            $trace | Should -Match "Extension 'Test/SinglePassExtension' version 1.0.0 found"
+            if ($includeExtension) {
+                $trace | Should -Match "Extension 'Test/SinglePassExtension' version 1.0.0 found"
+            }
             [regex]::Matches($trace, [regex]::Escape("Found manifest: $manifestPath")).Count | Should -Be 1
         } finally {
             $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
