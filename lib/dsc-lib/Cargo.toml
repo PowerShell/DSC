@@ -10,13 +10,11 @@ doctest = false
 # external dependencies
 base32 = { workspace = true }
 base64 = { workspace = true }
-chrono = { workspace = true, features = ["alloc"] }
+time = { workspace = true, features = ["formatting", "local-offset", "macros", "parsing"] }
 clap = { workspace = true }
 const-str = { workspace = true }
-derive_builder = { workspace = true }
 indicatif = { workspace = true }
 jsonschema = { workspace = true }
-linked-hash-map = { workspace = true }
 miette = { workspace = true }
 murmurhash64 = { workspace = true }
 num-traits = { workspace = true }
@@ -29,6 +27,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = [
@@ -36,11 +35,11 @@ tokio = { workspace = true, features = [
     "macros",
     "process",
     "rt-multi-thread",
+    "time",
 ] }
 tracing = { workspace = true }
 tracing-indicatif = { workspace = true }
 tree-sitter = { workspace = true }
-tree-sitter-rust = { workspace = true }
 uuid = { workspace = true }
 url = { workspace = true }
 urlencoding = { workspace = true }
@@ -56,6 +55,9 @@ tree-sitter-dscexpression = { workspace = true }
 registry = { workspace = true }
 windows = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
 [dev-dependencies]
 serde_yaml = { workspace = true }
 # Helps review complex comparisons, like schemas
@@ -64,9 +66,3 @@ pretty_assertions = { workspace = true }
 test-case = { workspace = true }
 # Enables serializing test execution for shared context stubs
 serial_test = { workspace = true }
-
-[target.'cfg(not(target_os = "windows"))'.dev-dependencies]
-nix = { workspace = true, features = ["user"] }
-
-[build-dependencies]
-cc = { workspace = true }

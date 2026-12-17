@@ -1,5 +1,52 @@
 _version = 1
 
+[extensions.install]
+adapterMismatch = "Installer returned an unexpected adapter requirement for '%{resource}'; cache version at '%{path}' was quarantined"
+invalidArgs = "Install commands must define a nonempty executable and exactly one inputArg and one cacheArg"
+cachePath = "Cannot determine an absolute user cache path from %{variable}"
+invalidResult = "Installer did not return a matching resource manifest inside the resource cache for '%{resource}'"
+installerNotFound = "Install extension '%{installer}' for resource '%{resource}' was not found"
+restricted = "Automatic resource installation is disabled when resourcePath.restricted is true"
+whatIf = "Resource '%{resource}' is not installed; cache it before running what-if. Automatic installation is disabled during what-if."
+
+[configResource]
+invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
+schemaMismatch = "Property '%{property}' of configuration resource '%{resource}' must have the same type in parameters and outputs"
+invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
+recursion = "Recursive configuration resource invocation detected for '%{resource}'"
+invalidStack = "Invalid inherited configuration resource invocation stack"
+unsupported = "The requested operation or what-if execution is not declared or supported by configuration resource '%{resource}'"
+secureOutput = "A configuration resource output must not contain a secure value"
+
+[dscresources.jsonrpc]
+applicationError = "JSON-RPC resource error"
+protocolError = "Invalid JSON-RPC resource protocol message"
+invalidManifest = "Invalid JSON-RPC transport or executable fallback declaration for '%{resource}'"
+emptyExecutable = "A declared resource executable must not be empty"
+runFailed = "The JSON-RPC invocation scope has already failed"
+timeout = "JSON-RPC resource '%{resource}' timed out waiting for '%{method}' after %{timeout}ms"
+timeoutOutOfRange = "JSON-RPC timeout %{timeout}ms exceeds the supported clock range"
+unexpectedExit = "JSON-RPC resource '%{resource}' exited unexpectedly: %{status}"
+operationsMismatch = "JSON-RPC operations do not match the manifest for '%{resource}'"
+readerFailed = "JSON-RPC resource stream reader failed"
+
+[extensions.jsonrpc]
+invalidTransport = "JSON-RPC extension executable must be nonempty and initialize/shutdown timeouts must be positive"
+methodNotFound = "JSON-RPC host method is not available"
+invalidParams = "secret.get requires a nonempty name and an optional string vault"
+secretFailed = "Unable to resolve the requested secret"
+invalidSecret = "JSON-RPC secret result must be null, a secureString, or a secureObject"
+providerTimeout = "Secret provider exceeded the JSON-RPC request deadline"
+
+[actions.action_manifest]
+actionManifestSchemaTitle = "Action manifest schema URI"
+actionManifestSchemaDescription = "Defines the JSON Schema the action manifest adheres to."
+
+[actions.dscaction]
+inputSchemaNotAvailable = "Input schema is not available"
+whatIfNotSupported = "The action '%{type_name}' does not support WhatIf execution"
+actionUnsupportedOperation = "Unsupported operation '%{operation}' for action '%{action}'"
+
 [configure.config_doc]
 configurationDocumentSchemaTitle = "Configuration document schema URI"
 configurationDocumentSchemaDescription = "Defines the JSON Schema the configuration document adheres to."
@@ -40,6 +87,7 @@ invocationOrder = "Resource invocation order"
 filteredInstances = "Export filter reduced %{original} instances to %{retained}"
 
 [configure.mod]
+localTimeUnavailable = "Unable to determine local time; using UTC: %{error}"
 nestedArraysNotSupported = "Nested arrays not supported"
 arrayElementCouldNotTransformAsString = "Array element could not be transformed as string"
 valueCouldNotBeTransformedAsString = "Property value '%{value}' could not be transformed as string"
@@ -51,7 +99,6 @@ implementsDelete = "Resource implements delete and _exist is false"
 groupNotSupportedForDelete = "Group resources not supported for delete"
 deleteNotSupported = "Resource '%{resource}' does not support `delete` and does not handle `_exist` as false"
 expectedState = "Expected state: %{state}"
-exportInput = "Export input: %{input}"
 engineExportFiltering = "Resource '%{resource}' does not support export filtering, the engine will filter the exported instances (experimental feature)"
 invalidExportFilterInput = "Invalid export filter input: %{error}"
 exportFilterNotObject = "Export filter input must be a JSON object or an array of JSON objects"
@@ -59,7 +106,7 @@ noParameters = "No parameters defined in configuration and no parameters input"
 noParametersDefined = "No parameters defined in configuration"
 processingParameter = "Processing parameter '%{name}'"
 setDefaultParameter = "Set default parameter '%{name}'"
-defaultStringNotDefined = "Default value as string is not defined"
+secureDefaultEvaluationFailed = "Failed to evaluate the default for secure parameter '%{name}'"
 setSecureParameter = "Set secure parameter '%{name}'"
 setParameter = "Set parameter '%{name}' to '%{value}'"
 parameterNotDefined = "Parameter '%{name}' is not defined in configuration"
@@ -117,9 +164,10 @@ importingParametersFromInput = "Importing parameters from simple input"
 invalidParamsFormat = "Invalid parameters format: %{error}"
 
 [discovery.commandDiscovery]
-couldNotReadSetting = "Could not read 'resourcePath' setting"
 appendingEnvPath = "Appending PATH to resourcePath"
 originalPath = "Original PATH: %{path}"
+updatedPath = "updated PATH to `%{new_path}` from `%{old_path}`"
+updatedPathRestricted = "setting %{setting} resolved as `%{value}`; overriding `%{env}` with restricted directories to `%{new_path}` from `%{old_path}`"
 failedGetEnvPath = "Failed to get PATH environment variable"
 failedJoinEnvPath = "Failed to join PATH environment variable; continuing with existing PATH without adding exe home"
 failedJoinRestrictedPath = "Failed to join restricted path environment variable; check DSC_RESTRICTED_PATH for invalid paths"
@@ -127,21 +175,26 @@ exeHomeAlreadyInPath = "Exe home is already in path: %{path}"
 addExeHomeToPath = "Adding exe home to path: %{path}"
 usingResourcePath = "Using Resource Path: %{path}"
 discoverResources = "Discovering '%{kind}' using filter: %{filter}"
-progressSearching = "Searching for resources"
+actionSearching = "Searching for actions"
 extensionSearching = "Searching for extensions"
+progressSearching = "Searching for resources"
 foundManifest = "Found manifest: %{path}"
 adaptedResourceDeprecatedSchemaUri = "Adapted resource manifest '%{path}' uses the deprecated schema URI '%{uri}'. Update the `$schema` value to '%{default_uri}'"
+actionFound = "Action '%{action}' version %{version} found"
 extensionFound = "Extension '%{extension}' version %{version} found"
 adapterFound = "Resource adapter '%{adapter}' version %{version} found"
 resourceFound = "Resource '%{resource}' version %{version} found"
 adaptedResourceFound = "Adapted resource '%{resource}' version %{version} found"
 executableNotFound = "Executable '%{executable}' not found for operation '%{operation}' for resource '%{resource}'"
+invalidActionManifest = "Invalid manifest for action '%{action}': %{err}"
 invalidResourceManifest = "Invalid manifest for resource '%{resource}': %{err}"
 invalidExtensionManifest = "Invalid manifest for extension '%{resource}': %{err}"
 invalidAdaptedResourceManifest = "Invalid manifest for adapted resource '%{resource}': %{err}"
 invalidManifestList = "Invalid manifest list '%{resource}': %{err}"
 invalidManifestFile = "Invalid manifest file '%{resource}': %{err}"
 invalidManifestContent = "Manifest content did not match any known manifest types"
+invalidRegistryResourceSchema = "Registry discovery requires a recognized DSC resource or adapted resource manifest schema"
+missingAdapterDefinition = "Resource '%{resource}' declares kind 'adapter' but has no adapter configuration"
 extensionResourceFound = "Extension found resource '%{resource}'"
 callingExtension = "Calling extension '%{extension}' to discover resources"
 extensionFoundResources = "Extension '%{extension}' found %{count} resources"
@@ -155,11 +208,10 @@ resourceMissingRequireAdapter = "Resource '%{resource}' is missing 'require_adap
 extensionDiscoverFailed = "Extension '%{extension}' failed to discover resources: %{error}"
 conditionNotBoolean = "Condition '%{condition}' did not evaluate to a boolean"
 conditionNotMet = "Condition '%{condition}' not met, skipping manifest at '%{path}' for resource '%{resource}'"
+conditionNotMetManifestContent = "Condition '%{condition}' not met, skipping manifest content for resource '%{resource}'"
 adaptedResourcePathNotFound = "Adapted resource '%{resource}' path not found: %{path}"
 invalidManifestFileName = "Invalid manifest file name '%{path}'"
 failedLoadManifest = "Failed to load manifest: %{err}"
-restrictedPath = "DSC_RESTRICTED_PATH: %{path}"
-resourcePath = "DSC_RESOURCE_PATH: %{path}"
 adapterNameFilter = "Using type name filter '%{filter}' as filter for adapter name"
 adapterNameFilterForDiscovery = "Using type name filter '%{filter}' for adapter name"
 resourceNameFilter = "Using type name filter '%{filter}' as filter for resource name"
@@ -172,6 +224,8 @@ failedCreateLookupTableDirectory = "Unable to create parent directories of the l
 failedGetLookupTableDirectory = "Unable to get directory of the lookup_table file %{path}"
 failedSerializeLookupTable = "Unable to serialize lookup_table to json"
 readLookupTable = "Read %{count} items into lookup table from %{path}"
+restrictedResourcePathEmptyDirectories = "unable to discover any manifests - DSC setting `%{restricted_setting}` is `true` and `%{directories_setting}` is empty"
+warnExeHomeNotInRestrictedPath = "cannot discover or invoke built-in resources or extensions - DSC executable home '%{exe_home}' is not included in the restricted resource path directories (%{dirs})"
 
 [dscresources.commandResource]
 invokeGet = "Invoking get for '%{resource}'"
@@ -209,7 +263,7 @@ processChildId = "Can't get child process id"
 processChildExit = "Process '%{executable}' id %{id} exited with code %{code}"
 processChildTerminated = "Process '%{executable}' id %{id} terminated by signal"
 processTerminated = "Process terminated by signal"
-commandInvoke = "Invoking command '%{executable}' with args %{args}"
+commandInvoke = "Invoking command '%{executable}' with %{args} arguments"
 commandCwd = "Current working directory: %{cwd}"
 noArgs = "No args to process"
 parseAsEnvVars = "Parsing input as environment variables"
@@ -233,8 +287,10 @@ writingStdin = "Writing to command STDIN: %{input}"
 processTrace = "PID %{process_id}: %{message}"
 processTraceWithTarget = "PID %{process_id}: %{target}: %{line_number}: %{message}"
 redactedSchemaErrorMessage = "'secureString' and 'secureObject' values are not compatible with the schema, use '.secureString' or '.secureObject' in an expression to convert to string or object"
+invokeNotSupportedForResources = "Operation argument 'invoke' is not supported for resources"
 
 [dscresources.dscresource]
+registryResourceNotInstalled = "Resource '%{resource}' from registry '%{registry}' is not installed; install its implementation before invoking it"
 invokeGet = "Invoking get for '%{resource}'"
 customResourceNotSupported = "Custom resource not supported"
 invokeSet = "Invoking set for '%{resource}'"
@@ -276,6 +332,8 @@ retrievedSchemaFromCache = "Retrieved schema for resource '%{resource}' with ver
 exportResult = "Export result: %{result}"
 json = "JSON: %{json}"
 schema = "Schema: %{schema}"
+invokeNotSupported = "Invoke operation is not supported for resource '%{resource}'"
+invalidPropertiesJson = "Invalid properties JSON: %{err}"
 
 [dscresources.resource_manifest]
 resourceManifestSchemaTitle = "Resource manifest schema URI"
@@ -287,7 +345,7 @@ adaptedResourceManifestDeprecatedSchemaUri = "This URI is deprecated for adapted
 [extensions.dscextension]
 discoverNoResults = "No results returned for discovery extension '%{extension}'"
 discoverNotAbsolutePath = "Resource path from extension '%{extension}' is not an absolute path: %{path}"
-extensionReturned = "Extension '%{extension}' returned line: %{line}"
+extensionReturned = "Extension '%{extension}' returned a discovery result"
 retrievingSecretFromExtension = "Retrieving secret '%{name}' from extension '%{extension}'"
 extensionReturnedSecret = "Extension '%{extension}' returned secret"
 extensionReturnedNoSecret = "Extension '%{extension}' did not return a secret"
@@ -298,6 +356,9 @@ secretMultipleLinesReturned = "Extension '%{extension}' returned multiple lines 
 importProcessingOutput = "Processing output from extension '%{extension}'"
 deprecationMessage = "Extension '%{extension}' is deprecated: %{message}"
 failedLoadManifest = "Extension '%{extension}' failed to load manifest: %{err}"
+invalidRegistryManifest = "Registry '%{registry}' returned an invalid resource manifest: %{err}"
+metadataRequiresRegistry = "Resource metadata requires a nonempty remote registry name other than 'local'"
+registryManifestPath = "Registry '%{registry}' returned a local manifest path; remote discovery requires manifest content"
 manifestImported = "Manifest imported from extension %{extension}"
 
 [extensions.extension_manifest]
@@ -312,6 +373,7 @@ multipleVaultArgs = "The 'secret' command defines the vault input argument %{cou
 invalidArg = "Argument %{position} of the 'secret' command isn't valid. Each argument must be a string, an object with only the 'nameArg' property, or an object with only the 'vaultArg' property. Invalid argument: %{arg}"
 
 [functions]
+runtimeDuringResolve = "Function '%{name}' requires runtime information and cannot be used during configuration resolution."
 invalidArgType = "Invalid argument type"
 invalidArguments = "Invalid argument(s)"
 typeMismatch = "Arguments must be of the same type (both numbers or both strings)"
@@ -681,6 +743,10 @@ syntax = "path( <string>, <string>, ... )"
 traceArgs = "Executing path function with args: %{args}"
 argsMustBeStrings = "Arguments must all be strings"
 
+[functions.properties]
+description = "Retrieves the properties of the current resourcecontext"
+syntax = "properties()"
+
 [functions.range]
 description = "Creates an array of integers from a starting integer and containing a number of items"
 invoked = "range function"
@@ -901,7 +967,24 @@ argIsValue = "Argument is a value: '%{value}'"
 unknownArgType = "Unknown argument type '%{kind}'"
 unexpectedLambda = "Lambda expressions cannot be used as function arguments directly. Use the lambda() function to create a lambda expression."
 
+[parser.inspect]
+missingToken = "Missing '%{token}'"
+expectedExpressionOrArgument = "Expected expression or argument"
+unexpectedSyntax = "Unexpected syntax '%{text}'"
+invalidArgumentInteger = "Invalid 32-bit integer '%{value}'"
+invalidIndexInteger = "Invalid 64-bit integer '%{value}'"
+maxDepthExceeded = "Expression exceeds maximum parse depth of %{max}"
+expressionTooLarge = "Expression exceeds maximum length of %{max} bytes"
+functionNameTooLong = "Function name exceeds maximum length of %{max} bytes"
+tokenBudgetExceeded = "Expression exceeds maximum token budget of %{max}"
+callNameBudgetExceeded = "Expression exceeds maximum call-name metadata budget of %{max} bytes"
+batchTooLarge = "Batch exceeds maximum length of %{max} expressions"
+batchExpressionBytesExceeded = "Batch exceeds maximum total input length of %{max} bytes"
+batchTokenBudgetExceeded = "Batch exceeds maximum cumulative token budget of %{max}"
+batchCallNameBudgetExceeded = "Batch exceeds maximum cumulative call-name metadata budget of %{max} bytes"
+
 [parser]
+secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"
 parsingStatement = "Parsing statement: %{statement}"
 failedToParse = "Unable to parse: %{statement}"
 failedToParseRoot = "Unable to parse statement root: %{statement}"
@@ -920,6 +1003,7 @@ booleanConversion = "Function boolean argument conversion"
 exitCode = "exit code"
 commandResource = "Command: Resource"
 commandExecutable = "Command: Executable"
+commandNotInRestrictedDirs = "unable to invoke `%{name}` - DSC setting `resourcePath.restricted` is `true` and executable parent folder `%{parent}` is not in `resourcePath.directories` (%{dirs})"
 manifestDescription = "manifest description"
 commandOperation = "Command: Operation"
 forExecutable = "for executable"
@@ -990,10 +1074,10 @@ policyFolderNotSecureLinux = "Only root should have write access (no group/other
 policyFolderNotSecureWindows = "Only SYSTEM and Administrators should have write access"
 traceResolved = "resolved settings from all loaded sources: %{effective}"
 traceResolvedScope = "resolved settings after applying %{scope}: %{effective}"
-warnCliIgnoreSetting = "ignoring the command line argument `%{cli_arg}` because '%{policy_field}' is set to true"
-warnEnvIgnoreSetting = "ignoring the environment variable `%{env_var}` because '%{policy_field}' is set to true"
+warnCliIgnoreSetting = "ignoring the command line argument `%{cli_arg}` because the `%{policy_field}` policy  is set to `true`"
+warnEnvIgnoreSetting = "ignoring the environment variable `%{env_var}` because the `%{policy_field}` policy  is set to `true`"
 warnLoadScopeFailed = "failed to load %{scope} settings: %{error}"
-warnPolicyIgnoreSetting = "ignoring the policy setting `%{ignore_settings_file}` because `%{forbid_ignore_settings_file}` is set to true"
+warnPolicyIgnoreSetting = "ignoring the policy setting `%{ignore_settings_file}` because the `%{forbid_ignore_settings_file}` policy is set to `true`"
 
 [settings.errors]
 invalidScope = "unable to case-insensitively parse '%{text}' as a valid DSC settings scope - valid scopes are: %{variant_list}, and %{variant_last}"
@@ -1021,17 +1105,17 @@ debugLoadingFile = "trying to load %{scope} file from '%{file_path}' for setting
 debugLoadingFile = "trying to load preference file for %{scope} scope from '%{file_path}' for settings..."
 
 [util]
-foundSetting = "Found setting '%{name}' in %{path}"
-notFoundSetting = "Setting '%{name}' not found in %{path}"
 failedToGetExePath = "Can't get 'dsc' executable path"
-settingNotFound = "Setting '%{name}' not found"
 failedToAbsolutizePath = "Failed to absolutize path '%{path}'"
 executableNotFoundInWorkingDirectory = "Executable '%{executable}' not found with working directory '%{cwd}'"
 executableNotFound = "Executable '%{executable}' not found"
-policyFolderNotSecure = "Policy folder '%{path}' is not secure, settings file will not be used. Required permissions: %{required}"
-policyFolderNotSecureLinux = "Only root should have write access (no group/other write bits)"
-policyFolderNotSecureWindows = "Only SYSTEM and Administrators should have write access"
-ignoreSettingsFile = "Ignoring settings file due to environment variable 'DSC_IGNORE_SETTINGS_FILE' being set or '--ignore-settings-file' flag being used"
+
+[resources]
+notAnAction = "Invalid request to retrieve action manifest from a non-action"
+notAResource = "Invalid request to retrieve resource manifest from a non-resource"
+
+[resources.resource_invoke]
+invalidExpression = "Invalid expression '%{expression}' in resource manifest: %{error}"
 
 [types.date_version]
 invalidDay = "day `%{day}` for month `%{month}` is invalid - must be between `01` and `%{max_days}`"
@@ -1099,3 +1183,32 @@ invalidRegex = "wildcard type name '%{name}' could not be converted into a valid
 invalidTypeName = "invalid wildcard type name '%{text}': %{err}"
 missingNameSegment = "missing name segment when no wildcard in the pattern can match a name segment"
 noWildcard = "wildcard type name '%{text}' doesn't contain any wildcard characters (`*`)"
+
+[resolve]
+processingInclude = "Processing Include input"
+invalidInclude = "Failed to deserialize Include input"
+failedToReadFile = "Failed to read file '%{path}': %{error}"
+failedToOpenFile = "Failed to open included file '%{path}': %{error}"
+invalidFileContent = "Invalid UTF-8 sequence in included file '%{path}': %{error}"
+invalidFile = "Failed to read the configuration file as YAML or JSON '%{path}': %{error}"
+invalidContent = "Invalid content provided, expected JSON or YAML: %{error}"
+resolvingParameters = "Resolving parameters from file"
+failedParseParametersFile = "Failed to parse parameters file '%{path}'or content to JSON: %{error}"
+couldNotReadParametersFile = "Could not read parameters file '%{path}': %{error}"
+invalidParametersContent = "Invalid parameters content provided, expected JSON or YAML: %{error}"
+invalidPath = "Include path '%{path}' must not contain '..'"
+noParameters = "No parameters specified"
+
+[configure.resolve]
+staticContextRequired = "Configuration resolution requires a context created with new_for_resolve."
+resourceError = "Failed to resolve resource '%{name}': %{error}"
+requiredParameter = "Configuration parameter '%{name}' requires a value."
+copyOptions = "Copy mode and batchSize are not supported during configuration resolution."
+preservedCopy = "Property preservation cannot be combined with resource copy loops."
+invalidCopyCount = "Copy count must be a nonnegative integer."
+includeCycle = "Recursive configuration include: %{chain}"
+nestedResources = "The resources field on a resource instance cannot be resolved statically; use a built-in Group."
+
+[cache]
+invalidPath = "Unsafe or invalid DSC cache path: %{path}"
+invalidEntry = "Leaving invalid cache entry '%{path}' untouched: %{error}"

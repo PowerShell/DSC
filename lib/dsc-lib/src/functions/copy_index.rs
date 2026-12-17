@@ -14,6 +14,7 @@ pub struct CopyIndex {}
 impl Function for CopyIndex {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "copyIndex".to_string(),
             description: t!("functions.copyIndex.description").to_string(),
             syntax: t!("functions.copyIndex.syntax").to_string(),
@@ -32,7 +33,7 @@ impl Function for CopyIndex {
 
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.copyIndex.invoked"));
-        if context.process_mode != ProcessMode::Copy && context.copy.is_empty() {
+        if !context.process_mode.is(ProcessMode::Copy) && context.copy.is_empty() {
             return Err(DscError::Parser(t!("functions.copyIndex.cannotUseOutsideCopy").to_string()));
         }
         match args.len() {

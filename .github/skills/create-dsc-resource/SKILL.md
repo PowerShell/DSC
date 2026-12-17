@@ -18,6 +18,7 @@ Management tasks or operations are specific to the resource type, but may includ
 
 - **Programming language**: Resources in this repository may be implemented in Rust or as scripts (for example, PowerShell). The guidance in this skill primarily applies to Rust-based resources.
 - **Resource manifest**: A JSON file that defines the resource type name, supported operations (including executable and arguments), and JSON schema for input parameters
+- **Semantic versioning**: Always bump the resource version when changing an existing resource. Use a patch increment for backward-compatible fixes, a minor increment for backward-compatible features, and a major increment for incompatible schema or behavior changes once the resource is at `1.0.0` or later. For pre-`1.0.0` resources, use a minor increment for breaking changes (for example, `0.1.0` to `0.2.0`). Reset lower version components when incrementing a higher component. Keep resource manifests, the implementation package version, lockfile, related extension manifests sharing that package's version, and documented versions synchronized. Initialize new resources with an appropriate initial version rather than treating example versions as fixed values.
 - **Dependency management**: All crates must be listed in Cargo.toml specifying to use workspace dependencies. The root level Cargo.toml should be updated to include the new crates or associated to the DSC resource project.
 - **Project files**: A `.project.data.json` file in the root of the project folder defines properties of the project and non-code files to include during build
 - **Release packaging**: Add every resource binary and manifest to the applicable platform list under `PackageFiles` in the root `data.build.json`. Project discovery alone does not include a resource in released packages.
@@ -35,7 +36,7 @@ Management tasks or operations are specific to the resource type, but may includ
 ### 1. Required Setup
 
 - Use `cargo new --bin <resource_name>` to create a new Rust binary project for the resource under the `resources` directory
-- Create a resource manifest JSON file named `<resource_name>.dsc.resource.json` in the same directory using `./resources/windows_service/windows_service.dsc.resource.json` as an example
+- Create a resource manifest JSON file named `<resource_name>.dsc.resource.json` in the same directory using the resource entry in `./resources/windows_service/windows_service.dsc.manifests.json` as an example
 - Create a `.project.data.json` file in the root of the resource project directory
 - Create a `locales/en-us.toml` file for localized strings
 - Add the resource executable and manifest to the applicable `PackageFiles` platform list in the root `data.build.json` (for example, `<resource_name>.exe` and `<resource_name>.dsc.resource.json` under `PackageFiles.Windows`)
@@ -234,6 +235,7 @@ someError = "Failed to do something: %{error}"
 - Errors are written as a JSONLine to stderr using the format: `{"error": "Error message here"}`
 - Warnings are written as a JSONLine to stderr using the format: `{"warn": "Warning message here"}`
 - A non-zero exit code should be returned for any operation that encounters an error, while warnings should not affect the exit code
+- A valid `export` filter that matches no results is not an error: return a zero exit code with an empty array (e.g., `{"updates":[]}`) and do not write an error to stderr. Reserve errors for invalid input or operational failures.
 - Use different exit codes for different types of errors. Define named constants (e.g., `EXIT_INVALID_ARGS`, `EXIT_INVALID_INPUT`) and document each in the resource manifest `exitCodes` section.
 
 #### Testing Instructions

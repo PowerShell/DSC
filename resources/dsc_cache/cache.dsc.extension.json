@@ -1,0 +1,10 @@
+{
+  "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+  "type": "Microsoft.DSC.Cache/Discover",
+  "version": "0.1.0",
+  "description": "Discover cached DSC resources and clean up expired and least-recently-used versions.",
+  "discover": {
+    "executable": "dsc_cache",
+    "args": ["discover"]
+  }
+}

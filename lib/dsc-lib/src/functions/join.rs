@@ -25,6 +25,7 @@ fn stringify_value(v: &Value) -> Result<String, DscError> {
 impl Function for Join {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "join".to_string(),
             description: t!("functions.join.description").to_string(),
             syntax: t!("functions.join.syntax").to_string(),

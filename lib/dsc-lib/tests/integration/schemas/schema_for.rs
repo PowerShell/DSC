@@ -94,20 +94,19 @@ macro_rules! test_schema_for {
         #[allow(unused_must_use)]
         #[cfg(test)] mod dscresource {
             test_schema_for!(dsc_lib::dscresources::dscresource::DscResource);
-            test_schema_for!(dsc_lib::dscresources::dscresource::Capability);
             test_schema_for!(dsc_lib::dscresources::dscresource::ImplementedAs);
         }
         #[allow(unused_must_use)]
         #[cfg(test)] mod invoke_result {
-            test_schema_for!(dsc_lib::dscresources::invoke_result::GetResult);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ResourceGetResponse);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::SetResult);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ResourceSetResponse);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::TestResult);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ResourceTestResponse);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ValidateResult);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ExportResult);
-            test_schema_for!(dsc_lib::dscresources::invoke_result::ResolveResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::GetResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::ResourceGetResponse);
+            test_schema_for!(dsc_lib::resources::invoke_result::SetResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::ResourceSetResponse);
+            test_schema_for!(dsc_lib::resources::invoke_result::TestResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::ResourceTestResponse);
+            test_schema_for!(dsc_lib::resources::invoke_result::ValidateResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::ExportResult);
+            test_schema_for!(dsc_lib::resources::invoke_result::ResolveResult);
         }
         #[allow(unused_must_use)]
         #[cfg(test)] mod resource_manifest {
@@ -151,6 +150,13 @@ macro_rules! test_schema_for {
         #[cfg(test)] mod import {
             test_schema_for!(dsc_lib::extensions::import::ImportMethod);
             test_schema_for!(dsc_lib::extensions::import::ImportArgKind);
+        }
+        #[allow(unused_must_use)]
+        #[cfg(test)] mod install {
+            test_schema_for!(dsc_lib::extensions::install::InstallMethod);
+            test_schema_for!(dsc_lib::extensions::install::InstallArgKind);
+            test_schema_for!(dsc_lib::extensions::install::InstallRequest);
+            test_schema_for!(dsc_lib::extensions::install::InstallResult);
         }
         #[allow(unused_must_use)]
         #[cfg(test)] mod secret {

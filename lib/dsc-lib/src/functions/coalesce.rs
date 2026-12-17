@@ -14,6 +14,7 @@ pub struct Coalesce {}
 impl Function for Coalesce {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "coalesce".to_string(),
             description: t!("functions.coalesce.description").to_string(),
             syntax: t!("functions.coalesce.syntax").to_string(),

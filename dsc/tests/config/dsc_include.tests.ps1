@@ -170,6 +170,100 @@ Describe 'Include tests' {
         $out.results[0].result[0].result.actualState.family | Should -Be $expectedOS
     }
 
+    It 'Include config file with inline parameters from the parent configuration' {
+        $config = @'
+            $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            parameters:
+              family:
+                type: string
+                defaultValue: macOS
+            resources:
+            - name: osinfo
+              type: Microsoft.DSC/Include
+              properties:
+                configurationFile: include/osinfo_parameters.dsc.yaml
+                parameters:
+                  osFamily: "[parameters('family')]"
+'@
+        $configPath = Join-Path $TestDrive 'config.dsc.yaml'
+        $config | Set-Content -Path $configPath
+        $out = dsc config test -f $configPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result[0].result.desiredState.family | Should -BeExactly 'macOS'
+        $out.hadErrors | Should -BeFalse
+    }
+
+    It 'Include inline configuration with <inputKind> parameters' -TestCases @(
+        @{ inputKind = 'default' }
+        @{ inputKind = 'inline' }
+    ) {
+        param($inputKind)
+
+        $include = @{
+            configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                parameters = @{
+                    message = @{ type = 'string'; defaultValue = 'default message' }
+                }
+                resources = @(
+                    @{
+                        name = 'echo'
+                        type = 'Microsoft.DSC.Debug/Echo'
+                        properties = @{ output = "[[parameters('message')]" }
+                    }
+                )
+            }
+        }
+        $expected = 'default message'
+        if ($inputKind -eq 'inline') {
+            $include.parameters = @{ message = 'inline message' }
+            $expected = 'inline message'
+        }
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'include'; type = 'Microsoft.DSC/Include'; properties = $include }
+            )
+        } | ConvertTo-Json -Depth 20
+
+        $out = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results[0].result[0].result.actualState.output | Should -BeExactly $expected
+        $out.hadErrors | Should -BeFalse
+    }
+
+    It 'Include preserves inline object parameters containing a value property' {
+        $config = @'
+            $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: include
+              type: Microsoft.DSC/Include
+              properties:
+                configuration:
+                  $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+                  parameters:
+                    settings:
+                      type: object
+                  resources:
+                  - name: echo
+                    type: Microsoft.DSC.Debug/Echo
+                    properties:
+                      output: "[[parameters('settings')]"
+                parameters:
+                  settings:
+                    value: 42
+                    unit: seconds
+'@
+
+        $out = dsc config get -i $config | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.hadErrors | Should -BeFalse
+        $actual = $out.results[0].result[0].result.actualState.output
+        $actual.value | Should -Be 42
+        $actual.unit | Should -BeExactly 'seconds'
+        @($actual.psobject.Properties).Count | Should -Be 2
+    }
+
     It 'Invalid file path: <test>' -TestCases @(
         @{ test = 'non-existing configuration'; config = 'include/non-existing.dsc.yaml'; parameters = $null }
         @{ test = 'non-existing parameters'; config = 'include/osinfo_parameters.dsc.yaml'; parameters = 'include/non-existing.parameters.yaml' }

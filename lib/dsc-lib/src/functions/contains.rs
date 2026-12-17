@@ -14,6 +14,7 @@ pub struct Contains {}
 impl Function for Contains {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "contains".to_string(),
             description: t!("functions.contains.description").to_string(),
             syntax: t!("functions.contains.syntax").to_string(),

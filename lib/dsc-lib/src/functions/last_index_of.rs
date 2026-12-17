@@ -14,6 +14,7 @@ pub struct LastIndexOf {}
 impl Function for LastIndexOf {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "lastIndexOf".to_string(),
             description: t!("functions.lastIndexOf.description").to_string(),
             syntax: t!("functions.lastIndexOf.syntax").to_string(),

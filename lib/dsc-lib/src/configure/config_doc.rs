@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use chrono::{DateTime, Local};
+use time::{Duration, OffsetDateTime};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,10 @@ impl Display for SecurityContextKind {
 pub enum Operation {
     Get,
     Set,
+    Delete,
     Test,
     Export,
+    Invoke,
 }
 
 impl Display for Operation {
@@ -61,8 +63,10 @@ impl Display for Operation {
         let operation_str = match self {
             Operation::Get => "get",
             Operation::Set => "set",
+            Operation::Delete => "delete",
             Operation::Test => "test",
             Operation::Export => "export",
+            Operation::Invoke => "invoke",
         };
         write!(f, "{operation_str}")
     }
@@ -171,9 +175,9 @@ impl MicrosoftDscMetadata {
     ///
     /// A new instance of `MicrosoftDscMetadata` with the duration calculated from the start and end times.
     #[must_use]
-    pub fn new_with_duration(start: &DateTime<Local>, end: &DateTime<Local>) -> Self {
+    pub fn new_with_duration(start: &OffsetDateTime, end: &OffsetDateTime) -> Self {
         Self {
-            duration: Some(end.signed_duration_since(*start).to_string()),
+            duration: Some(format_duration(*end - *start)),
             ..Default::default()
         }
     }
@@ -208,6 +212,9 @@ pub struct ExecutionInformation {
     /// The security context used for the configuration operation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub security_context: Option<SecurityContextKind>,
+    /// Aggregate child changes, including changes hidden by document outputs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_changed: Option<bool>,
     /// The start time of the configuration operation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_datetime: Option<String>,
@@ -229,6 +236,7 @@ impl ExecutionInformation {
             operation: None,
             restart_required: None,
             copy_loops: None,
+            state_changed: None,
             security_context: None,
             start_datetime: None,
             version: None,
@@ -236,11 +244,65 @@ impl ExecutionInformation {
         }
     }
 
-    pub fn new_with_duration(start: &DateTime<Local>, end: &DateTime<Local>) -> Self {
+    pub fn new_with_duration(start: &OffsetDateTime, end: &OffsetDateTime) -> Self {
         Self {
-            duration: Some(end.signed_duration_since(*start).to_string()),
+            duration: Some(format_duration(*end - *start)),
             ..Self::new()
         }
+    }
+}
+
+// Execution metadata uses ISO 8601 durations, not time::Duration's human-readable Display.
+pub(super) fn format_duration(duration: Duration) -> String {
+    if duration.is_zero() {
+        return "P0D".to_string();
+    }
+
+    let sign = if duration.is_negative() { "-" } else { "" };
+    let seconds = duration.whole_seconds().unsigned_abs();
+    let nanos = duration.subsec_nanoseconds().unsigned_abs();
+    if nanos == 0 {
+        format!("{sign}PT{seconds}S")
+    } else {
+        let fraction = format!("{nanos:09}");
+        format!("{sign}PT{seconds}.{}S", fraction.trim_end_matches('0'))
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::{ExecutionInformation, MicrosoftDscMetadata};
+    use test_case::test_case;
+    use time::{Duration, macros::datetime};
+
+    #[test_case(Duration::ZERO, "P0D"; "zero")]
+    #[test_case(Duration::seconds(2), "PT2S"; "whole seconds")]
+    #[test_case(Duration::nanoseconds(1), "PT0.000000001S"; "nanoseconds")]
+    #[test_case(Duration::milliseconds(1250), "PT1.25S"; "fractional seconds")]
+    #[test_case(Duration::days(1), "PT86400S"; "long duration")]
+    #[test_case(Duration::milliseconds(-1250), "-PT1.25S"; "negative duration")]
+    #[test_case(Duration::nanoseconds(-1), "-PT0.000000001S"; "negative subsecond")]
+    fn metadata_duration(duration: Duration, expected: &str) {
+        let start = datetime!(2026-02-03 04:05:06 UTC);
+        let end = start + duration;
+        assert_eq!(
+            ExecutionInformation::new_with_duration(&start, &end).duration.as_deref(),
+            Some(expected),
+        );
+        assert_eq!(
+            MicrosoftDscMetadata::new_with_duration(&start, &end).duration.as_deref(),
+            Some(expected),
+        );
+    }
+
+    #[test]
+    fn duration_compares_instants_with_different_offsets() {
+        let start = datetime!(2026-02-03 04:05:06 +02:00);
+        let end = datetime!(2026-02-03 03:05:07 +01:00);
+        assert_eq!(
+            ExecutionInformation::new_with_duration(&start, &end).duration.as_deref(),
+            Some("PT1S"),
+        );
     }
 }
 
@@ -252,6 +314,9 @@ impl ExecutionInformation {
 )]
 #[dsc_repo_schema(base_name = "directive", folder_path = "config")]
 pub struct ConfigDirective {
+    /// Allow persistent resource processes for this document and nested runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reuse_resources: Option<bool>,
     /// Indicates if resources are discovered pre-deployment or during deployment
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resource_discovery: Option<ResourceDiscoveryMode>,
@@ -271,6 +336,9 @@ pub struct ConfigDirective {
 )]
 #[dsc_repo_schema(base_name = "directive", folder_path = "resource")]
 pub struct ResourceDirective {
+    /// Allow persistent resource processes for this instance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reuse_resource: Option<bool>,
     /// Specify specific adapter type used for implicit operations
     #[serde(skip_serializing_if = "Option::is_none")]
     pub require_adapter: Option<FullyQualifiedTypeName>,
@@ -525,7 +593,7 @@ pub struct Resource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution_information: Option<ExecutionInformation>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex(pattern = r"^\[resourceId\(\s*'[a-zA-Z0-9\.]+/[a-zA-Z0-9]+'\s*,\s*'[a-zA-Z0-9 ]+'\s*\)]$"))]
+    #[schemars(regex(pattern = r"^\[\s*resourceId\([\s\S]*\)\s*\]$"))]
     pub depends_on: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy: Option<Copy>,
@@ -666,8 +734,8 @@ mod test {
                     "requireVersion": "=1.0.0"
                 },
                 {
-                    "type": "Microsoft/Process",
-                    "name": "processResource",
+                    "type": "Test/Export",
+                    "name": "exportResource",
                     "requireVersion": "=0.1.0"
                 }
             ]
@@ -680,8 +748,8 @@ mod test {
         assert_eq!(config.resources[0].resource_type, "Microsoft.DSC.Debug/Echo");
         assert_eq!(config.resources[0].require_version.as_ref().map(|r| r.to_string()), Some("=1.0.0".to_string()));
 
-        assert_eq!(config.resources[1].name, "processResource");
-        assert_eq!(config.resources[1].resource_type, "Microsoft/Process");
+        assert_eq!(config.resources[1].name, "exportResource");
+        assert_eq!(config.resources[1].resource_type, "Test/Export");
         assert_eq!(config.resources[1].require_version.as_ref().map(|r| r.to_string()), Some("=0.1.0".to_string()));
     }
 

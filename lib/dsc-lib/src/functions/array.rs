@@ -14,6 +14,7 @@ pub struct Array {}
 impl Function for Array {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "array".to_string(),
             description: t!("functions.array.description").to_string(),
             syntax: t!("functions.array.syntax").to_string(),

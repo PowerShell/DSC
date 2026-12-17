@@ -1,35 +1,25 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::args::{ConfigSubCommand, SchemaType, ExtensionSubCommand, FunctionSubCommand, GetOutputFormat, ListOutputFormat, OutputFormat, ResourceSubCommand};
+use crate::args::{ConfigSubCommand, SchemaType, ActionSubCommand, ExtensionSubCommand, FunctionSubCommand, GetOutputFormat, ListOutputFormat, OutputFormat, ResourceSubCommand};
 use crate::resolve::{get_contents, Include};
 use crate::resource_command::{get_resource, self};
 use crate::tablewriter::Table;
 use crate::util::{current_dsc_version, get_input, get_schema, in_desired_state, set_dscconfigroot, write_object, DSC_CONFIG_ROOT, EXIT_DSC_ASSERTION_FAILED, EXIT_DSC_ERROR, EXIT_INVALID_ARGS, EXIT_INVALID_INPUT, EXIT_JSON_ERROR, EXIT_VALIDATION_FAILED};
+use dsc_lib::actions::action_manifest::SupportedOperation;
+use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
-use dsc_lib::{
-    configure::{
-        config_doc::{
-            Configuration,
-            ExecutionKind,
-            Resource,
-        },
-        config_result::ResourceGetResult,
-        Configurator,
-    },
+use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
     DscManager,
-    dscresources::invoke_result::{
-        ResolveResult,
-        TestResult,
-        ValidateResult,
-    },
-    dscresources::dscresource::{Capability, ImplementedAs, validate_json, validate_properties},
+    dscresources::dscresource::{validate_json, validate_properties},
     extensions::dscextension::Capability as ExtensionCapability,
     functions::{FunctionCategory, FunctionDispatcher},
     progress::ProgressFormat,
+    resources::invoke_result::{TestResult, ValidateResult, ResolveResult},
     util::convert_wildcard_to_regex,
 };
 use regex::RegexBuilder;
@@ -297,15 +287,46 @@ fn initialize_config_root(path: Option<&String>) -> Result<Option<String>, ExitC
 
 #[allow(clippy::too_many_lines)]
 #[allow(clippy::too_many_arguments)]
-pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+fn cli_parameters(config: &Configuration, existing: Option<&serde_json::Value>, arguments: &[String]) -> Result<serde_json::Value, String> {
+    let mut values = match existing {
+        Some(parameters) => import_parameters(parameters).map_err(|err| err.to_string())?,
+        None => HashMap::new(),
+    };
+    for pair in arguments.as_chunks::<2>().0 {
+        let name = &pair[0];
+        let parameter = config.parameters.as_ref().and_then(|parameters| parameters.get(name))
+            .ok_or_else(|| t!("subcommand.cliParameterNotDefined", name = name).to_string())?;
+        let value = match parameter.parameter_type {
+            DataType::String => serde_json::Value::String(pair[1].clone()),
+            DataType::Int => pair[1].parse::<i64>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "int").to_string())?,
+            DataType::Bool => pair[1].parse::<bool>().map(serde_json::Value::from)
+                .map_err(|_| t!("subcommand.cliParameterInvalidType", name = name, datatype = "bool").to_string())?,
+            DataType::Array => serde_json::Value::Array(pair[1].split(',').map(|value| serde_json::Value::String(value.to_string())).collect()),
+            DataType::Object | DataType::SecureString | DataType::SecureObject => {
+                return Err(t!("subcommand.cliParameterUnsupportedType", name = name, datatype = parameter.parameter_type.to_string()).to_string());
+            }
+        };
+        values.insert(name.clone(), value);
+    }
+    Ok(serde_json::json!({ "parameters": crate::util::wrap_parameters(values) }))
+}
+
+pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>, &[String]), mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    let (parameters, parameter) = parameter_inputs;
     let (new_parameters, json_string) = match subcommand {
         ConfigSubCommand::Get { input, file, .. } |
         ConfigSubCommand::Set { input, file, .. } |
         ConfigSubCommand::Test { input, file, .. } |
         ConfigSubCommand::Validate { input, file, .. } |
+        ConfigSubCommand::Resolve { input, file, .. } |
         ConfigSubCommand::Export { input, file, .. } => {
             let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
+            let document = if matches!(subcommand, ConfigSubCommand::Resolve { .. }) {
+                crate::util::get_static_input(input.as_ref(), new_path.as_ref())?
+            } else {
+                get_input(input.as_ref(), new_path.as_ref())?
+            };
             if *as_include {
                 let (new_parameters, config_json) = match get_contents(&document) {
                     Ok((parameters, config_json)) => (parameters, config_json),
@@ -319,21 +340,22 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
                 (None, document)
             }
         },
-        ConfigSubCommand::Resolve { input, file, .. } => {
-            let new_path = initialize_config_root(file.as_ref())?;
-            let document = get_input(input.as_ref(), new_path.as_ref())?;
-            let (new_parameters, config_json) = match get_contents(&document) {
-                Ok((parameters, config_json)) => (parameters, config_json),
-                Err(err) => {
-                    error!("{err}");
-                    return Err(ExitCode::from(EXIT_DSC_ERROR));
-                }
-            };
-            (new_parameters, config_json)
-        }
     };
 
-    let mut configurator = match Configurator::new_with_dsc_version(&json_string, progress_format, current_dsc_version()) {
+    let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
+    let configuration = if is_resolve && *as_include {
+        Configurator::new_for_include(&json_string, current_dsc_version())
+    } else if is_resolve {
+        Configurator::new_for_resolve(&json_string, current_dsc_version())
+    } else {
+        let mut context = Context::new();
+        context.dsc_version = current_dsc_version();
+        if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
+            context.execution_type = ExecutionKind::WhatIf;
+        }
+        Configurator::new_with_context(&json_string, progress_format, context)
+    };
+    let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
             error!("Error: {err}");
@@ -345,7 +367,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
 
-    let parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
+    let mut parameters: Option<serde_json::Value> = match if new_parameters.is_some() {
         &new_parameters
     } else {
         parameters
@@ -379,7 +401,17 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         }
     };
 
-    if let Some(path) = mounted_path {
+    if !parameter.is_empty() {
+        parameters = Some(match cli_parameters(configurator.get_config(), parameters.as_ref(), parameter) {
+            Ok(parameters) => parameters,
+            Err(err) => {
+                error!("{}: {err}", t!("subcommand.failedSetParameters"));
+                return Err(ExitCode::from(EXIT_INVALID_INPUT));
+            }
+        });
+    }
+
+    if let Some(path) = mounted_path && (!is_resolve || *as_include) {
         if !Path::new(&path).exists() {
             error!("{}: '{path}'", t!("subcommand.invalidPath"));
             return Err(ExitCode::from(EXIT_INVALID_ARGS));
@@ -447,7 +479,22 @@ pub fn config(subcommand: &ConfigSubCommand, parameters: &Option<String>, mounte
         ConfigSubCommand::Export { output_format, .. } => {
             config_export(&mut configurator, output_format.as_ref())?;
         },
-        ConfigSubCommand::Resolve { output_format, .. } => {
+        ConfigSubCommand::Resolve { output_format, preserve_properties, .. } => {
+            if !*as_include {
+                let base = std::env::var(DSC_CONFIG_ROOT).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let configuration = configurator.resolve(Path::new(&base), preserve_properties).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_DSC_ERROR)
+                })?;
+                let json = serde_json::to_string(&configuration).map_err(|err| {
+                    error!("{err}");
+                    ExitCode::from(EXIT_JSON_ERROR)
+                })?;
+                return write_object(&json, output_format.as_ref(), false);
+            }
             let configuration = match serde_json::from_str(&json_string) {
                 Ok(json) => json,
                 Err(err) => {
@@ -540,12 +587,25 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
             return Err(DscError::Validation(format!("{}: '{type_name}'", t!("subcommand.resourceNotFound"))));
         };
 
-        // see if the resource is command based
-        if resource.implemented_as == Some(ImplementedAs::Command) {
-            validate_properties(resource, &resource_block["properties"])?;
-        }
+        let mut context = Context::new();
+        context.restrict_resource_reuse(
+            config.directives.as_ref().and_then(|directives| directives.reuse_resources),
+            resource_block["directives"]["reuseResource"].as_bool(),
+        );
+        context.complete_resource_operation(validate_properties(&*resource, &resource_block["properties"], &context))?;
     }
 
+    Ok(())
+}
+
+pub fn action(subcommand: &ActionSubCommand, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    let mut dsc = DscManager::new();
+
+    match subcommand {
+        ActionSubCommand::List { action_name, output_format } => {
+            list_actions(&mut dsc, action_name, output_format.as_ref(), progress_format)?;
+        },
+    }
     Ok(())
 }
 
@@ -579,11 +639,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
             list_resources(&mut dsc, resource_name, adapter_name.as_ref(), description.as_ref(), tags.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Schema { resource, required_version: version, output_format } => {
-            if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
-                error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
-                return Err(ExitCode::from(EXIT_DSC_ERROR));
-            }
-            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref())?;
+            resource_command::schema(&mut dsc, resource, version.as_ref(), output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Export { resource, required_version: version, input, file, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -591,7 +647,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), file.as_ref())?;
-            resource_command::export(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+            resource_command::export(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Get { resource, required_version: version, input, file: path, all, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -599,7 +655,7 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             if *all {
-                resource_command::get_all(&mut dsc, resource, version.as_ref(), output_format.as_ref())?;
+                resource_command::get_all(&mut dsc, resource, version.as_ref(), output_format.as_ref(), progress_format)?;
             }
             else {
                 if *output_format == Some(GetOutputFormat::JsonArray) {
@@ -607,16 +663,17 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                     return Err(ExitCode::from(EXIT_INVALID_ARGS));
                 }
                 let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-                resource_command::get(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+                resource_command::get(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
             }
         },
         ResourceSubCommand::Set { resource, required_version: version, input, file: path, output_format, what_if } => {
+            dsc.set_execution_type(if *what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
                 error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::set(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if)?;
+            resource_command::set(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if, progress_format)?;
         },
         ResourceSubCommand::Test { resource, required_version: version, input, file: path, output_format } => {
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
@@ -624,15 +681,16 @@ pub fn resource(subcommand: &ResourceSubCommand, progress_format: ProgressFormat
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::test(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref())?;
+            resource_command::test(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), progress_format)?;
         },
         ResourceSubCommand::Delete { resource, required_version: version, input, file: path, output_format, what_if } => {
+            dsc.set_execution_type(if *what_if { ExecutionKind::WhatIf } else { ExecutionKind::Actual });
             if let Err(err) = dsc.find_resources(&[DiscoveryFilter::new(resource, version.clone(), None)], progress_format) {
                 error!("{}: {err}", t!("subcommand.failedDiscoverResource"));
                 return Err(ExitCode::from(EXIT_DSC_ERROR));
             }
             let parsed_input = get_input(input.as_ref(), path.as_ref())?;
-            resource_command::delete(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if)?;
+            resource_command::delete(&mut dsc, resource, version.as_ref(), &parsed_input, output_format.as_ref(), *what_if, progress_format)?;
         },
     }
     Ok(())
@@ -647,6 +705,97 @@ fn should_write_table(format: Option<&ListOutputFormat>) -> bool {
         // write as table if format is not specified and interactive
         format.is_none() && io::stdout().is_terminal()
     }
+}
+
+fn list_actions(dsc: &mut DscManager, action_name: &TypeNameFilter, format: Option<&ListOutputFormat>, progress_format: ProgressFormat) -> Result<(), ExitCode> {
+    let write_table = should_write_table(format);
+
+    let mut table = Table::new(&[
+        t!("subcommand.tableHeader_type").to_string().as_ref(),
+        t!("subcommand.tableHeader_version").to_string().as_ref(),
+        t!("subcommand.tableHeader_action_operations").to_string().as_ref(),
+        t!("subcommand.tableHeader_action_hasInput").to_string().as_ref(),
+        t!("subcommand.tableHeader_action_hasOutput").to_string().as_ref(),
+        t!("subcommand.tableHeader_action_requireSecurityContext").to_string().as_ref(),
+        t!("subcommand.tableHeader_description").to_string().as_ref(),
+    ]);
+
+    let mut include_separator = false;
+    let operation_types = [
+        (SupportedOperation::Get, "g"),
+        (SupportedOperation::Set, "s"),
+        (SupportedOperation::Test, "t"),
+        (SupportedOperation::Export, "e"),
+    ];
+
+    for manifest_resource in dsc.list_available(&DiscoveryKind::Action, action_name, None, progress_format) {
+        if let ImportedManifest::Action(action) = manifest_resource {
+            let mut operations_supported = "-".repeat(operation_types.len());
+            if let Some(supported_operations) = &action.manifest.supported_operations {
+                for (i, (operation, letter)) in operation_types.iter().enumerate() {
+                    if supported_operations.contains(operation) {
+                        operations_supported.replace_range(i..=i, letter);
+                    }
+                }
+            } else {
+                // if not specified, default is only `set` is supported
+                operations_supported = "-s--".to_string();
+            }
+
+            let has_input = if action.invoke.input_schema.is_some() {
+                t!("subcommand.yes")
+            } else {
+                t!("subcommand.no")
+            };
+            let has_output = if action.invoke.output_schema.is_some() {
+                t!("subcommand.yes")
+            } else {
+                t!("subcommand.no")
+            };
+
+            let require_security_context = match &action.invoke.require_security_context {
+                Some(security_context) => security_context.to_string(),
+                None => t!("subcommand.none").to_string(),
+            };
+
+            if write_table {
+                table.add_row(vec![
+                    action.type_name.to_string(),
+                    action.version.to_string(),
+                    operations_supported.to_string(),
+                    has_input.to_string(),
+                    has_output.to_string(),
+                    require_security_context,
+                    action.description.unwrap_or_default()
+                ]);
+            }
+            else {
+                // convert to json
+                let json = match serde_json::to_string(&action) {
+                    Ok(json) => json,
+                    Err(err) => {
+                        error!("JSON: {err}");
+                        return Err(ExitCode::from(EXIT_JSON_ERROR));
+                    }
+                };
+                let format = match format {
+                    Some(ListOutputFormat::Json) => Some(OutputFormat::Json),
+                    Some(ListOutputFormat::PrettyJson) => Some(OutputFormat::PrettyJson),
+                    Some(ListOutputFormat::Yaml) => Some(OutputFormat::Yaml),
+                    _ => None,
+                };
+                write_object(&json, format.as_ref(), include_separator)?;
+                include_separator = true;
+                // insert newline separating instances if writing to console
+                if io::stdout().is_terminal() { println!(); }            }
+        }
+    }
+
+    if write_table {
+        let truncate = format != Some(&ListOutputFormat::TableNoTruncate);
+        table.print(truncate);
+    }
+    Ok(())
 }
 
 fn list_extensions(dsc: &mut DscManager, extension_name: &TypeNameFilter, format: Option<&ListOutputFormat>, progress_format: ProgressFormat) -> Result<(), ExitCode> {
@@ -667,6 +816,7 @@ fn list_extensions(dsc: &mut DscManager, extension_name: &TypeNameFilter, format
                 (ExtensionCapability::Discover, "d"),
                 (ExtensionCapability::Secret, "s"),
                 (ExtensionCapability::Import, "i"),
+                (ExtensionCapability::Install, "n"),
             ];
             let mut capabilities = "-".repeat(capability_types.len());
 
@@ -719,6 +869,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
     let mut table = Table::new(&[
         t!("subcommand.tableHeader_functionCategory").to_string().as_ref(),
         t!("subcommand.tableHeader_functionName").to_string().as_ref(),
+        t!("subcommand.tableHeader_requiresRuntime").to_string().as_ref(),
         t!("subcommand.tableHeader_syntax").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
@@ -772,6 +923,7 @@ fn list_functions(functions: &FunctionDispatcher, function_name: Option<&String>
             table.add_row(vec![
                 function.category.iter().map(std::string::ToString::to_string).collect::<Vec<String>>().join(", "),
                 function.name,
+                function.requires_runtime.to_string(),
                 function.syntax,
                 function.description
             ]);
@@ -820,6 +972,7 @@ pub fn list_resources(
         t!("subcommand.tableHeader_version").to_string().as_ref(),
         t!("subcommand.tableHeader_capabilities").to_string().as_ref(),
         t!("subcommand.tableHeader_adapter").to_string().as_ref(),
+        t!("subcommand.tableHeader_registry").to_string().as_ref(),
         t!("subcommand.tableHeader_description").to_string().as_ref(),
     ]);
     if format == Some(&ListOutputFormat::TableNoTruncate) || (format.is_none() && io::stdout().is_terminal()) {
@@ -829,17 +982,17 @@ pub fn list_resources(
     let mut include_separator = false;
 
     for manifest_resource in dsc.list_available(&DiscoveryKind::Resource, resource_name, adapter_name, progress_format) {
-        if let ImportedManifest::Resource(resource) = manifest_resource {
+        if let ImportedManifest::Resource(mut resource) = manifest_resource {
             let capability_types = [
-                (Capability::Get, "g"),
-                (Capability::Set, "s"),
-                (Capability::SetWhatIf, "w"),
-                (Capability::SetHandlesExist, "x"),
-                (Capability::Test, "t"),
-                (Capability::Delete, "d"),
-                (Capability::DeleteWhatIf, "W"),
-                (Capability::Export, "e"),
-                (Capability::Resolve, "r"),
+                (ResourceCapability::Get, "g"),
+                (ResourceCapability::Set, "s"),
+                (ResourceCapability::SetWhatIf, "w"),
+                (ResourceCapability::SetHandlesExist, "x"),
+                (ResourceCapability::Test, "t"),
+                (ResourceCapability::Delete, "d"),
+                (ResourceCapability::DeleteWhatIf, "W"),
+                (ResourceCapability::Export, "e"),
+                (ResourceCapability::Resolve, "r"),
             ];
             let mut capabilities = "-".repeat(capability_types.len());
 
@@ -849,13 +1002,12 @@ pub fn list_resources(
                 }
             }
 
-            // if description, tags, or write_table is specified, pull resource manifest if it exists
-            if let Some(ref manifest) = resource.manifest {
-                // if description is specified, skip if resource description does not contain it
-                if description.is_some() && (manifest.description.is_none() | !manifest.description.clone().unwrap_or_default().to_lowercase().contains(&description.unwrap_or(&String::new()).to_lowercase())) {
-                    continue;
-                }
+            if description.is_some_and(|description| !resource.description.as_ref()
+                .is_some_and(|value| value.to_lowercase().contains(&description.to_lowercase()))) {
+                continue;
+            }
 
+            if let Some(ref manifest) = resource.manifest {
                 // if tags is specified, skip if resource tags do not contain the tags
                 if let Some(tags) = tags {
                     if manifest.tags.is_empty() { continue; }
@@ -871,11 +1023,15 @@ pub fn list_resources(
                     }
                     if !found { continue; }
                 }
-            } else {
-                // resource does not have a manifest but filtering on description or tags was requested - skip such resource
-                if description.is_some() || tags.is_some() {
+            } else if let Some(config_resource) = resource.as_config_resource().map_err(|err| {
+                error!("{err}");
+                ExitCode::from(EXIT_DSC_ERROR)
+            })? {
+                if tags.is_some_and(|tags| !tags.iter().any(|tag| config_resource.manifest.tags.as_ref().iter().any(|value| value == tag))) {
                     continue;
                 }
+            } else if tags.is_some() {
+                continue;
             }
 
             if write_table {
@@ -885,10 +1041,24 @@ pub fn list_resources(
                     resource.version.to_string(),
                     capabilities,
                     resource.require_adapter.unwrap_or_default().to_string(),
+                    resource.registry.unwrap_or_default(),
                     resource.description.unwrap_or_default()
                 ]);
             }
             else {
+                if let Some(config_resource) = &mut resource.config_resource {
+                    if let Some(outputs) = &mut config_resource.configuration.outputs {
+                        outputs.retain(|_, output| !matches!(output.r#type, DataType::SecureString | DataType::SecureObject));
+                    }
+                    if let Some(parameters) = &mut config_resource.configuration.parameters {
+                        for parameter in parameters.values_mut() {
+                            if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                                parameter.default_value = None;
+                                parameter.allowed_values = None;
+                            }
+                        }
+                    }
+                }
                 // convert to json
                 let json = match serde_json::to_string(&resource) {
                     Ok(json) => json,

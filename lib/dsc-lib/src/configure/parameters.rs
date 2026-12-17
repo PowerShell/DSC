@@ -53,28 +53,10 @@ impl Display for SecureObject {
     }
 }
 
-/// Check if a given JSON value is a secure value (either `SecureString` or `SecureObject`).
-///
-/// # Arguments
-///
-/// * `value` - The JSON value to check.
-///
-/// # Returns
-///
-/// `true` if the value is a secure value, `false` otherwise.
-#[must_use]
-pub(crate) fn is_secure_value(value: &Value) -> bool {
-    if let Some(obj) = value.as_object() && obj.len() == 1 
-        && (obj.contains_key("secureString") || obj.contains_key("secureObject")) {
-        return true;
-    }
-
-    false
-}
-
 pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, DscError> {
     let parameters = match serde_json::from_value::<ComplexInput>(parameters.clone()) {
-        Ok(complex_input) => {
+        Ok(complex_input) if parameters.get("parameters").and_then(Value::as_object)
+            .is_some_and(|values| values.values().all(Value::is_object)) => {
             trace!("{}", t!("configure.parameters.importingParametersFromComplexInput"));
             let mut result: HashMap<String, Value> = HashMap::new();
             for (name, input_object) in complex_input.parameters {
@@ -82,7 +64,7 @@ pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, D
             }
             result
         },
-        Err(_) => {
+        _ => {
             match serde_json::from_value::<SimpleInput>(parameters.clone()) {
                 Ok(simple_input) => {
                     trace!("{}", t!("configure.parameters.importingParametersFromInput"));
@@ -95,4 +77,41 @@ pub fn import_parameters(parameters: &Value) -> Result<HashMap<String, Value>, D
         }
     };
     Ok(parameters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::import_parameters;
+    use serde_json::json;
+
+    #[test]
+    fn import_array_parameters_and_complex_wrappers() {
+        for value in [
+            json!([]),
+            json!(["one"]),
+            json!(["one", "two"]),
+            json!([{"value": "one"}]),
+            json!([[1, 2]]),
+        ] {
+            let simple = json!({ "parameters": { "items": value } });
+            assert_eq!(import_parameters(&simple).unwrap()["items"], value);
+
+            let complex = json!({ "parameters": { "items": { "value": value } } });
+            assert_eq!(import_parameters(&complex).unwrap()["items"], value);
+        }
+    }
+
+    #[test]
+    fn import_simple_object_with_value_property() {
+        let input = json!({
+            "parameters": {
+                "settings": { "value": "literal", "enabled": true },
+                "region": "fr"
+            }
+        });
+
+        let parameters = import_parameters(&input).unwrap();
+        assert_eq!(parameters["settings"], input["parameters"]["settings"]);
+        assert_eq!(parameters["region"], json!("fr"));
+    }
 }

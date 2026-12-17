@@ -138,7 +138,7 @@ impl FirewallStore {
 }
 
 fn bstr_to_option(value: BSTR) -> Result<Option<String>, FirewallError> {
-    let text = value.to_string();
+    let text = String::from_utf16_lossy(&value);
     if text.is_empty() {
         Ok(None)
     } else {
@@ -299,7 +299,7 @@ fn map_read_err(name: &str) -> impl Fn(windows::core::Error) -> FirewallError + 
 
 fn rule_to_model(rule: &INetFwRule) -> Result<FirewallRule, FirewallError> {
     let name = unsafe { rule.Name() }.map_err(|error| t!("firewall.ruleReadFailed", name = "<unknown>", error = error.to_string()).to_string())?;
-    let name = name.to_string();
+    let name = String::from_utf16_lossy(&name);
     let err = map_read_err(&name);
     let profiles = profiles_from_mask(unsafe { rule.Profiles() }.map_err(&err)?);
 
@@ -605,6 +605,17 @@ pub fn export_rules() -> Result<FirewallRuleList, FirewallError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bstr_to_option_preserves_text_and_omits_empty_values() {
+        assert_eq!(bstr_to_option(BSTR::new()).unwrap(), None);
+        for text in ["Firewall rule", "R\u{00e8}gle \u{1f512}", "Name\0suffix"] {
+            assert_eq!(
+                bstr_to_option(BSTR::from(text)).unwrap().as_deref(),
+                Some(text)
+            );
+        }
+    }
 
     fn rule(direction: RuleDirection, profiles: &[&str]) -> FirewallRule {
         FirewallRule {

@@ -14,6 +14,7 @@ pub struct TryIndexFromEnd {}
 impl Function for TryIndexFromEnd {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "tryIndexFromEnd".to_string(),
             description: t!("functions.tryIndexFromEnd.description").to_string(),
             syntax: t!("functions.tryIndexFromEnd.syntax").to_string(),

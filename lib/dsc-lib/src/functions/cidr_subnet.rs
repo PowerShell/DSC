@@ -17,6 +17,7 @@ pub struct CidrSubnet {}
 impl Function for CidrSubnet {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "cidrSubnet".to_string(),
             description: t!("functions.cidrSubnet.description").to_string(),
             syntax: t!("functions.cidrSubnet.syntax").to_string(),

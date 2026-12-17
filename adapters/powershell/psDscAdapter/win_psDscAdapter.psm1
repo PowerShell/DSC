@@ -3,7 +3,7 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 4
+$script:CurrentCacheSchemaVersion = 5
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -891,7 +891,7 @@ function GetClassBasedCapabilities {
                             'Get' { $capabilities.Add('get') }
                             'Set' { $capabilities.Add('set') }
                             'Test' { $capabilities.Add('test') }
-                            'WhatIf' { $capabilities.Add('whatIf') }
+                            'WhatIf' { $capabilities.Add('setWhatIf') }
                             'SetHandlesExist' { $capabilities.Add('setHandlesExist') }
                             'Delete' { $capabilities.Add('delete') }
                             'Export' { $capabilities.Add('export') }

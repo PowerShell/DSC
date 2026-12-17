@@ -22,6 +22,7 @@ items:
   type: string
   enum:
     - discover
+    - install
   markdownEnumDescriptions:
     - |- # discover
       ***
@@ -38,3 +39,4 @@ items:
       <!-- Link reference definitions -->
       [00]: <DOCS_BASE_URL>/reference/schemas/definitions/extensionCapabilities?<DOCS_VERSION_PIN>#discover
       [02]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
+    - Installs a remotely discovered artifact into the per-user DSC cache.

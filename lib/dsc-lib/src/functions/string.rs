@@ -14,6 +14,7 @@ pub struct StringFn {}
 impl Function for StringFn {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "string".to_string(),
             description: t!("functions.string.description").to_string(),
             syntax: t!("functions.string.syntax").to_string(),

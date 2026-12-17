@@ -15,6 +15,7 @@ pub struct Filter {}
 impl Function for Filter {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "filter".to_string(),
             description: t!("functions.filter.description").to_string(),
             syntax: t!("functions.filter.syntax").to_string(),

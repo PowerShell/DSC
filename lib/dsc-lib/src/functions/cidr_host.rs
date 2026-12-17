@@ -16,6 +16,7 @@ pub struct CidrHost {}
 impl Function for CidrHost {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "cidrHost".to_string(),
             description: t!("functions.cidrHost.description").to_string(),
             syntax: t!("functions.cidrHost.syntax").to_string(),

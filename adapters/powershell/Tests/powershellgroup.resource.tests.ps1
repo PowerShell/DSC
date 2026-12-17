@@ -29,8 +29,12 @@ Describe 'PowerShell adapter resource tests' {
         $LASTEXITCODE | Should -Be 0
         $resources = $r | ConvertFrom-Json
         ($resources | Where-Object { $_.Type -eq 'TestClassResource/TestClassResource' }).Count | Should -Be 1
-        ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities | Should -BeIn @('get', 'set', 'test', 'export')
+        $capabilities = ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities
+        $capabilities | Should -Contain 'setWhatIf'
+        $capabilities | Should -Not -Contain 'whatIf'
+        $capabilities | Should -BeIn @('get', 'set', 'test', 'export', 'setWhatIf')
         ($resources | Where-Object -Property type -EQ 'TestClassResource/NoExport').capabilities | Should -BeIn @('get', 'set', 'test')
+        ($resources | Where-Object -Property type -EQ 'TestClassResource/NoExport').capabilities | Should -Not -Contain 'setWhatIf'
         $resourceSchema = ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').schema
         $resourceSchema.type | Should -BeExactly 'object'
         $resourceSchema.properties.baseProperty.type | Should -BeExactly 'string'
@@ -149,14 +153,17 @@ Describe 'PowerShell adapter resource tests' {
             }
         }
         $cache = Get-Content -Raw $cacheFilePath | ConvertFrom-Json
-        $cache.CacheSchemaVersion = 0
+        $cache.CacheSchemaVersion = 6
+        $entry = $cache.ResourceCache | Where-Object { $_.DscResourceInfo.ResourceType -eq 'TestClassResource' }
+        $entry.DscResourceInfo.Capabilities = @('get', 'set', 'test', 'export', 'whatIf')
         $jsonCache = $cache | ConvertTo-Json -Depth 90
         New-Item -Force -Path $cacheFilePath -Value $jsonCache -Type File | Out-Null
 
         # verify that a new PS Cache version results in cache rebuid
-        dsc -l debug resource list '*' -a Microsoft.DSC/PowerShell 2> $TestDrive/tracing.txt
+        $resources = dsc -l debug resource list '*' -a Microsoft.DSC/PowerShell 2> $TestDrive/tracing.txt | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         "$TestDrive/tracing.txt" | Should -FileContentMatchExactly 'Incompatible version of cache in file'
+        ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').capabilities | Should -Contain 'setWhatIf'
     }
 
     It 'Verify that removing a module results in cache rebuid' {
@@ -443,6 +450,58 @@ Describe 'PowerShell adapter resource tests' {
             $logContent = Get-Content -Path $TestDrive/trace_info.log -Raw
             $LASTEXITCODE | Should -Be 0 -Because $logContent
             $logContent | Should -Match 'INFO .*? This is an Information message' -Because $logContent
+        }
+    }
+
+    It 'Class resource discovery works' {
+        $moduleManifest = @'
+@{
+    ModuleVersion = '1.0.0'
+    GUID = '796aed88-af35-4f32-92d6-80079ccc04bf'
+    Author = 'Sample'
+    NestedModules = @("SampleResource.psm1")
+    FunctionsToExport = @()
+    CmdletsToExport = @()
+    VariablesToExport = '*'
+    DscResourcesToExport = @("SampleResource")
+}
+'@
+        $moduleScript = @'
+[DscResource()]
+class SampleResource {
+    [DscProperty(Key)]
+    [string]$Key
+
+    [bool] Test() {
+        return $false
+    }
+
+    [SampleResource] Get() {
+        return $this
+    }
+
+    [void] Set() {
+
+    }
+}
+'@
+
+        New-Item -Path $TestDrive -Name 'SampleResource' -ItemType Directory -Force | Out-Null
+        Set-Content -Path (Join-Path $TestDrive 'SampleResource\SampleResource.psm1') -Value $moduleScript -Force
+        Set-Content -Path (Join-Path $TestDrive 'SampleResource\SampleResource.psd1') -Value $moduleManifest -Force
+
+        $OldPSModulePath = $env:PSModulePath
+        try {
+            $env:PSModulePath = "$TestDrive" + [System.IO.Path]::PathSeparator + "$env:PSModulePath"
+            $out = dsc resource list -a Microsoft.Adapter/PowerShell 'SampleResource/SampleResource' 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
+            $errorlog = Get-Content -Path $TestDrive/error.log -Raw
+            $LASTEXITCODE | Should -Be 0 -Because $errorlog
+            $out.Count | Should -Be 1 -Because $errorlog
+            $out.type | Should -BeExactly 'SampleResource/SampleResource'
+            $out.requireAdapter | Should -BeExactly 'Microsoft.Adapter/PowerShell'
+        }
+        finally {
+            $env:PSModulePath = $OldPSModulePath
         }
     }
 }

@@ -14,6 +14,7 @@ pub struct First {}
 impl Function for First {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "first".to_string(),
             description: t!("functions.first.description").to_string(),
             syntax: t!("functions.first.syntax").to_string(),

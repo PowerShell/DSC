@@ -14,6 +14,7 @@ pub struct Skip {}
 impl Function for Skip {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "skip".to_string(),
             description: t!("functions.skip.description").to_string(),
             syntax: t!("functions.skip.syntax").to_string(),

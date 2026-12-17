@@ -23,30 +23,23 @@ Describe 'Discover extension tests' {
     It 'Discover extensions' {
         $out = dsc extension list | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        if ($IsWindows) {
-            $out.Count | Should -Be 3 -Because ($out | Out-String)
-            $out[0].type | Should -BeExactly 'Microsoft.PowerShell/Discover'
-            $out[0].version | Should -BeExactly '0.1.1'
-            $out[0].capabilities | Should -BeExactly @('discover')
-            $out[0].manifest | Should -Not -BeNullOrEmpty
-            $out[1].type | Should -BeExactly 'Microsoft.Windows.Appx/Discover'
-            $out[1].version | Should -BeExactly '0.1.0'
-            $out[1].capabilities | Should -BeExactly @('discover')
-            $out[1].manifest | Should -Not -BeNullOrEmpty
-            $out[2].type | Should -BeExactly 'Test/Discover'
-            $out[2].version | Should -BeExactly '0.1.0'
-            $out[2].capabilities | Should -BeExactly @('discover')
-            $out[2].manifest | Should -Not -BeNullOrEmpty
-        } else {
-            $out.Count | Should -Be 2 -Because ($out | Out-String)
-            $out[0].type | Should -BeExactly 'Microsoft.PowerShell/Discover'
-            $out[0].version | Should -BeExactly '0.1.1'
-            $out[0].capabilities | Should -BeExactly @('discover')
-            $out[0].manifest | Should -Not -BeNullOrEmpty
-            $out[1].type | Should -BeExactly 'Test/Discover'
-            $out[1].version | Should -BeExactly '0.1.0'
-            $out[1].capabilities | Should -BeExactly @('discover')
-            $out[1].manifest | Should -Not -BeNullOrEmpty
+        $expected = @(
+            @{ type = 'Microsoft.DSC.Cache/Discover'; version = '0.1.0' }
+            @{ type = 'Microsoft.PowerShell/Discover'; version = '0.1.1' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.2.0' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Installer'; version = '0.2.0' }
+            if ($IsWindows) {
+                @{ type = 'Microsoft.Windows.Appx/Discover'; version = '0.1.0' }
+            }
+            @{ type = 'Test/Discover'; version = '0.1.0' }
+        )
+        $out.Count | Should -Be $expected.Count -Because ($out | Out-String)
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            $out[$index].type | Should -BeExactly $expected[$index].type
+            $out[$index].version | Should -BeExactly $expected[$index].version
+            $capability = if ($expected[$index].type -like '*/Installer') { 'install' } else { 'discover' }
+            $out[$index].capabilities | Should -BeExactly @($capability)
+            $out[$index].manifest | Should -Not -BeNullOrEmpty
         }
     }
 
@@ -77,6 +70,134 @@ Describe 'Discover extension tests' {
         $out.results[0].result.actualState.Output | Should -BeExactly 'Hello One'
         $out.results[1].type | Should -BeExactly 'Test/DiscoveredTwo'
         $out.results[1].result.actualState.Output | Should -BeExactly 'Hello Two'
+    }
+
+    It 'Extension discovered actions are listed by path' {
+        $out = dsc action list '*Discovered*' | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.Count | Should -Be 1 -Because ($out | Out-String)
+        $out[0].type | Should -BeExactly 'Test/DiscoveredAction'
+        $out[0].supportedOperations | Should -Be @('get')
+    }
+
+    It 'Extension discovered actions can be used in config' {
+        $config_yaml = @"
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            contentVersion: 1.0.0.0
+            resources:
+            - name: Action
+              type: Test/DiscoveredAction
+"@
+        $out = dsc config get -i $config_yaml | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out.results.Count | Should -Be 1
+        $out.results[0].type | Should -BeExactly 'Test/DiscoveredAction'
+        $out.results[0].result.actualState.Output | Should -BeExactly 'Hello Action'
+    }
+
+    It 'Extension discovered actions are not listed as resources' {
+        $out = dsc resource list 'Test/DiscoveredAction' | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $out | Should -BeNullOrEmpty
+    }
+
+    It 'Extension can return action manifest content' {
+        $extension_json = @'
+{
+    "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+    "type": "Test/DiscoverActionContent",
+    "version": "0.1.0",
+    "description": "Test discover action content",
+    "discover": {
+        "executable": "pwsh",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-Command",
+            "./discover.ps1"
+            ]
+    }
+}
+'@
+        $discoverScript = @'
+$action = @{
+    manifestContent = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json'
+        type = 'Test/ContentAction'
+        version = '1.2.3'
+        description = 'Action from manifest content'
+        supportedOperations = @('get')
+        invoke = @{
+            executable = 'pwsh'
+            args = @('-NoLogo', '-NonInteractive', '-NoProfile', '-Command', '''{"Output": "From content"}''')
+        }
+    }
+}
+$action | ConvertTo-Json -Compress -Depth 10
+'@
+        Set-Content -Path "$TestDrive/test.dsc.extension.json" -Value $extension_json
+        Set-Content -Path "$TestDrive/discover.ps1" -Value $discoverScript
+        $env:DSC_RESTRICTED_PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + (Split-Path (Get-Command pwsh).Source -Parent)
+        try {
+            $out = dsc action list | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $out.Count | Should -Be 1 -Because ($out | Out-String)
+            $out[0].type | Should -BeExactly 'Test/ContentAction'
+            $out[0].version | Should -BeExactly '1.2.3'
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $null
+        }
+    }
+
+    It 'Extension can return an action manifest list as content' {
+        $extension_json = @'
+{
+    "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+    "type": "Test/DiscoverActionList",
+    "version": "0.1.0",
+    "description": "Test discover action list",
+    "discover": {
+        "executable": "pwsh",
+        "args": ["-NoLogo", "-NonInteractive", "-NoProfile", "-Command", "./discover.ps1"]
+    }
+}
+'@
+        $discoverScript = @'
+@{
+    manifestContent = @{
+        actions = @(
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json'
+                type = 'Test/ListAction'
+                version = '1.0.0'
+                supportedOperations = @('get')
+                invoke = @{
+                    executable = 'pwsh'
+                    args = @('-NoLogo', '-NonInteractive', '-NoProfile', '-Command', '''{"Output": "From list"}''')
+                    outputSchema = @{ embedded = @{ type = 'object' } }
+                }
+            }
+        )
+    }
+} | ConvertTo-Json -Compress -Depth 10
+'@
+        Set-Content -Path "$TestDrive/test.dsc.extension.json" -Value $extension_json
+        Set-Content -Path "$TestDrive/discover.ps1" -Value $discoverScript
+        $env:DSC_RESTRICTED_PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + (Split-Path (Get-Command pwsh).Source -Parent)
+        try {
+            $out = dsc action list | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $out.Count | Should -Be 1 -Because ($out | Out-String)
+            $out[0].type | Should -BeExactly 'Test/ListAction'
+            $out[0].outputSchema | Should -Not -BeNullOrEmpty
+            $config = '{"$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json","resources":[{"name":"a","type":"Test/ListAction"}]}'
+            $result = dsc config get -i $config | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.actualState.Output | Should -BeExactly 'From list'
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $null
+        }
     }
 
     It 'Relative path from discovery will fail' {
@@ -128,18 +249,28 @@ Describe 'Discover extension tests' {
         $foundWideLine | Should -BeTrue
     }
 
-    It 'Failed extension discovery should not fail overall discovery' -Skip:(!$IsWindows) {
+    It 'Failed extension discovery should not fail overall discovery' {
         try {
-            # exclude finding powershell.exe
             $oldPath = $env:PATH
-            $dscFolder = Split-Path (Get-Command dsc).Source -Parent
-            $env:PATH = "$env:PROGRAMFILES\PowerShell\7;$dscFolder"
+            $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESTRICTED_PATH = $null
+            $extensionManifest = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = 'Test/MissingExecutable'
+                version = '0.1.0'
+                discover = @{
+                    executable = 'dsc-test-missing-discover-executable'
+                }
+            }
+            $extensionManifest | ConvertTo-Json -Depth 5 | Set-Content -Path "$TestDrive/missing.dsc.extension.json"
+            $env:PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + $oldPath
             $out = dsc -l warn resource list 2> $TestDrive/error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0
             $out.Count | Should -BeGreaterThan 0
-            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Microsoft.Windows.Appx/Discover' failed to discover resources: Command: Operation Executable 'powershell' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
+            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Test/MissingExecutable' failed to discover resources: Command: Operation Executable 'dsc-test-missing-discover-executable' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
         } finally {
             $env:PATH = $oldPath
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
         }
     }
 
@@ -238,6 +369,9 @@ Describe 'Discover extension tests' {
 '@
 
         $extensions = @{
+            '.dsc.action.yml' = $false
+            '.dsc.action.yaml' = $false
+            '.dsc.action.json' = $false
             '.dsc.manifests.yml' = $false
             '.dsc.manifests.yaml' = $false
             '.dsc.manifests.json' = $false
@@ -257,7 +391,7 @@ Describe 'Discover extension tests' {
         $env:DSC_RESTRICTED_PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + (Split-Path (Get-Command pwsh).Source -Parent)
         try {
             $out = dsc resource list 2> $TestDrive/error.log | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log)
             foreach ($resource in $out) {
                 if ($resource.type.startsWith('TestDiscover/')) {
                     $extensions[$resource.adaptedContent.extension] = $true

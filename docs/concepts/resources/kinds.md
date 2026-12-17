@@ -43,6 +43,16 @@ Group resources can also be used to bundle sets of resources together for proces
 `Microsoft.DSC/Group` resource. You can use the [dependsOn][02] property for a resource instance in
 a configuration to point to a group resource instead of enumerating each resource in the list.
 
+## Configuration resources
+
+Configuration resources publish parameterized configurations as discoverable, versioned resources.
+Consumers supply properties that bind to configuration parameters, and declared outputs form the
+resource's public state. Unlike group resources, configuration resources don't return their child result
+trees. They declare supported get, set, and test operations in an embedded manifest.
+
+For authoring requirements and an example, see
+[DSC configuration resource schema reference](../../reference/schemas/configResource/configResource.md).
+
 ## Importer resources
 
 Importer resources resolve an external source to a set of nested DSC Resource instances. The

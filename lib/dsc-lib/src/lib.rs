@@ -1,16 +1,17 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::discovery::{command_discovery::ImportedManifest, discovery_trait::DiscoveryFilter};
+use crate::discovery::{command_discovery::{CommandDiscovery, ImportedManifest}, discovery_trait::DiscoveryFilter};
 use crate::discovery::discovery_trait::DiscoveryKind;
 use crate::progress::ProgressFormat;
 use crate::types::TypeNameFilter;
 
-use configure::config_doc::ExecutionKind;
 use dscerror::DscError;
-use dscresources::{dscresource::{DscResource, Invoke}, invoke_result::{GetResult, SetResult, TestResult}};
+use resources::resource_invoke::ResourceInvoke;
 use rust_i18n::i18n;
 
+pub mod actions;
+pub mod cache;
 pub mod configure;
 pub mod discovery;
 pub mod dscerror;
@@ -19,6 +20,7 @@ pub mod extensions;
 pub mod functions;
 pub mod parser;
 pub mod progress;
+pub mod resources;
 pub mod schemas;
 pub mod settings;
 pub mod types;
@@ -55,8 +57,32 @@ impl DscManager {
     ///
     /// * `name` - The name of the resource to find, can have wildcards.
     ///
-    pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<&DscResource>, DscError> {
+    pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
         self.discovery.find_resource(filter)
+    }
+
+    pub fn set_execution_type(&mut self, execution_type: configure::config_doc::ExecutionKind) {
+        self.discovery.execution_type = execution_type;
+    }
+
+    /// Find listing metadata without installing a resource.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if discovery fails.
+    pub fn find_resource_metadata(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        self.discovery.find_resource_metadata(filter)
+    }
+
+    /// Find a resource for schema retrieval, using known metadata before enumerating adapters.
+    ///
+    /// Schema candidates are not added to the invocation discovery cache.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if resource discovery fails.
+    pub fn find_resource_for_schema(&mut self, filter: &DiscoveryFilter, progress_format: ProgressFormat) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        CommandDiscovery::new(progress_format).find_resource_for_schema(filter)
     }
 
     pub fn list_available(
@@ -71,51 +97,6 @@ impl DscManager {
 
     pub fn find_resources(&mut self, required_resource_types: &[DiscoveryFilter], progress_format: ProgressFormat) -> Result<(), DscError> {
         self.discovery.find_resources(required_resource_types, progress_format)
-    }
-    /// Invoke the get operation on a resource.
-    ///
-    /// # Arguments
-    ///
-    /// * `resource` - The resource to invoke the operation on.
-    /// * `input` - The input to the operation.
-    ///
-    /// # Errors
-    ///
-    /// This function will return an error if the underlying resource fails.
-    ///
-    pub fn resource_get(&self, resource: &DscResource, input: &str) -> Result<GetResult, DscError> {
-        resource.get(input)
-    }
-
-    /// Invoke the set operation on a resource.
-    ///
-    /// # Arguments
-    ///
-    /// * `resource` - The resource to invoke the operation on.
-    /// * `input` - The input to the operation.
-    /// * `skip_test` - Whether to skip the test operation.
-    ///
-    /// # Errors
-    ///
-    /// This function will return an error if the underlying resource fails.
-    ///
-    pub fn resource_set(&self, resource: &DscResource, input: &str, skip_test: bool) -> Result<SetResult, DscError> {
-        resource.set(input, skip_test, &ExecutionKind::Actual)
-    }
-
-    /// Invoke the test operation on a resource.
-    ///
-    /// # Arguments
-    ///
-    /// * `resource` - The resource to invoke the operation on.
-    /// * `input` - The input to the operation.
-    ///
-    /// # Errors
-    ///
-    /// This function will return an error if the underlying resource fails.
-    ///
-    pub fn resource_test(&self, resource: &DscResource, input: &str) -> Result<TestResult, DscError> {
-        resource.test(input)
     }
 }
 

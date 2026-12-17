@@ -2,6 +2,40 @@
 # Licensed under the MIT License.
 
 Describe 'dsc config test tests' {
+    It 'Compliant assertions preserve their <Operation> result shape' -ForEach @(
+        @{ Operation = 'get' }
+        @{ Operation = 'set' }
+        @{ Operation = 'test' }
+    ) {
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'assertion'
+                type = 'Microsoft.DSC/Assertion'
+                properties = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = @(@{
+                        name = 'echo'
+                        type = 'Microsoft.DSC.Debug/Echo'
+                        properties = @{ output = 'compliant' }
+                    })
+                }
+            })
+        }
+        $out = dsc config $Operation -i ($configuration | ConvertTo-Json -Depth 10) 2> "$TestDrive/assertion.log" |
+            ConvertFrom-Json -Depth 20
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/assertion.log" -Raw)
+        $out.hadErrors | Should -BeFalse
+        switch ($Operation) {
+            'get' { $out.results[0].result[0].result.actualState.output | Should -BeExactly 'compliant' }
+            'set' { $out.results[0].result.afterState[0].result.actualState.output | Should -BeExactly 'compliant' }
+            'test' {
+                $out.results[0].result.inDesiredState | Should -BeTrue
+                $out.results[0].result.actualState.resources[0].properties.output | Should -BeExactly 'compliant'
+            }
+        }
+    }
+
     It 'Assertion works correctly' {
         $configYaml = @'
  $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
