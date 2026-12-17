@@ -131,8 +131,14 @@ mod appx {
         let mut manifests: Vec<String> = entries
             .flatten()
             .filter(|entry| {
+                // Check hidden/system on the entry itself but follow symlinks to decide whether it is a file.
                 entry.metadata().is_ok_and(|metadata| {
-                    metadata.is_file() && metadata.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) == 0
+                    let is_file = if metadata.is_symlink() {
+                        fs::metadata(entry.path()).is_ok_and(|target| target.is_file())
+                    } else {
+                        metadata.is_file()
+                    };
+                    is_file && metadata.file_attributes() & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) == 0
                 })
             })
             .filter(|entry| matches_extension(&entry.file_name().to_string_lossy(), extensions))
