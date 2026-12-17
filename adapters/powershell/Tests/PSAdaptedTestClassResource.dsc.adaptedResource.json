@@ -19,6 +19,9 @@
         "required": [],
         "additionalProperties": false,
         "properties": {
+            "_inDesiredState": {
+                "type": "boolean"
+            },
             "name": {
                 "type": "string",
                 "title": "Name",

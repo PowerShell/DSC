@@ -209,7 +209,8 @@ configuration document with the following exceptions:
    Export filters can omit key and mandatory properties; the resource validates its own filters.
    Exported instances must still conform to the full resource schema. If resource metadata prevents
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
-   schema so other resources remain discoverable. Nonnumeric numeric value maps also produce a
+   schema so other resources remain discoverable. The fallback treats the whole instance as
+   sensitive for validation diagnostics. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
 
    Class-based schemas distinguish keys from other mandatory properties. The DSC-specific
@@ -225,6 +226,8 @@ configuration document with the following exceptions:
    return a mandatory non-key value as null, or an optional integer at its default `0`, without
    invalidating a successful get. SecureString output is a serialized object rather than accepted
    string input. Export remains strict so exported instances can be used as desired-state input.
+   Authored schemas that reject additional properties must declare the adapter-owned boolean
+   `_inDesiredState` field when validating test output.
 
    Generated observed-state schemas are self-contained and use explicit property schemas.
    Broader engine support for dynamic-property redaction and parent references/dialects in authored

@@ -294,7 +294,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             // for changed_properties, we compare post state to pre state
-            let diff_properties = get_diff( &actual_value, &pre_state);
+            let diff_properties = get_changed_properties(&pre_state, &actual_value);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse{
                 before_state: pre_state,
@@ -341,7 +341,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                     response.actual_state
                 }
             };
-            let diff_properties = get_diff( &actual_state, &pre_state);
+            let diff_properties = get_changed_properties(&pre_state, &actual_state);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
@@ -355,10 +355,45 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Value) {
     // Full adapters return `result` from get/test, but set callers expect `resources` in beforeState.
     if resource.kind == Kind::Adapter
+        && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
+            .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Full)
         && let Some(state) = before_state.as_object_mut()
         && !state.contains_key("resources")
         && let Some(resources) = state.remove("result") {
             state.insert("resources".to_string(), resources);
+    }
+}
+
+fn get_changed_properties(before: &Value, after: &Value) -> Vec<String> {
+    let mut changed = get_diff(after, before);
+    changed.extend(get_diff(before, after));
+    changed.sort_unstable();
+    changed.dedup();
+    changed
+}
+
+#[test]
+fn set_changes_include_removed_optional_and_nested_properties() {
+    use serde_json::json;
+    let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
+    let after = json!({"name": "test", "nested": {}, "count": 2});
+    assert_eq!(get_changed_properties(&before, &after), vec!["count", "nested", "optional"]);
+    assert!(get_changed_properties(&after, &after).is_empty());
+}
+
+#[test]
+fn only_full_adapters_normalize_result_wrapper() {
+    use serde_json::json;
+    for (input_kind, expected) in [("single", json!({"result": "observed"})), ("full", json!({"resources": "observed"}))] {
+        let mut adapter = DscResource::new();
+        adapter.kind = Kind::Adapter;
+        adapter.manifest = Some(serde_json::from_value(json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/BeforeState", "version": "1.0.0", "adapter": {"inputKind": input_kind}
+        })).unwrap());
+        let mut state = json!({"result": "observed"});
+        normalize_adapter_before_state(&adapter, &mut state);
+        assert_eq!(state, expected);
     }
 }
 

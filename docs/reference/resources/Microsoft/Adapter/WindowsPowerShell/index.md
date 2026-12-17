@@ -222,7 +222,8 @@ configuration document with the following exceptions:
    returned.
    Exported instances must still conform to the full resource schema. If resource metadata prevents
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
-   schema so other resources remain discoverable. Nonnumeric numeric value maps also produce a
+   schema so other resources remain discoverable. The fallback treats the whole instance as
+   sensitive for validation diagnostics. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
 
    Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
@@ -232,6 +233,8 @@ configuration document with the following exceptions:
    Broader engine support for dynamic-property redaction and parent references/dialects in authored
    output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
    The `x-dsc-outputSchema` annotation
+   must allow the adapter-owned boolean `_inDesiredState` field for test output, including in
+   authored schemas that reject additional properties. The annotation
    describes observed get/test state: keys are required, known property types are checked, and
    non-key null values and defaults aren't rejected by desired-state constraints. If MOF output
    omits keys or returns null keys, observed state restores those keys from the request. This doesn't

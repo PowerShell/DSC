@@ -186,7 +186,7 @@ $ps = [PowerShell]::Create().AddScript({
             )
 
             $canonicalState = @{}
-            $stateProperties = @(if ($State -is [System.Collections.IDictionary]) { $State.Keys } else { $State.PSObject.Properties.Name })
+            $stateProperties = @(if ($State -is [System.Collections.IDictionary]) { $State.PSBase.Keys } else { $State.PSObject.Properties.Name })
             if ($ExcludeLcmProperties -and $null -ne $KeyValues) {
                 $stateProperties += @($Properties | Where-Object {
                     ($_.IsKey -or ($null -eq $_.IsKey -and $_.IsMandatory)) -and $_.Name -notin $stateProperties
@@ -389,6 +389,7 @@ $ps = [PowerShell]::Create().AddScript({
                     '$schema' = 'https://json-schema.org/draft/2020-12/schema'
                     type = 'object'
                     properties = @{ '_metadata' = $false }
+                    writeOnly = $true
                 }
             }
         }

@@ -725,7 +725,7 @@ pub fn get_well_known_properties() -> HashMap<String, Value> {
 ///
 /// Original value if not sensitive, otherwise a redacted value
 pub fn redact(value: &Value) -> Value {
-    if is_secure_value(value) {
+    if value.as_object().is_some_and(|object| object.contains_key("secureString") || object.contains_key("secureObject")) {
         return Value::String(SECURE_VALUE_REDACTED.to_string());
     }
 
@@ -765,7 +765,9 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
             if let Value::Object(properties) = value
                 && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
                     for (name, value) in properties {
-                        for (_, property_schema) in schemas.iter().filter(|(key, _)| key.eq_ignore_ascii_case(name)) {
+                        for (_, property_schema) in schemas.iter().filter(|(key, _)| {
+                            key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
+                        }) {
                             redact_node(value, property_schema, root, visited);
                         }
                     }
@@ -1522,6 +1524,25 @@ fn schema_redaction_applies_all_case_insensitive_property_matches() {
     }
     let error = validate_json("test", &schema, &json!({"password": "case-collision-canary"})).unwrap_err().to_string();
     assert!(!error.contains("case-collision-canary"), "{error}");
+}
+
+#[test]
+fn validation_redacts_malformed_wrappers_and_unicode_sensitive_names() {
+    use serde_json::json;
+    for marker in ["secureString", "secureObject"] {
+        let schema = json!({"properties": {"value": {"type": "integer"}}});
+        let input = json!({"value": {marker: "malformed-wrapper-canary", "extra": true}});
+        assert!(!redact_with_schema(&input, &schema).to_string().contains("canary"));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(!error.contains("canary"), "{error}");
+    }
+    for (name, variant) in [("Cl\u{e9}", "CL\u{c9}"), ("Stra\u{df}e", "STRASSE"), ("\u{212a}ey", "key")] {
+        let schema = json!({"additionalProperties": false, "properties": {name: {"type": "string", "writeOnly": true}}});
+        let input = json!({variant: "unicode-canary"});
+        assert!(!redact_with_schema(&input, &schema).to_string().contains("unicode-canary"));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(!error.contains("unicode-canary"), "{error}");
+    }
 }
 
 #[test]

@@ -134,6 +134,9 @@ changes since the last release, see the [diff on GitHub][unreleased].
   single-input adapters against the adapted target's schema, not just for PowerShell adapters.
   Previously these outputs could bypass validation. Ensure returned instances match their
   schemas. Returned state uses the target schema even when the adapter declares an input validator.
+  Single-input adapters must publish either an adapted target schema or a top-level adapter
+  schema; an input validator alone is no longer sufficient and missing schemas fail with
+  `SchemaNotAvailable`.
   Adapters can provide a self-contained `x-dsc-outputSchema` for observed get/test state and
   `x-dsc-getRequired` for get-filter keys; set/test input and exported desired-state instances
   still use the target's full schema, including synthetic-test input. Invalid set before-state

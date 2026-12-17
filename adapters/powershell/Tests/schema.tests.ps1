@@ -289,6 +289,13 @@ class TestNullableResource {
         Test-Json -Json '"Other"' -Schema ($numericSchema | ConvertTo-Json) -ErrorAction Ignore | Should -BeFalse
     }
 
+    It 'Preserves a Keys resource property during dictionary normalization' {
+        $state = ConvertTo-ResourceState -State @{ Name = 'test'; Keys = @('user') } -Properties @()
+        $state.name | Should -BeExactly 'test'
+        $state['keys'] | Should -Be @('user')
+        $state.PSBase.Keys | Should -HaveCount 2
+    }
+
     It 'Normalizes object export states without removing legitimate class properties' {
         $state = ConvertTo-ResourceState -State ([pscustomobject]@{ Name = 'test'; DependsOn = 'value' }) -Properties @()
         $state.name | Should -BeExactly 'test'
@@ -409,6 +416,36 @@ class TestNullableResource {
         Test-Json -Json '{"_metadata":{}}' -Schema ($broken | ConvertTo-Json -Depth 10) -ErrorAction Ignore | Should -BeFalse
         $healthy.required | Should -Be @('name')
         $healthy.properties.name.type | Should -BeExactly 'string'
+        $fixturePath = Join-Path $TestDrive 'fallback-adapter'
+        New-Item -ItemType Directory -Path $fixturePath | Out-Null
+        @{
+            type = 'Test/FallbackTarget'; kind = 'resource'; version = '1.0.0'
+            requireAdapter = 'Test/FallbackAdapter'; capabilities = @('get'); schema = $broken
+        } | ConvertTo-Json -Depth 20 -Compress | Set-Content (Join-Path $fixturePath 'target.json')
+        @'
+param($Operation)
+if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'target.json') }
+else { '{"credential":"fallback-diagnostic-canary"}' }
+'@ | Set-Content (Join-Path $fixturePath 'fixture.ps1')
+        $command = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', (Join-Path $fixturePath 'fixture.ps1')) }
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/FallbackAdapter'; kind = 'adapter'; version = '1.0.0'
+            get = $command
+            adapter = @{ inputKind = 'single'; list = @{
+                executable = 'pwsh'; args = @($command.args) + @('-Operation', 'list')
+            } }
+        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $fixturePath 'fallback.dsc.resource.json')
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $fixturePath + [IO.Path]::PathSeparator + $PSHOME
+            $null = dsc -l trace resource get -r Test/FallbackTarget -i '{"_metadata":{},"credential":"fallback-diagnostic-canary"}' 2> (Join-Path $TestDrive 'fallback-trace.log')
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -Raw (Join-Path $TestDrive 'fallback-trace.log') | Should -Match 'redacted'
+            Get-Content -Raw (Join-Path $TestDrive 'fallback-trace.log') | Should -Not -Match 'fallback-diagnostic-canary'
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        }
     }
 
     It 'Discovers inherited keys and attribute metadata through the Windows AST reader' {
