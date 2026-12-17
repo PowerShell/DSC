@@ -827,6 +827,10 @@ Describe 'Single-input adapter state validation' {
         $marker = Join-Path $resourcePath 'mutation.txt'
         @'
 param($Operation, $InvalidOperation, $ReturnKind)
+if ($Operation -eq 'validate') {
+    '{"valid":true}'
+    return
+}
 if ($Operation -eq 'list') {
     Get-Content -Raw (Join-Path $PSScriptRoot 'target.json')
     return
@@ -877,6 +881,7 @@ if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
             type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
             adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'list') } }
             get = $commands.get; set = $commands.set; test = $commands.test
+            validate = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'validate') }
             schema = @{ embedded = @{ type = 'object' } }
         } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
         $null = dsc resource $Operation -r Test/StateTarget -i '{"name":"test","requiredValue":"value"}' 2> (Join-Path $TestDrive 'state-error.log')

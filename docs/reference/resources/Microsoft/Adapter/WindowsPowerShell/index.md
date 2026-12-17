@@ -206,7 +206,9 @@ configuration document with the following exceptions:
    nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
    SecureString input accepts strings rather than serialized `Length` objects. Credential and
    SecureString schemas, including arrays, mark sensitive values `writeOnly` so validation
-   diagnostics can redact them. Earlier expression tracing can still expose plaintext configuration
+   diagnostics can redact them while retaining safe instance/schema paths.
+   Paths within redacted objects stop at the redacted field.
+   Earlier expression tracing can still expose plaintext configuration
    literals or secure-parameter defaults. Avoid debug/trace logging of configurations containing
    plaintext secrets; this separate limitation is tracked in
    [#1886](https://github.com/PowerShell/DSC/issues/1886).
@@ -225,7 +227,11 @@ configuration document with the following exceptions:
 
    Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
    for single-resource adapted get filters, including when no input is supplied. Set/test input and
-   export output still use the full desired-state schema. The `x-dsc-outputSchema` annotation
+   export output still use the full desired-state schema.
+   Generated observed-state schemas are self-contained and use explicit property schemas.
+   Broader engine support for dynamic-property redaction and parent references/dialects in authored
+   output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
+   The `x-dsc-outputSchema` annotation
    describes observed get/test state: keys are required, known property types are checked, and
    non-key null values and defaults aren't rejected by desired-state constraints. If MOF output
    omits keys or returns null keys, observed state restores those keys from the request. This doesn't

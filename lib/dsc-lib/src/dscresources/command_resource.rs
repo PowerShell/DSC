@@ -500,7 +500,9 @@ fn get_desired_state(actual: &Value) -> Result<Option<bool>, DscError> {
 }
 
 fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Context) -> Result<TestResult, DscError> {
-    verify_json_from_manifest(resource, expected, context)?;
+    if is_single_resource_adapter(resource, context) {
+        verify_json_from_manifest(resource, expected, context)?;
+    }
     let get_result = invoke_get(resource, expected, context)?;
     let actual_state = match get_result {
         GetResult::Group(results) => {
@@ -772,6 +774,9 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                     }
                 },
                 GetResult::Resource(response) => {
+                    if is_single_resource_adapter(resource, context) {
+                        verify_json(resource, &serde_json::to_string(&response.actual_state)?, context, ValidationKind::Export)?;
+                    }
                     instances.push(response.actual_state);
                 }
             }
@@ -819,7 +824,7 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
         };
         if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
             debug!("{}", t!("dscresources.commandResource.exportVerifyOutput", resource = &resource.type_name, executable = &export.executable));
-            verify_json_from_manifest(resource, line, context)?;
+            verify_json(resource, line, context, ValidationKind::Export)?;
         }
         instances.push(instance);
     }
@@ -1323,6 +1328,7 @@ enum ValidationKind {
     Input,
     GetFilter,
     Output,
+    Export,
 }
 
 #[test]
@@ -1354,7 +1360,69 @@ fn synthetic_adapter_tests_validate_full_input_before_get() {
     }
 }
 
-fn is_single_resource_adapter(resource: &DscResource, context: &Context) -> bool {
+#[test]
+fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
+    use serde_json::json;
+
+    let mut adapter = DscResource::new();
+    adapter.type_name = "Test/OutputAdapter".parse().unwrap();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/OutputAdapter", "version": "1.0.0",
+        "adapter": {"inputKind": "single"},
+        "validate": {"executable": "output-test-must-not-invoke-input-validator"}
+    })).unwrap());
+    let mut target = DscResource::new();
+    target.type_name = "Test/OutputTarget".parse().unwrap();
+    target.schema = Some(serde_json::from_value(json!({
+        "type": "object", "required": ["name", "requiredValue"],
+        "properties": {"name": {"type": "string"}, "requiredValue": {"type": "string"}},
+        "x-dsc-outputSchema": {
+            "type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}
+        }
+    })).unwrap());
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    assert!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Output).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":1}"#, &context, ValidationKind::Output), Err(DscError::Schema(_))));
+    assert!(verify_json(&adapter, r#"{"name":"test","requiredValue":"value"}"#, &context, ValidationKind::Export).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Export), Err(DscError::Schema(_))));
+    for kind in [ValidationKind::Input, ValidationKind::GetFilter] {
+        let error = verify_json(&adapter, r#"{"name":"test"}"#, &context, kind).unwrap_err();
+        assert!(error.to_string().contains("output-test-must-not-invoke-input-validator"), "{error}");
+    }
+}
+
+#[test]
+fn ordinary_and_full_adapter_synthetic_tests_do_not_add_input_validation() {
+    use crate::resources::resource_invoke::ResourceInvoke;
+    use serde_json::json;
+
+    for full_adapter in [false, true] {
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/SyntheticCompatibility".parse().unwrap();
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/SyntheticCompatibility", "version": "1.0.0",
+            "get": {"executable": "compatibility-test-must-invoke-get"},
+            "validate": {"executable": "compatibility-test-must-not-add-validation"}
+        });
+        let mut context = Context::new();
+        if full_adapter {
+            resource.kind = Kind::Adapter;
+            manifest["adapter"] = json!({"inputKind": "full"});
+            context.target_resource = Some(DscResource::new());
+        }
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        for result in [resource.test("", &context), invoke_test(&resource, "", &context)] {
+            let error = result.unwrap_err();
+            assert!(error.to_string().contains("compatibility-test-must-invoke-get"), "{error}");
+        }
+    }
+}
+
+pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Context) -> bool {
     context.target_resource.as_ref().is_some_and(|target| target.kind == Kind::Resource)
         && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
             .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
@@ -1365,8 +1433,10 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
-    // see if resource implements validate
-    if manifest.validate.is_some() {
+    // An adapter's input validator does not define the target's returned-state contract.
+    let adapter_output = is_single_resource_adapter(resource, context)
+        && matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    if manifest.validate.is_some() && !adapter_output {
         trace!("{}", t!("dscresources.commandResource.validateJson",
             json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
         let result = invoke_validate(resource, json, context)?;
@@ -1397,7 +1467,7 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
                     schema = output_schema;
                 }
             },
-            ValidationKind::Input => {},
+            ValidationKind::Input | ValidationKind::Export => {},
         }
     }
     let compiled_schema = match Validator::new(&schema) {

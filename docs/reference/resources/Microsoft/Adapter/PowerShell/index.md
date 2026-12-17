@@ -195,7 +195,9 @@ configuration document with the following exceptions:
 
    SecureString input must be a string, not its serialized `Length` object. Credential and
    SecureString fields, including arrays, are marked `writeOnly`; schema-validation diagnostics
-   omit sensitive values. This protection doesn't extend to earlier expression tracing of plaintext
+   omit sensitive values and retain safe instance/schema paths.
+   Paths within redacted objects stop at the redacted field.
+   This protection doesn't extend to earlier expression tracing of plaintext
    configuration literals or secure-parameter defaults. Avoid debug/trace logging of configurations
    containing plaintext secrets; expression-tracing redaction is tracked separately in
    [#1886](https://github.com/PowerShell/DSC/issues/1886).
@@ -223,6 +225,10 @@ configuration document with the following exceptions:
    return a mandatory non-key value as null, or an optional integer at its default `0`, without
    invalidating a successful get. SecureString output is a serialized object rather than accepted
    string input. Export remains strict so exported instances can be used as desired-state input.
+
+   Generated observed-state schemas are self-contained and use explicit property schemas.
+   Broader engine support for dynamic-property redaction and parent references/dialects in authored
+   output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
 
 ## Migrating existing configurations
 

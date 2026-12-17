@@ -133,7 +133,8 @@ changes since the last release, see the [diff on GitHub][unreleased].
 - **Breaking change for adapter authors:** DSC now validates get/set/test/export state for all
   single-input adapters against the adapted target's schema, not just for PowerShell adapters.
   Previously these outputs could bypass validation. Ensure returned instances match their
-  schemas. Adapters can provide `x-dsc-outputSchema` for observed get/test state and
+  schemas. Returned state uses the target schema even when the adapter declares an input validator.
+  Adapters can provide a self-contained `x-dsc-outputSchema` for observed get/test state and
   `x-dsc-getRequired` for get-filter keys; set/test input and exported desired-state instances
   still use the target's full schema, including synthetic-test input. Invalid set before-state
   is rejected before mutation.
