@@ -49,6 +49,68 @@ fn during_deployment_refreshes_try_which_results() {
 }
 
 #[test]
+fn configuration_conditions_use_fresh_try_which_results() {
+    use dsc_lib::configure::Configurator;
+    use std::{env, fs, path::PathBuf, process::Command};
+
+    const CHILD: &str = "DSC_TEST_TRY_WHICH_CONFIG_ROOT";
+    let exe = format!("configuration-test-tool{}", env::consts::EXE_SUFFIX);
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged");
+        fs::write(&staged, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let pwsh = which::which("pwsh").unwrap();
+        let script = dir.path().join("tool-setup.ps1");
+        fs::write(&script, format!(r"
+param([switch]$Install)
+$destination = Join-Path $PSScriptRoot '{exe}'
+if ($Install -and -not (Test-Path -LiteralPath $destination)) {{
+    Move-Item -LiteralPath (Join-Path $PSScriptRoot 'staged') -Destination $destination -ErrorAction Stop
+}}
+[Console]::WriteLine('{{}}')
+")).unwrap();
+        fs::write(dir.path().join("setup.dsc.resource.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/ToolSetup", "version": "1.0.0",
+            "get": { "executable": pwsh, "args": ["-NoProfile", "-File", script] },
+            "set": { "executable": pwsh, "args": ["-NoProfile", "-File", script, "-Install"], "return": "state" },
+            "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::configuration_conditions_use_fresh_try_which_results", "--nocapture"])
+            .env(CHILD, dir.path())
+            .env("DSC_RESTRICTED_PATH", env::join_paths([dir.path(), pwsh.parent().unwrap()]).unwrap())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+
+    dsc_lib::settings::global::get_or_init().load();
+    let configuration = serde_json::json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+        "directives": { "resourceDiscovery": "duringDeployment" },
+        "resources": [
+            { "type": "Test/ToolSetup", "name": "install", "properties": { "lookup": format!("[tryWhich('{exe}')]") } },
+            { "type": "Test/ToolSetup", "name": "use-tool",
+              "condition": format!("[not(equals(tryWhich('{exe}'), null()))]"),
+              "properties": {},
+              "dependsOn": ["[resourceId('Test/ToolSetup', 'install')]"] }
+        ]
+    });
+    let mut configurator = Configurator::new(&configuration.to_string(), ProgressFormat::None).unwrap();
+    let result = configurator.invoke_set(true).unwrap();
+    assert!(PathBuf::from(root).join(exe).is_file());
+    assert!(!result.had_errors);
+    assert_eq!(result.results.iter().map(|resource| resource.name.as_str()).collect::<Vec<_>>(), ["install", "use-tool"]);
+}
+
+#[test]
 fn overlapping_deployment_lookups_retain_installed_adapter_candidates() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use std::{path::PathBuf, time::{Duration, Instant}};
