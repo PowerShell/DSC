@@ -148,9 +148,15 @@ Each child uses its own what-if support, or the synthetic what-if that DSC deriv
 
 - `beforeState` and `afterState` are the outputs evaluated against the children's state before and
   after the simulated set. `changedProperties` lists the outputs that would change.
+- A child with its own what-if support returns the state that it expects, and DSC uses that state
+  as it is for the after-state projection.
 - A synthetic what-if returns only the desired properties of a child. For the after-state
-  projection, DSC keeps the properties that the child only observes, so that outputs reading them
-  still evaluate. An observed `_exist` is projected as `true`, because the child would exist.
+  projection, DSC merges them into the observed state of the child, including nested objects, so
+  that outputs reading the properties that the child only observes still evaluate. An observed
+  `_exist` is projected as `true`, because the child would exist. When the child is already in
+  the desired state, DSC uses its observed state.
+- DSC doesn't install a child resource during what-if. The what-if fails when a child isn't
+  available yet.
 - The what-if messages of the children are returned once each in `_metadata.whatIf`, which is how
   resources with their own what-if support return them.
 

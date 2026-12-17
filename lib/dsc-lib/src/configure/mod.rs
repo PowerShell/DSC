@@ -1328,8 +1328,16 @@ impl Configurator {
         self.process_output_filtered(false, false)
     }
 
+    /// Process the outputs that share their name with a parameter, even during what-if execution.
+    ///
+    /// A configuration resource reads its desired state from them when it tests an instance, and
+    /// a test can run while a what-if is in progress.
+    ///
+    /// # Errors
+    ///
+    /// This function will return an error if the output processing fails.
     pub(crate) fn process_parameter_outputs(&mut self) -> Result<(), DscError> {
-        self.process_output_filtered(true, false)
+        self.process_output_filtered(true, true)
     }
 
     /// Process the outputs even during what-if execution.
