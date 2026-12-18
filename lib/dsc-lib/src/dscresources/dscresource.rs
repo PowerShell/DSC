@@ -528,7 +528,7 @@ impl ResourceInvoke for DscResource {
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
         let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
-            return Err(config_resource.unsupported());
+            return config_resource.delete(self, filter, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeDelete", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -627,7 +627,7 @@ impl ResourceInvoke for DscResource {
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
         let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
-            return Err(config_resource.unsupported());
+            return config_resource.export(self, input, context);
         }
         debug!("{}", t!("dscresources.dscresource.invokeExport", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
@@ -646,7 +646,7 @@ impl ResourceInvoke for DscResource {
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
         let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
-            return Err(config_resource.unsupported());
+            return Err(config_resource.unsupported("resolve"));
         }
         debug!("{}", t!("dscresources.dscresource.invokeResolve", resource = self.type_name));
         if let Some(deprecation_message) = self.deprecation_message.as_ref() {
