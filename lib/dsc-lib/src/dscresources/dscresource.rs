@@ -12,7 +12,7 @@ use crate::{
     resources::{invoke_result::{GetResult, SetResult, TestResult, DeleteResultKind, ValidateResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke},
     },
-    schemas::dsc_repo::DscRepoSchema,
+    schemas::{dsc_repo::DscRepoSchema, schema_utility_extensions::SchemaUtilityExtensions},
     types::{FullyQualifiedTypeName, ResourceVersion},
     util::{contains_secure_value, is_secure_value},
 };
@@ -764,7 +764,11 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-                if let Some(referenced) = reference.strip_prefix('#').and_then(|pointer| root.pointer(pointer)) {
+                let referenced = reference.strip_prefix('#').and_then(|pointer| root.pointer(pointer)).or_else(|| {
+                    let root_schema: &schemars::Schema = root.try_into().ok()?;
+                    root_schema.get_defs_subschema_from_reference(reference).map(schemars::Schema::as_value)
+                });
+                if let Some(referenced) = referenced {
                     redact_node(value, referenced, root, visited);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
@@ -781,11 +785,16 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
                         }
                     }
             }
-            if let Value::Array(items) = value
-                && let Some(item_schema) = schema.get("items") {
-                    for item in items {
+            if let Value::Array(items) = value {
+                let (prefix, remaining) = match schema.get("items") {
+                    Some(Value::Array(prefix)) => (Some(prefix), schema.get("additionalItems")),
+                    remaining => (schema.get("prefixItems").and_then(Value::as_array), remaining),
+                };
+                for (index, item) in items.iter_mut().enumerate() {
+                    if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
                         redact_node(item, item_schema, root, visited);
                     }
+                }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
@@ -952,7 +961,7 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                                     diff_properties.push(key.to_string());
                                 }
                             } else {
-                                info!("{}", t!("dscresources.dscresource.diffNotArray", key = actual[key]));
+                                info!("{}", t!("dscresources.dscresource.diffNotArray", key = key));
                                 diff_properties.push(key.to_string());
                             }
                         } else if value != &actual[key] {
@@ -1516,6 +1525,52 @@ fn schema_validation_errors_redact_referenced_sensitive_values() {
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("validation-canary"), "{error}");
     }
+}
+
+#[test]
+fn schema_redaction_applies_positional_and_remaining_array_schemas() {
+    use serde_json::json;
+    for (dialect, prefix, remaining) in [
+        ("https://json-schema.org/draft/2020-12/schema", "prefixItems", "items"),
+        ("http://json-schema.org/draft-07/schema#", "items", "additionalItems"),
+    ] {
+        let schema = json!({
+            "$schema": dialect,
+            "type": "array",
+            prefix: [{"type": "string"}, {"type": "integer", "writeOnly": true}],
+            remaining: {"type": "integer", "writeOnly": true}
+        });
+        let input = json!(["public", "tuple-canary", "remaining-canary", "last-canary"]);
+        assert_eq!(redact_with_schema(&input, &schema), json!([
+            "public", SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED
+        ]));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
+}
+
+#[test]
+fn bundled_configuration_redaction_preserves_public_errors_and_sensitive_paths() {
+    use crate::schemas::dsc_repo::{RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix};
+    use serde_json::json;
+    let mut schema = serde_json::to_value(Configuration::generate_schema(
+        RecognizedSchemaVersion::default(), SchemaForm::Bundled, SchemaUriPrefix::AkaDotMs,
+    )).unwrap();
+    let mut input = json!({
+        "$schema": Configuration::default_schema_id_uri(),
+        "resources": [{"name": 42, "type": "Test/Example"}]
+    });
+    assert_eq!(redact_with_schema(&input, &schema), input);
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("42") && error.contains("string"), "{error}");
+    assert!(!error.contains("redacted"), "{error}");
+
+    schema["properties"]["credential"] = json!({"type": "string", "writeOnly": true});
+    input["credential"] = json!("bundled-sibling-canary");
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("instance path '/resources/0/name'"), "{error}");
+    assert!(!error.contains("bundled-sibling-canary"), "{error}");
 }
 
 #[test]

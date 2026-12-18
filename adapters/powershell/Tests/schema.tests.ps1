@@ -914,6 +914,35 @@ if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
         $env:DSC_RESOURCE_PATH = $oldResourcePath
     }
 
+    It 'Reports reverse-diff array changes without logging secure values at info level' {
+        $diffFixture = Join-Path $resourcePath 'diff.ps1'
+        @'
+param($Operation)
+if ($Operation -eq 'get') { '{"secret":[]}' }
+else { '{"secret":{"secureString":"reverse-diff-canary"}}' }
+'@ | Set-Content $diffFixture
+        $commands = @{}
+        foreach ($method in 'get', 'set') {
+            $commands[$method] = @{
+                executable = 'pwsh'
+                args = @('-NoLogo', '-NoProfile', '-File', $diffFixture, '-Operation', $method)
+            }
+        }
+        $commands.set.return = 'state'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/ReverseDiff'; version = '1.0.0'
+            get = $commands.get; set = $commands.set
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'diff.dsc.resource.json')
+        $output = dsc -l info resource set -r Test/ReverseDiff -i '{}' 2> (Join-Path $TestDrive 'diff-info.log') | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'diff-info.log'))
+        $output.changedProperties | Should -Be @('secret')
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
+        $diagnostic | Should -Match "diff: 'secret' is not an array"
+        $diagnostic | Should -Not -Match 'reverse-diff-canary'
+    }
+
     It 'Rejects invalid <Phase> state for <Operation> with <ReturnKind> without an unexpected mutation' -ForEach @(
         @{ Phase = 'before'; Operation = 'set'; ReturnKind = 'state'; InvalidOperation = 'get'; Mutated = $false }
         @{ Phase = 'after'; Operation = 'set'; ReturnKind = 'state'; InvalidOperation = 'set'; Mutated = $true }
