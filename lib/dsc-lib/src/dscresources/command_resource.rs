@@ -781,9 +781,77 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let json: Value = serde_json::from_str(input)?;
     if let Err(err) = compiled_schema.validate(&json) {
-        return Err(DscError::Schema(schema_error_message(&err, &json, [&schema])));
+        let target_schema = if matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_))) {
+            match get_schema(resource, context) {
+                Ok(schema) => Some(serde_json::from_str::<Value>(&schema)?),
+                Err(DscError::SchemaNotAvailable(_)) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+        let diagnostic_schemas = std::iter::once(&schema).chain(target_schema.iter());
+        return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
     Ok(())
+}
+
+#[test]
+fn export_filter_errors_keep_target_sensitivity_without_target_constraints() {
+    use serde_json::json;
+    for adapted in [false, true] {
+        let target_schema = json!({
+            "type": "object", "required": ["desiredOnly"],
+            "$defs": {"secret": {"type": "string", "writeOnly": true}},
+            "properties": {"credential": {"$ref": "#/$defs/secret"}}
+        });
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/ExportSensitivity", "version": "1.0.0",
+            "export": {"executable": "export-must-not-run", "schema": {"embedded": {
+                "$defs": {"secret": {"type": "integer"}},
+                "properties": {"credential": {"$ref": "#/$defs/secret"}}
+            }}},
+            "schema": {"embedded": target_schema}
+        });
+        let mut context = Context::new();
+        if adapted {
+            manifest["kind"] = json!("adapter");
+            manifest["adapter"] = json!({"inputKind": "single"});
+            manifest["schema"]["embedded"] = json!({"type": "object"});
+            let mut target = DscResource::new();
+            target.type_name = "Test/ExportSensitivityTarget".parse().unwrap();
+            target.schema = Some(serde_json::from_value(target_schema).unwrap());
+            context.target_resource = Some(target);
+        }
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/ExportSensitivity".parse().unwrap();
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        assert!(verify_with_export_schema(r#"{"credential":42}"#, &resource, &context).is_ok());
+        let error = verify_with_export_schema(r#"{"credential":"export-target-canary"}"#, &resource, &context)
+            .unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("export-target-canary"), "{error}");
+    }
+}
+
+#[test]
+fn explicit_export_filter_does_not_require_resource_schema() {
+    use serde_json::json;
+    let mut resource = DscResource::new();
+    resource.type_name = "Test/ExportFilterOnly".parse().unwrap();
+    resource.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/ExportFilterOnly", "version": "1.0.0",
+        "export": {"executable": "export-must-not-run", "schema": {
+            "embedded": {"properties": {"count": {"type": "integer"}}}
+        }}
+    })).unwrap());
+    assert!(verify_with_export_schema("{}", &resource, &Context::new()).is_ok());
+    let error = verify_with_export_schema(r#"{"count":"invalid-public"}"#, &resource, &Context::new())
+        .unwrap_err().to_string();
+    assert!(error.contains("integer"), "{error}");
+    assert!(error.contains("invalid-public"), "{error}");
 }
 
 #[test]

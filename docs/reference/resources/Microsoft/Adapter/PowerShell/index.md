@@ -214,11 +214,15 @@ configuration document with the following exceptions:
    Deprecated full-configuration wrapper output is unchanged.
 
    Export filters can omit key and mandatory properties; the resource validates its own filters.
+   Filter validation errors retain the target schema's sensitivity annotations without applying
+   its desired-state constraints to the filter.
    Exported instances must still conform to the full resource schema. If resource metadata prevents
    schema generation, the adapter logs a warning naming the resource and exposes a permissive object
    schema so other resources remain discoverable. The fallback treats the whole instance as
    sensitive for validation diagnostics. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
+   Unevaluable `DscProperty` flags warn with the resource/property name and remain unset, without
+   discarding other property metadata.
 
    Class-based schemas distinguish keys from other mandatory properties. The DSC-specific
    `x-dsc-getRequired` annotation lists the names required for a `get` filter. DSC uses that list
@@ -239,6 +243,9 @@ configuration document with the following exceptions:
    Generated observed-state schemas are self-contained and use explicit property schemas.
    Broader engine support for dynamic-property redaction and parent references/dialects in authored
    output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
+   Authored schemas using `$dynamicRef`, `dependentSchemas`, or schema-valued `dependencies` can
+   still expose sensitive values in validation diagnostics. That separate work is tracked in
+   [#1889](https://github.com/PowerShell/DSC/issues/1889).
 
 ## Migrating existing configurations
 

@@ -478,7 +478,7 @@ else { '{"credential":"fallback-diagnostic-canary"}' }
             Should -BeTrue
     }
 
-    It 'Warns about dynamic ValidateSet without losing other property metadata in <AdapterModule>' -ForEach @(
+    It 'Warns about unevaluable attribute arguments without losing other property metadata in <AdapterModule>' -ForEach @(
         @{ AdapterModule = 'psDscAdapter.psm1'; ReaderName = 'Add-AstMember' }
         @{ AdapterModule = 'win_psDscAdapter.psm1'; ReaderName = 'GetClassBasedProperties' }
     ) {
@@ -491,6 +491,8 @@ class ValuesGenerator : System.Management.Automation.IValidateSetValuesGenerator
 class Dynamic {
     [DscProperty(Key)] [string] $Name
     [DscProperty()] [ValidateSet([ValuesGenerator])] [string] $Choice
+    [DscProperty(Key = $env:DSC_DYNAMIC_FLAG, Mandatory = $env:DSC_DYNAMIC_FLAG, NotConfigurable = $env:DSC_DYNAMIC_FLAG)]
+    [string] $UnresolvedFlags
     [DscProperty()] [int] $Count
 }
 '@ | Set-Content $dynamicPath
@@ -510,11 +512,18 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
 '@)
         Mock Import-Module { [pscustomobject]@{ Path = $dynamicPath } }
         $output = @(& $readMetadata $ReaderName $dynamicPath 3>&1)
-        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] -and $_.Message -like 'Cannot resolve *' })
         $properties = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
-        $warnings | Should -HaveCount 1
+        $warnings | Should -HaveCount 4
         $warnings[0].Message | Should -Match 'Cannot resolve ValidateSet.*Dynamic.Choice'
-        $properties.Name | Should -Be @('Name', 'Choice', 'Count')
+        foreach ($flag in 'Key', 'Mandatory', 'NotConfigurable') {
+            ($warnings.Message -join "`n") | Should -Match "Cannot resolve DscProperty flag '$flag'.*Dynamic.UnresolvedFlags"
+        }
+        $properties.Name | Should -Be @('Name', 'Choice', 'UnresolvedFlags', 'Count')
+        $unresolved = $properties | Where-Object Name -EQ UnresolvedFlags
+        $unresolved.IsKey | Should -BeFalse
+        $unresolved.IsMandatory | Should -BeFalse
+        $unresolved.IsReadOnly | Should -BeFalse
         ($properties | Where-Object Name -EQ Choice).Values | Should -BeNullOrEmpty
         $dynamicSchema = ConvertTo-ResourceSchema -ResourceInfo @{ Properties = $properties } -Type 'Test/Dynamic'
         Test-Json -Json '{"name":"test","choice":"resolved by PowerShell","count":1}' -Schema ($dynamicSchema | ConvertTo-Json -Depth 100) -ErrorAction Stop | Should -BeTrue

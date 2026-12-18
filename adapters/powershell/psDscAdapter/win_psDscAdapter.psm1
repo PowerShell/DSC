@@ -865,13 +865,22 @@ function GetClassBasedProperties {
                     if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?DscProperty(Attribute)?$') {
                         $skipProperty = $false
                         foreach ($attrArg in $attr.NamedArguments) {
-                            if ($attrArg.ArgumentName -in @('Key', 'Mandatory') -and $attrArg.Argument.SafeGetValue()) {
+                            if ($attrArg.ArgumentName -notin @('Key', 'Mandatory', 'NotConfigurable')) {
+                                continue
+                            }
+                            try {
+                                $flagValue = $attrArg.Argument.SafeGetValue()
+                            } catch [System.Management.Automation.MethodInvocationException] {
+                                Write-Warning -Message "Cannot resolve DscProperty flag '$($attrArg.ArgumentName)' for '$className.$($property.Name)': $_. This flag remains unset."
+                                continue
+                            }
+                            if ($attrArg.ArgumentName -in @('Key', 'Mandatory') -and $flagValue) {
                                 $isRequiredProperty = $true
                             }
-                            if ($attrArg.ArgumentName -eq 'NotConfigurable' -and $attrArg.Argument.SafeGetValue()) {
+                            if ($attrArg.ArgumentName -eq 'NotConfigurable' -and $flagValue) {
                                 $isReadOnly = $true
                             }
-                            if ($attrArg.ArgumentName -eq 'Key' -and $attrArg.Argument.SafeGetValue()) {
+                            if ($attrArg.ArgumentName -eq 'Key' -and $flagValue) {
                                 $isKey = $true
                             }
                         }

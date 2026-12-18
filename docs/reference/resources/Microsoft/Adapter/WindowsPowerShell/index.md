@@ -232,6 +232,8 @@ configuration document with the following exceptions:
    schema so other resources remain discoverable. The fallback treats the whole instance as
    sensitive for validation diagnostics. Nonnumeric numeric value maps also produce a
    warning; numeric type validation remains in effect without the invalid enum constraint.
+   Unevaluable `DscProperty` flags warn with the resource/property name and remain unset, without
+   discarding other property metadata.
 
    Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
    for single-resource adapted get filters, including when no input is supplied. Set/test input and
@@ -239,6 +241,9 @@ configuration document with the following exceptions:
    Generated observed-state schemas are self-contained and use explicit property schemas.
    Broader engine support for dynamic-property redaction and parent references/dialects in authored
    output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
+   Authored schemas using `$dynamicRef`, `dependentSchemas`, or schema-valued `dependencies` can
+   still expose sensitive values in validation diagnostics. That separate work is tracked in
+   [#1889](https://github.com/PowerShell/DSC/issues/1889).
    The `x-dsc-outputSchema` annotation
    must allow the adapter-owned boolean `_inDesiredState` field for test output, including in
    authored schemas that reject additional properties. The annotation
