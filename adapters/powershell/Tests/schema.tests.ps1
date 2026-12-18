@@ -863,7 +863,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
                 Set-Content -Path $windowsModuleFile
             if ($IsWindows) {
                 $mofModulePath = Join-Path $windowsModuleRoot 'TestMofResource'
-                $mofResourcePath = Join-Path $mofModulePath 'DSCResources' 'ObservedResource'
+                $mofResourcePath = Join-Path $mofModulePath 'DSCResources' 'Schema_ObservedResource'
                 New-Item -Path $mofResourcePath -ItemType Directory -Force | Out-Null
                 @'
 @{
@@ -877,7 +877,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
 function Get-TargetResource { param([string]$Name, [PSCredential]$Credential) return @{ Name = $Name; Result = 'observed' } }
 function Set-TargetResource { param([string]$Name, [PSCredential]$Credential) }
 function Test-TargetResource { param([string]$Name, [PSCredential]$Credential) return $true }
-'@ | Set-Content -Path (Join-Path $mofResourcePath 'ObservedResource.psm1')
+'@ | Set-Content -Path (Join-Path $mofResourcePath 'Schema_ObservedResource.psm1')
                 @'
 [ClassVersion("1.0.0.0"), FriendlyName("ObservedResource")]
 class Schema_ObservedResource : OMI_BaseResource
@@ -886,7 +886,7 @@ class Schema_ObservedResource : OMI_BaseResource
     [Required, EmbeddedInstance("MSFT_Credential")] string Credential;
     [Read] string Result;
 };
-'@ | Set-Content -Path (Join-Path $mofResourcePath 'ObservedResource.schema.mof')
+'@ | Set-Content -Path (Join-Path $mofResourcePath 'Schema_ObservedResource.schema.mof')
             }
             $env:PSModulePath = $windowsModuleRoot + [IO.Path]::PathSeparator + $PSScriptRoot
             $executable = if ($IsWindows) { 'powershell' } else { 'pwsh' }
@@ -921,6 +921,7 @@ class Schema_ObservedResource : OMI_BaseResource
                 if ($IsWindows) {
                     $scriptResource = $windowsResources | ConvertFrom-Json |
                         Where-Object -Property type -EQ 'TestMofResource/ObservedResource'
+                    $scriptResource | Should -Not -BeNullOrEmpty -Because 'the MOF resource must be discovered before validating its schema'
                     (Get-Content -Raw (Join-Path $TestDrive 'windows-schema-error.log')) |
                         Should -Not -Match "Cannot read MOF output metadata for 'TestMofResource/ObservedResource'"
                     $scriptResource.schema.properties.Credential.type | Should -Contain 'object'
