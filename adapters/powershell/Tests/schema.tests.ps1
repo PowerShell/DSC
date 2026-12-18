@@ -892,7 +892,7 @@ if ($Operation -eq 'set') {
     'mutated' | Set-Content (Join-Path $PSScriptRoot 'mutation.txt')
 }
 $state = @{ name = 'test'; requiredValue = 'value'; count = 1 }
-if ($Operation -eq $InvalidOperation) { $state.count = 'invalid' }
+if ($Operation -eq $InvalidOperation) { $state.count = 'output-sensitivity-canary' }
 $state | ConvertTo-Json -Compress
 if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
 '@ | Set-Content $fixture
@@ -941,6 +941,38 @@ else { '{"secret":{"secureString":"reverse-diff-canary"}}' }
         $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
         $diagnostic | Should -Match "diff: 'secret' is not an array"
         $diagnostic | Should -Not -Match 'reverse-diff-canary'
+    }
+
+    It 'Redacts <SensitiveSchema> sensitivity when validating returned state at trace level' -ForEach @(
+        @{ SensitiveSchema = 'input' }
+        @{ SensitiveSchema = 'output' }
+    ) {
+        $targetFile = Join-Path $resourcePath 'target.json'
+        $originalTarget = Get-Content -Raw $targetFile
+        try {
+            $target = $originalTarget | ConvertFrom-Json -AsHashtable
+            if ($SensitiveSchema -eq 'input') {
+                $target.schema.properties.count.writeOnly = $true
+            } else {
+                $target.schema.'x-dsc-outputSchema'.properties.count.writeOnly = $true
+            }
+            $target | ConvertTo-Json -Depth 20 -Compress | Set-Content $targetFile
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
+                adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'list') } }
+                get = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'get', '-InvalidOperation', 'get') }
+                schema = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
+            $null = dsc -l trace resource get -r Test/StateTarget -i '{"name":"test","requiredValue":"value"}' 2> (Join-Path $TestDrive 'sensitivity-trace.log')
+            $LASTEXITCODE | Should -Not -Be 0
+            $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitivity-trace.log')
+            $diagnostic | Should -Match 'redacted'
+            $diagnostic | Should -Match "instance path '/count'"
+            $diagnostic | Should -Not -Match 'output-sensitivity-canary'
+        } finally {
+            $originalTarget | Set-Content $targetFile
+        }
     }
 
     It 'Rejects invalid <Phase> state for <Operation> with <ReturnKind> without an unexpected mutation' -ForEach @(

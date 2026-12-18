@@ -14,7 +14,7 @@ use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, redact, redact_with_schema, schema_error_message, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, redact, redact_with_schemas, schema_error_message, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -781,7 +781,7 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let json: Value = serde_json::from_str(input)?;
     if let Err(err) = compiled_schema.validate(&json) {
-        return Err(DscError::Schema(schema_error_message(&err, &json, &schema)));
+        return Err(DscError::Schema(schema_error_message(&err, &json, [&schema])));
     }
     Ok(())
 }
@@ -1466,6 +1466,36 @@ fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
 }
 
 #[test]
+fn output_diagnostics_retain_input_and_output_sensitivity_without_input_constraints() {
+    use serde_json::json;
+    let mut adapter = DscResource::new();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/SensitivityAdapter", "version": "1.0.0", "adapter": {"inputKind": "single"}
+    })).unwrap());
+    for input_sensitive in [false, true] {
+        let mut target = DscResource::new();
+        target.schema = Some(serde_json::from_value(json!({
+            "type": "object", "required": ["desiredOnly"],
+            "$defs": {"secret": {"type": "string", "writeOnly": input_sensitive}},
+            "properties": {"credential": {"$ref": "#/$defs/secret"}},
+            "x-dsc-outputSchema": {
+                "$defs": {"secret": {"type": "integer", "writeOnly": !input_sensitive}},
+                "properties": {"credential": {"$ref": "#/$defs/secret"}}
+            }
+        })).unwrap());
+        let mut context = Context::new();
+        context.target_resource = Some(target);
+        assert!(verify_json(&adapter, r#"{"credential":42}"#, &context, ValidationKind::Output).is_ok());
+        let error = verify_json(&adapter, r#"{"credential":"output-canary"}"#, &context, ValidationKind::Output)
+            .unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("output-canary"), "{error}");
+    }
+}
+
+#[test]
 fn ordinary_and_full_adapter_synthetic_tests_do_not_add_input_validation() {
     use crate::resources::resource_invoke::ResourceInvoke;
     use serde_json::json;
@@ -1526,6 +1556,7 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     // otherwise, use schema validation
     let schema = get_schema(resource, context)?;
     let mut schema: Value = serde_json::from_str(&schema)?;
+    let mut input_schema = None;
     if is_single_resource_adapter(resource, context) {
         match validation_kind {
             ValidationKind::GetFilter => {
@@ -1535,7 +1566,7 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
             },
             ValidationKind::Output => {
                 if let Some(output_schema) = schema.get("x-dsc-outputSchema").cloned() {
-                    schema = output_schema;
+                    input_schema = Some(std::mem::replace(&mut schema, output_schema));
                 }
             },
             ValidationKind::Input | ValidationKind::Export => {},
@@ -1548,10 +1579,11 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
         },
     };
     let json: Value = serde_json::from_str(json)?;
+    let diagnostic_schemas = std::iter::once(&schema).chain(input_schema.iter());
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
-        json = redact_with_schema(&json, &schema) : {:?}));
+        json = redact_with_schemas(&json, diagnostic_schemas.clone()) : {:?}));
     if let Err(err) = compiled_schema.validate(&json) {
-        return Err(DscError::Schema(schema_error_message(&err, &json, &schema)));
+        return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
 
     Ok(())

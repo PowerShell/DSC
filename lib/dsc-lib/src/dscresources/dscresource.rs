@@ -751,6 +751,10 @@ fn redact_secure_values(value: &Value, diagnostic: bool) -> Value {
 }
 
 pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
+    redact_with_schemas(value, [schema])
+}
+
+pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
     fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
         let scope_schema: &schemars::Schema = scope.try_into().ok()?;
         if !std::ptr::eq(document, scope) && scope_schema.get_id_as_url().is_none() {
@@ -822,6 +826,9 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
                         redact_node(item, item_schema, root, scope, visited);
                     }
+                    if let Some(contains_schema) = schema.get("contains") {
+                        redact_node(item, contains_schema, root, scope, visited);
+                    }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
@@ -842,12 +849,14 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
-    redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new());
+    for schema in schemas {
+        redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new());
+    }
     redacted
 }
 
-pub(crate) fn schema_error_message(error: &ValidationError<'_>, value: &Value, schema: &Value) -> String {
-    let redacted = redact_with_schema(value, schema);
+pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> String {
+    let redacted = redact_with_schemas(value, schemas);
     if redacted == *value {
         return error.to_string();
     }
@@ -1156,7 +1165,7 @@ pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), D
 
     if let Err(err) = compiled_schema.validate(json) {
         return Err(DscError::Validation(format!("{}: '{source}' {}", t!("dscresources.dscresource.validationFailed"),
-            schema_error_message(&err, json, schema))));
+            schema_error_message(&err, json, [schema]))));
     }
 
     Ok(())
@@ -1605,6 +1614,29 @@ fn schema_redaction_resolves_site_relative_references_in_current_origin() {
     let error = validate_json("test", &schema, &input).unwrap_err().to_string();
     assert!(error.contains("redacted"), "{error}");
     assert!(!error.contains("origin-canary"), "{error}");
+}
+
+#[test]
+fn schema_redaction_applies_contains_to_every_array_element() {
+    use serde_json::json;
+    for (contains, input, expected) in [
+        (
+            json!({"type": "integer", "writeOnly": true}),
+            json!(["contains-first-canary", "contains-second-canary"]),
+            json!([SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED]),
+        ),
+        (
+            json!({"type": "object", "properties": {"password": {"type": "integer", "writeOnly": true}}}),
+            json!([{"name": "public", "password": "contains-nested-canary"}]),
+            json!([{"name": "public", "password": SECURE_VALUE_REDACTED}]),
+        ),
+    ] {
+        let schema = json!({"type": "array", "contains": contains});
+        assert_eq!(redact_with_schema(&input, &schema), expected);
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
 }
 
 #[test]
