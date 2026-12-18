@@ -35,7 +35,9 @@ as the authoritative packaging definitions:
 
 - `.project.data.json` controls building and copying artifacts, not release inclusion.
 - `PackageFiles` controls the DSC distribution. Put distribution manifests, scripts, and support
-  files in the applicable `All`, `Windows`, `Linux`, or `macOS` lists.
+  files in the applicable `Windows`, `Linux`, or `macOS` lists. Shared files must be repeated in
+  each supported platform list; unlike `CopyFiles` and `ResourcePackageFiles`, `PackageFiles`
+  does not support an `All` list.
 - `ResourcePackageFiles` defines separately distributed resource packages. Put implementation
   binaries and support files in `zipContents`, and individual resource manifests or source bundles
   in `manifests`. Generated individual manifests are under `resource-manifests/`.
