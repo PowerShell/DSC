@@ -148,6 +148,13 @@ class TestSchemaResource : SchemaBase {
         if ($Filter.Name -eq 'invalid-desired') {
             return @([pscustomobject]@{ Name = 'invalid'; RequiredValue = 'value'; Selection = 0; Choice = 'One' })
         }
+        if ($Filter.Name -in @('sensitive-export', 'invalid-sensitive-export')) {
+            return @([pscustomobject]@{
+                Name = $Filter.Name; RequiredValue = 'value'; Selection = 1; Choice = 'One'
+                Count = if ($Filter.Name -eq 'invalid-sensitive-export') { 'invalid' } else { 1 }
+                Secret = 'returned-export-canary'
+            })
+        }
         return @([pscustomobject]@{ Name = $Filter.Name; RequiredValue = 'value'; Selection = 1; Choice = 'One'; Names = @(); Ensures = @([SchemaEnsure]::Present) })
     }
 }
@@ -738,6 +745,22 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $exported.name | Should -BeExactly $ExpectedName
         $exported.PSObject.Properties.Name -ccontains 'Name' | Should -BeFalse
         Test-Json -Json ($exported | ConvertTo-Json -Depth 100) -Schema $schema -ErrorAction Stop | Should -BeTrue
+    }
+
+    It 'Does not trace returned secrets for <ExportName>' -ForEach @(
+        @{ ExportName = 'sensitive-export'; Invalid = $false }
+        @{ ExportName = 'invalid-sensitive-export'; Invalid = $true }
+    ) {
+        $out = dsc -l trace resource export -r 'TestSchemaResource/TestSchemaResource' -i "{`"name`":`"$ExportName`"}" 2> (Join-Path $TestDrive 'sensitive-export.log')
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-export.log')
+        if ($Invalid) {
+            $LASTEXITCODE | Should -Not -Be 0
+            $diagnostic | Should -Match 'redacted'
+        } else {
+            $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+            ($out | ConvertFrom-Json).resources[0].properties.secret | Should -BeExactly 'returned-export-canary'
+        }
+        $diagnostic | Should -Not -Match 'returned-export-canary'
     }
 
     It 'Rejects exported instances with <Reason>' -ForEach @(

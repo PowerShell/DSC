@@ -704,7 +704,6 @@ function Invoke-DscOperation {
                 }
             }
 
-            Write-Debug -Debug -Message "Output: $($addToActualState | ConvertTo-Json -Depth 10 -Compress)"
             return $addToActualState
         }
         else {
