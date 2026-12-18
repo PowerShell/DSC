@@ -80,7 +80,7 @@ The following table defines the cache path for the Windows platform.
 | :------: | :---------------------------------------------- |
 | Windows  | `%LOCALAPPDATA%\dsc\WindowsPSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `1`. If the version of the cache on a
+The adapter versions the cache. The current version is `7`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -89,7 +89,7 @@ The adapter checks whether the cache is stale on each run and refreshes it if:
 - Any module is added or removed from the `PSModulePath`.
 - Any related file in a cached PSDSC resource module has been updated since the cache was written.
   The adapter watches the `LastWriteTime` property of module files with the following extensions:
-  `.ps1`, `.psd1`, and `.psm1`.
+  `.ps1`, `.psd1`, `.psm1`, and `.mof`.
 
 You can directly call the adapter script to clear the cache with the **Operation** parameter value
 set to `ClearCache`:
@@ -170,14 +170,119 @@ configuration document with the following exceptions:
    For more information about type names in DSC, see
    [DSC Resource fully qualified type name schema reference][06].
 
-1. The `properties` field for the instance is validated at runtime when the adapter tries to invoke
-   the adapted PSDSC resource instance. This adapter doesn't support static linting for adapted
-   instance properties in a configuration document.
+1. Discovered resources include an embedded JSON schema describing their DSC properties. DSC uses
+   this schema to validate property types, key and mandatory properties, and enumeration values
+   before invoking the resource. To retrieve a resource's schema, replace the placeholders in:
 
-   Each property name must be a configurable property of the PSDSC resource. The property name
-   isn't case sensitive. The value for each property must be valid for that property. If you
-   specify an invalid property name or value, the adapter raises an error when it tries to invoke
-   the resource.
+   ```powershell
+   dsc resource schema -r '<moduleName>/<resourceName>'
+   ```
+
+   Schemas use camelCase
+   property names, preserving names that contain nonalphanumeric characters. Use the spelling
+   shown in the schema, including for optional properties and key and mandatory properties listed
+   in `required`. DSC rejects unknown names, noncanonical casing, and schema-invalid values before
+   invoking the resource. The schema includes DSC's `_inDesiredState` test output property. DSC
+   omits `_metadata` injection when the resource schema rejects it. Class properties marked
+   `DscProperty(NotConfigurable)` are annotated `readOnly`.
+   Script-based and binary schemas/output omit LCM and provider bookkeeping such as `DependsOn`,
+   `PsDscRunAsCredential`, `PSComputerName`, `ModuleName`, and `ModuleVersion`. Legitimate MOF
+   read-only properties, such as Script's `Result`, are included with `readOnly` metadata.
+
+   Enumeration values remain case insensitive unless `ValidateSet` specifies `IgnoreCase = $false`.
+   Flags enum combinations are left to PowerShell validation. Unresolved dynamic `ValidateSet`
+   arguments produce a warning instead of preventing discovery of other resources.
+   Module-defined class properties use object schemas without nested member constraints. External
+   enums and types without a known JSON representation are validated by the underlying PowerShell
+   resource.
+   The adapter doesn't implement a separate `validate` operation.
+
+   Schemas also enforce discovered `ValidateSet` constraints, including constraints on array
+   items. For known JSON types, properties accept explicit `null` only when they have an
+   `[AllowNull()]` attribute or are both required and declared with a `Nullable[<PropertyType>]`
+   type. Optional nullable value types can be omitted but don't accept explicit `null`. The adapter
+   returns camelCase property names and omits unset optional null properties unless they explicitly
+   allow null. Allowing a null array doesn't allow null array items unless the element type is
+   nullable, as in `Nullable[int][]`. `ValidateSet` still applies after PowerShell's type conversion:
+   null becomes an empty string, zero, or false for scalar string, numeric, or boolean properties,
+   respectively, and is accepted only if that converted value belongs to the set. A constrained
+   nullable value or array rejects null. Inferred enum members aren't a `ValidateSet` constraint.
+   SecureString input accepts strings rather than serialized `Length` objects. Credential and
+   SecureString schemas, including arrays, mark sensitive values `writeOnly` so validation
+   diagnostics can redact them while retaining safe instance/schema paths.
+   Paths within redacted objects stop at the redacted field.
+   Redaction follows bundled schema references and both uniform and positional array constraints.
+   Array `contains` constraints also contribute sensitivity rules for every element.
+   Percent-encoded reference fragments are masked conservatively rather than interpreted.
+   Returned-state diagnostics retain sensitivity annotations from both input and output schemas;
+   output validation still uses only the observed-state constraints.
+   Required/additional-property errors retain safe field names unless their containing object
+   has itself been redacted.
+   References use the current embedded schema resource's scope rather than outer definitions.
+   Diagnostics conservatively redact values whose schema references can't be resolved locally,
+   including encoded pointers and anchors, rather than risk exposing sensitive values.
+   Earlier expression tracing can still expose plaintext configuration
+   literals or secure-parameter defaults. Avoid debug/trace logging of configurations containing
+   plaintext secrets; this separate limitation is tracked in
+   [#1886](https://github.com/PowerShell/DSC/issues/1886).
+
+   **Migration:** This is a breaking change from case-insensitive input names and PascalCase output.
+   Update configurations and output consumers to use the names and nullability reported by
+   `dsc resource schema`. Deprecated full-configuration wrapper output is unchanged.
+
+   **Export filtering is unsupported.** This adapter invokes parameterless `Export()` and doesn't
+   forward a supplied filter. Don't use an export filter to limit discovery: all instances can be
+   returned.
+   Exported instances must still conform to the full resource schema. If resource metadata prevents
+   schema generation, the adapter logs a warning naming the resource and exposes a permissive object
+   schema so other resources remain discoverable. The fallback treats the whole instance as
+   sensitive for validation diagnostics. Nonnumeric numeric value maps also produce a
+   warning; numeric type validation remains in effect without the invalid enum constraint.
+   Unevaluable `DscProperty` flags warn with the resource/property name and remain unset, without
+   discarding other property metadata.
+
+   Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
+   for single-resource adapted get filters, including when no input is supplied. Set/test input and
+   export output still use the full desired-state schema.
+   Schemas without `x-dsc-getRequired` retain parameterless get behavior and omit optional input
+   arguments when no input was supplied.
+   Generated observed-state schemas are self-contained and use explicit property schemas.
+   Broader engine support for dynamic-property redaction and parent references/dialects in authored
+   output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
+   Authored schemas using `$dynamicRef`, `dependentSchemas`, or schema-valued `dependencies` can
+   still expose sensitive values in validation diagnostics. That separate work is tracked in
+   [#1889](https://github.com/PowerShell/DSC/issues/1889).
+   The `x-dsc-outputSchema` annotation
+   must allow the adapter-owned boolean `_inDesiredState` field for test output, including in
+   authored schemas that reject additional properties. The annotation
+   describes observed get/test state: keys are required, known property types are checked, and
+   non-key null values and defaults aren't rejected by desired-state constraints. If MOF output
+   omits keys or returns null keys, observed state restores those keys from the original request,
+   even when invocation prunes unsupported Get parameters. This doesn't
+   apply to class resources or exports, which must supply their own keys. If MOF output
+   metadata can't be read, the adapter warns and leaves unrecognized output properties unrestricted.
+   It marks the entire input and observed state sensitive for validation and trace diagnostics
+   because missing metadata can include secrets. Unknown input properties are still rejected;
+   returned state itself is unchanged.
+   MOF metadata that doesn't distinguish keys from mandatory properties retains all mandatory names
+   in the get-filter list.
+   For single-input adapted resources, engine-calculated `changedProperties` includes properties
+   removed from observed state as well as added or changed properties. Ordinary resources and
+   full-input adapters retain their existing comparison behavior.
+   Engine-calculated test differences omit `writeOnly` fields because their input and output
+   representations can differ.
+
+## Migrating existing configurations
+
+Direct adapted resource instances must use the generated schema's property spelling, such as
+`name` and `state` for `PSDesiredStateConfiguration/Service` instead of `Name` and `State`. This
+includes direct CLI input. Properties inside the deprecated `Microsoft.Windows/WindowsPowerShell`
+full-configuration wrapper retain their existing handling and output casing.
+
+See the PowerShell adapter's
+[migration guide](../PowerShell/index.md#migrating-existing-configurations) for before/after YAML,
+required/additional-property error explanations, a script that reports every top-level property
+name needing migration, and guidance for PowerShell versus case-sensitive output consumers.
 
 ## Exit codes
 
