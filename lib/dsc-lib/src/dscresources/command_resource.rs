@@ -366,9 +366,11 @@ fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Val
 
 fn get_changed_properties(before: &Value, after: &Value) -> Vec<String> {
     let mut changed = get_diff(after, before);
-    changed.extend(get_diff(before, after));
-    changed.sort_unstable();
-    changed.dedup();
+    for property in get_diff(before, after) {
+        if !changed.contains(&property) {
+            changed.push(property);
+        }
+    }
     changed
 }
 
@@ -377,8 +379,16 @@ fn set_changes_include_removed_optional_and_nested_properties() {
     use serde_json::json;
     let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
     let after = json!({"name": "test", "nested": {}, "count": 2});
-    assert_eq!(get_changed_properties(&before, &after), vec!["count", "nested", "optional"]);
+    assert_eq!(get_changed_properties(&before, &after), vec!["count", "optional", "nested"]);
     assert!(get_changed_properties(&after, &after).is_empty());
+}
+
+#[test]
+fn set_changes_preserve_forward_diff_order_before_removed_properties() {
+    use serde_json::json;
+    let before = json!({"z": 0, "a": 0, "removed": 1});
+    let after = json!({"z": 1, "a": 1});
+    assert_eq!(get_changed_properties(&before, &after), vec!["z", "a", "removed"]);
 }
 
 #[test]
@@ -771,9 +781,35 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let json: Value = serde_json::from_str(input)?;
     if let Err(err) = compiled_schema.validate(&json) {
-        return Err(DscError::Schema(err.to_string()));
+        return Err(DscError::Schema(schema_error_message(&err, &json, &schema)));
     }
     Ok(())
+}
+
+#[test]
+fn export_schema_errors_redact_secure_wrappers() {
+    use serde_json::json;
+    for explicit_export_schema in [false, true] {
+        let schema = json!({"properties": {"resources": {"type": "array"}}});
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/ExportDiagnostics", "version": "1.0.0",
+            "export": {"executable": "export-must-not-run"},
+            "schema": {"embedded": schema}
+        });
+        if explicit_export_schema {
+            manifest["export"]["schema"] = json!({"embedded": schema});
+        }
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/ExportDiagnostics".parse().unwrap();
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        for marker in ["secureString", "secureObject"] {
+            let input = json!({"resources": {marker: "export-canary"}}).to_string();
+            let error = verify_with_export_schema(&input, &resource, &Context::new()).unwrap_err().to_string();
+            assert!(error.contains("not compatible"), "{error}");
+            assert!(!error.contains("export-canary"), "{error}");
+        }
+    }
 }
 
 /// Invoke the export operation on a resource

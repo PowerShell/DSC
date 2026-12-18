@@ -208,6 +208,8 @@ configuration document with the following exceptions:
    SecureString schemas, including arrays, mark sensitive values `writeOnly` so validation
    diagnostics can redact them while retaining safe instance/schema paths.
    Paths within redacted objects stop at the redacted field.
+   Diagnostics conservatively redact values whose schema references can't be resolved locally,
+   including encoded pointers and anchors, rather than risk exposing sensitive values.
    Earlier expression tracing can still expose plaintext configuration
    literals or secure-parameter defaults. Avoid debug/trace logging of configurations containing
    plaintext secrets; this separate limitation is tracked in

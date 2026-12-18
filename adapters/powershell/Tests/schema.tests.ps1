@@ -51,6 +51,9 @@ class SchemaBase {
 
 [DscResource()]
 class TestSchemaResource : SchemaBase {
+    [DscProperty(Key)]
+    [string] $Name = 'default-key'
+
     [DscProperty(Mandatory)]
     [string] $RequiredValue
 
@@ -244,6 +247,14 @@ class TestNullableResource {
         $resource.schema.properties.Ensure.anyOf[0].enum | Should -Be @('Present', 'Absent')
         $resource.schema.properties.InheritedEnsure.anyOf[0].enum | Should -Be @('Present', 'Absent')
         $resource.schema.properties.Ensures.items.anyOf[0].enum | Should -Be @('Present', 'Absent')
+    }
+
+    It 'Keeps redeclared inherited keys unique in desired and observed schemas' {
+        @($resource.schema.required | Where-Object { $_ -eq 'name' }) | Should -HaveCount 1
+        @($resource.schema.'x-dsc-getRequired') | Should -Be @('name')
+        @($resource.schema.'x-dsc-outputSchema'.required) | Should -Be @('name')
+        Test-Json -Json '{"name":"example"}' -Schema ($resource.schema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
+            Should -BeTrue
     }
 
     It 'Accepts valid resource data including complex properties' {
@@ -460,6 +471,11 @@ else { '{"credential":"fallback-diagnostic-canary"}' }
         ($windowsProperties | Where-Object Name -EQ ExactChoice).IgnoreCase | Should -BeFalse
         ($windowsProperties | Where-Object Name -EQ Details).IsClass | Should -BeTrue
         ($windowsProperties | Where-Object Name -EQ Access).Values | Should -BeNullOrEmpty
+        $windowsSchema = ConvertTo-ResourceSchema -ResourceInfo @{ Properties = $windowsProperties } -Type 'TestSchemaResource/TestSchemaResource'
+        @($windowsSchema.required | Where-Object { $_ -eq 'name' }) | Should -HaveCount 1
+        @($windowsSchema.'x-dsc-getRequired') | Should -Be @('name')
+        Test-Json -Json '{"name":"example"}' -Schema ($windowsSchema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
+            Should -BeTrue
     }
 
     It 'Warns about dynamic ValidateSet without losing other property metadata in <AdapterModule>' -ForEach @(

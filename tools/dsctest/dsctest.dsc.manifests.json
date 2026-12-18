@@ -121,6 +121,10 @@
             "title": "Property Two",
             "description": "This is property two of the adapted resource."
           },
+          "path": {
+            "type": "string",
+            "description": "The path passed to the adapter for this resource."
+          },
           "_name": {
             "type": "string",
             "title": "Name",

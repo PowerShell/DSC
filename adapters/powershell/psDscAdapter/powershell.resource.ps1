@@ -359,10 +359,10 @@ $ps = [PowerShell]::Create().AddScript({
                         $propertySchemas[$propertyName].readOnly = $true
                         $outputProperties[$propertyName].readOnly = $true
                     }
-                    if ($prop.IsMandatory) {
+                    if ($prop.IsMandatory -and $propertyName -notin $requiredProperties) {
                         $requiredProperties += $propertyName
                     }
-                    if ($isKey) {
+                    if ($isKey -and $propertyName -notin $keyProperties) {
                         $keyProperties += $propertyName
                     }
                 }

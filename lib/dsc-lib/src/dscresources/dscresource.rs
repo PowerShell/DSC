@@ -725,20 +725,25 @@ pub fn get_well_known_properties() -> HashMap<String, Value> {
 ///
 /// Original value if not sensitive, otherwise a redacted value
 pub fn redact(value: &Value) -> Value {
-    if value.as_object().is_some_and(|object| object.contains_key("secureString") || object.contains_key("secureObject")) {
+    redact_secure_values(value, false)
+}
+
+fn redact_secure_values(value: &Value, diagnostic: bool) -> Value {
+    if value.as_object().is_some_and(|object| (diagnostic || object.len() == 1)
+        && (object.contains_key("secureString") || object.contains_key("secureObject"))) {
         return Value::String(SECURE_VALUE_REDACTED.to_string());
     }
 
     if let Some(map) = value.as_object() {
         let mut new_map = Map::new();
         for (key, val) in map {
-            new_map.insert(key.clone(), redact(val));
+            new_map.insert(key.clone(), redact_secure_values(val, diagnostic));
         }
         return Value::Object(new_map);
     }
 
     if let Some(array) = value.as_array() {
-        let new_array: Vec<Value> = array.iter().map(redact).collect();
+        let new_array: Vec<Value> = array.iter().map(|value| redact_secure_values(value, diagnostic)).collect();
         return Value::Array(new_array);
     }
 
@@ -758,9 +763,13 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
         if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
-            if let Some(pointer) = schema.get("$ref").and_then(Value::as_str).and_then(|r| r.strip_prefix('#'))
-                && let Some(referenced) = root.pointer(pointer) {
+            if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+                if let Some(referenced) = reference.strip_prefix('#').and_then(|pointer| root.pointer(pointer)) {
                     redact_node(value, referenced, root, visited);
+                } else {
+                    // Unresolved references cannot establish whether the value is sensitive.
+                    *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+                }
             }
             if let Value::Object(properties) = value
                 && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
@@ -794,8 +803,8 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
         visited.remove(&pair);
     }
 
-    // Redact wrappers even in properties that have no matching schema.
-    let mut redacted = redact(value);
+    // Diagnostics also mask malformed wrappers, including properties without a schema.
+    let mut redacted = redact_secure_values(value, true);
     redact_node(&mut redacted, schema, schema, &mut HashSet::new());
     redacted
 }
@@ -1524,6 +1533,40 @@ fn schema_redaction_applies_all_case_insensitive_property_matches() {
     }
     let error = validate_json("test", &schema, &json!({"password": "case-collision-canary"})).unwrap_err().to_string();
     assert!(!error.contains("case-collision-canary"), "{error}");
+}
+
+#[test]
+fn response_redaction_preserves_states_with_secure_looking_property_names() {
+    use serde_json::json;
+    for marker in ["secureString", "secureObject"] {
+        let input = json!({
+            "name": "example", marker: "ordinary-field",
+            "credential": {"secureString": "response-canary"}
+        });
+        assert_eq!(redact(&input), json!({
+            "name": "example", marker: "ordinary-field", "credential": SECURE_VALUE_REDACTED
+        }));
+        assert_eq!(redact_with_schema(&input, &json!({})), json!(SECURE_VALUE_REDACTED));
+    }
+}
+
+#[test]
+fn schema_redaction_masks_unresolved_encoded_pointers_and_anchors() {
+    use serde_json::json;
+    for reference in ["#/$defs/secret%20value", "#secret"] {
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {"secret value": {"$anchor": "secret", "type": "integer", "writeOnly": true}},
+            "properties": {"password": {"$ref": reference}, "name": {"type": "string"}}
+        });
+        let input = json!({"password": "unresolved-reference-canary", "name": "example"});
+        assert_eq!(redact_with_schema(&input, &schema), json!({
+            "password": SECURE_VALUE_REDACTED, "name": "example"
+        }));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("unresolved-reference-canary"), "{error}");
+    }
 }
 
 #[test]
