@@ -1,5 +1,5 @@
 ---
-applyTo: '**/*.rs,**/*.ps1,**/*.psm1,**/*.tests.ps1,**/*.json'
+name: code-review
 description: 'Repository-specific code review guidance for DSC (Rust, PowerShell/Pester, JSON)'
 ---
 
@@ -9,25 +9,27 @@ These instructions guide Copilot when performing code reviews on pull requests i
 Focus on high-confidence, actionable findings. Do not comment on style, formatting, or trivial issues.
 
 Detailed review guidance is split by contribution area in `.github/skills/code-review/`.
-Use the path-based mapping below to determine which area instructions apply to the files under review.
+Read the `applyTo` frontmatter in the area references below and load every reference whose patterns
+match the files under review. Patterns are relative to the repository root. The area files are
+the single source of truth for routing; do not duplicate their path patterns here.
 
 ## Area Routing
 
-Paths in this table are relative to the root of the repo, not this SKILL.md file.
+Links are relative to this skill directory.
 
-| Area | Paths | Instruction File |
-|------|-------|------------------|
-| Engine | `lib/dsc-lib/src/configure/`, `lib/dsc-lib/src/discovery/`, `lib/dsc-lib/src/dscresources/`, `lib/dsc-lib/src/functions/`, `lib/dsc-lib/src/settings/` | `skills/code-review/engine.instructions.md` |
-| Resources | `resources/` | `skills/code-review/resource.instructions.md` |
-| Adapters | `adapters/` | `skills/code-review/adapter.instructions.md` |
-| Extensions | `extensions/`, `lib/dsc-lib/src/extensions/` | `skills/code-review/extension.instructions.md` |
-| CLI | `dsc/src/` | `skills/code-review/cli.instructions.md` |
-| Tests | `**/*.tests.ps1`, `**/tests/`, `**/test/`, `**/Tests/` | `skills/code-review/tests.instructions.md` |
-| Libraries | `lib/` | `skills/code-review/library.instructions.md` |
-| Security | `lib/dsc-lib/src/util.rs`, `lib/dsc-lib-security_context/`, `lib/dsc-lib-registry/`, `resources/registry/`, `resources/windows_firewall/`, `resources/windows_service/`, `resources/dism_dsc/` | `skills/code-review/security.instructions.md` |
-| Performance | Any `*.rs` file in hot paths | `skills/code-review/performance.instructions.md` |
-| Windows | `resources/windows_*`, `resources/dism_dsc/`, `resources/registry/`, `lib/dsc-lib-registry/`, `lib/dsc-lib-pal/` | `skills/code-review/windows.instructions.md` |
-| Linux/macOS | `resources/apt/`, `resources/sshdconfig/`, `resources/brew/`, `lib/dsc-lib-pal/` | `skills/code-review/linux.instructions.md` |
+| Area | Instruction file |
+|------|------------------|
+| Engine | [Engine review](./engine.instructions.md) |
+| Resources | [Resource review](./resource.instructions.md) |
+| Adapters | [Adapter review](./adapter.instructions.md) |
+| Extensions | [Extension review](./extension.instructions.md) |
+| CLI | [CLI review](./cli.instructions.md) |
+| Tests | [Test review](./tests.instructions.md) |
+| Libraries | [Library review](./library.instructions.md) |
+| Security | [Security review](./security.instructions.md) |
+| Performance | [Performance review](./performance.instructions.md) |
+| Windows | [Windows review](./windows.instructions.md) |
+| Linux/macOS | [Linux/macOS review](./linux.instructions.md) |
 
 Multiple areas may apply to a single file. For example, `resources/windows_firewall/` triggers
 both the Resource, Windows, and Security instructions.
@@ -44,6 +46,8 @@ These apply to ALL areas:
 - **Separate input/output structs can be intentional**: Resources often distinguish desired state from observed state. Do not assume duplicate structs are accidental.
 - **Intentional design decisions**: When maintainers explicitly label behavior as "intentional", do not re-flag.
 - **Extract repetitive code into helper functions**: When the same logic appears in multiple places, flag it and suggest extracting a shared helper function to reduce duplication and improve maintainability.
+  Report duplication only when it causes a concrete correctness or maintenance risk, not merely
+  because two similar blocks exist.
 
 ## Documentation and Logging (All Areas)
 

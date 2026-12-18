@@ -24,7 +24,9 @@ docs/reference/resources/<Namespace>/<ResourceName>/examples/<example-name>.md
 docs/reference/resources/<Namespace>/<ResourceName>/examples/<descriptor>.config.dsc.yaml
 ```
 
-Use the resource manifest (`*.dsc.resource.json`), schema definitions, and source code to gather
+Locate the resource manifest (`*.dsc.resource.json`) or its entry in a manifest bundle
+(`*.dsc.manifests.json`). Select the resource by its fully qualified `type` and version; do not
+use a sibling resource's or action's metadata. Use that entry, its schema, and source code to gather
 accurate information before writing. Use the conventions defined in this prompt. If a convention
 is not covered here, follow the patterns in the reference examples listed below:
 
@@ -51,9 +53,8 @@ title:       <TypeName>
 ---
 ```
 
-- Set `ms.date` to the current date in `MM/DD/YYYY` format. Check the conversation context for
-  today's date; if not available, use the date from the nearest existing resource document in the
-  same directory.
+- Set `ms.date` to the current date in `MM/DD/YYYY` format. Use the conversation context or query
+  the system date; do not copy a potentially stale date from another document.
 - The `title` and H1 heading must be the fully qualified resource type name (e.g.,
   `Microsoft.Windows/Registry`).
 
@@ -139,7 +140,8 @@ Executable        : <executable name>
 MinimumDSCVersion : <semver>
 ```
 
-Derive values from the resource manifest (`*.dsc.resource.json`).
+Derive values from the selected resource manifest entry. Do not assume the author is Microsoft
+or invent fields absent from the manifest.
 
 ---
 
@@ -338,7 +340,7 @@ Type             : <json type>
 IsRequired       : true | false
 IsKey            : true | false
 IsReadOnly       : true | false
-IsWriteOnly      : false
+IsWriteOnly      : true | false
 ```
 
 </details>
@@ -350,6 +352,10 @@ Add `DefaultValue`, `ValidValues`, `ConstantValue`, `RequiresProperties`, or ran
 applicable. For nested objects or array properties, add sub-subsections (`####`) for each
 sub-property, each with their own `<details>` metadata block.
 
+Derive `IsReadOnly` and `IsWriteOnly` from the schema's `readOnly` and `writeOnly` annotations
+(absent annotations mean `false`). Document write-only inputs without printing real secrets
+or claiming that the resource returns those values.
+
 **Concrete example — nested object property:** See the `valueData` property section in
 `docs/reference/resources/Microsoft/Windows/Registry/index.md` for a complete, maintained example
 showing the `### valueData` property with its `<details>` block, sub-property summary list, and
@@ -359,13 +365,20 @@ showing the `### valueData` property with its `<details>` block, sub-property su
 
 ### 11. Instance validating schema
 
-Embed the JSON Schema that validates an instance of the resource. Source this from the resource
-manifest's `schema.embedded` section or from the schema file referenced by `schema.url`.
+Embed the JSON Schema that validates an instance of the selected resource:
 
-Omit the following metadata-only keywords: `title`, `description`, `$id`, `$schema`,
-`$comment`. Keep all keywords that constrain values: `type`, `required`, `properties`, `enum`,
-`pattern`, `minimum`, `maximum`, `additionalProperties`, `dependentRequired`, `readOnly`,
-`default`, `items`, `minProperties`, `maxProperties`, `minItems`, `maxItems`.
+- For `schema.embedded`, use the embedded object.
+- For `schema.command`, build the relevant project with the repository-root `./build.ps1` if
+  needed, then retrieve the schema through `dsc resource schema -r <TypeName>`. Verify that
+  discovery selected the intended version. Alternatively, inspect the manifest's schema command
+  and its source when execution is unavailable; report any unresolved schema information.
+- Resolve `$ref` targets from the returned schema as needed. `schema.url` is not a supported
+  manifest schema variant.
+
+Preserve validation semantics: keep `$ref`, `$defs`/`definitions`, composition and conditional
+keywords, all value constraints, and `readOnly`, `writeOnly`, and `default` annotations. You may
+omit descriptive annotations such as `title`, `description`, and `$comment`, but do not drop
+`$id` or `$schema` when doing so changes reference resolution or the schema dialect.
 
 ````markdown
 ## Instance validating schema
@@ -427,14 +440,14 @@ Place all reference-style links at the bottom of the file, after all content:
 [02]: <url or relative path>
 ```
 
-Use sequential numeric labels (`[01]`, `[02]`, ...). Use workspace-relative paths for links to
-other files in this repository. Use `/en-us/...` absolute paths only for links to published
-Microsoft Learn pages that are NOT part of this repository. Use `https://aka.ms/...` short links
-for schema references.
+Use sequential numeric labels (`[01]`, `[02]`, ...). Resolve links to repository files relative
+to the document containing the link, not the workspace root. Use `/en-us/...` absolute paths only
+for links to published Microsoft Learn pages that are NOT part of this repository. Use
+`https://aka.ms/...` short links for schema references.
 
-Relative path examples:
+Relative path examples from `docs/reference/resources/Microsoft/Windows/Registry/index.md`:
 - Sibling file: `./examples/example-name.md`
-- Parent directory: `../other-resource/index.md`
+- Sibling resource: `../RebootPending/index.md`
 - Concepts: `../../../../../concepts/resources/capabilities.md`
 - CLI reference: `../../../../cli/resource/get.md`
 
@@ -522,16 +535,17 @@ Before writing, collect the following from the resource source:
 
 | Information | Source |
 |-------------|--------|
-| Type name, version, tags, kind | Resource manifest (`*.dsc.resource.json`) |
+| Type name, version, tags, kind | Selected standalone manifest or resource entry in `*.dsc.manifests.json` |
 | Capabilities (get/set/test/export/delete/whatIf) | Resource manifest operation sections |
 | Exit codes | Resource manifest `exitCodes` field |
-| Property names, types, required/key/readOnly flags | Resource manifest `schema.embedded` or linked schema file |
+| Property names, types, required/key/readOnly/writeOnly flags | Selected manifest's `schema.embedded` or schema returned by `schema.command` |
 | Platform restrictions | Resource manifest or source code |
 | Description text | Existing source comments, README, or changelog |
 
 If the resource manifest is missing or incomplete, report the specific missing information and do
-not fabricate values. If the manifest conflicts with the source code, prefer the manifest and note
-the discrepancy.
+not fabricate values. If the manifest conflicts with the source code, report the discrepancy
+explicitly and distinguish the advertised contract from observed behavior instead of describing
+unverified behavior as fact.
 
 ---
 
@@ -545,8 +559,8 @@ Before completing the documentation:
 - [ ] Instance definition syntax shows all required and notable optional properties.
 - [ ] Capabilities section lists only capabilities that exist in the manifest.
 - [ ] Every property listed in the summary also has a named subsection with a `<details>` block.
-- [ ] Property metadata values (type, required, key, readOnly) match the schema.
-- [ ] Instance validating schema is valid JSON and matches the manifest schema.
+- [ ] Property metadata values (type, required, key, readOnly, writeOnly) match the schema.
+- [ ] Instance validating schema is valid JSON and preserves the selected resource's schema semantics.
 - [ ] Exit codes match the manifest `exitCodes` field.
 - [ ] All link references used in the document body are defined at the bottom.
 - [ ] Relative paths are correct and use forward slashes.
