@@ -751,12 +751,44 @@ fn redact_secure_values(value: &Value, diagnostic: bool) -> Value {
 }
 
 pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
+    fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
+        let scope_schema: &schemars::Schema = scope.try_into().ok()?;
+        if !std::ptr::eq(document, scope) && scope_schema.get_id_as_url().is_none() {
+            return None;
+        }
+        if let Some(pointer) = reference.strip_prefix('#') {
+            let mut referenced = scope;
+            let mut referenced_scope = scope;
+            if !pointer.is_empty() {
+                for segment in pointer.strip_prefix('/')?.split('/') {
+                    referenced = referenced.pointer(&format!("/{segment}"))?;
+                    // A pointer can cross an embedded schema-resource boundary.
+                    if referenced.get("$id").is_some() {
+                        referenced_scope = referenced;
+                    }
+                }
+            }
+            return Some((referenced, referenced_scope));
+        }
+        let document_schema: &schemars::Schema = document.try_into().ok()?;
+        let absolute = scope_schema.get_id_as_url().and_then(|base| base.join(reference).ok());
+        let id = match &absolute {
+            Some(uri) => uri.as_str(),
+            None if reference.starts_with("https://") => reference,
+            None => return None,
+        };
+        let referenced = scope_schema.get_defs_subschema_from_id(id)
+            .or_else(|| document_schema.get_defs_subschema_from_id(id))?.as_value();
+        Some((referenced, referenced))
+    }
+
     fn redact_node(
-        value: &mut Value, schema: &Value, root: &Value,
-        visited: &mut HashSet<(*const Value, *const Value)>,
+        value: &mut Value, schema: &Value, root: &Value, scope: &Value,
+        visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
     ) {
+        let scope = if schema.get("$id").is_some() { schema } else { scope };
         // Recursive schemas can revisit a schema for a different child value.
-        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema));
+        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), std::ptr::from_ref(scope));
         if !visited.insert(pair) {
             return;
         }
@@ -764,12 +796,8 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-                let referenced = reference.strip_prefix('#').and_then(|pointer| root.pointer(pointer)).or_else(|| {
-                    let root_schema: &schemars::Schema = root.try_into().ok()?;
-                    root_schema.get_defs_subschema_from_reference(reference).map(schemars::Schema::as_value)
-                });
-                if let Some(referenced) = referenced {
-                    redact_node(value, referenced, root, visited);
+                if let Some((referenced, referenced_scope)) = resolve_reference(reference, root, scope) {
+                    redact_node(value, referenced, root, referenced_scope, visited);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -781,7 +809,7 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
                         for (_, property_schema) in schemas.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
-                            redact_node(value, property_schema, root, visited);
+                            redact_node(value, property_schema, root, scope, visited);
                         }
                     }
             }
@@ -792,20 +820,20 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
                 };
                 for (index, item) in items.iter_mut().enumerate() {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
-                        redact_node(item, item_schema, root, visited);
+                        redact_node(item, item_schema, root, scope, visited);
                     }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
                     for branch in branches {
-                        redact_node(value, branch, root, visited);
+                        redact_node(value, branch, root, scope, visited);
                     }
                 }
             }
             for keyword in ["if", "then", "else"] {
                 if let Some(branch) = schema.get(keyword) {
-                    redact_node(value, branch, root, visited);
+                    redact_node(value, branch, root, scope, visited);
                 }
             }
         }
@@ -814,7 +842,7 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
-    redact_node(&mut redacted, schema, schema, &mut HashSet::new());
+    redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new());
     redacted
 }
 
@@ -1525,6 +1553,58 @@ fn schema_validation_errors_redact_referenced_sensitive_values() {
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("validation-canary"), "{error}");
     }
+}
+
+#[test]
+fn schema_redaction_preserves_embedded_resource_scope() {
+    use serde_json::json;
+    for (reference, nested_input, expected) in [
+        ("https://example.test/inner.json", json!({"password": "scope-canary", "name": "example"}),
+            json!({"password": SECURE_VALUE_REDACTED, "name": "example"})),
+        ("#/$defs/inner", json!({"password": "scope-canary", "name": "example"}),
+            json!({"password": SECURE_VALUE_REDACTED, "name": "example"})),
+        ("#/$defs/inner/properties/password", json!("scope-canary"), json!(SECURE_VALUE_REDACTED)),
+    ] {
+        let schema = json!({
+            "$id": "https://example.test/outer.json",
+            "$defs": {
+                "secret": {"type": "integer"},
+                "inner": {
+                    "$id": "https://example.test/inner.json",
+                    "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+                    "properties": {"password": {"$ref": "#/$defs/secret"}, "name": {"type": "string"}}
+                }
+            },
+            "properties": {"nested": {"$ref": reference}}
+        });
+        let input = json!({"nested": nested_input});
+        assert_eq!(redact_with_schema(&input, &schema), json!({"nested": expected}));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("scope-canary"), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_resolves_site_relative_references_in_current_origin() {
+    use serde_json::json;
+    let schema = json!({
+        "$id": "https://public.test/outer.json",
+        "$defs": {
+            "public": {"$id": "https://public.test/secret.json", "type": "integer"},
+            "private": {"$id": "https://private.test/secret.json", "type": "integer", "writeOnly": true},
+            "inner": {
+                "$id": "https://private.test/inner.json",
+                "properties": {"password": {"$ref": "/secret.json"}}
+            }
+        },
+        "properties": {"nested": {"$ref": "https://private.test/inner.json"}}
+    });
+    let input = json!({"nested": {"password": "origin-canary"}});
+    assert_eq!(redact_with_schema(&input, &schema), json!({"nested": {"password": SECURE_VALUE_REDACTED}}));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("redacted"), "{error}");
+    assert!(!error.contains("origin-canary"), "{error}");
 }
 
 #[test]

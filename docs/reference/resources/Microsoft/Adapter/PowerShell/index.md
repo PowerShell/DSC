@@ -198,6 +198,7 @@ configuration document with the following exceptions:
    omit sensitive values and retain safe instance/schema paths.
    Paths within redacted objects stop at the redacted field.
    Redaction follows bundled schema references and both uniform and positional array constraints.
+   References use the current embedded schema resource's scope rather than outer definitions.
    Diagnostics conservatively redact values whose schema references can't be resolved locally,
    including encoded pointers and anchors, rather than risk exposing sensitive values.
    This protection doesn't extend to earlier expression tracing of plaintext
