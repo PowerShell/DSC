@@ -242,6 +242,9 @@ configuration document with the following exceptions:
    return a mandatory non-key value as null, or an optional integer at its default `0`, without
    invalidating a successful get. SecureString output is a serialized object rather than accepted
    string input. Export remains strict so exported instances can be used as desired-state input.
+   For single-input adapted resources, engine-calculated `changedProperties` includes properties
+   removed from observed state as well as added or changed properties. Ordinary resources and
+   full-input adapters retain their existing comparison behavior.
    Authored schemas that reject additional properties must declare the adapter-owned boolean
    `_inDesiredState` field when validating test output.
 

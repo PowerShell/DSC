@@ -347,6 +347,7 @@ class TestNullableResource {
             ImplementationDetail = 'ScriptBased'; OutputSchemaComplete = $true; Properties = $merged
         }
         $mofSchema.properties.result.readOnly | Should -BeTrue
+        $mofSchema.'x-dsc-outputSchema'.writeOnly | Should -BeFalse
         foreach ($cimType in 'String', 'Instance', 'StringArray', 'InstanceArray') {
             $propertyName = "credential$cimType"
             $mofSchema.properties[$propertyName].writeOnly | Should -BeTrue
@@ -368,6 +369,60 @@ class TestNullableResource {
             Should -BeTrue
         $classState = ConvertTo-ResourceState -State @{ ModuleName = 'legitimate' } -Properties @()
         $classState.moduleName | Should -BeExactly 'legitimate'
+    }
+
+    It 'Redacts incomplete MOF output metadata with invalid output <InvalidOutput>' -ForEach @(
+        @{ InvalidOutput = $false }
+        @{ InvalidOutput = $true }
+    ) {
+        $mofSchema = ConvertTo-ResourceSchema -Type 'Test/IncompleteMof' -ResourceInfo @{
+            ImplementationDetail = 'ScriptBased'; OutputSchemaComplete = $false
+            Properties = @(
+                @{ Name = 'Name'; PropertyType = 'string'; IsKey = $true; IsMandatory = $true; Values = @() }
+                @{ Name = 'Count'; PropertyType = 'int'; Values = @() }
+            )
+        }
+        $fixturePath = Join-Path $TestDrive 'incomplete-mof-adapter'
+        New-Item -ItemType Directory -Path $fixturePath -Force | Out-Null
+        @{
+            type = 'Test/IncompleteMof'; kind = 'resource'; version = '1.0.0'
+            requireAdapter = 'Test/IncompleteMofAdapter'; capabilities = @('get'); schema = $mofSchema
+        } | ConvertTo-Json -Depth 20 -Compress | Set-Content (Join-Path $fixturePath 'target.json')
+        @'
+param($Operation, [switch]$InvalidOutput)
+if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'target.json'); return }
+@{
+    name = 'test'
+    count = if ($InvalidOutput) { 'invalid' } else { 1 }
+    unlistedSecret = 'incomplete-mof-output-canary'
+} | ConvertTo-Json -Compress
+'@ | Set-Content (Join-Path $fixturePath 'fixture.ps1')
+        $commandArgs = @('-NoLogo', '-NoProfile', '-File', (Join-Path $fixturePath 'fixture.ps1'))
+        $getArgs = @($commandArgs)
+        if ($InvalidOutput) { $getArgs += '-InvalidOutput' }
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/IncompleteMofAdapter'; kind = 'adapter'; version = '1.0.0'
+            get = @{ executable = 'pwsh'; args = $getArgs }
+            schema = @{ embedded = @{ type = 'object' } }
+            adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = $commandArgs + @('-Operation', 'list') } }
+        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $fixturePath 'fallback.dsc.resource.json')
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $fixturePath + [IO.Path]::PathSeparator + $PSHOME
+            $output = dsc -l trace resource get -r Test/IncompleteMof -i '{"name":"test"}' 2> (Join-Path $TestDrive 'incomplete-mof.log')
+            $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'incomplete-mof.log')
+            if ($InvalidOutput) {
+                $LASTEXITCODE | Should -Not -Be 0
+                $diagnostic | Should -Match 'redacted'
+            } else {
+                $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+                ($output | ConvertFrom-Json).actualState.unlistedSecret | Should -BeExactly 'incomplete-mof-output-canary'
+            }
+            $diagnostic | Should -Not -Match 'incomplete-mof-output-canary'
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        }
     }
 
     It 'Validates nullable-element arrays for <PropertyType>' -ForEach @(
@@ -1001,33 +1056,66 @@ if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
         $env:DSC_RESOURCE_PATH = $oldResourcePath
     }
 
-    It 'Reports reverse-diff array changes without logging secure values at info level' {
+    It 'Limits reverse-diff changes to adapted targets for <ResourceKind> with <ReturnKind> returns' -ForEach @(
+        @{ ResourceKind = 'adapter'; ReturnKind = 'state' }
+        @{ ResourceKind = 'resource'; ReturnKind = 'state' }
+        @{ ResourceKind = 'adapter'; ReturnKind = 'get-after-set' }
+        @{ ResourceKind = 'resource'; ReturnKind = 'get-after-set' }
+    ) {
         $diffFixture = Join-Path $resourcePath 'diff.ps1'
         @'
 param($Operation)
-if ($Operation -eq 'get') { '{"secret":[]}' }
-else { '{"secret":{"secureString":"reverse-diff-canary"}}' }
+if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'diff-target.json'); return }
+if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-state.txt'))) {
+    '{"count":1,"optional":"value","nested":{"removed":1},"secret":[]}'
+} else {
+    if ($Operation -ne 'get') { 'changed' | Set-Content (Join-Path $PSScriptRoot 'diff-state.txt') }
+    '{"count":2,"nested":{},"secret":{"secureString":"reverse-diff-canary"}}'
+}
 '@ | Set-Content $diffFixture
         $commands = @{}
-        foreach ($method in 'get', 'set') {
+        foreach ($method in 'get', 'set', 'whatIf', 'list') {
             $commands[$method] = @{
                 executable = 'pwsh'
                 args = @('-NoLogo', '-NoProfile', '-File', $diffFixture, '-Operation', $method)
             }
         }
-        $commands.set.return = 'state'
-        @{
+        if ($ReturnKind -eq 'state') {
+            $commands.set.return = 'state'
+            $commands.whatIf.return = 'state'
+        }
+        $manifest = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
-            type = 'Test/ReverseDiff'; version = '1.0.0'
-            get = $commands.get; set = $commands.set
+            type = 'Test/ReverseDiff'; kind = $ResourceKind; version = '1.0.0'
+            get = $commands.get; set = $commands.set; whatIf = $commands.whatIf
             schema = @{ embedded = @{ type = 'object' } }
-        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'diff.dsc.resource.json')
-        $output = dsc -l info resource set -r Test/ReverseDiff -i '{}' 2> (Join-Path $TestDrive 'diff-info.log') | ConvertFrom-Json
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'diff-info.log'))
-        $output.changedProperties | Should -Be @('secret')
-        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
-        $diagnostic | Should -Match "diff: 'secret' is not an array"
-        $diagnostic | Should -Not -Match 'reverse-diff-canary'
+        }
+        $targetType = 'Test/ReverseDiff'
+        if ($ResourceKind -eq 'adapter') {
+            $manifest.adapter = @{ inputKind = 'single'; list = $commands.list }
+            $targetType = 'Test/ReverseDiffTarget'
+            @{
+                type = $targetType; kind = 'resource'; version = '1.0.0'
+                requireAdapter = 'Test/ReverseDiff'; capabilities = @('get', 'set'); schema = @{ type = 'object' }
+            } | ConvertTo-Json -Depth 20 -Compress | Set-Content (Join-Path $resourcePath 'diff-target.json')
+        }
+        $manifest | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'diff.dsc.resource.json')
+        foreach ($whatIf in $false, $true) {
+            Remove-Item -LiteralPath (Join-Path $resourcePath 'diff-state.txt') -ErrorAction Ignore
+            $setArgs = @('resource', 'set', '-r', $targetType, '-i', '{}')
+            if ($whatIf) { $setArgs += '--what-if' }
+            $output = dsc -l info @setArgs 2> (Join-Path $TestDrive 'diff-info.log') | ConvertFrom-Json
+            $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
+            $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+            if ($ResourceKind -eq 'adapter') {
+                $output.changedProperties | Should -Be @('count', 'optional', 'nested', 'secret')
+                $diagnostic | Should -Match "diff: 'secret' is not an array"
+            } else {
+                $output.changedProperties | Should -Be @('count')
+                $diagnostic | Should -Not -Match "diff: 'secret' is not an array"
+            }
+            $diagnostic | Should -Not -Match 'reverse-diff-canary'
+        }
     }
 
     It 'Preserves absent get argument semantics with annotation opt-in <OptIn>' -ForEach @(

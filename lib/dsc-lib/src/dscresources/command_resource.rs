@@ -299,7 +299,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             // for changed_properties, we compare post state to pre state
-            let diff_properties = get_changed_properties(&pre_state, &actual_value);
+            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context));
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse{
                 before_state: pre_state,
@@ -346,7 +346,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                     response.actual_state
                 }
             };
-            let diff_properties = get_changed_properties(&pre_state, &actual_state);
+            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context));
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
@@ -369,11 +369,13 @@ fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Val
     }
 }
 
-fn get_changed_properties(before: &Value, after: &Value) -> Vec<String> {
+fn get_changed_properties(before: &Value, after: &Value, include_removed: bool) -> Vec<String> {
     let mut changed = get_diff(after, before);
-    for property in get_diff(before, after) {
-        if !changed.contains(&property) {
-            changed.push(property);
+    if include_removed {
+        for property in get_diff(before, after) {
+            if !changed.contains(&property) {
+                changed.push(property);
+            }
         }
     }
     changed
@@ -384,8 +386,9 @@ fn set_changes_include_removed_optional_and_nested_properties() {
     use serde_json::json;
     let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
     let after = json!({"name": "test", "nested": {}, "count": 2});
-    assert_eq!(get_changed_properties(&before, &after), vec!["count", "optional", "nested"]);
-    assert!(get_changed_properties(&after, &after).is_empty());
+    assert_eq!(get_changed_properties(&before, &after, true), vec!["count", "optional", "nested"]);
+    assert_eq!(get_changed_properties(&before, &after, false), vec!["count"]);
+    assert!(get_changed_properties(&after, &after, true).is_empty());
 }
 
 #[test]
@@ -393,7 +396,8 @@ fn set_changes_preserve_forward_diff_order_before_removed_properties() {
     use serde_json::json;
     let before = json!({"z": 0, "a": 0, "removed": 1});
     let after = json!({"z": 1, "a": 1});
-    assert_eq!(get_changed_properties(&before, &after), vec!["z", "a", "removed"]);
+    assert_eq!(get_changed_properties(&before, &after, true), vec!["z", "a", "removed"]);
+    assert_eq!(get_changed_properties(&before, &after, false), vec!["z", "a"]);
 }
 
 #[test]

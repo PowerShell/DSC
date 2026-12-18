@@ -257,8 +257,13 @@ configuration document with the following exceptions:
    omits keys or returns null keys, observed state restores those keys from the request. This doesn't
    apply to class resources or exports, which must supply their own keys. If MOF output
    metadata can't be read, the adapter warns and leaves unrecognized output properties unrestricted.
+   It marks the entire observed state sensitive for validation and trace diagnostics because
+   missing metadata can include read-only secrets. Returned state itself is unchanged.
    MOF metadata that doesn't distinguish keys from mandatory properties retains all mandatory names
    in the get-filter list.
+   For single-input adapted resources, engine-calculated `changedProperties` includes properties
+   removed from observed state as well as added or changed properties. Ordinary resources and
+   full-input adapters retain their existing comparison behavior.
 
 ## Migrating existing configurations
 

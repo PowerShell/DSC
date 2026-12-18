@@ -346,6 +346,7 @@ $ps = [PowerShell]::Create().AddScript({
                 $requiredProperties = @()
                 $keyProperties = @()
                 $isLcmResource = Test-LcmResource -ResourceInfo $ResourceInfo
+                $incompleteMofMetadata = $isLcmResource -and $ResourceInfo.OutputSchemaComplete -ne $true
                 foreach ($prop in $ResourceInfo.Properties) {
                     if ($isLcmResource -and (Test-LcmProperty -Name $prop.Name)) {
                         continue
@@ -376,7 +377,8 @@ $ps = [PowerShell]::Create().AddScript({
                         type = 'object'
                         properties = $outputProperties
                         required = @($keyProperties)
-                        additionalProperties = $isLcmResource -and $ResourceInfo.OutputSchemaComplete -ne $true
+                        additionalProperties = $incompleteMofMetadata
+                        writeOnly = $incompleteMofMetadata
                     }
                 }
                 if ($requiredProperties.Count -gt 0) {
