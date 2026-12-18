@@ -248,6 +248,8 @@ configuration document with the following exceptions:
    For single-input adapted resources, engine-calculated `changedProperties` includes properties
    removed from observed state as well as added or changed properties. Ordinary resources and
    full-input adapters retain their existing comparison behavior.
+   Engine-calculated test differences omit `writeOnly` fields because their input and output
+   representations can differ.
    Authored schemas that reject additional properties must declare the adapter-owned boolean
    `_inDesiredState` field when validating test output.
 

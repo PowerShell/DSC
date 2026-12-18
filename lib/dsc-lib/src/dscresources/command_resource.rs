@@ -14,7 +14,7 @@ use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, redact, redact_with_schemas, schema_error_message, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_with_schemas, schema_error_message, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -372,7 +372,7 @@ fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Val
 fn get_changed_properties(before: &Value, after: &Value, include_removed: bool) -> Vec<String> {
     let mut changed = get_diff(after, before);
     if include_removed {
-        for property in get_diff(before, after) {
+        for property in get_diff_without_logging(before, after) {
             if !changed.contains(&property) {
                 changed.push(property);
             }
@@ -478,7 +478,13 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 }
             };
             let in_desired_state = get_desired_state(&actual_value)?;
-            let diff_properties = get_diff(&expected_value, &actual_value);
+            let schema = if is_single_resource_adapter(resource, context) {
+                get_resource_schema(&command_resource.type_name, &command_resource.version)
+                    .or_else(|| command_resource.schema.clone().map(Value::Object))
+            } else {
+                None
+            };
+            let diff_properties = get_diff_with_schema(&expected_value, &actual_value, schema.as_ref());
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -1083,8 +1089,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
 
     if let Some(input) = input {
         if !redact_diagnostics {
-            trace!("{}", t!("dscresources.commandResource.writingStdin", input =
-                serde_json::from_str::<serde_json::Value>(input).map(|value| redact(&value)) : {:?}));
+            trace!("{}", t!("dscresources.commandResource.writingStdin"));
         }
         let Some(mut stdin) = child.stdin.take() else {
             return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));

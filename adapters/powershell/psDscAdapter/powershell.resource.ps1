@@ -130,8 +130,6 @@ $ps = [PowerShell]::Create().AddScript({
             }
         }
 
-        Write-Debug -Debug -Message "jsonInput=$jsonInput"
-
         # load private functions of psDscAdapter stub module
         if ($PSVersionTable.PSVersion.Major -le 5) {
             $psDscAdapter = Import-Module "$ScriptRoot/win_psDscAdapter.psd1" -Force -PassThru
@@ -397,6 +395,7 @@ $ps = [PowerShell]::Create().AddScript({
                     type = 'object'
                     properties = $propertySchemas
                     additionalProperties = $false
+                    writeOnly = $incompleteMofMetadata
                     'x-dsc-getRequired' = @($keyProperties)
                     'x-dsc-outputSchema' = @{
                         type = 'object'
@@ -556,7 +555,7 @@ $ps = [PowerShell]::Create().AddScript({
                         }
                         exit 0
                     }
-                    $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -KeyValues $desiredState.Properties
+                    $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -KeyValues $inputobj_pscustomobj
                     if ($Operation -eq 'Test') {
                         $result['_inDesiredState'] = $inDesiredState
                     }

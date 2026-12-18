@@ -390,9 +390,10 @@ class TestNullableResource {
         $classState.moduleName | Should -BeExactly 'legitimate'
     }
 
-    It 'Redacts incomplete MOF output metadata with invalid output <InvalidOutput>' -ForEach @(
-        @{ InvalidOutput = $false }
-        @{ InvalidOutput = $true }
+    It 'Redacts incomplete MOF metadata for <Scenario>' -ForEach @(
+        @{ Scenario = 'valid output'; InvalidOutput = $false; InvalidInput = $false }
+        @{ Scenario = 'invalid output'; InvalidOutput = $true; InvalidInput = $false }
+        @{ Scenario = 'invalid input'; InvalidOutput = $false; InvalidInput = $true }
     ) {
         $mofSchema = ConvertTo-ResourceSchema -Type 'Test/IncompleteMof' -ResourceInfo @{
             ImplementationDetail = 'ScriptBased'; OutputSchemaComplete = $false
@@ -429,9 +430,10 @@ if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'target.j
         $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         try {
             $env:DSC_RESTRICTED_PATH = $fixturePath + [IO.Path]::PathSeparator + $PSHOME
-            $output = dsc -l trace resource get -r Test/IncompleteMof -i '{"name":"test"}' 2> (Join-Path $TestDrive 'incomplete-mof.log')
+            $inputJson = if ($InvalidInput) { '{"name":"test","unlistedInput":"incomplete-mof-input-canary"}' } else { '{"name":"test"}' }
+            $output = dsc -l trace resource get -r Test/IncompleteMof -i $inputJson 2> (Join-Path $TestDrive 'incomplete-mof.log')
             $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'incomplete-mof.log')
-            if ($InvalidOutput) {
+            if ($InvalidOutput -or $InvalidInput) {
                 $LASTEXITCODE | Should -Not -Be 0
                 $diagnostic | Should -Match 'redacted'
             } else {
@@ -439,6 +441,7 @@ if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'target.j
                 ($output | ConvertFrom-Json).actualState.unlistedSecret | Should -BeExactly 'incomplete-mof-output-canary'
             }
             $diagnostic | Should -Not -Match 'incomplete-mof-output-canary'
+            $diagnostic | Should -Not -Match 'incomplete-mof-input-canary'
         } finally {
             $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
@@ -482,6 +485,49 @@ if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'target.j
             $classState = ConvertTo-ResourceState -State $State -Properties $properties -KeyValues $request
             $classState.Keys | Should -Not -Contain 'getScript'
         }
+    }
+
+    It 'Restores original request keys after invocation prunes properties during <Operation>' -ForEach @(
+        @{ Operation = 'Get' }
+        @{ Operation = 'Set' }
+    ) {
+        $prunedPath = Join-Path $TestDrive 'pruned-key-adapter'
+        New-Item -ItemType Directory -Path $prunedPath -Force | Out-Null
+        $prunedScript = Join-Path $prunedPath 'powershell.resource.ps1'
+        Copy-Item $scriptPath $prunedScript
+        "@{ RootModule = 'psDscAdapter.psm1'; ModuleVersion = '1.0.0' }" |
+            Set-Content (Join-Path $prunedPath 'psDscAdapter.psd1')
+        @'
+function Invoke-DscCacheRefresh {
+    param($Module)
+    [pscustomobject]@{
+        Type = 'Test/PrunedKeys'
+        DscResourceInfo = [pscustomobject]@{
+            ImplementationDetail = 'ScriptBased'
+            Properties = @(
+                [pscustomobject]@{ Name = 'GetScript'; PropertyType = 'string'; IsMandatory = $true; IsKey = $true; Values = @() }
+                [pscustomobject]@{ Name = 'Result'; PropertyType = 'string'; Values = @() }
+            )
+        }
+    }
+}
+function Get-DscResourceObject {
+    param($JsonInput, $Type)
+    [pscustomobject]@{ Type = $Type; Properties = ($JsonInput | ConvertFrom-Json) }
+}
+function Invoke-DscOperation {
+    param($Operation, $DesiredState, $DscResourceCache)
+    if ($Operation -eq 'Get') {
+        $DesiredState.Properties.PSObject.Properties.Remove('getScript')
+    }
+    [pscustomobject]@{ Properties = @{ Result = 'observed' } }
+}
+'@ | Set-Content (Join-Path $prunedPath 'psDscAdapter.psm1')
+        $output = & pwsh -NoLogo -NoProfile -File $prunedScript -Operation $Operation -ResourceType Test/PrunedKeys -jsonInput '{"getScript":"requested-key"}' 2> (Join-Path $TestDrive 'pruned-key-error.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'pruned-key-error.log'))
+        $state = $output | ConvertFrom-Json
+        $state.getScript | Should -BeExactly 'requested-key'
+        $state.result | Should -BeExactly 'observed'
     }
 
     It 'Filters only LCM metadata for <Representation> implementation metadata' -ForEach @(
@@ -1073,6 +1119,17 @@ class Schema_ObservedResource : OMI_BaseResource
         $state.disabled | Should -BeFalse
     }
 
+    It 'Omits write-only test differences and keeps valid secret input out of trace diagnostics' {
+        $json = '{"name":"test","requiredValue":"value","secret":"input-secret-trace-canary","credential":{"username":"user","password":"input-password-trace-canary"}}'
+        $output = dsc -l trace resource test -r 'TestSchemaResource/TestSchemaResource' -i $json 2> (Join-Path $TestDrive 'sensitive-test-trace.log')
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-test-trace.log')
+        $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+        $result = $output | ConvertFrom-Json
+        $result.inDesiredState | Should -BeTrue
+        $result.differingProperties | Should -BeNullOrEmpty
+        $diagnostic | Should -Not -Match 'input-secret-trace-canary|input-password-trace-canary'
+    }
+
     It 'Accepts key-only configuration get <MetadataCase>' -ForEach @(
         @{ MetadataCase = 'with metadata'; Metadata = ',"metadata":{"test":"value"}' }
         @{ MetadataCase = 'without metadata'; Metadata = '' }
@@ -1137,7 +1194,7 @@ Describe 'Single-input adapter state validation' {
         $fixture = Join-Path $resourcePath 'adapter.ps1'
         $marker = Join-Path $resourcePath 'mutation.txt'
         @'
-param($Operation, $InvalidOperation, $ReturnKind, $JsonInput)
+param($Operation, $InvalidOperation, $ReturnKind, $JsonInput, [switch]$MissingDesiredProperty)
 if ($Operation -eq 'validate') {
     '{"valid":true}'
     return
@@ -1153,6 +1210,7 @@ if ($Operation -eq 'get') {
     $PSBoundParameters.ContainsKey('JsonInput') | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot 'get-input.json')
 }
 $state = @{ name = 'test'; requiredValue = 'value'; count = 1 }
+if ($MissingDesiredProperty) { $state.Remove('requiredValue') }
 if ($Operation -eq $InvalidOperation) { $state.count = 'output-sensitivity-canary' }
 $state | ConvertTo-Json -Compress
 if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
@@ -1186,7 +1244,7 @@ if ($Operation -ne 'get' -and $ReturnKind -eq 'stateAndDiff') { '[]' }
 param($Operation)
 if ($Operation -eq 'list') { Get-Content -Raw (Join-Path $PSScriptRoot 'diff-target.json'); return }
 if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-state.txt'))) {
-    '{"count":1,"optional":"value","nested":{"removed":1},"secret":[]}'
+    '{"count":1,"optional":"value","nested":{"removed":1},"secret":[],"sensitive":{"removed-sensitive-key-canary":"value"}}'
 } else {
     if ($Operation -ne 'get') { 'changed' | Set-Content (Join-Path $PSScriptRoot 'diff-state.txt') }
     '{"count":2,"nested":{},"secret":{"secureString":"reverse-diff-canary"}}'
@@ -1215,7 +1273,8 @@ if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-sta
             $targetType = 'Test/ReverseDiffTarget'
             @{
                 type = $targetType; kind = 'resource'; version = '1.0.0'
-                requireAdapter = 'Test/ReverseDiff'; capabilities = @('get', 'set'); schema = @{ type = 'object' }
+                requireAdapter = 'Test/ReverseDiff'; capabilities = @('get', 'set')
+                schema = @{ type = 'object'; properties = @{ sensitive = @{ type = 'object'; writeOnly = $true } } }
             } | ConvertTo-Json -Depth 20 -Compress | Set-Content (Join-Path $resourcePath 'diff-target.json')
         }
         $manifest | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'diff.dsc.resource.json')
@@ -1227,13 +1286,40 @@ if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-sta
             $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
             $LASTEXITCODE | Should -Be 0 -Because $diagnostic
             if ($ResourceKind -eq 'adapter') {
-                $output.changedProperties | Should -Be @('count', 'optional', 'nested', 'secret')
-                $diagnostic | Should -Match "diff: 'secret' is not an array"
+                $output.changedProperties | Should -Be @('count', 'optional', 'nested', 'secret', 'sensitive')
             } else {
                 $output.changedProperties | Should -Be @('count')
                 $diagnostic | Should -Not -Match "diff: 'secret' is not an array"
             }
             $diagnostic | Should -Not -Match 'reverse-diff-canary'
+            $diagnostic | Should -Not -Match "diff: 'secret' is not an array|removed-sensitive-key-canary"
+        }
+    }
+
+    It 'Validates get-as-export desired state with missing mandatory property <MissingDesiredProperty>' -ForEach @(
+        @{ MissingDesiredProperty = $false }
+        @{ MissingDesiredProperty = $true }
+    ) {
+        $getArgs = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'get')
+        if ($MissingDesiredProperty) { $getArgs += '-MissingDesiredProperty' }
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
+            adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'list') } }
+            get = @{ executable = 'pwsh'; args = $getArgs }
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
+        $get = dsc resource get -r Test/StateTarget -i '{"name":"test"}' 2> (Join-Path $TestDrive 'fallback-get.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'fallback-get.log'))
+        (($get | ConvertFrom-Json).actualState.PSObject.Properties.Name -contains 'requiredValue') | Should -Be (-not $MissingDesiredProperty)
+        $export = dsc resource export -r Test/StateTarget -i '{"name":"test"}' 2> (Join-Path $TestDrive 'fallback-export.log')
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'fallback-export.log')
+        if ($MissingDesiredProperty) {
+            $LASTEXITCODE | Should -Not -Be 0
+            $diagnostic | Should -Match 'requiredValue'
+        } else {
+            $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+            ($export | ConvertFrom-Json).resources[0].properties.requiredValue | Should -BeExactly 'value'
         }
     }
 

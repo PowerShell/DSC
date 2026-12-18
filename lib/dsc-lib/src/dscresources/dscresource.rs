@@ -914,6 +914,12 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 }
 
 #[must_use]
+/// Compares state without logging potentially sensitive property names.
+pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
+    get_diff_impl(expected, actual, None, false)
+}
+
+#[must_use]
 /// Performs a comparison of two JSON Values using an optional JSON Schema.
 /// Properties whose schema sets `writeOnly` to `true` are ignored. If a property exists
 /// in `expected` but not in `actual`, the schema's `default` value for that property is
@@ -929,6 +935,10 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 ///
 /// An array of top level properties that differ, if any
 pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Option<&Value>) -> Vec<String> {
+    get_diff_impl(expected, actual, schema, true)
+}
+
+fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {
     let mut diff_properties: Vec<String> = Vec::new();
     if expected.is_null() {
         return diff_properties;
@@ -983,9 +993,11 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                     }
                     Some(property_schema)
                 });
-                let sub_diff = get_diff_with_schema(value, &actual[key], sub_schema);
+                let sub_diff = get_diff_impl(value, &actual[key], sub_schema, log_changes);
                 if !sub_diff.is_empty() {
-                    debug!("{}", t!("dscresources.dscresource.subDiff", key = key));
+                    if log_changes {
+                        debug!("{}", t!("dscresources.dscresource.subDiff", key = key));
+                    }
                     diff_properties.push(key.to_string());
                 }
             }
@@ -1000,11 +1012,15 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                         if let Some(value_array) = value.as_array() {
                             if let Some(actual_array) = actual[key].as_array() {
                                 if !is_same_array(value_array, actual_array) {
-                                    info!("{}", t!("dscresources.dscresource.diffArray", key = key));
+                                    if log_changes {
+                                        info!("{}", t!("dscresources.dscresource.diffArray", key = key));
+                                    }
                                     diff_properties.push(key.to_string());
                                 }
                             } else {
-                                info!("{}", t!("dscresources.dscresource.diffNotArray", key = key));
+                                if log_changes {
+                                    info!("{}", t!("dscresources.dscresource.diffNotArray", key = key));
+                                }
                                 diff_properties.push(key.to_string());
                             }
                         } else if value != &actual[key] {
@@ -1014,16 +1030,22 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                         // Property not in actual - check schema for a default value
                         if let Some(default_value) = get_schema_default(schema, key) {
                             if value != &default_value {
-                                info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                                if log_changes {
+                                    info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                                }
                                 diff_properties.push(key.to_string());
                             }
                         } else {
-                            info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                            if log_changes {
+                                info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                            }
                             diff_properties.push(key.to_string());
                         }
                     }
                 } else {
-                    info!("{}", t!("dscresources.dscresource.diffKeyNotObject", key = key));
+                    if log_changes {
+                        info!("{}", t!("dscresources.dscresource.diffKeyNotObject", key = key));
+                    }
                     diff_properties.push(key.to_string());
                 }
             }
