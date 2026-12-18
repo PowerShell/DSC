@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-Describe 'OCI RegistryList get' {
+Describe 'OCI Registry get' {
     BeforeDiscovery {
         function Test-IsolatedMachineSettings {
             $IsWindows
@@ -18,7 +18,7 @@ Describe 'OCI RegistryList get' {
         $env:ProgramData = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $env:DSC_RESOURCE_PATH = Join-Path $TestDrive manifests
         New-Item -ItemType Directory -Path $env:DSC_RESOURCE_PATH -Force | Out-Null
-        Copy-Item "$PSScriptRoot\..\registrylist.dsc.resource.json" $env:DSC_RESOURCE_PATH
+        Copy-Item "$PSScriptRoot\..\oci_registry.dsc.resource.json" $env:DSC_RESOURCE_PATH
     }
     AfterEach {
         $env:HOME = $previousHome
@@ -26,16 +26,22 @@ Describe 'OCI RegistryList get' {
         $env:DSC_RESOURCE_PATH = $previousResourcePath
         $env:ProgramData = $previousMachine
     }
-    It 'returns an empty currentUser preference when no settings file exists' {
-        $result = '{}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f - 2>$TestDrive\error.log
+    It 'returns the default currentUser registry without writing settings' {
+        $result = '{}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $state = ($result | ConvertFrom-Json).actualState
         $state.scope | Should -BeExactly currentUser
         $state.policy | Should -BeFalse
-        ($result | ConvertFrom-Json -AsHashtable).actualState.registries.Count | Should -Be 0
+        $registries = ($result | ConvertFrom-Json -AsHashtable).actualState.registries
+        $registries.Count | Should -Be 1
+        $registries['Microsoft'].location | Should -BeExactly 'orasdscartifacts.azurecr.io'
+        $registries['Microsoft'].ContainsKey('authentication') | Should -BeFalse
+        $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
+        Join-Path $TestDrive "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json" |
+            Should -Not -Exist
     }
     It 'rejects currentUser policy' {
-        '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f - 2>$TestDrive\error.log
+        '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
     }
     It 'checks the same machine permissions for set and preview with absent policy <Policy>' -ForEach @(
@@ -58,7 +64,7 @@ Describe 'OCI RegistryList get' {
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(@{
-                name = 'Registries'; type = 'Microsoft.Registry.OpenContainerInitiative/RegistryList'
+                name = 'Registries'; type = 'Microsoft.Registry.OpenContainerInitiative/Registry'
                 properties = $properties
             })
         } | ConvertTo-Json -Depth 10
@@ -78,7 +84,7 @@ Describe 'OCI RegistryList get' {
         '{invalid-machine-settings' |
             Set-Content -LiteralPath (Join-Path $folder "Microsoft.Registry.OpenContainerInitaitive.$suffix.json")
         $inputJson = @{ scope = 'allUsers'; policy = $Policy } | ConvertTo-Json
-        $result = $inputJson | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/RegistryList -f - 2>$TestDrive\error.log
+        $result = $inputJson | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
         $diagnostics = Get-Content -Raw $TestDrive/error.log
         $diagnostics | Should -Match 'must be owned and writable only by administrators'

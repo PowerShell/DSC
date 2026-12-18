@@ -1,0 +1,34 @@
+cases:
+  - id: omit-include-quotes
+    instance: {resourcePathArg: --resource-path}
+    checks:
+      - schema: &arg
+          Canonical: definitions/commandArgs/resourcePathArg.json
+          Source: definitions/commandArgs/resourcePathArg.yaml
+        expect: {v320: {valid: true}, v321: {valid: true}, working: {valid: true}}
+
+  - id: request-quotes
+    instance: {resourcePathArg: --resource-path, includeQuotes: true}
+    checks: &explicitBoolean
+      - schema: *arg
+        expect:
+          v320: &unknown
+            valid: false
+            diagnostic: {instancePointer: /includeQuotes, keyword: unevaluatedProperties}
+          v321: {valid: true}
+          working: {valid: true}
+
+  - id: decline-quotes
+    instance: {resourcePathArg: --resource-path, includeQuotes: false}
+    checks: *explicitBoolean
+
+  - id: string-instead-of-boolean
+    instance: {resourcePathArg: --resource-path, includeQuotes: 'true'}
+    checks:
+      - schema: *arg
+        expect:
+          v320: *unknown
+          v321: &wrongType
+            valid: false
+            diagnostic: {instancePointer: /includeQuotes, keyword: type}
+          working: *wrongType

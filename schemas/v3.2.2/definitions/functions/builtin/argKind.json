@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/definitions/functions/builtin/argKind.json",
+  "title": "Built-in function value type",
+  "description": "The name of a type that a built-in DSC function accepts as an argument or can return.",
+  "type": "string",
+  "enum": [
+    "Array",
+    "Boolean",
+    "Lambda",
+    "Null",
+    "Number",
+    "Object",
+    "String"
+  ]
+}

@@ -12,7 +12,7 @@ use crate::{
     DscError,
     configure::{
         Configurator, invoke_property_expressions, validate_parameter_type,
-        config_doc::{Configuration, DataType, ExecutionKind, ValueOrCopy},
+        config_doc::{Configuration, DataType, ExecutionKind, Output, ValueOrCopy},
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
@@ -73,6 +73,11 @@ pub struct ConfigResource {
 }
 
 impl ConfigResource {
+    fn is_public_output(output: &Output) -> bool {
+        !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
+            && matches!(output.value_or_copy, ValueOrCopy::Value(_))
+    }
+
     fn config_resource_schema(schema: &mut Schema) {
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
             properties.insert("$schema".to_string(),
@@ -91,9 +96,7 @@ impl ConfigResource {
         if !Self::is_recognized_schema_uri(&self.configuration.schema)
             || self.manifest.operations.is_empty()
             || self.manifest.operations.iter().enumerate().any(|(i, op)| self.manifest.operations[..i].contains(op))
-            || !self.configuration.outputs.as_ref().is_some_and(|outputs| outputs.values().any(|output|
-                !matches!(output.r#type, DataType::SecureString | DataType::SecureObject)
-                    && matches!(output.value_or_copy, ValueOrCopy::Value(_))))
+            || !self.configuration.outputs.as_ref().is_some_and(|outputs| outputs.values().any(Self::is_public_output))
         {
             return Err(DscError::InvalidManifest(t!("configResource.invalidDefinition").to_string()));
         }
@@ -131,16 +134,36 @@ impl ConfigResource {
         let parameters: Map<String, Value> = self.configuration.parameters.iter().flat_map(|parameters|
             parameters.iter().map(|(name, parameter)| (name.clone(), property_schema(&parameter.parameter_type)))).collect();
         let outputs: Map<String, Value> = self.configuration.outputs.iter().flat_map(|outputs|
-            outputs.iter().map(|(name, output)| {
+            // Skipped outputs have no public state; retain shared names only to validate their types.
+            outputs.iter().filter(|(name, output)| parameters.contains_key(*name)
+                || Self::is_public_output(output)).map(|(name, output)| {
                 let schema = property_schema(&output.r#type);
                 let schema = if matches!(output.value_or_copy, ValueOrCopy::Copy(_)) {
                     json!({"type": "array", "items": schema})
                 } else { schema };
                 (name.clone(), schema)
             })).collect();
-        if parameters != outputs {
-            return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", resource = self.manifest.type_name).to_string()));
+        // Names only in `parameters` are write-only; names only in `outputs` are read-only.
+        let mut properties = Map::new();
+        for (name, schema) in &parameters {
+            match outputs.get(name) {
+                Some(output) if output == schema => { properties.insert(name.clone(), schema.clone()); },
+                Some(_) => return Err(DscError::InvalidManifest(t!("configResource.schemaMismatch", property = name, resource = self.manifest.type_name).to_string())),
+                None => {
+                    let mut schema = schema.clone();
+                    schema["writeOnly"] = json!(true);
+                    properties.insert(name.clone(), schema);
+                },
+            }
         }
+        for (name, schema) in &outputs {
+            if !parameters.contains_key(name) {
+                let mut schema = schema.clone();
+                schema["readOnly"] = json!(true);
+                properties.insert(name.clone(), schema);
+            }
+        }
+        let parameters = properties;
         // Defaults and constraints govern input binding; conditional outputs can omit properties.
         Ok(json!({"type": "object", "properties": parameters, "additionalProperties": false}))
     }
@@ -329,9 +352,10 @@ impl ConfigResource {
             config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
         }
         config.context.outputs.clear();
-        config.process_output()?;
+        config.process_parameter_outputs()?;
         let desired_state = Self::outputs(&config)?;
-        let diff_properties = output_diff(&desired_state, &actual_state);
+        let diff_properties = output_diff(&desired_state, &actual_state).into_iter()
+            .filter(|name| config.context.parameters.contains_key(name)).collect();
         let in_desired_state = result.results.iter().all(|child| get_in_desired_state(&child.result));
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
@@ -597,10 +621,8 @@ mod tests {
             json!({"manifest": {"operations": ["get", "get"]}}),
             json!({"manifest": {"operations": ["export"]}}),
             json!({"manifest": {"schema": {"type": "object"}}}),
-            json!({"parameters": {"different": {"type": "string"}}}),
             json!({"outputs": {"text": {"type": "int", "value": "[length('a')]"}}}),
-            json!({"outputs": {"text": {"type": "string", "value": "value"}, "extra": {"type": "bool", "value": "[true()]"}}}),
-            json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}}),
+            json!({"outputs": {"text": {"type": "secureString", "value": "value"}, "extra": {"type": "string", "value": "value"}}, "parameters": {"text": {"type": "string"}}}),
             json!({"outputs": {}}),
             json!({"outputs": {"secret": {"type": "secureString", "value": "secret"}}}),
             json!({"unexpected": true}),
@@ -649,6 +671,43 @@ mod tests {
     }
 
     #[test]
+    fn config_resource_read_only_and_write_only_properties() {
+        let mut definition = definition();
+        definition["parameters"]["input"] = json!({"type": "string", "defaultValue": "x"});
+        definition["outputs"]["computed"] = json!({"type": "int", "value": "[length('a')]"});
+        let dsc_resource = resource(definition).unwrap();
+        let schema: Value = serde_json::from_str(&dsc_resource.schema(&Context::new()).unwrap()).unwrap();
+        assert_eq!(schema["properties"]["input"], json!({"type": "string", "writeOnly": true}));
+        assert_eq!(schema["properties"]["computed"], json!({"type": "integer", "readOnly": true}));
+        assert_eq!(schema["properties"]["text"], json!({"type": "string"}));
+        let config = dsc_resource.config_resource.as_ref().unwrap();
+        assert!(config.validate_input(r#"{"computed": 1}"#).is_err());
+        assert!(config.validate_input(r#"{"text": "a", "input": "b"}"#).is_ok());
+    }
+
+    #[test]
+    fn config_resource_schema_omits_skipped_output_only_properties() {
+        for kind in ["string", "secureString", "secureObject"] {
+            for output in [
+                json!({"type": kind, "value": "secret"}),
+                json!({"type": kind, "copy": {"name": "secrets", "count": 1}}),
+            ] {
+                if kind == "string" && output.get("value").is_some() {
+                    continue;
+                }
+                let mut definition = definition();
+                definition["outputs"]["secret"] = output;
+                let resource = resource(definition).unwrap();
+                let schema: Value = serde_json::from_str(&resource.schema(&Context::new()).unwrap()).unwrap();
+                assert_eq!(schema["properties"], json!({"text": {"type": "string"}}));
+                assert!(resource.validate(r#"{"secret":"input"}"#, &Context::new()).is_err());
+                let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
+                assert_eq!(result.actual_state, json!({"text": "default"}));
+            }
+        }
+    }
+
+    #[test]
     fn config_resource_schema_uses_its_own_identity_and_configuration_fields() {
         let schema = schemars::schema_for!(ConfigResource).to_value();
         assert_eq!(schema["properties"]["$schema"]["enum"], json!(ConfigResource::recognized_schema_uris()));
@@ -678,7 +737,9 @@ mod tests {
         for (parameter_type, output_type) in [("string", "int"), ("string", "secureString"), ("object", "secureObject")] {
             definition["parameters"]["text"]["type"] = json!(parameter_type);
             definition["outputs"]["text"]["type"] = json!(output_type);
-            assert!(resource(definition.clone()).is_err());
+            let error = resource(definition.clone()).unwrap_err().to_string();
+            assert!(error.contains("Property 'text'"), "{error}");
+            assert!(error.contains("must have the same type in parameters and outputs"), "{error}");
         }
     }
 

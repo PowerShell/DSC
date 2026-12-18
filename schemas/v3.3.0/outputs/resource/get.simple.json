@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/outputs/resource/get.simple.json",
+  "title": "State reported for one instance",
+  "description": "The get response containing the state reported for one resource instance.",
+  "type": "object",
+  "required": [
+    "actualState"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "actualState": {
+      "title": "Actual state",
+      "description": "The state reported by the resource for this instance.",
+      "type": "object"
+    }
+  }
+}

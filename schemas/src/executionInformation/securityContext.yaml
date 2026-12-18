@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized SecurityContextKind contract
+# (lib/dsc-lib/src/configure/config_doc.rs:23).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:23).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+
+title: Security context
+description: >-
+  In a directive, the security context required for the operation. In execution information, the
+  security context in which DSC ran.
+markdownDescription: |-
+  In a directive, the security context required for the operation. DSC checks the privileges of the
+  calling process; it does not change them.
+
+  In execution information, the security context in which DSC ran. On the local node,
+  `context().security` reports the effective privileges as either `elevated` or `restricted`.
+
+type: string
+enum:
+  - current
+  - elevated
+  - restricted
+markdownEnumDescriptions:
+  - |- # current
+      <!-- force a line break -->
+
+      Use the security context of the calling process without requesting elevation.
+      The caller can already be elevated; this value does not require either privilege level.
+  - |- # elevated
+      <!-- force a line break -->
+
+      Administrator privileges in an elevated session on Windows, or `root` privileges
+      on non-Windows systems.
+  - |- # restricted
+      <!-- force a line break -->
+
+      Standard user privileges: a non-elevated session on Windows, or a non-root
+      account on non-Windows systems.

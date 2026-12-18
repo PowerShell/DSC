@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/config/document.parameter.json",
+  "title": "Parameter",
+  "description": "Defines a runtime option for a DSC configuration document.",
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/parameters/dataTypes.json"
+    },
+    "defaultValue": {
+      "title": "Default value",
+      "description": "Defines the default value for the parameter.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/parameters/validValueTypes.json"
+    },
+    "allowedValues": {
+      "title": "Allowed values",
+      "description": "Lists the choices for a supplied parameter value or its resolved default.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.2/definitions/parameters/validValueTypes.json"
+      },
+      "minItems": 1
+    },
+    "description": {
+      "title": "Parameter description",
+      "description": "Defines a synopsis for the parameter explaining its purpose.",
+      "type": "string"
+    },
+    "metadata": {
+      "title": "Parameter metadata",
+      "description": "Annotations about the parameter declaration.",
+      "type": "object",
+      "unevaluatedProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "int"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "minValue": {
+            "title": "Minimum value",
+            "description": "The inclusive lower bound for an integer parameter.",
+            "type": "integer"
+          },
+          "maxValue": {
+            "title": "Maximum value",
+            "description": "The inclusive upper bound for an integer parameter.",
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "secureString"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "array"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "minLength": {
+            "title": "Minimum length",
+            "description": "The inclusive minimum length in UTF-8 bytes for strings or items for arrays.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxLength": {
+            "title": "Maximum length",
+            "description": "The inclusive maximum length in UTF-8 bytes for strings or items for arrays.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "secureString"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "defaultValue": {
+            "type": "string"
+          },
+          "allowedValues": {
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "secureObject"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "defaultValue": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
+          },
+          "allowedValues": {
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "int"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "defaultValue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
+          },
+          "allowedValues": {
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "array"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "defaultValue": {
+            "anyOf": [
+              {
+                "type": "array"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "bool"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "defaultValue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
+          },
+          "allowedValues": {
+            "items": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "defaultExpression": {
+      "type": "string",
+      "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$"
+    }
+  }
+}

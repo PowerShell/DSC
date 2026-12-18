@@ -27,6 +27,7 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = [
@@ -54,8 +55,10 @@ tree-sitter-dscexpression = { workspace = true }
 registry = { workspace = true }
 windows = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
 [dev-dependencies]
-tempfile = { workspace = true }
 serde_yaml = { workspace = true }
 # Helps review complex comparisons, like schemas
 pretty_assertions = { workspace = true }
@@ -63,6 +66,3 @@ pretty_assertions = { workspace = true }
 test-case = { workspace = true }
 # Enables serializing test execution for shared context stubs
 serial_test = { workspace = true }
-
-[target.'cfg(not(target_os = "windows"))'.dev-dependencies]
-nix = { workspace = true, features = ["user"] }

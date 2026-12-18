@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/sources/environment.yaml
+
+title: Environment settings
+description: >-
+  Reports the settings DSC read from environment variables.
+markdownDescription: |-
+  Reports the settings DSC read from environment variables.
+
+  Each property uses the environment variable's name. DSC reports parsed values and omits variables
+  that weren't set. For example, setting `DSC_IGNORE_SETTINGS_FILE` to `1` is reported as
+  `{"DSC_IGNORE_SETTINGS_FILE":true}`, not as a string.
+
+  This object reports the environment settings, not the effective settings. `DSC_RESOURCE_PATH` and
+  `DSC_RESTRICTED_PATH` are mutually exclusive. If both are set, DSC uses `DSC_RESTRICTED_PATH` and
+  discards the value of `DSC_RESOURCE_PATH` when resolving the resource path settings.
+
+examples:
+  - {}
+  - DSC_IGNORE_SETTINGS_FILE: true
+  - DSC_RESOURCE_PATH:
+      - /opt/dsc/resources
+    DSC_RESTRICTED_PATH:
+      - /opt/dsc/approved
+
+# EnvironmentData serializes its six parsed settings under uppercase names, omitting absent values
+# (9f39e338, lib/dsc-lib/src/settings/sources/environment.rs:116-296).
+readOnly: true
+type: object
+unevaluatedProperties: false
+properties:
+  DSC_RESOURCE_REUSE:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourceReuse.yaml
+    title: Resource process reuse
+    description: >-
+      Whether the environment requested that DSC reuse resource processes.
+    markdownDescription: |-
+      Whether the environment requested that DSC reuse resource processes.
+
+      Set `DSC_RESOURCE_REUSE` to one of these values:
+
+      - `true` (in any letter case) or `1` requests reuse.
+      - `false` (in any letter case) or `0` requests no reuse.
+  DSC_TRACE_LEVEL:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing/level.yaml
+    title: Trace level
+    description: >-
+      The minimum trace severity requested through the environment.
+    markdownDescription: |-
+      The minimum trace severity requested through the environment.
+
+      For example, setting `DSC_TRACE_LEVEL` to `warn` requests warning and error messages.
+  DSC_TRACE_FORMAT:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing/format.yaml
+    title: Trace format
+    description: >-
+      The trace output format requested through the environment.
+    markdownDescription: |-
+      The trace output format requested through the environment.
+
+      For example, setting `DSC_TRACE_FORMAT` to `json` requests one JSON object per trace message.
+  # DSC reads both lists without deduplication (lib/dsc-lib/src/settings/sources/environment.rs:419,
+  # 449, 565-566). Precedence applies later in lib/dsc-lib/src/settings/dsc_settings.rs:1264.
+  DSC_RESOURCE_PATH:
+    title: Resource path
+    description: >-
+      The directories supplied through the environment for manifest discovery.
+    markdownDescription: |-
+      The directories supplied through the environment for manifest discovery.
+
+      Setting `DSC_RESOURCE_PATH` is equivalent to defining `resourcePath.directories` in a settings
+      file. List each directory only once. Every entry must name a directory, not a manifest or
+      other file inside it. Separate entries with `;` on Windows or `:` on Linux and macOS. DSC
+      reports the directories as an array of paths.
+
+      `DSC_RESOURCE_PATH` and `DSC_RESTRICTED_PATH` are mutually exclusive. If both are set, DSC
+      uses `DSC_RESTRICTED_PATH` and discards the value of `DSC_RESOURCE_PATH`. It does not combine
+      the lists.
+    type: array
+    items:
+      type: string
+  DSC_RESTRICTED_PATH:
+    title: Restricted resource path
+    description: >-
+      The directories supplied through the environment for restricted discovery and execution.
+    markdownDescription: |-
+      The directories supplied through the environment for restricted discovery and execution.
+
+      Setting `DSC_RESTRICTED_PATH` is equivalent to setting `resourcePath.restricted` to `true` and
+      defining `resourcePath.directories` in a settings file. List each directory only once. Every
+      entry must name a directory, not a manifest or executable inside it. Separate entries with `;`
+      on Windows or `:` on Linux and macOS. DSC reports the directories as an array of paths.
+
+      When this setting takes effect, DSC discovers manifests and permits executable launches only
+      for files directly inside the listed directories.
+
+      `DSC_RESTRICTED_PATH` and `DSC_RESOURCE_PATH` are mutually exclusive. If both are set, DSC
+      uses `DSC_RESTRICTED_PATH` and discards the value of `DSC_RESOURCE_PATH`. It does not combine
+      the lists.
+    type: array
+    items:
+      type: string
+  DSC_IGNORE_SETTINGS_FILE:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/ignoreSettingsFile.yaml
+    title: Ignore preference settings files
+    description: >-
+      Whether the environment requested that DSC skip preference settings files.
+    markdownDescription: |-
+      Whether the environment requested that DSC skip preference settings files.
+
+      Set `DSC_IGNORE_SETTINGS_FILE` to one of these values:
+
+      - `true` (in any letter case) or `1` requests that DSC skip preference settings files.
+      - `false` (in any letter case) or `0` requests that DSC load and resolve the preference
+        settings files that exist.
+
+      This request never skips the system policy file. If policy sets `forbidIgnoreSettingsFile` to
+      `true`, DSC loads and resolves existing preference settings files even when the environment
+      requests that DSC skip them.

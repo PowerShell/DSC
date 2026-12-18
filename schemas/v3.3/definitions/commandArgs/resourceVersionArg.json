@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/definitions/commandArgs/resourceVersionArg.json",
+  "title": "Resource version argument",
+  "description": "Passes the resource's version to the command as a named argument.",
+  "examples": [
+    {
+      "resourceVersionArg": "--resource-version"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "resourceVersionArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "resourceVersionArg": {
+      "title": "Resource version flag name",
+      "description": "The command-line flag that accepts the resource version.",
+      "type": "string"
+    }
+  }
+}

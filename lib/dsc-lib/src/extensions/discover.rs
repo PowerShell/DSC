@@ -10,8 +10,8 @@ use crate::{
         DSC_RESOURCE_EXTENSIONS,
         DSC_CONFIG_RESOURCE_EXTENSIONS,
         ImportedManifest,
-        load_manifest,
-        load_manifest_content,
+        load_manifest_with_cache,
+        load_manifest_content_with_cache,
         load_registry_resource_manifest
     },
     dscerror::DscError,
@@ -36,7 +36,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 use tracing::{info, trace, warn};
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema, DscRepoSchema)]
@@ -113,6 +113,9 @@ pub struct DiscoverResult {
     /// The registry friendly name for remotely discovered resources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<String>,
+    /// The extension that installs this remote resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<FullyQualifiedTypeName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -164,7 +167,8 @@ impl DscExtension {
                 ExtensionMethod::Command(discover) => {
                     let args = process_discover_args(discover.args.as_ref())?;
                     let (_, stdout, _) = invoke_command(
-                        &discover.executable, args, None, Some(&self.directory), None, extension.exit_codes.as_ref()
+                        &discover.executable, args, None, Some(&self.directory),
+                        Some(crate::settings::global::inherited_resource_environment()?), extension.exit_codes.as_ref()
                     )?;
                     stdout
                 },
@@ -184,6 +188,7 @@ impl DscExtension {
             if stdout.is_empty() {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
+                let lookup_cache = Arc::default();
                 for line in stdout.lines() {
                     trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
@@ -209,6 +214,7 @@ impl DscExtension {
                             resource.description = metadata.description;
                             resource.author = metadata.author;
                             resource.registry = Some(registry);
+                            resource.installer = discover_result.installer.clone();
                             resource.implemented_as = None;
                             resources.push(ImportedManifest::Resource(resource));
                         }
@@ -223,7 +229,7 @@ impl DscExtension {
                                     }
                                 }
                             } else {
-                                match load_manifest_content(&manifest_value) {
+                                match load_manifest_content_with_cache(&manifest_value, Some(&lookup_cache)) {
                                     Ok(manifests) => manifests,
                                     Err(err) => {
                                         warn!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));
@@ -236,6 +242,7 @@ impl DscExtension {
                                 if let ImportedManifest::Resource(resource) = &mut imported_manifest
                                     && let Some(registry) = &discover_result.registry {
                                     resource.registry = Some(registry.clone());
+                                    resource.installer = discover_result.installer.clone();
                                 }
                                 if matches!(imported_manifest, ImportedManifest::Resource(_) | ImportedManifest::Action(_)) {
                                     resources.push(imported_manifest);
@@ -252,7 +259,7 @@ impl DscExtension {
                                 return Err(DscError::Extension(t!("extensions.dscextension.discoverNotAbsolutePath", extension = self.type_name.clone(), path = manifest_path.display()).to_string()));
                             }
                             // Currently we don't support extensions discovering other extensions
-                            let manifests = match load_manifest(&manifest_path) {
+                            let manifests = match load_manifest_with_cache(&manifest_path, Some(&lookup_cache)) {
                                 Ok(manifests) => manifests,
                                 Err(err) => {
                                     info!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));

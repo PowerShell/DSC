@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/outputs/config/test.json",
+  "title": "Configuration test result",
+  "description": "Reports whether tested resource instances are in their desired state. An instance can be out of its desired state without the operation recording an error.",
+  "type": "object",
+  "required": [
+    "results",
+    "messages",
+    "hadErrors"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executionInformation": {
+      "title": "Configuration execution information",
+      "description": "Describes the configuration test operation as a whole. Individual resource results can carry their own execution information.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/executionInformation.json"
+    },
+    "outputs": {
+      "title": "Evaluated configuration outputs",
+      "description": "Maps configuration output names to their evaluated values. DSC omits this property when it produces no output values.",
+      "type": "object",
+      "unevaluatedProperties": true
+    },
+    "metadata": {
+      "title": "Configuration metadata",
+      "description": "Metadata for the configuration operation. Prefer executionInformation for details about the operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/document.metadata.json"
+    },
+    "results": {
+      "title": "Resource instance test results",
+      "description": "The test result for each resource instance DSC tested, identified by its evaluated name and resource type.",
+      "type": "array",
+      "items": {
+        "title": "Resource instance test result",
+        "description": "The test findings for one resource instance, identified by its evaluated name and resource type.",
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/outputs/resource/test.full.json"
+      }
+    },
+    "messages": {
+      "title": "Resource messages",
+      "description": "Structured messages reported by resources during the test operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/messages.json"
+    },
+    "hadErrors": {
+      "title": "Operation had errors",
+      "description": "Indicates whether the returned test result records an error. An instance being out of its desired state is not itself an error.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/hadErrors.json"
+    }
+  }
+}

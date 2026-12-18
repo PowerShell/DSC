@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/restartRequired.json",
+  "title": "Restart target",
+  "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+  "type": "object",
+  "unevaluatedProperties": false,
+  "minProperties": 1,
+  "maxProperties": 1,
+  "properties": {
+    "process": {
+      "title": "Process",
+      "description": "Identifies the process by its name and process ID.",
+      "type": "object",
+      "required": [
+        "name",
+        "id"
+      ],
+      "properties": {
+        "name": {
+          "title": "Process name",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "title": "Process ID",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "service": {
+      "title": "Service",
+      "description": "Names the service that needs to restart.",
+      "type": "string",
+      "minLength": 1
+    },
+    "system": {
+      "title": "System",
+      "description": "Identifies the system that needs to restart.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

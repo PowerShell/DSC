@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/get.json",
+  "title": "Resource get response",
+  "description": "The response from dsc resource get contains the reported state of one instance or an array of nested instance results.",
+  "anyOf": [
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/get.simple.json",
+      "title": "State reported for one instance",
+      "description": "Contains the state reported by the resource in its actualState property."
+    },
+    {
+      "title": "Nested instance get results",
+      "description": "A full get result for each nested instance reported by a group or adapter.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/get.full.json",
+        "title": "Resource instance get result",
+        "description": "Identifies one nested resource instance and reports its get response."
+      }
+    }
+  ]
+}

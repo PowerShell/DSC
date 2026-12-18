@@ -31,18 +31,19 @@ Every command-based DSC extension must have a manifest. The manifest file must:
 
 DSC infers the capabilities of an extension from the operation properties defined in the manifest.
 An extension has the `discover` capability when the manifest defines the [discover](#discover)
-property, the `import` capability when the manifest defines the [import](#import) property, and
-the `secret` capability when the manifest defines the [secret](#secret) property. An extension
+property, the `import` capability when the manifest defines the [import](#import) property,
+the `secret` capability when the manifest defines the [secret](#secret) property, and the
+`install` capability when the manifest defines the [install](#install) property. An extension
 that doesn't define any of these properties has no capabilities.
 
 The rest of this document describes the manifest's schema.
 
 ## JSON-RPC extension operations
 
-The `discover` and `secret` properties can independently opt into JSON-RPC instead of a command.
+The `discover`, `install`, and `secret` properties can independently opt into JSON-RPC instead of a command.
 Other extension operations keep their command interfaces. Existing command definitions don't
 change. Validate JSON-RPC definitions against the full extension manifest schema; the standalone
-`manifest.discover.json` and `manifest.secret.json` schemas describe the command forms.
+`manifest.discover.json`, `manifest.install.json`, and `manifest.secret.json` schemas describe the command forms.
 
 ```json
 {
@@ -73,13 +74,13 @@ Malformed messages, initialization failures, or timeouts terminate the process w
 Extension processes aren't pooled.
 
 The initialize params include `dscVersion`, `protocolVersions: [1]`, `traceLevel`, `traceFormat`,
-`securityContext`, optional `configRoot`, and `hostServices`. Discover extensions and JSON-RPC
-resources receive `hostServices: ["secret.get"]`. Secret extensions receive an empty array to
-prevent recursive secret resolution.
+`securityContext`, optional `configRoot`, and `hostServices`. Discover and Install extensions and
+JSON-RPC resources receive `hostServices: ["secret.get"]`. Secret extensions receive an empty array
+to prevent recursive secret resolution.
 
 ### Reverse secret requests
 
-A Discover extension can read its own settings after `dsc_invoke`, then optionally request one or
+A Discover or Install extension can read its own settings after `dsc_invoke`, then optionally request one or
 more secrets. No secret names or vaults need to be declared in the manifest. Check `hostServices`
 before using the callback:
 
@@ -365,6 +366,42 @@ For more information, see
 Type:     object
 Required: false
 ```
+
+### install
+
+The `install` property defines how to install an artifact into DSC's per-user cache. An extension
+with this property has the `install` capability. A discovery result associates a remote resource
+with its installer by returning an `installer` property containing the install extension's type.
+DSC invokes that extension when resource resolution selects the uninstalled resource, not when
+listing resources.
+
+For command extensions, define `executable` and `args`. The arguments must contain exactly one
+`inputArg` object and exactly one `cacheArg` object:
+
+```json
+{
+  "install": {
+    "executable": "example-installer",
+    "args": ["install", {"inputArg": "--input"}, {"cacheArg": "--cache"}]
+  }
+}
+```
+
+DSC expands `inputArg` into the flag followed by a JSON object with `type`, exact `version`,
+and registry friendly name `registry`. It expands `cacheArg` into the flag followed by the
+absolute cache root. An empty flag passes only the value. The cache root is
+`%APPDATA%\dsc\cache` on Windows and `$HOME/.config/dsc/cache` on Linux and macOS.
+
+The extension installs a resource into
+`resource/<package>/<namespace>/<resource-name>/<version>` below that root. It must return one
+JSON object with `manifestPath`, an absolute path to the installed resource manifest. DSC loads
+the manifest and verifies its location, full type, version, and required adapter before invocation.
+Nonzero exit codes and invalid results fail resource resolution.
+
+Alternatively, define `install.jsonrpc`. The `dsc_invoke` params are
+`{"operation":"install","input":{"type":"Example/Resource","version":"1.0.0","registry":"production"},"cache":"<absolute-cache-root>"}`.
+The result has the same `manifestPath` shape as command stdout. JSON-RPC installers can use
+`secret.get` for registry authentication.
 
 ### import
 

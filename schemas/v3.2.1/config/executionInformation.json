@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/config/executionInformation.json",
+  "title": "Execution information",
+  "description": "Details DSC reports about a configuration operation or an individual resource operation.",
+  "examples": [
+    {
+      "operation": "set",
+      "executionType": "actual",
+      "restartRequired": [
+        {
+          "service": "sshd"
+        }
+      ]
+    }
+  ],
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "copyLoops": {
+      "title": "Copy loop indices",
+      "description": "The zero-based iteration index for each named copy loop that produced this resource instance.",
+      "type": "object",
+      "unevaluatedProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "duration": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/duration.json"
+    },
+    "endDatetime": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/endDatetime.json"
+    },
+    "executionType": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/executionType.json"
+    },
+    "operation": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/operation.json"
+    },
+    "restartRequired": {
+      "title": "Reported restart targets",
+      "description": "The systems, services, or processes that resources reported need to restart.",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/definitions/restartRequired.json"
+      },
+      "type": "array"
+    },
+    "securityContext": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/securityContext.json"
+    },
+    "startDatetime": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/startDatetime.json"
+    },
+    "version": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/version.json"
+    },
+    "whatIf": {
+      "title": "Planned changes",
+      "description": "Resource-reported information about changes an operation would make in what-if mode."
+    }
+  }
+}

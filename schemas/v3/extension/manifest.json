@@ -9,6 +9,7 @@
     "type",
     "version"
   ],
+  "unevaluatedProperties": false,
   "properties": {
     "$schema": {
       "title": "Manifest Schema",
@@ -19,21 +20,87 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1.0/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json"
+        "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/vNext/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.vscode.json"
       ]
     },
     "type": {
@@ -52,69 +119,14 @@
     "tags": {
       "title": "Tags",
       "description": "Defines a list of searchable terms for the extension.",
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "type": "string",
-        "pattern": "^\\w+$"
-      }
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/tags.json"
     },
     "discover": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json"
-            },
-            {
-              "not": {
-                "required": [
-                  "jsonrpc"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "jsonrpc"
-          ],
-          "properties": {
-            "jsonrpc": {
-              "$ref": "#/$defs/jsonrpcOperation/properties/jsonrpc"
-            },
-            "network": {
-              "description": "Whether discovery accesses the network. Network discovery runs after local discovery and is skipped for resource lookups that are already satisfied.",
-              "type": "boolean",
-              "default": false
-            }
-          }
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Details how to call the Discover method of the extension."
+      "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json"
     },
     "exitCodes": {
       "title": "Exit codes",
       "description": "This property defines a map of valid exit codes for the DSC extension. DSC always interprets exit code `0` as a successful operation and any other exit code as an error. Use this property to indicate human-readable semantic meanings for the DSC extension's exit codes.",
-      "type": "object",
-      "propertyNames": {
-        "pattern": "^-?[0-9]+$"
-      },
-      "patternProperties": {
-        "^-?[0-9]+$": {
-          "type": "string"
-        }
-      },
-      "unevaluatedProperties": false,
-      "default": {
-        "0": "Success",
-        "1": "Error"
-      },
       "examples": [
         {
           "0": "Success",
@@ -122,91 +134,37 @@
           "2": "Invalid input",
           "3": "JSON serialization failed"
         }
-      ]
+      ],
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json"
+    },
+    "metadata": {
+      "title": "Extension metadata",
+      "description": "A map of additional information about the extension.",
+      "type": "object",
+      "unevaluatedProperties": true
+    },
+    "importParameters": {
+      "title": "Parameter-file import command",
+      "description": "A parameter-file import command declaration recognized by the v3.2.0 manifest format.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json"
+    },
+    "import": {
+      "title": "File import command",
+      "description": "The command DSC uses to import files with the specified suffixes.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json"
+    },
+    "deprecationMessage": {
+      "title": "Extension deprecation warning",
+      "description": "A warning that explains why the extension is deprecated or what to use instead.",
+      "type": "string"
+    },
+    "condition": {
+      "title": "Extension discovery condition",
+      "description": "A DSC expression that determines whether discovery loads this extension.",
+      "type": "string"
     },
     "secret": {
-      "anyOf": [
-        {
-          "allOf": [
-            {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.secret.json"
-            },
-            {
-              "not": {
-                "required": [
-                  "jsonrpc"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "$ref": "#/$defs/jsonrpcOperation"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Details how to call the Secret method of the extension."
-    }
-  },
-  "$defs": {
-    "jsonrpcOperation": {
-      "title": "JSON-RPC extension operation",
-      "description": "Invokes an extension operation over a private JSON-RPC connection.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "jsonrpc"
-      ],
-      "properties": {
-        "jsonrpc": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "executable"
-          ],
-          "properties": {
-            "executable": {
-              "type": "string",
-              "minLength": 1
-            },
-            "args": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              }
-            },
-            "initializeTimeoutMS": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "uint64",
-              "minimum": 1
-            },
-            "requestTimeoutMS": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "uint64",
-              "minimum": 0
-            },
-            "shutdownTimeoutMS": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "uint64",
-              "minimum": 1
-            }
-          }
-        }
-      }
+      "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.secret.json"
     }
   }
 }

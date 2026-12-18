@@ -6,9 +6,13 @@ using namespace System.Collections
         Build the DSC schema files from the source YAML files.
 
     .DESCRIPTION
-        This build script composes the JSON Schema files from the source YAML files, creating new
-        files in the specified output directory. It creates a schema registry to analyze the source
-        schemas and resolve references for bundling.
+        This build script composes JSON Schemas from the source YAML files and writes them to a
+        version folder. It creates a schema registry to resolve references for bundling.
+
+    .PARAMETER OutputDirectory
+        Parent directory for the configured version folder. Defaults to the directory containing
+        this script. For version v3.2.0, -OutputDirectory C:\temp\dsc-preview writes canonical
+        schemas and bundles under C:\temp\dsc-preview\v3.2.0.
 #>
 
 [cmdletbinding(DefaultParameterSetName='ByConfig')]
@@ -44,6 +48,8 @@ begin {
         [Generic.List[Specialized.OrderedDictionary]]
         $List
 
+        [Generic.Dictionary[string,object]]$ResourceLocations
+
         [string]$SchemaHost
         [string]$SchemaPrefix
         [string]$SchemaVersion
@@ -75,94 +81,37 @@ begin {
 
     }
 
-    function Remove-JsonSchemaKey {
-        [cmdletbinding(DefaultParameterSetName='SchemaObject')]
-        [OutputType([Specialized.OrderedDictionary])]
-        [OutputType([Object[]])]
-        param(
-            [parameter(ParameterSetName='SchemaObject')]
-            [Specialized.OrderedDictionary]
-            $Schema,
+    function Copy-JsonSchemaValue {
+        param([object]$Value)
 
-            [parameter(ParameterSetName='SchemaList', DontShow)]
-            [Object[]]
-            $SchemaList,
-
-            [string]$KeyName
-        )
-
-        process {
-            if ($PSCmdlet.ParameterSetName -eq 'SchemaObject') {
-                $MungedSchema = [Specialized.OrderedDictionary]::new()
-
-                $Schema.GetEnumerator().Where({$_.Key -ne $KeyName}).ForEach({
-                    if ($_.Value -is [Object[]]) {
-                        if ($_.Value.Count -ge 1) {
-                            $MungedKeyValue = Remove-JsonSchemaKey -KeyName $KeyName -SchemaList $_.Value
-                            # Need to ensure single-item returns get correctly handled as arays,
-                            # not munged into scalars.
-                            if (
-                                ($MungedKeyValue.Count -eq 1) -or
-                                ($MungedKeyValue -is [Specialized.OrderedDictionary])
-                            ) {
-                                $MungedSchema.Add($_.Key, [object[]]$MungedKeyValue)
-                            } else {
-                                $MungedSchema.Add($_.Key, $MungedKeyValue)
-                            }
-                        } else {
-                            $MungedSchema.Add($_.Key, $_.Value)
-                        }
-                        # $MungedKeyValue = Remove-JsonSchemaKey -KeyName $KeyName -SchemaList $_.Value
-                        # $MungedSchema.Add($_.Key, $MungedKeyValue)
-                    } elseif ($_.Value -is [Specialized.OrderedDictionary]) {
-                        $MungedKeyValue = Remove-JsonSchemaKey -KeyName $KeyName -Schema $_.Value
-                        $MungedSchema.Add($_.Key, $MungedKeyValue)
-                    } else {
-                        $MungedSchema.Add($_.Key, $_.Value)
-                    }
-                })
-
-                return $MungedSchema
+        if ($Value -is [IDictionary]) {
+            $copy = [Specialized.OrderedDictionary]::new()
+            foreach ($entry in $Value.psbase.GetEnumerator()) {
+                $copy.Add($entry.Key, (Copy-JsonSchemaValue -Value $entry.Value))
             }
-
-            if ($PSCmdlet.ParameterSetName -eq 'SchemaList') {
-                [Object[]]$MungedArrayValue = @()
-
-                $SchemaList.ForEach({
-                    if ($_ -is [Object[]]) {
-                        $MungedArrayValue += Remove-JsonSchemaKey -KeyName $KeyName -SchemaList $_
-                    } elseif ($_ -is [Specialized.OrderedDictionary]) {
-                        $MungedArrayValue += Remove-JsonSchemaKey -KeyName $KeyName -Schema $_
-                    } else {
-                        $MungedArrayValue += $_
-                    }
-                })
-
-                return $MungedArrayValue
-            }
+            return $copy
         }
+        if ($Value -is [object[]]) {
+            $copy = [object[]]::new($Value.Length)
+            for ($i = 0; $i -lt $Value.Length; $i++) {
+                $copy[$i] = Copy-JsonSchemaValue -Value $Value[$i]
+            }
+            return ,$copy
+        }
+        return $Value
     }
 
-    function Set-EmbeddedJsonSchemaReference {
-        [CmdletBinding()]
-        param(
-            [object]$Schema,
-            [string]$ReferencePrefix
-        )
+    function Remove-JsonSchemaKey {
+        param([IDictionary]$Schema, [string[]]$KeyName)
 
-        if ($Schema -is [System.Collections.IDictionary]) {
-            $reference = $Schema['$ref']
-            if ($reference -is [string] -and ($reference -eq '#' -or $reference.StartsWith('#/'))) {
-                $Schema['$ref'] = $ReferencePrefix + $reference.Substring(1)
-            }
-            foreach ($value in $Schema.Values) {
-                Set-EmbeddedJsonSchemaReference -Schema $value -ReferencePrefix $ReferencePrefix
-            }
-        } elseif ($Schema -is [object[]]) {
-            foreach ($value in $Schema) {
-                Set-EmbeddedJsonSchemaReference -Schema $value -ReferencePrefix $ReferencePrefix
+        # Bundles can share registry objects. Strip only schema keywords on a private copy.
+        $copy = Copy-JsonSchemaValue -Value $Schema
+        foreach ($node in (Get-JsonSchemaNode -Node $copy)) {
+            foreach ($key in $KeyName) {
+                $node.psbase.Remove($key)
             }
         }
+        return $copy
     }
 
     function Get-LocalJsonSchemaRegistry {
@@ -171,7 +120,7 @@ begin {
         param(
             [switch]$WithoutExamples,
             [switch]$WithoutComments,
-            [string[]]$SchemaDirectories = @(),
+            [string[]]$SchemaFilePath    = @(),
             [string]$SchemaHost          = 'https://raw.githubusercontent.com',
             [string]$SchemaPrefix        = 'PowerShell/DSC/main',
             [string]$SchemaVersion       = '2023/08',
@@ -190,10 +139,9 @@ begin {
         }
 
         process {
-            Get-ChildItem -Path $SchemaDirectories -Recurse -File
-            | Where-Object -Property Extension -in -Value @('.json', '.yaml', '.yml')
-            | ForEach-Object -process {
-                $Schema = Get-Content $_ -Raw | yayaml\ConvertFrom-Yaml
+            foreach ($path in $SchemaFilePath) {
+                $Schema = Get-Content -LiteralPath $path -Raw -ErrorAction Stop |
+                    yayaml\ConvertFrom-Yaml -ErrorAction Stop
                 if ($AddDocsUrl) {
                     Write-Warning 'Not implemented yet'
                 }
@@ -206,13 +154,15 @@ begin {
                 if ($WithoutExamples) {
                     $Schema = Remove-JsonSchemaKey -Schema $Schema -KeyName 'examples'
                 }
-                if ($SchemaID = $Schema.'$id') {
-                    $SchemaRefID = $SchemaID -replace $SchemaHost, ''
-                    $Info.List.Add($Schema)
-                    $Info.Map.Add($SchemaID, $Schema)
-                    $Info.Map.Add($SchemaRefID, $Schema)
-                    $Info.FileMap.Add($_.FullName, $Schema)
+                $SchemaID = $Schema.'$id'
+                if ([string]::IsNullOrWhiteSpace($SchemaID)) {
+                    throw "Cannot register canonical schema '$path': missing `$id."
                 }
+                $SchemaRefID = $SchemaID -replace $SchemaHost, ''
+                $Info.List.Add($Schema)
+                $Info.Map.Add($SchemaID, $Schema)
+                $Info.Map.Add($SchemaRefID, $Schema)
+                $Info.FileMap.Add($path, $Schema)
             }
 
             $Info
@@ -260,8 +210,12 @@ begin {
                 $id = $Schema.'$id'
 
                 $Schema.GetEnumerator().ForEach({
-                    if ($_.Key -eq '$ref' -and $_.Value -notin $References) {
-                        $References.Add($_.Value)
+                    if ($_.Key -eq '$ref' -and $_.Value -is [string]) {
+                        # Bundle the document; leave the fragment on the schema's $ref.
+                        $documentRef = ($_.Value -split '#', 2)[0]
+                        if ($documentRef -and $documentRef -notin $References) {
+                            $References.Add($documentRef)
+                        }
                     } elseif ($_.Value -is [Object[]]) {
                         $RecursiveParameters = @{
                             ResolvedReferences = $ResolvedReferences
@@ -321,6 +275,48 @@ begin {
         }
     }
 
+    function Get-JsonSchemaNode {
+        # With a base URI, also report each node's original resolution scope and its pointer
+        # within the source document. A nested $id changes the former, not the latter.
+        param([object]$Node, [uri]$BaseUri, [string]$Pointer)
+
+        # Boolean schemas have no children. Other non-objects are not schemas.
+        if ($Node -isnot [IDictionary]) {
+            return
+        }
+        if ($BaseUri) {
+            if ($Node.Contains('$id')) {
+                $BaseUri = [uri]::new($BaseUri, [string]$Node['$id'])
+            }
+            @{ Node = $Node; BaseUri = $BaseUri; Pointer = $Pointer }
+        } else {
+            $Node
+        }
+
+        # Each value in these maps is a schema; the map keys are names, not keywords.
+        foreach ($key in '$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas') {
+            if ($Node[$key] -is [IDictionary]) {
+                foreach ($entry in $Node[$key].psbase.GetEnumerator()) {
+                    $token = [uri]::EscapeDataString($entry.Key.Replace('~', '~0').Replace('/', '~1'))
+                    Get-JsonSchemaNode -Node $entry.Value -BaseUri $BaseUri -Pointer "$Pointer/$key/$token"
+                }
+            }
+        }
+
+        foreach ($key in 'allOf', 'anyOf', 'oneOf', 'prefixItems') {
+            for ($i = 0; $i -lt $Node[$key].Length; $i++) {
+                Get-JsonSchemaNode -Node $Node[$key][$i] -BaseUri $BaseUri -Pointer "$Pointer/$key/$i"
+            }
+        }
+
+        foreach ($key in @(
+            'items', 'contains', 'additionalProperties', 'propertyNames', 'not',
+            'if', 'then', 'else', 'unevaluatedItems', 'unevaluatedProperties', 'contentSchema'
+        )) {
+            Get-JsonSchemaNode -Node $Node[$key] -BaseUri $BaseUri -Pointer "$Pointer/$key"
+        }
+    }
+
     function Merge-JsonSchema {
         <#
         #>
@@ -353,14 +349,6 @@ begin {
             }
 
             $Schema = [Specialized.OrderedDictionary]::new()
-            $References = [Generic.List[string]]::new()
-            $RelativeUriReferencePattern = @(
-                '(?m)'
-                '^'
-                '(?<Prefix>\s*(-\s+)?\$ref:\s+)'
-                '(?<Reference>/.+)'
-                '$'
-            ) -join ''
         }
 
         process {
@@ -382,110 +370,101 @@ begin {
 
             $MergedSchema = $Schema | yayaml\ConvertTo-Yaml -Depth 99 | yayaml\ConvertFrom-Yaml
 
-            $References = Get-JsonSchemaReference -Schema $Schema -SchemaRegistry $SchemaRegistry
-
             if ($ForVSCode) {
                 if ('$defs' -notin $MergedSchema.Keys) {
                     $MergedSchema.Add('$defs', [Specialized.OrderedDictionary]::new())
                 }
 
-                foreach ($Reference in $References) {
-                    $ReferenceSchema = $SchemaRegistry.Map.$Reference
-                    if ($null -eq $ReferenceSchema -and $Reference -match '#\/') {
-                        Write-Verbose "$ID`n`tSkipping local reference: '$Reference'"
-                        continue
+                $pending = [Generic.Queue[object]]::new()
+                $pointers = [Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+                if ($null -eq $SchemaRegistry.ResourceLocations) {
+                    # Index the unmodified sources once. A reference can name an inline resource
+                    # (such as a user-function parameter) before its containing file is embedded.
+                    $locations = [Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+                    foreach ($document in $SchemaRegistry.List) {
+                        $owner = $document['$id']
+                        foreach ($location in (Get-JsonSchemaNode -Node $document -BaseUri $owner)) {
+                            if ($location.Node.Contains('$id')) {
+                                $locations.Add($location.BaseUri.AbsoluteUri, @{
+                                    Owner = $owner; Pointer = $location.Pointer
+                                })
+                            }
+                        }
                     }
+                    $SchemaRegistry.ResourceLocations = $locations
+                }
+                $pointers.Add($ID, '#')
+                $pending.Enqueue(@{ Schema = $MergedSchema; Owner = $ID })
 
-                    if ($null -eq $ReferenceSchema -or $Reference -match '^https?:\/\/') {
-                        Write-Verbose "$ID`n`tSkipping apparent remote reference: '$Reference'"
-                        continue
-                    }
-
-                    if ($ID -match "$Reference`$") {
-                        Write-Verbose "$ID`n`tSkipping adding self ($Reference) to `$defs"
-                        continue
-                    }
-
-                    $ReferenceSegments = $Reference.Trim('/') -split '/'
-                    $Working = $MergedSchema.'$defs'
-
-                    for ($i = 0; $i -lt $ReferenceSegments.Count; $i++) {
-                        $Segment = $ReferenceSegments[$i]
-
-                        # Segment dictionary already exists
-                        if ($Segment -in $Working.Keys) {
-                            $Working = $Working.$Segment
+                while ($pending.Count -gt 0) {
+                    $current = $pending.Dequeue()
+                    # Snapshot original scopes before removing IDs or adding dependencies. In
+                    # VS Code output only the bundle root keeps its ID, so every rewritten local
+                    # fragment starts there. Example data and property names are not schema nodes.
+                    $nodes = @(Get-JsonSchemaNode -Node $current.Schema -BaseUri $current.Owner)
+                    foreach ($location in $nodes) {
+                        $node = $location.Node
+                        if ($node -ne $MergedSchema) {
+                            $node.psbase.Remove('$id')
+                        }
+                        $ref = $node['$ref']
+                        if ($ref -isnot [string]) {
+                            continue
+                        }
+                        $resolved = [uri]::new($location.BaseUri, $ref)
+                        $resourceUri, $fragment = $resolved.AbsoluteUri -split '#', 2
+                        $target = $SchemaRegistry.ResourceLocations[$resourceUri]
+                        if ($null -eq $target) {
+                            $publishedRoot = "$($SchemaRegistry.SchemaHost)/$($SchemaRegistry.SchemaPrefix)/$($SchemaRegistry.SchemaVersion)/"
+                            if ($resourceUri.StartsWith($publishedRoot, [StringComparison]::Ordinal)) {
+                                throw "Cannot bundle '$ID': schema reference '$ref' is not registered."
+                            }
+                            $node['$ref'] = $resolved.AbsoluteUri
                             continue
                         }
 
-                        # Add an empty dictionary for non-final segments
-                        if ($i -ne ($ReferenceSegments.Count - 1)) {
-                            $Working.Add($Segment, [Specialized.OrderedDictionary]::new())
-                            $Working = $Working.$Segment
-                            continue
+                        if (-not $pointers.ContainsKey($target.Owner)) {
+                            $source = $SchemaRegistry.Map[$target.Owner]
+                            $path = ([uri]$target.Owner).AbsolutePath
+                            $key = $path.Substring(1)
+                            $pointer = '#/$defs/' + $key.Replace('~', '~0').Replace('/', '~1')
+
+                            $copy = Copy-JsonSchemaValue -Value $source
+                            # Referenced schemas must not sit beneath unrecognized path-grouping keywords.
+                            $MergedSchema['$defs'].Add($key, $copy)
+                            $pointers.Add($target.Owner, $pointer)
+                            $pending.Enqueue(@{ Schema = $copy; Owner = $target.Owner })
                         }
 
-                        # Authoring references use root-local pointers, not the embedded schema's URI.
-                        $EmbeddedSchema = Remove-JsonSchemaKey -Schema $ReferenceSchema -KeyName '$id'
-                        $ReferencePointer = '#/$defs/' + (($ReferenceSegments | ForEach-Object {
-                            $_.Replace('~', '~0').Replace('/', '~1')
-                        }) -join '/')
-                        Set-EmbeddedJsonSchemaReference -Schema $EmbeddedSchema -ReferencePrefix $ReferencePointer
-                        $Working.Add($Segment, $EmbeddedSchema)
+                        if ($fragment -and -not $fragment.StartsWith('/')) {
+                            throw "Cannot rebase named fragment in schema reference '$ref'."
+                        }
+                        # Bundle -> owning file -> nested resource -> fragment inside that resource.
+                        $node['$ref'] = $pointers[$target.Owner] + $target.Pointer + $fragment
                     }
-
                 }
-
-                $MungingSchema = $MergedSchema | yayaml\ConvertTo-Yaml -Depth 99
-                $MungingSchema
-                | Select-String -Pattern $RelativeUriReferencePattern -AllMatches
-                | Select-Object -ExpandProperty Matches
-                | ForEach-Object -Process {
-                    $Whole = $_.Groups
-                    | Where-Object { $_.Name -eq '0' }
-                    | Select-Object -ExpandProperty Value
-                    $Prefix = $_.Groups
-                    | Where-Object { $_.Name -eq 'Prefix' }
-                    | Select-Object -ExpandProperty Value
-                    $RefUri = $_.Groups
-                    | Where-Object { $_.Name -eq 'Reference' }
-                    | Select-Object -ExpandProperty Value
-                    $NewValue = @(
-                        $Prefix
-                        "'"
-                        '#/$defs'
-                        $RefUri.Trim()
-                        "'"
-                    ) -join ''
-                    Write-Verbose "Replacing '$($Whole.Trim())' with '$($NewValue.Trim())'..."
-                    $MungingSchema = $MungingSchema -replace [regex]::Escape($Whole.Trim()), $NewValue.Trim()
-                }
-                $MergedSchema = $MungingSchema | yayaml\ConvertFrom-Yaml
             } else {
+                $References = Get-JsonSchemaReference -Schema $Schema -SchemaRegistry $SchemaRegistry
                 if ('$defs' -notin $MergedSchema.Keys) {
                     $MergedSchema.Add('$defs', [Specialized.OrderedDictionary]::new())
                 }
 
                 foreach ($Reference in $References) {
-                    $ReferenceSchema = $SchemaRegistry.Map.$Reference
-                    if ($null -eq $ReferenceSchema -and $Reference -match '^#\/') {
-                        Write-Verbose "$ID`n`tSkipping local reference: '$Reference'"
-                        continue
-                    }
-
+                    $ReferenceSchema = $SchemaRegistry.Map[$Reference]
                     if ($null -eq $ReferenceSchema) {
                         Write-Verbose "$ID`n`tSkipping apparent remote reference: '$Reference'"
                         continue
                     }
 
-                    if ($ID -match "$Reference`$") {
-                        Write-Verbose "$ID`n`tSkipping adding self ($Reference) to `$defs"
+                    $referenceId = $ReferenceSchema['$id']
+                    if ($referenceId -ceq $ID) {
+                        Write-Verbose "$ID`n`tSkipping adding self ($referenceId) to `$defs"
                         continue
                     }
 
-                    if ($Reference -notin $Schema.'$defs'.Keys) {
-                        Write-Verbose "$ID`n`tAdding reference to `$defs: '$Reference'"
-                        $MergedSchema.'$defs'.Add($ReferenceSchema.'$id', $ReferenceSchema)
+                    if (-not $MergedSchema['$defs'].Contains($referenceId)) {
+                        Write-Verbose "$ID`n`tAdding reference to `$defs: '$referenceId'"
+                        $MergedSchema['$defs'].Add($referenceId, $ReferenceSchema)
                     }
                 }
             }
@@ -501,17 +480,25 @@ begin {
         }
     }
 
-    function ConvertTo-MergedAndMungedJson {
-        [CmdletBinding()]
-        [OutputType([string])]
-        param(
-            [Parameter(Mandatory, ValueFromPipeline)]
-            [Specialized.OrderedDictionary]
-            $InputObject
-        )
+    function Set-PublishedSchemaUri {
+        param([IDictionary]$Schema, [regex]$UriPattern)
 
-        process {
-            ($InputObject | ConvertTo-Json -Depth 99) -replace '\b(\w+\.)yaml', '$1json'
+        foreach ($node in (Get-JsonSchemaNode -Node $Schema)) {
+            foreach ($key in '$id', '$ref') {
+                if ($node[$key] -is [string]) {
+                    $node[$key] = $UriPattern.Replace($node[$key], '${uri}.json')
+                }
+            }
+            foreach ($snippet in $node['defaultSnippets']) {
+                $body = $snippet['body']
+                if ($body -is [IDictionary]) {
+                    foreach ($key in '$schema', '${escape_dollar:$}schema') {
+                        if ($body[$key] -is [string]) {
+                            $body[$key] = $UriPattern.Replace($body[$key], '${uri}.json')
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -609,13 +596,11 @@ begin {
                 $Bundled = Merge-JsonSchema @SharedMergeParams
                 | Set-BundledSchemaID -BundledName $Name
 
-                foreach ($VSCodeKeyword in $VSCodeKeywords) {
-                    $Bundled = Remove-JsonSchemaKey -Schema $Bundled -KeyName $VSCodeKeyword
-                }
+                $Bundled = Remove-JsonSchemaKey -Schema $Bundled -KeyName $VSCodeKeywords
 
                 if ($OutputFormat -contains 'json') {
                     $Bundled
-                    | ConvertTo-MergedAndMungedJson
+                    | ConvertTo-Json -Depth 99
                     | ForEach-Object { $_ -replace '\r\n', "`n" }
                     | Out-File -FilePath "$OutputPathPrefix.json"
                 }
@@ -633,7 +618,7 @@ begin {
 
                 if ($OutputFormat -contains 'jsonVSCode') {
                     $Bundled
-                    | ConvertTo-MergedAndMungedJson
+                    | ConvertTo-Json -Depth 99
                     | ForEach-Object { $_ -replace '\r\n', "`n" }
                     | Out-File -FilePath "$OutputPathPrefix.vscode.json"
                 }
@@ -666,47 +651,45 @@ begin {
 process {
     $Config  = Get-Content -Path $PSScriptRoot/schemas.config.yaml | yayaml\ConvertFrom-Yaml
 
-    if (-not $PSBoundParameters.ContainsKey('OutputDirectory')) {
-        $OutputDirectory = "$PSScriptRoot/$($Config.version)"
-    }
+    $outputParent = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $OutputDirectory
+    )
+    $versionDirectory = Join-Path -Path $outputParent -ChildPath $Config.version
+    $sourceRoot = Join-Path -Path $PSScriptRoot -ChildPath 'src'
 
-    if (-not (Test-Path -Path $OutputDirectory)) {
-        Write-Verbose "Creating a new folder for schema version: $($Config.version)"
-        $null = New-Item -Path $OutputDirectory -ItemType Directory -Force
-    }
+    Write-Verbose "Writing schemas to: $versionDirectory"
+    $null = [IO.Directory]::CreateDirectory($versionDirectory)
 
     Write-Verbose "Converting source schemas to JSON with interpolated values..."
-    Get-ChildItem -Path $PSScriptRoot/src -Filter *.yaml -Recurse | ForEach-Object -Process {
+    $canonicalSchemaPaths = [Generic.List[string]]::new()
+    $hostPattern = [regex]::Escape($Config.host)
+    $schemaPathPattern = [regex]::Escape("/$($Config.prefix)/$($Config.version)/")
+    $uriPattern = [regex]"^(?<uri>(?:$hostPattern)?$schemaPathPattern[^?#]+)\.yaml(?=[?#]|$)"
+    Get-ChildItem -LiteralPath $sourceRoot -Filter *.yaml -File -Recurse | ForEach-Object -Process {
         $SchemaContent = Get-Content -Path $_.FullName -Raw
         $SchemaContent = $SchemaContent -replace '<HOST>',             $Config.host
         $SchemaContent = $SchemaContent -replace '<PREFIX>',           $Config.prefix
         $SchemaContent = $SchemaContent -replace '<VERSION>',          $Config.version
         $SchemaContent = $SchemaContent -replace '<DOCS_BASE_URL>',    $Config.docs_base_url
         $SchemaContent = $SchemaContent -replace '<DOCS_VERSION_PIN>', $Config.docs_version_pin
-        $SchemaContent = $SchemaContent -replace '(?m)\.yaml"?,?\s*$', '.json'
-        $SchemaPath    = $_.FullName    -replace 'src',                $Config.version
+        $relativePath  = [IO.Path]::GetRelativePath($sourceRoot, $_.FullName)
+        $jsonPath      = [IO.Path]::ChangeExtension($relativePath, '.json')
+        $SchemaPath    = Join-Path -Path $versionDirectory -ChildPath $jsonPath
         $SchemaFolder  = Split-Path -Parent $SchemaPath
-        if (-not (Test-Path -Path ($SchemaFolder))) {
-            $null = New-Item -Path $SchemaFolder -ItemType Directory -Force
-        }
+        $null = [IO.Directory]::CreateDirectory($SchemaFolder)
 
-        $SchemaContent | yayaml\ConvertFrom-Yaml
-        | ConvertTo-Json -Depth 99
+        $schema = $SchemaContent | yayaml\ConvertFrom-Yaml -ErrorAction Stop
+        Set-PublishedSchemaUri -Schema $schema -UriPattern $uriPattern
+        $schema | ConvertTo-Json -Depth 99
         | ForEach-Object { $_ -replace '\r\n', "`n" }
-        | Out-File -FilePath ($SchemaPath -replace '\.yaml$', '.json') -Force
+        | Out-File -LiteralPath $SchemaPath -Force -ErrorAction Stop
+
+        $canonicalSchemaPaths.Add($SchemaPath)
     }
 
     Write-Verbose "Building schema registry..."
     $RegistryParameters = @{
-        SchemaDirectories = @(
-            "$OutputDirectory/config"
-            "$OutputDirectory/metadata"
-            "$OutputDirectory/definitions"
-            "$OutputDirectory/extension"
-            "$OutputDirectory/outputs"
-            "$OutputDirectory/resource"
-            "$OutputDirectory/adaptedresource"
-        )
+        SchemaFilePath   = $canonicalSchemaPaths.ToArray()
         SchemaHost       = $Config.host
         SchemaPrefix     = $Config.prefix
         SchemaVersion    = $Config.version
@@ -723,23 +706,23 @@ process {
 
     $Bundles = $Config.bundle_schemas | ForEach-Object -Process {
         [hashtable]$Bundle     = $_
-        $Bundle.ConfigFilePath = "$OutputDirectory/$($Bundle.ConfigFilePath)"
+        $Bundle.ConfigFilePath = Join-Path $versionDirectory $Bundle.ConfigFilePath
         $Bundle
     }
 
     if ($Bundles.Count -eq 0) {
         $Bundles = @(
-            { ConfigFilePath = "$OutputDirectory/config/document.json" }
-            { ConfigFilePath = "$OutputDirectory/resource/manifest.json" }
+            @{ ConfigFilePath = Join-Path $versionDirectory 'config/document.json' }
+            @{ ConfigFilePath = Join-Path $versionDirectory 'resource/manifest.json' }
         )
     }
 
     Write-Verbose "Processing schema bundles: $($Bundles | ConvertTo-Json -Depth 99)"
     foreach ($BundleToExport in $Bundles) {
         if ($null -eq $BundleToExport.OutputDirectory) {
-            $BundleToExport.OutputDirectory = "$OutputDirectory/bundled"
+            $BundleToExport.OutputDirectory = Join-Path $versionDirectory 'bundled'
         } else {
-            $BundleToExport.OutputDirectory = "$OutputDirectory/$($BundleToExport.OutputDirectory)"
+            $BundleToExport.OutputDirectory = Join-Path $versionDirectory $BundleToExport.OutputDirectory
         }
         if ($null -eq $BundleToExport.OutputFormat) {
             $BundleToExport.OutputFormat = $OutputFormat
@@ -752,9 +735,7 @@ process {
     $SchemaRegistry.FileMap.GetEnumerator() | ForEach-Object -Process {
         $SchemaPath = $_.Key
         $SchemaData = $_.Value
-        foreach ($VSCodeKeyword in $VSCodeKeywords) {
-            $SchemaData = Remove-JsonSchemaKey -Schema $SchemaData -KeyName $VSCodeKeyword
-        }
+        $SchemaData = Remove-JsonSchemaKey -Schema $SchemaData -KeyName $VSCodeKeywords
 
         $SchemaData
         | ConvertTo-Json -Depth 99

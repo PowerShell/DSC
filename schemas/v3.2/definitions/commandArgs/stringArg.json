@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/stringArg.json",
+  "title": "String argument",
+  "description": "Any item in the argument array can be a string representing a static argument to pass to the command.",
+  "type": "string"
+}

@@ -16,7 +16,7 @@ enum:
   - array
 
 # VS Code only
-markdownDescription: |
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
@@ -36,34 +36,37 @@ markdownDescription: |
   Access parameters in a configuration using this syntax:
 
   ```yaml
-  "[parameter('<parameter-name>')]"
+  "[parameters('<parameter-name>')]"
   ```
 
-  In YAML, the parameter syntax needs to be enclosed in double-quotes when used as an inline value.
-  If the syntax isn't quoted, YAML interprets the syntax as an array.
+  Write the expression as a YAML string. Double quotes are convenient because the parameter name
+  already uses single quotes. Without the outer quotes, YAML reads this example as a sequence.
 
   [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>
 markdownEnumDescriptions:
-  - | # string
+  - |- # string
+      <!-- force a line break -->
+
       _Strings are an arbitrary set of text._
 
-      > To define a long strings in YAML, use the folded block syntax or literal block syntax by
-      > adding a `>` or `|` and a line break after the key. Then, indent the next line. Every line
-      > in the string must start at the same level of indentation. You can trim the trailing
-      > whitespace by using `>-` or `|-` instead.
+      > Use `>` to fold ordinary line breaks into spaces, or `|` to preserve line breaks. Add `-`
+      > (`>-` or `|-`) to remove the final line break and any trailing empty lines. Spaces at the
+      > end of a content line are preserved.
       >
       > For more information, see the [_Online Documentation_][01].
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#strings
 
-  - | # secureString
+  - |- # secureString
+      <!-- force a line break -->
+
       _Secure strings are text that needs to be handled securely._
 
       > Secure strings are an arbitrary set of text that DSC and integrating tools shouldn't log or
-      > record. If a secure data type parameter is used for a resource instance property that doesn't
-      > expect a secure value, the resource may still log or record the value. If the resource has
-      > independent logging or recording that isn't handled by DSC, the value may be stored
-      > insecurely.
+      > record. If a secure data type parameter is used for a resource instance property that
+      > doesn't expect a secure value, the resource may still log or record the value. If the
+      > resource has independent logging or recording that isn't handled by DSC, the value may be
+      > stored insecurely.
       >
       > Use secure strings for passwords and secrets. Never define a default value for secure string
       > parameters.
@@ -72,40 +75,49 @@ markdownEnumDescriptions:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#secure-strings-and-objects
 
-  - | # int
+  - |- # int
+      <!-- force a line break -->
+
       _Integer values are numbers without a fractional part._
 
       > Integer values may be limited by integrating tools or the DSC resources they're used with.
-      > DSC itself supports integer values between `-9223372036854775808` and `9223372036854775807`.
+      > DSC accepts signed 64-bit integers, from `-9223372036854775808` to `9223372036854775807`
+      > inclusive.
       >
       > For more information, see the [_Online Documentation_][01].
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#integers
 
-  - | # bool
+  - |- # bool
+      <!-- force a line break -->
+
       _Boolean values are either `true` or `false`._
 
       > For more information, see the [_Online Documentation_][01].
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#booleans
 
-  - | # object
+  - |- # object
+      <!-- force a line break -->
+
       _Objects define a set of key-value pairs._
 
       > The value for each key can be any valid data type. The values can be the same type or
       > different types.
       >
-      > Access keys in the object using dot-notation. Dot-notation uses this syntax:
+      > Use dot notation to read a key from an object parameter:
       >
       > ```yaml
-      > "[parameters('<parameter-name>').<key-name>]
+      > "[parameters('registryKeys').productName.keyPath]"
       > ```
       >
       > For more information, see the [_Online Documentation_][01].
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#objects
 
-  - | # secureObject
+  - |- # secureObject
+      <!-- force a line break -->
+
       _Secure objects are key-value pairs that need to be handled securely._
 
       > Secure objects define a set of key-value pairs that DSC and integrating tools shouldn't log
@@ -120,11 +132,12 @@ markdownEnumDescriptions:
 
       [01]: <DOCS_BASE_URL>/reference/schemas/definitions/parameters/datatypes?<DOCS_VERSION_PIN>#secure-strings-and-objects
 
-  - | # array
-      _Arrays are a list of one or more values._
+  - |- # array
+      <!-- force a line break -->
 
-      > The values in the array can be any valid data type. Values in the array can be the same type
-      > or different types.
+      _An array can be empty, and its items can have different types._
+
+      > Set `minLength: 1` on the parameter declaration to require at least one item.
       >
       > For more information, see the [_Online Documentation_][01].
 

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceVersion.json",
+  "title": "Resource version",
+  "description": "The version of a specific DSC resource release. Use a semantic version unless compatibility requires a date version.",
+  "examples": [
+    "1.2.3",
+    "2026-01-15"
+  ],
+  "anyOf": [
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/semver.json"
+    },
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/dateVersion.json",
+      "deprecated": true
+    }
+  ]
+}

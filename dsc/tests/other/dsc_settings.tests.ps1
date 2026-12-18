@@ -1531,8 +1531,11 @@ Describe 'dsc settings tests' {
                                     [string]::IsNullOrEmpty($_.requireAdapter)
                                 )
                             })
+                            # Exclude resources the Appx extension discovers from installed packages, since
+                            # extensions in the DSC home folder still run when the resource path is restricted.
                             $actualResources = $result | ConvertFrom-Json -Depth 99 | Where-Object {
-                                [string]::IsNullOrEmpty($_.requireAdapter)
+                                [string]::IsNullOrEmpty($_.requireAdapter) -and
+                                $_.directory -notlike '*\WindowsApps\*'
                             }
                             $actualResources.Count | Should -Be ($expectedResources.Count + 1) -Because $testContext
                         }
@@ -2432,8 +2435,11 @@ Describe 'dsc settings tests' {
                                 [string]::IsNullOrEmpty($_.requireAdapter)
                             )
                         })
+                        # Exclude resources the Appx extension discovers from installed packages, since
+                        # extensions in the DSC home folder still run when the resource path is restricted.
                         $actualResources = $result | ConvertFrom-Json -Depth 99 | Where-Object {
-                            [string]::IsNullOrEmpty($_.requireAdapter)
+                            [string]::IsNullOrEmpty($_.requireAdapter) -and
+                            $_.directory -notlike '*\WindowsApps\*'
                         }
                         $actualResources.Count | Should -Be ($expectedResources.Count + 1) -Because $testContext
                     }

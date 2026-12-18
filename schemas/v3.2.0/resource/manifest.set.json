@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.set.json",
+  "title": "Set Method",
+  "description": "Defines how DSC calls the resource to set the desired state of an instance and interprets the command's output. Specify the executable and at least one way to pass the desired instance data.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, a resource type argument, or a what-if argument. String arguments can repeat. Each other kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/whatIfArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "input": {
+      "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the set command must receive the desired instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/inputKind.json"
+    },
+    "implementsPretest": {
+      "title": "Resource performs pre-test",
+      "description": "Defines whether the DSC resource performs its own test to ensure idempotency when calling the `set` command. Set this value to `true` if the DSC resource tests input before modifying system state.",
+      "type": "boolean",
+      "default": false
+    },
+    "handlesExist": {
+      "title": "Resource handles `_exist` property",
+      "description": "Defines whether the DSC resource has its own built-in handling for the `_exist` common property. Set this value to `true` if the DSC resource handles instance deletion internally when receiving a `set` command where the instance defines the `_exist` property as `false`.",
+      "type": "boolean",
+      "default": false
+    },
+    "return": {
+      "title": "Set command output",
+      "description": "Defines whether the command returns a JSON blob of the DSC resource's state after the set operation or the state and an array of the properties the DSC resource modified.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+    },
+    "whatIfReturns": {
+      "title": "Set what-if output",
+      "description": "Specifies what the set command writes to standard output during a what-if operation. If omitted, DSC uses the format specified by return.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/returnKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for set",
+      "description": "Specifies the privileges DSC requires before running the set command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "input"
+          ]
+        },
+        {
+          "required": [
+            "args"
+          ],
+          "properties": {
+            "args": {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/commandArgs/jsonInputArg.json"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

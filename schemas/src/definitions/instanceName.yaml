@@ -11,10 +11,10 @@ pattern:   ^[a-zA-Z0-9 ]+$
 minLength: 1
 
 # VS Code only
-patternErrorMessage: |
+patternErrorMessage: |-
   Invalid value for instance name. An instance name must be a non-empty string containing only
   letters, numbers, and spaces.
-markdownDescription: |
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***

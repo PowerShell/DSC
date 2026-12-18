@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/outputs/resource/export.json",
+  "title": "Resource export result",
+  "description": "Collects the states of the instances exported by a resource.",
+  "markdownDescription": "`actualState` contains one object per exported instance. An empty array means no instances were\nexported. `dsc resource get --all` does not print this wrapper: in JSON-array mode it prints the\narray itself; otherwise it writes one `actualState` result per instance.",
+  "examples": [
+    {
+      "actualState": []
+    },
+    {
+      "actualState": [
+        {
+          "name": "Example",
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "type": "object",
+  "required": [
+    "actualState"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "actualState": {
+      "title": "Exported instance states",
+      "description": "Each object in the array describes the state of one exported instance. The properties depend on the resource. When there are no instances to export, DSC returns an empty array.",
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "$defs": {}
+}

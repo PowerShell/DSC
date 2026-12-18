@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ExitCodesMap contract (lib/dsc-lib/src/types/exit_codes_map.rs:23).
+# v3.2.0: publish the reviewed exitCodes contract (lib/dsc-lib/src/types/exit_codes_map.rs:23).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/exitCodes.yaml
+
+title: Exit codes
+description: >-
+  Maps exit codes from resource or extension commands to human-readable descriptions. Exit code 0
+  indicates success; any other code indicates failure.
+markdownDescription: |-
+  Provide a description for each exit code you want to explain. For example, map `'-2147024891'` to
+  `Access denied` to explain a Windows command failure. The description doesn't change how DSC
+  interprets the code: `0` means success and every nonzero code means failure.
+
+  Write each key as a signed 32-bit integer in decimal notation. In YAML, quote the key so it's a
+  string. For example, use `'-2147024891'`, not `'0x80070005'`. The schema checks the spelling; DSC
+  also checks that the number is between `-2147483648` and `2147483647`, inclusive.
+
+examples:
+  - '0': Success
+    '2': Invalid input
+    '-2147024891': Access denied
+
+type: object
+default:
+  '0': Success
+  '1': Error
+unevaluatedProperties: false
+minProperties: 1
+patternProperties:
+  ^-?[0-9]+$:
+    type: string
+propertyNames:
+  pattern: ^-?[0-9]+$
+  patternErrorMessage: >-
+    Use a decimal exit code such as '0' or '-2147024891'.
+    Use only digits, with an optional leading minus sign.

@@ -1,8 +1,17 @@
 _version = 1
 
+[extensions.install]
+adapterMismatch = "Installer returned an unexpected adapter requirement for '%{resource}'; cache version at '%{path}' was quarantined"
+invalidArgs = "Install commands must define a nonempty executable and exactly one inputArg and one cacheArg"
+cachePath = "Cannot determine an absolute user cache path from %{variable}"
+invalidResult = "Installer did not return a matching resource manifest inside the resource cache for '%{resource}'"
+installerNotFound = "Install extension '%{installer}' for resource '%{resource}' was not found"
+restricted = "Automatic resource installation is disabled when resourcePath.restricted is true"
+whatIf = "Resource '%{resource}' is not installed; cache it before running what-if. Automatic installation is disabled during what-if."
+
 [configResource]
 invalidDefinition = "A configuration resource requires its configuration-resource schema URI, unique supported operations, and at least one non-secure value output"
-schemaMismatch = "Parameters and outputs of configuration resource '%{resource}' must declare matching schemas"
+schemaMismatch = "Property '%{property}' of configuration resource '%{resource}' must have the same type in parameters and outputs"
 invalidInput = "Invalid parameters for configuration resource '%{resource}'; check parameter types and constraints"
 recursion = "Recursive configuration resource invocation detected for '%{resource}'"
 invalidStack = "Invalid inherited configuration resource invocation stack"
@@ -185,6 +194,7 @@ invalidManifestList = "Invalid manifest list '%{resource}': %{err}"
 invalidManifestFile = "Invalid manifest file '%{resource}': %{err}"
 invalidManifestContent = "Manifest content did not match any known manifest types"
 invalidRegistryResourceSchema = "Registry discovery requires a recognized DSC resource or adapted resource manifest schema"
+missingAdapterDefinition = "Resource '%{resource}' declares kind 'adapter' but has no adapter configuration"
 extensionResourceFound = "Extension found resource '%{resource}'"
 callingExtension = "Calling extension '%{extension}' to discover resources"
 extensionFoundResources = "Extension '%{extension}' found %{count} resources"
@@ -273,10 +283,12 @@ noAdaptedContent = "No adapted content available for resource '%{resource}'"
 invalidAdaptedContent = "Invalid adapted content for resource '%{resource}': %{error}"
 exportFilteringNotSupported = "Resource '%{resource}' does not support export filtering"
 retrievedSchemaFromCache = "Retrieved schema for resource '%{resource}' with version '%{version}' from cache"
-writingStdin = "Writing to command STDIN: %{input}"
+writingStdin = "Writing to command STDIN"
 processTrace = "PID %{process_id}: %{message}"
 processTraceWithTarget = "PID %{process_id}: %{target}: %{line_number}: %{message}"
 redactedSchemaErrorMessage = "'secureString' and 'secureObject' values are not compatible with the schema, use '.secureString' or '.secureObject' in an expression to convert to string or object"
+sensitiveSchemaErrorMessage = "Resource data does not match the schema; sensitive values have been redacted"
+schemaErrorLocation = "%{message}; instance path '%{instancePath}', schema path '%{schemaPath}'"
 invokeNotSupportedForResources = "Operation argument 'invoke' is not supported for resources"
 
 [dscresources.dscresource]
@@ -1198,3 +1210,7 @@ preservedCopy = "Property preservation cannot be combined with resource copy loo
 invalidCopyCount = "Copy count must be a nonnegative integer."
 includeCycle = "Recursive configuration include: %{chain}"
 nestedResources = "The resources field on a resource instance cannot be resolved statically; use a built-in Group."
+
+[cache]
+invalidPath = "Unsafe or invalid DSC cache path: %{path}"
+invalidEntry = "Leaving invalid cache entry '%{path}' untouched: %{error}"

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json",
+  "title": "Configuration copy loop",
+  "description": "A named loop declaration on a resource instance or configuration output.",
+  "examples": [
+    {
+      "name": "servers",
+      "count": 3
+    }
+  ],
+  "type": "object",
+  "required": [
+    "name",
+    "count"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "name": {
+      "title": "Loop name",
+      "description": "The name that identifies the loop in copy expressions.",
+      "type": "string",
+      "minLength": 1
+    },
+    "count": {
+      "title": "Iteration count",
+      "description": "The number of iterations, given as an integer or a DSC expression.",
+      "$ref": "#/$defs/IntOrExpression",
+      "minimum": 0
+    },
+    "mode": {
+      "title": "Execution mode",
+      "description": "The declared execution mode for the loop.",
+      "type": "string",
+      "enum": [
+        "serial",
+        "parallel"
+      ]
+    },
+    "batchSize": {
+      "title": "Batch size",
+      "description": "The declared number of instances in a loop batch.",
+      "$ref": "#/$defs/IntOrExpression"
+    }
+  },
+  "$defs": {
+    "IntOrExpression": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

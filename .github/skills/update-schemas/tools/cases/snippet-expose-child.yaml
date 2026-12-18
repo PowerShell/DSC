@@ -1,0 +1,75 @@
+id: expose-child-resource.dsc.configResource
+task: Expose a string property through a child resource. Rename it and the child, then inspect both expressions.
+bundle: bundled/configResource/configResource.vscode.json
+schemaPointer: ''
+instancePointer: /resources/0/properties/output
+label: ' Expose a child resource through a reusable configuration'
+selector: &uri https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/configResource/configResource.vscode.json
+json:
+  sample: '@@cursor@@'
+  readiness: '{"manifest":{"operations":[@@cursor@@]}}'
+  readyLabel: '"set"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    resources: []
+    @@cursor@@
+  readyLabel: manifest
+runs:
+  - tabs:
+      - {selected: Example/Greeting}
+      - {selected: '0.1.0'}
+      - {selected: Returns a greeting from a child resource.}
+      - {selected: Example team}
+      - {selected: greeting}
+      - {selected: greeting}
+      - {selected: 'Hello, World!'}
+      - {selected: message}
+      - {selected: Microsoft.DSC.Debug/Echo}
+    expected:
+      $schema: *uri
+      manifest:
+        type: Example/Greeting
+        version: '0.1.0'
+        description: Returns a greeting from a child resource.
+        author: Example team
+        tags: [greeting]
+        operations: [get]
+      parameters:
+        greeting: {type: string, defaultValue: 'Hello, World!'}
+      resources:
+        - name: message
+          type: Microsoft.DSC.Debug/Echo
+          properties: {output: "[parameters('greeting')]"}
+      outputs:
+        greeting: {type: string, value: "[reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output]"}
+  - tabs:
+      - {selected: Example/Greeting, type: Example/Message}
+      - {selected: '0.1.0', type: '1.2.0'}
+      - {selected: Returns a greeting from a child resource., type: Returns a status message.}
+      - {selected: Example team, type: Operations}
+      - {selected: greeting, type: status}
+      - {selected: greeting, type: messageText}
+      - {selected: 'Hello, World!', type: Ready}
+      - {selected: message, type: childEcho}
+      - {selected: Microsoft.DSC.Debug/Echo, type: Example/Echo}
+    expected:
+      $schema: *uri
+      manifest:
+        type: Example/Message
+        version: '1.2.0'
+        description: Returns a status message.
+        author: Operations
+        tags: [status]
+        operations: [get]
+      parameters:
+        messageText: {type: string, defaultValue: Ready}
+      resources:
+        - name: childEcho
+          type: Example/Echo
+          properties: {output: "[parameters('messageText')]"}
+      outputs:
+        messageText: {type: string, value: "[reference(resourceId('Example/Echo', 'childEcho')).output]"}

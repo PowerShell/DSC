@@ -40,8 +40,9 @@ as the authoritative packaging definitions:
   binaries and support files in `zipContents`, and individual resource manifests or source bundles
   in `manifests`. Generated individual manifests are under `resource-manifests/`.
 - A separately packaged compiled executable belongs in `ResourcePackageFiles.<platform>.<package>.zipContents`,
-  **not** in the platform's `PackageFiles` list. Keep its distribution manifests/support files as
-  required by the existing package layout.
+  **not** in the platform's `PackageFiles` list, unless the build guide explicitly documents a
+  bundled exception such as `process`. Keep its distribution manifests/support files as required
+  by the existing package layout.
 - A binary shipped directly with DSC instead belongs in the relevant `PackageFiles` list.
   Follow the closest existing resource's distribution model rather than adding every binary to both.
 - Implementation ZIPs must not contain DSC manifests. Keep manifests beside the ZIP through the

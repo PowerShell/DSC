@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/scope.yaml
+
+title: Scope
+description: >-
+  The source of a setting value
+markdownDescription: |-
+  The source of a setting value. This defines where the setting is coming from, such as the default
+  settings, machine settings, user settings, workspace settings, environment variables, command line
+  arguments, or policy file.
+
+# Resolved settings report the lowercase strings DSC writes, not every spelling its parser accepts
+# (9f39e338 lib/dsc-lib/src/settings/dsc_settings_scope.rs:212-219,292-298).
+type: string
+enum:
+  - default
+  - machine
+  - user
+  - workspace
+  - environment
+  - cli
+  - policy
+markdownEnumDescriptions:
+  - |- # default
+      <!-- force a line break -->
+
+      The default settings statically defined in the DSC codebase.
+  - |- # machine
+      <!-- force a line break -->
+
+      The settings defined for all users on the machine in a preference settings file.
+  - |- # user
+      <!-- force a line break -->
+
+      The settings defined for the current user in a preference settings file.
+  - |- # workspace
+      <!-- force a line break -->
+
+      The settings defined for the current workspace in a preference settings file.
+  - |- # environment
+      <!-- force a line break -->
+
+      Settings defined as environment variables.
+  - |- # cli
+      <!-- force a line break -->
+
+      Settings defined as command line arguments.
+  - |- # policy
+      <!-- force a line break -->
+
+      The system policy file. Fields defined as policy cannot be overridden.

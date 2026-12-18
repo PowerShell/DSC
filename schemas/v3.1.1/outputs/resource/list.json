@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/outputs/resource/list.json",
+  "title": "Resource list result",
+  "description": "Describes one discovered DSC resource type returned by dsc resource list.",
+  "type": "object",
+  "required": [
+    "type",
+    "kind",
+    "version",
+    "capabilities",
+    "path",
+    "description",
+    "directory",
+    "implementedAs",
+    "author",
+    "properties",
+    "requireAdapter",
+    "manifest"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": {
+      "title": "Resource type",
+      "description": "The fully qualified name of the discovered resource type.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/definitions/resourceType.json"
+    },
+    "kind": {
+      "title": "Resource kind",
+      "description": "The role DSC assigns to the discovered resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/definitions/resourceKind.json"
+    },
+    "version": {
+      "title": "Resource version",
+      "description": "The version of the discovered resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/definitions/semver.json"
+    },
+    "capabilities": {
+      "title": "Resource capabilities",
+      "description": "Lists the operations and behaviors DSC reports for the resource.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/definitions/resourceCapabilities.json"
+    },
+    "description": {
+      "title": "Resource description",
+      "description": "A short description of what the resource does, or null when no description is reported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "title": "Path",
+      "description": "Indicates the path to the DSC resource on the file system.",
+      "type": "string"
+    },
+    "directory": {
+      "title": "Directory",
+      "description": "Indicates the path to the folder containing the DSC resource on the file system.",
+      "type": "string"
+    },
+    "implementedAs": {
+      "title": "Implemented as",
+      "description": "Reports how DSC implements the resource.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "author": {
+      "title": "Author",
+      "description": "The person or organization credited with the resource, or null when no author is reported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "properties": {
+      "title": "Properties",
+      "description": "The instance property names reported during discovery.",
+      "type": "array",
+      "items": {
+        "title": "Resource property name",
+        "description": "The name of one instance property reported for this resource type.",
+        "type": "string",
+        "pattern": "^\\w+$"
+      }
+    },
+    "requireAdapter": {
+      "title": "Required DSC resource adapter",
+      "description": "The fully qualified type name of the adapter this resource requires, or null when no adapter is specified.",
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/definitions/resourceType.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "manifest": {
+      "title": "Resource manifest",
+      "description": "The command resource manifest DSC loaded, or null when the record includes no command manifest.",
+      "oneOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.1.1/resource/manifest.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed whatIfArg contract (lib/dsc-lib/src/dscresources/command_resource.rs:1039-1043).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
+
+title: What-if argument
+# DSC passes this string by itself, not as a name/value pair
+# (lib/dsc-lib/src/dscresources/command_resource.rs:1039-1043).
+description: >-
+  Declares that the command supports what-if execution. DSC passes the argument unchanged in what-if
+  mode and omits it during normal execution.
+markdownDescription: |-
+  Use `whatIfArg` in `set.args` or `delete.args` to indicate that the command can report what it
+  would change without changing the instance.
+
+  For example, with `{"whatIfArg":"--what-if"}`, DSC passes `--what-if` as one argument during a
+  what-if operation and omits it during an actual operation. A literal `"--what-if"` string in
+  `args` would pass the flag in both modes.
+
+  DSC does not append a value after the flag. To pass instance data, use the command's `input`
+  property, a `jsonInputArg` entry, or both.
+
+type: object
+required:
+  - whatIfArg
+unevaluatedProperties: false
+properties:
+  whatIfArg:
+    title: What-if command-line argument
+    description: >-
+      The literal argument to pass in what-if mode.
+    markdownDescription: |-
+      The literal argument DSC passes in what-if mode, for example `--what-if`.
+    type: string

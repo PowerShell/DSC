@@ -1,0 +1,53 @@
+id: pass-export-filter
+task: Pass a JSON filter to an export command and choose what happens when there is no filter.
+bundle: bundled/resource/manifest.vscode.json
+schemaPointer: /$defs/PowerShell/DSC/main/schemas/vNext/resource/manifest.export.json
+instancePointer: /export/args/0/mandatory
+label: ' Define with a JSON input argument'
+selector: &uri https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+choice: {tabStop: 3, values: ['false', 'true']}
+json:
+  sample: |-
+    {
+      "$schema": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json",
+      "type": "Example/Inventory",
+      "version": "0.1.0",
+      "get": {"executable": "inventory", "input": "stdin"},
+      "export": @@cursor@@
+    }
+  readiness: '{"kind":@@cursor@@}'
+  readyLabel: '"adapter"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    $schema: https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json
+    type: Example/Inventory
+    version: 0.1.0
+    get: {executable: inventory, input: stdin} # leave this command in place
+    export: @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    type: Example/Inventory
+    ver@@cursor@@
+  readyLabel: version
+runs:
+  - tabs:
+      - {selected: executable_name}
+      - {selected: argument_name}
+      - {selected: 'false'}
+    expected:
+      $schema: *uri
+      type: Example/Inventory
+      version: 0.1.0
+      get: &get {executable: inventory, input: stdin}
+      export: {executable: executable_name, args: [{jsonInputArg: argument_name, mandatory: false}]}
+  - tabs:
+      - {selected: executable_name, type: inventory}
+      - {selected: argument_name, type: '--filter'}
+      - {selected: 'false', type: 'true'}
+    expected:
+      $schema: *uri
+      type: Example/Inventory
+      version: 0.1.0
+      get: *get
+      export: {executable: inventory, args: [{jsonInputArg: '--filter', mandatory: true}]}

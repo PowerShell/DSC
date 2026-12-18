@@ -1,0 +1,41 @@
+name: Schemas
+
+on:
+  push:
+    branches: ["main", "release/*"]
+  pull_request:
+    branches: ["main", "release/*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  schema-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PowerShell test prerequisites
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parameters = @{
+            Repository = 'PSGallery'
+            Scope = 'CurrentUser'
+            TrustRepository = $true
+            ErrorAction = 'Stop'
+          }
+          Install-PSResource -Name 'Pester' -Version '6.0.1' @parameters
+          Install-PSResource -Name 'yayaml' -Version '0.3.0' @parameters
+          Install-PSResource -Name 'PSToml' -Version '0.5.0' @parameters
+      - name: Test schemas
+        run: |
+          $parameters = @{
+            SkipBuild = $true
+            Test = $true
+            ExcludeRustTests = $true
+            PesterTestGroup = 'schemas'
+          }
+          ./build.ps1 @parameters

@@ -4,16 +4,15 @@ $id:         <HOST>/<PREFIX>/<VERSION>/config/document.yaml
 title:       DSC configuration document schema
 description: Describes a valid DSC configuration document.
 
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
 
   Describes a valid DSC configuration document.
 
-  DSC configurations enable users to define state by combining different DSC resources. A
-  configuration document uses parameters and variables to pass to a set of one or more resources
-  that define a desired state.
+  A configuration document declares resource instances in the required `resources` array. Use
+  `resources: []` when there are no instances to declare. Parameters and variables are optional.
 
   [01]: <DOCS_BASE_URL>/reference/schemas/config/document?<DOCS_VERSION_PIN>
 
@@ -30,51 +29,130 @@ properties:
       DSC uses this property when validating and processing the configuration document.
     type: string
     format: uri
+    # v3.2.0: apply the reviewed enum rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
     enum:
+      # Numbered versions recognized by Configuration (lib/dsc-lib/src/configure/config_doc.rs:315).
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json
+      # Offer the v3.3 alias and exact v3.3.0 release in all three published forms
+      # (a65633f1 schemas/schemas.config.yaml:3; v3.3.0 lib/dsc-lib/src/configure/config_doc.rs:379).
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.vscode.json
+      # Accept exact-release selectors for the published schemas (v3.2.3 dsc/Cargo.toml:3).
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.vscode.json
+      # Accept exact-release selectors for DSC v3.2.2 (v3.2.2 dsc/Cargo.toml:3).
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.vscode.json
+      # Accept exact-release selectors for DSC v3.2.1 (v3.2.1 dsc/Cargo.toml:3).
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.vscode.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.vscode.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.vscode.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.json
-      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.json
       - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.json
       - https://aka.ms/dsc/schemas/v3/config/document.json
       - https://aka.ms/dsc/schemas/v3/bundled/config/document.json
       - https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.json
+      # Offer the same releases and forms under the short URI prefix
+      # (v3.3.0 lib/dsc-lib-jsonschema/src/dsc_repo/mod.rs:83-95).
+      - https://aka.ms/dsc/schemas/v3.3/config/document.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.3.0/config/document.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/config/document.vscode.json
+      # Publish the same patch selectors on aka.ms (v3.2.3 dsc/Cargo.toml:3).
+      - https://aka.ms/dsc/schemas/v3.2.3/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.vscode.json
+      # Publish the same patch selectors on aka.ms (v3.2.2 dsc/Cargo.toml:3).
+      - https://aka.ms/dsc/schemas/v3.2.2/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.vscode.json
+      # Publish the same patch selectors on aka.ms (v3.2.1 dsc/Cargo.toml:3).
+      - https://aka.ms/dsc/schemas/v3.2.1/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.0/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.vscode.json
       - https://aka.ms/dsc/schemas/v3.1/config/document.json
       - https://aka.ms/dsc/schemas/v3.1/bundled/config/document.json
       - https://aka.ms/dsc/schemas/v3.1/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.3/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.2/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.1/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.vscode.json
       - https://aka.ms/dsc/schemas/v3.1.0/config/document.json
       - https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.json
       - https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.vscode.json
       - https://aka.ms/dsc/schemas/v3.0/config/document.json
       - https://aka.ms/dsc/schemas/v3.0/bundled/config/document.json
       - https://aka.ms/dsc/schemas/v3.0/bundled/config/document.vscode.json
-      - https://aka.ms/dsc/schemas/v3.0.0/config/document.json
-      - https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.json
-      - https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.json
-      - https://aka.ms/dsc/schemas/v3.0.1/config/document.json
-      - https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.json
-      - https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.json
       - https://aka.ms/dsc/schemas/v3.0.2/config/document.json
       - https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.json
       - https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.1/config/document.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.0/config/document.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.json
+      # Accept the rolling vNext alias after both hosts' numbered releases.
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.vscode.json
+      - https://aka.ms/dsc/schemas/vNext/config/document.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/config/document.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/config/document.vscode.json
     # VS Code only:
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][00]
       ***
@@ -95,114 +173,444 @@ properties:
       ```yaml
       .../config/document.json
       ```
-      
+
       > The URL to the canonical non-bundled schema. When it's used for validation, the validating
       > client needs to retrieve this schema and every schema it references.
-        
+
       ```yaml
       .../bundled/config/document.json
       ```
-      
+
       > The URL to the bundled schema. When it's used for validation, the validating client only
       > needs to retrieve this schema.
       >
-      > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-      > still validate the document when it uses this schema, other tools may error or behave
-      > in unexpected ways.
+      > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can still
+      > validate the document when it uses this schema, other tools may error or behave in
+      > unexpected ways.
 
       ```yaml
       .../bundled/config/document.vscode.json
       ```
-      
-      > The URL to the enhanced authoring schema. This schema is much larger than the other
-      > schemas, as it includes additional definitions that provide contextual help and snippets
-      > that the others don't include.
+
+      > The URL to the enhanced authoring schema. This schema is much larger than the other schemas,
+      > as it includes additional definitions that provide contextual help and snippets that the
+      > others don't include.
       >
-      > This schema uses keywords that are only recognized by VS Code. While DSC can still
-      > validate the document when it uses this schema, other tools may error or behave in
-      > unexpected ways.
+      > This schema uses keywords that are only recognized by VS Code. While DSC can still validate
+      > the document when it uses this schema, other tools may error or behave in unexpected ways.
 
       [00]: <DOCS_BASE_URL>/reference/schemas/config/document?<DOCS_VERSION_PIN>#schema
       [01]: <DOCS_BASE_URL>/reference/schemas/schema-uris?<DOCS_VERSION_PIN>
     markdownEnumDescriptions:
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json
           <!-- force a line break -->
 
           > #### `v3` non-bundled
           >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the canonical non-bundled schema. When it's used for validation, the validating client
+          > needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a major version folder. If you pin to a major version
           > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
           > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3` bundled
           >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the bundled schema. When it's used for validation, the validating client only needs to
+          > retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring
-          >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
+          > still validate the document when it uses this schema, other tools may error or behave in
           > unexpected ways.
           >
           > This URI is for the schemas in a major version folder. If you pin to a major version
           > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
           > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3` enhanced authoring
+          >
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the enhanced authoring schema. This schema is much larger than the other schemas, as it
+          > includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a major version folder. If you pin to a major version
+          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+          > can use those schemas until you want or need to migrate to a new major version of DSC.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.3` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1` non-bundled, canonical URI
           >
-          > Indicates that the configuration document adheres to the `v3.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3.1` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1` bundled, canonical URI
           >
-          > Indicates that the configuration document adheres to the `v3.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3.1` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.vscode.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.vscode.json
           <!-- force a line break -->
 
           > #### `v3.1` enhanced authoring, canonical URI
@@ -212,16 +620,156 @@ properties:
           > it includes additional definitions that provide contextual help and snippets that the
           > others don't include.
           >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1.0` non-bundled, canonical URI
@@ -234,74 +782,73 @@ properties:
           > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1.0` bundled, canonical URI
           >
           > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.1.0` enhanced authoring, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
+          > still validate the document when it uses this schema, other tools may error or behave in
           > unexpected ways.
           >
           > This URI is for the schemas in a full semantic version folder. If you pin to a full
           > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/config/document.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.0` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0` non-bundled, canonical URI
           >
-          > Indicates that the configuration document adheres to the `v3.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3.0` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0` bundled, canonical URI
           >
-          > Indicates that the configuration document adheres to the `v3.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3.0` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.vscode.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.vscode.json
           <!-- force a line break -->
 
           > #### `v3.0` enhanced authoring, canonical URI
@@ -311,112 +858,15 @@ properties:
           > it includes additional definitions that provide contextual help and snippets that the
           > others don't include.
           >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` non-bundled, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` bundled, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` enhanced authoring, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` non-bundled, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` bundled, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` enhanced authoring, canonical URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0.2` non-bundled, canonical URI
@@ -429,119 +879,543 @@ properties:
           > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0.2` bundled, canonical URI
           >
           > Indicates that the configuration document adheres to the `v3.0.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
           >
           > This URI is for the schemas in a full semantic version folder. If you pin to a full
           > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.vscode.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.vscode.json
           <!-- force a line break -->
 
           > #### `v3.0.2` enhanced authoring, canonical URI
           >
           > Indicates that the configuration document adheres to the `v3.0.2` schema. This URL
           > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
           >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
           >
           > This URI is for the schemas in a full semantic version folder. If you pin to a full
           > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3/config/document.yaml
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3/config/document.json
           <!-- force a line break -->
 
           > #### `v3` non-bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the canonical non-bundled schema. When it's used for validation, the validating client
+          > needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a major version folder. If you pin to a major version
           > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
           > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://aka.ms/dsc/schemas/v3/bundled/config/document.yaml
+      - |- # https://aka.ms/dsc/schemas/v3/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3` bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the bundled schema. When it's used for validation, the validating client only needs to
+          > retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a major version folder. If you pin to a major version
-          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
-          > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3` enhanced authoring, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3` schema. This URL points
-          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
-          > it includes additional definitions that provide contextual help and snippets that the
-          > others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
+          > still validate the document when it uses this schema, other tools may error or behave in
           > unexpected ways.
           >
           > This URI is for the schemas in a major version folder. If you pin to a major version
           > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
           > can use those schemas until you want or need to migrate to a new major version of DSC.
-      - | # https://aka.ms/dsc/schemas/v3.1/config/document.yaml
+      - |- # https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3` schema. This URL points to
+          > the enhanced authoring schema. This schema is much larger than the other schemas, as it
+          > includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a major version folder. If you pin to a major version
+          > folder, like `v3`, the schemas you use will update with every nonbreaking release. You
+          > can use those schemas until you want or need to migrate to a new major version of DSC.
+      - |- # https://aka.ms/dsc/schemas/v3.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.3` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.3`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.3.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.3.0` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.3.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.3.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a minor version folder. If you pin to a minor version
+          > folder, like `v3.2`, the schemas you use will update with every patch release. Pinning
+          > to a minor version folder enables you to take advantage of fixes to the schemas without
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.2.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced in JSON Schema 2020-12. Validators that
+          > do not support this model may report errors or produce unexpected results.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.3` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.3` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.2` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.2` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.1` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.2.0` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.2.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1` non-bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3.1` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.1/bundled/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.1/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1` bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3.1` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.1/bundled/config/document.vscode.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.1/bundled/config/document.vscode.json
           <!-- force a line break -->
 
           > #### `v3.1` enhanced authoring, short URI
@@ -551,16 +1425,156 @@ properties:
           > it includes additional definitions that provide contextual help and snippets that the
           > others don't include.
           >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.1`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.1.0/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.1.3/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.3` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.3` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.2/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.2` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.2` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.1` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.1.0/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1.0` non-bundled, short URI
@@ -573,74 +1587,73 @@ properties:
           > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.yaml
+      - |- # https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.1.0` bundled, short URI
           >
           > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.1.0` enhanced authoring, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
+          > still validate the document when it uses this schema, other tools may error or behave in
           > unexpected ways.
           >
           > This URI is for the schemas in a full semantic version folder. If you pin to a full
           > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0/config/document.yaml
+      - |- # https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.1.0` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.1.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0` non-bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
+          > Indicates that the configuration document adheres to the `v3.0` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.0/bundled/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.0/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0` bundled, short URI
           >
-          > Indicates that the configuration document adheres to the `v3.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > Indicates that the configuration document adheres to the `v3.0` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.0/bundled/config/document.vscode.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.0/bundled/config/document.vscode.json
           <!-- force a line break -->
 
           > #### `v3.0` enhanced authoring, short URI
@@ -650,112 +1663,15 @@ properties:
           > it includes additional definitions that provide contextual help and snippets that the
           > others don't include.
           >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
           >
           > This URI is for the schemas in a minor version folder. If you pin to a minor version
           > folder, like `v3.0`, the schemas you use will update with every patch release. Pinning
           > to a minor version folder enables you to take advantage of fixes to the schemas without
-          > continually updating your schema URIs. However, to take advantage of any improvements
-          > or new features, you need to update the URI whenever a new minor version is released.
-      - | # https://aka.ms/dsc/schemas/v3.0.0/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` non-bundled, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` bundled, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.0` enhanced authoring, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.1/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` non-bundled, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the canonical non-bundled schema. When it's used for validation, the
-          > validating client needs to retrieve this schema and every schema it references.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` bundled, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
-          >
-          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.1` enhanced authoring, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
-          > unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.2/config/document.yaml
+          > continually updating your schema URIs. However, to take advantage of any improvements or
+          > new features, you need to update the URI whenever a new minor version is released.
+      - |- # https://aka.ms/dsc/schemas/v3.0.2/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0.2` non-bundled, short URI
@@ -768,51 +1684,224 @@ properties:
           > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.yaml
+      - |- # https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.json
           <!-- force a line break -->
 
           > #### `v3.0.2` bundled, short URI
           >
           > Indicates that the configuration document adheres to the `v3.0.2` schema. This URL
-          > points to the bundled schema. When it's used for validation, the validating client
-          > only needs to retrieve this schema.
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
           >
           > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
-          > still validate the document when it uses this schema, other tools may error or behave
-          > in unexpected ways.
-          >
-          > This URI is for the schemas in a full semantic version folder. If you pin to a full
-          > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
-          > However, to take advantage of any improvements or fixes to the schemas, you need to
-          > update the URI with each release.
-      - | # https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.vscode.yaml
-          <!-- force a line break -->
-
-          > #### `v3.0.2` enhanced authoring, short URI
-          >
-          > Indicates that the configuration document adheres to the `v3.0.2` schema. This URL
-          > points to the enhanced authoring schema. This schema is much larger than the other
-          > schemas, as it includes additional definitions that provide contextual help and
-          > snippets that the others don't include.
-          >
-          > This schema uses keywords that are only recognized by VS Code. While DSC can still
-          > validate the document when it uses this schema, other tools may error or behave in
+          > still validate the document when it uses this schema, other tools may error or behave in
           > unexpected ways.
           >
           > This URI is for the schemas in a full semantic version folder. If you pin to a full
           > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
           > However, to take advantage of any improvements or fixes to the schemas, you need to
           > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.0.2` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.2` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.1/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.0.1` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.1` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.0/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the canonical non-bundled schema. When it's used for validation, the
+          > validating client needs to retrieve this schema and every schema it references.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the bundled schema. When it's used for validation, the validating client only
+          > needs to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `v3.0.0` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `v3.0.0` schema. This URL
+          > points to the enhanced authoring schema. This schema is much larger than the other
+          > schemas, as it includes additional definitions that provide contextual help and snippets
+          > that the others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI is for the schemas in a full semantic version folder. If you pin to a full
+          > semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.
+          > However, to take advantage of any improvements or fixes to the schemas, you need to
+          > update the URI with each release.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/config/document.json
+          <!-- force a line break -->
+
+          > #### `vNext` non-bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `vNext` bundled, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
+      - |- # https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `vNext` enhanced authoring, canonical URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
+      - |- # https://aka.ms/dsc/schemas/vNext/config/document.json
+          <!-- force a line break -->
+
+          > #### `vNext` non-bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the canonical non-bundled schema. When it's used for validation, the validating
+          > client needs to retrieve this schema and every schema it references.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
+      - |- # https://aka.ms/dsc/schemas/vNext/bundled/config/document.json
+          <!-- force a line break -->
+
+          > #### `vNext` bundled, short URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the bundled schema. When it's used for validation, the validating client only needs
+          > to retrieve this schema.
+          >
+          > This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can
+          > still validate the document when it uses this schema, other tools may error or behave in
+          > unexpected ways.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
+      - |- # https://aka.ms/dsc/schemas/vNext/bundled/config/document.vscode.json
+          <!-- force a line break -->
+
+          > #### `vNext` enhanced authoring, short URI
+          >
+          > Indicates that the configuration document adheres to the `vNext` schema. This URL points
+          > to the enhanced authoring schema. This schema is much larger than the other schemas, as
+          > it includes additional definitions that provide contextual help and snippets that the
+          > others don't include.
+          >
+          > This bundle includes VS Code keywords for editor guidance. Selecting it does not change
+          > how DSC validates the configuration at runtime.
+          >
+          > This URI follows the development schema. To pin the configuration document to a
+          > published release, use an exact release version instead.
   parameters:
     title: DSC configuration document parameters
     description: >-
       Defines runtime options for the configuration. Users and integrating tools can override use
       the defined parameters to pass alternate values to the configuration.
     type: object
-    additionalProperties:
-      $ref: /<PREFIX>/<VERSION>/config/document.parameter.yaml
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -821,46 +1910,40 @@ properties:
       the defined parameters to pass alternate values to the configuration.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/config/document?<DOCS_VERSION_PIN>#parameters
+    # v3.2.0: apply the reviewed unevaluatedProperties rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+    unevaluatedProperties:
+      $ref: /<PREFIX>/<VERSION>/config/document.parameter.yaml
+
     defaultSnippets:
-      - label: ' New Parameter'
+      - label: ' Declare a parameter without a default'
         markdownDescription: |-
-          Defines a new runtime option for the configuration.
+          Choose the type of value callers supply and describe what it controls. For sensitive
+          input, choose `secureString` or `secureObject` and keep the value out of the document.
+        body:
+          '${1:target}':
+            type:        '${2|string,secureString,int,bool,object,secureObject,array|}'
+            description: '${3:Target to configure.}'
+
+      - label: ' Define an integer parameter with a range'
+        markdownDescription: |-
+          Set a default integer and the range callers can supply. Both bounds are inclusive:
+          this example accepts `0` through `5` and uses `3` when no value is supplied.
 
           ```yaml
-          parameterId:
-            type:          <type>
-            description:   <description text>
-            defaultValue:  <value>
-            allowedValues:
-              - <first>
+          retryCount:
+            type: int
+            description: Number of retries after a failed attempt.
+            defaultValue: 3
+            minValue: 0
+            maxValue: 5
           ```
         body:
-          ${1:parameterId}:
-            type:          $2
-            description:   $3
-            defaultValue:  $4
-            allowedValues:
-              - $5
-
-      - label: ' New Integer Parameter'
-        markdownDescription: |-
-          Defines a new runtime option for the configuration as an integer value.
-
-          ```yaml
-          parameterId:
-            type:          int
-            description:   <description text>
-            defaultValue:  <value>
-            minValue:      <minimum>
-            minValue:      <maximum>
-          ```
-        body:
-          ${1:parameterId}:
+          '${1:retryCount}':
             type:         int
-            description:  $2
-            defaultValue: $3
-            minValue:     $4
-            maxValue:     $5
+            description:  '${2:Number of retries after a failed attempt.}'
+            defaultValue: '^${3:3}'
+            minValue:     '^${4:0}'
+            maxValue:     '^${5:5}'
 
   variables:
     title: Configuration variables
@@ -869,7 +1952,7 @@ properties:
       properties are the strings used to reference a variable's value.
     type: object
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -923,7 +2006,7 @@ properties:
     items:
       $ref: /<PREFIX>/<VERSION>/config/document.resource.yaml
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -934,3 +2017,73 @@ properties:
 
   metadata:
     $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+  # v3.2.0: apply the reviewed directives rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+  # Omit directives when unset (lib/dsc-lib/src/configure/config_doc.rs:318-319).
+  directives:
+    title: Configuration directives
+    description: >-
+      Settings that control how DSC processes this configuration and what it requires from the
+      environment.
+    markdownDescription: |-
+      Settings that control how DSC processes this configuration and what it requires from the
+      environment. Use directives to specify a DSC version requirement, resource discovery timing,
+      or a required security context. A security-context requirement does not elevate privileges.
+    $ref: /<PREFIX>/<VERSION>/config/directive.yaml
+  # v3.2.0: apply the reviewed contentVersion rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+  # Unlike the fields above, an unset content version serializes as null
+  # (lib/dsc-lib/src/configure/config_doc.rs:317).
+  contentVersion:
+    title: Configuration content version
+    description: >-
+      The version assigned to the contents of this configuration document.
+    markdownDescription: |-
+      The version assigned to the contents of this configuration document. Unlike `$schema`, it does
+      not identify the document schema; unlike `directives.version`, it does not constrain the DSC
+      version. No version syntax is required. Omission and `null` both mean that no content version
+      was supplied.
+    type:
+      - string
+      - 'null'
+  # v3.2.0: apply the reviewed functions rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+  # Unset function namespaces are omitted, not emitted as null
+  # (lib/dsc-lib/src/configure/config_doc.rs:322-323).
+  functions:
+    title: User-defined function namespaces
+    description: >-
+      Namespaces that group user-defined functions for use in configuration expressions.
+    markdownDescription: |-
+      Namespaces that group user-defined functions for use in configuration expressions. Each array
+      entry defines a namespace and its named members. For example, `[greetings.hello()]` calls
+      `hello` in the `greetings` namespace. An empty array defines no functions.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/config/document.function.yaml
+  # v3.2.0: apply the reviewed outputs rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+  # Publish the output declaration map by omission when unset
+  # (lib/dsc-lib/src/configure/config_doc.rs:326-327).
+  outputs:
+    title: Configuration output declarations
+    description: >-
+      Named outputs that DSC can evaluate when it processes this configuration.
+    markdownDescription: |-
+      Named outputs that DSC can evaluate when it processes this configuration. Each key names an
+      output; its value is a declaration, not the evaluated result. An empty object declares no
+      outputs. DSC does not evaluate configuration outputs in what-if mode.
+    type: object
+    unevaluatedProperties:
+      $ref: /<PREFIX>/<VERSION>/config/document.output.yaml
+  # v3.2.0: apply the reviewed executionInformation rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+  # Omit execution information when unset (lib/dsc-lib/src/configure/config_doc.rs:320-321).
+  executionInformation:
+    title: Configuration execution information
+    description: >-
+      Details DSC reports about an operation on this configuration.
+    markdownDescription: |-
+      Details DSC reports about an operation on this configuration. Timing and reported restart
+      targets here apply to the operation as a whole, not to an individual resource instance. Unlike
+      `directives`, this information reports what happened rather than specifying how the
+      configuration should run.
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+# v3.2.0: apply the reviewed unevaluatedProperties rule (lib/dsc-lib/src/configure/config_doc.rs:302-335).
+# Configuration rejects unrecognized fields (lib/dsc-lib/src/configure/config_doc.rs:302).
+unevaluatedProperties: false

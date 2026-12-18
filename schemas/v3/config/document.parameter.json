@@ -18,11 +18,12 @@
     },
     "allowedValues": {
       "title": "Allowed values",
-      "description": "Defines a list of valid values for the parameter. If the parameter is defined with any other values, it's invalid.",
+      "description": "Lists the choices for a supplied parameter value or its resolved default.",
       "type": "array",
       "items": {
         "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/parameters/validValueTypes.json"
-      }
+      },
+      "minItems": 1
     },
     "description": {
       "title": "Parameter description",
@@ -31,8 +32,9 @@
     },
     "metadata": {
       "title": "Parameter metadata",
-      "description": "Defines a set of key-value pairs for the parameter. This metadata isn't validated.",
-      "type": "object"
+      "description": "Annotations about the parameter declaration.",
+      "type": "object",
+      "unevaluatedProperties": true
     }
   },
   "allOf": [
@@ -48,12 +50,12 @@
         "properties": {
           "minValue": {
             "title": "Minimum value",
-            "description": "The minimum valid value for an integer type. If defined with the `maxValue` property, this value must be less than the value of `maxValue`.",
+            "description": "The inclusive lower bound for an integer parameter.",
             "type": "integer"
           },
           "maxValue": {
             "title": "Maximum value",
-            "description": "The maximum valid value for an integer type. If defined with the `minValue` property, this value must be greater than the value of `minValue`.",
+            "description": "The inclusive upper bound for an integer parameter.",
             "type": "integer"
           }
         }
@@ -89,13 +91,13 @@
         "properties": {
           "minLength": {
             "title": "Minimum length",
-            "description": "The minimum valid length for a `string`, `secureString`, or `array`. If defined with the `maxLength` property, this value must be less than the value of `maxLength`.",
+            "description": "The inclusive minimum length in UTF-8 bytes for strings or items for arrays.",
             "type": "integer",
             "minimum": 0
           },
           "maxLength": {
             "title": "Maximum length",
-            "description": "The maximum valid length for a `string`, `secureString`, or `array`. If defined with the `minLength` property, this value must be less than the value of `minLength`.",
+            "description": "The inclusive maximum length in UTF-8 bytes for strings or items for arrays.",
             "type": "integer",
             "minimum": 0
           }
@@ -156,7 +158,14 @@
       "then": {
         "properties": {
           "defaultValue": {
-            "type": "object"
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
           },
           "allowedValues": {
             "items": {
@@ -177,7 +186,14 @@
       "then": {
         "properties": {
           "defaultValue": {
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
           },
           "allowedValues": {
             "items": {
@@ -198,7 +214,14 @@
       "then": {
         "properties": {
           "defaultValue": {
-            "type": "array"
+            "anyOf": [
+              {
+                "type": "array"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
           }
         }
       }
@@ -214,7 +237,14 @@
       "then": {
         "properties": {
           "defaultValue": {
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "$ref": "#/$defs/defaultExpression"
+              }
+            ]
           },
           "allowedValues": {
             "items": {
@@ -224,5 +254,12 @@
         }
       }
     }
-  ]
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "defaultExpression": {
+      "type": "string",
+      "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$"
+    }
+  }
 }

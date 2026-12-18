@@ -2919,7 +2919,7 @@ if (`$result.Result -ne 'Passed') { exit 1 }
 "@
     $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     $pwsh = (Get-Process -Id $PID).Path
-    & $pwsh -NoProfile -NonInteractive -EncodedCommand $encodedCommand
+    & $pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encodedCommand
     if ($LASTEXITCODE -ne 0) {
         throw "Pester failed with exit code $LASTEXITCODE."
     }
@@ -3706,6 +3706,51 @@ function Build-DscResourcePackage {
                         }
                     } finally {
                         $archive.Dispose()
+                    }
+                    # ExternalAttributes doesn't change .NET's Windows creator ID. ZIP readers use
+                    # that ID to decide whether the upper attribute bits contain Unix modes.
+                    $stream = [System.IO.File]::Open($stagedZip, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
+                    $reader = [System.IO.BinaryReader]::new($stream)
+                    try {
+                        $endOffset = $stream.Length - 22
+                        $stream.Position = $endOffset
+                        if ($reader.ReadUInt32() -ne 0x06054b50) {
+                            throw 'Expected an uncommented resource ZIP end record.'
+                        }
+                        if ($reader.ReadUInt16() -ne 0 -or $reader.ReadUInt16() -ne 0) {
+                            throw 'Multi-disk resource ZIPs are not supported.'
+                        }
+                        $diskCount = $reader.ReadUInt16()
+                        $entryCount = $reader.ReadUInt16()
+                        $directorySize = $reader.ReadUInt32()
+                        $directoryOffset = $reader.ReadUInt32()
+                        if ($diskCount -ne $entryCount -or $entryCount -eq 0xffff -or
+                            $reader.ReadUInt16() -ne 0 -or
+                            [long]$directoryOffset + $directorySize -ne $endOffset) {
+                            throw 'Unsupported resource ZIP central directory, including ZIP64.'
+                        }
+                        $offset = [long]$directoryOffset
+                        for ($index = 0; $index -lt $entryCount; $index++) {
+                            $stream.Position = $offset
+                            $header = $reader.ReadBytes(46)
+                            if ($header.Length -ne 46 -or [System.BitConverter]::ToUInt32($header, 0) -ne 0x02014b50) {
+                                throw 'Invalid resource ZIP central directory entry.'
+                            }
+                            $nextOffset = $offset + 46 + [System.BitConverter]::ToUInt16($header, 28) +
+                                [System.BitConverter]::ToUInt16($header, 30) + [System.BitConverter]::ToUInt16($header, 32)
+                            if ($nextOffset -gt $endOffset) {
+                                throw 'Resource ZIP central directory entry exceeds its bounds.'
+                            }
+                            $stream.Position = $offset + 5
+                            $stream.WriteByte(3)
+                            $offset = $nextOffset
+                        }
+                        if ($offset -ne $endOffset) {
+                            throw 'Resource ZIP central directory size does not match its entries.'
+                        }
+                    } finally {
+                        $reader.Dispose()
+                        $stream.Dispose()
                     }
                 }
                 Get-ChildItem -LiteralPath $manifestDirectory -File |

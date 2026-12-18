@@ -12,12 +12,12 @@ use crate::{
     resources::{invoke_result::{GetResult, SetResult, TestResult, DeleteResultKind, ValidateResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke},
     },
-    schemas::dsc_repo::DscRepoSchema,
+    schemas::{dsc_repo::DscRepoSchema, schema_utility_extensions::SchemaUtilityExtensions},
     types::{FullyQualifiedTypeName, ResourceVersion},
     util::{contains_secure_value, is_secure_value},
 };
 use dscerror::DscError;
-use jsonschema::Validator;
+use jsonschema::{Validator, ValidationError, error::ValidationErrorKind};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,13 @@ pub struct DscResource {
     /// The registry friendly name, or `local` for a resource on the filesystem.
     #[serde(default = "local_registry")]
     pub registry: Option<String>,
+    /// The install extension for an uninstalled registry resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<FullyQualifiedTypeName>,
+    #[serde(skip)]
+    pub(crate) cache_manifest: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -176,6 +183,9 @@ impl DscResource {
             implemented_as: Some(ImplementedAs::Command),
             author: None,
             registry: local_registry(),
+            installer: None,
+            cache_manifest: None,
+            cache_lease: None,
             properties: None,
             require_adapter: None,
             schema: None,
@@ -186,16 +196,20 @@ impl DscResource {
         }
     }
 
-    fn ensure_available(&self) -> Result<(), DscError> {
+    pub(crate) fn cache_path(&self) -> Option<&std::path::Path> {
+        self.cache_manifest.as_deref().or(self.path.as_deref())
+    }
+
+    fn ensure_available(&self) -> Result<Option<std::fs::File>, DscError> {
         if let Some(registry) = self.registry.as_deref()
-            && registry != "local" && self.path.is_none() {
+            && registry != "local" && self.cache_path().is_none() {
             return Err(DscError::Operation(t!(
                 "dscresources.dscresource.registryResourceNotInstalled",
                 resource = self.type_name,
                 registry = registry
             ).to_string()));
         }
-        Ok(())
+        crate::cache::use_resource(self.cache_path())
     }
 
     fn create_config_for_adapter(self, adapter: &FullyQualifiedTypeName, input: &str, context: &Context) -> Result<Configurator, DscError> {
@@ -218,7 +232,9 @@ impl DscResource {
         };
         configuration.resources.push(adapter_resource);
         let config_json = serde_json::to_string(&configuration)?;
-        let mut configurator = Configurator::new(&config_json, crate::progress::ProgressFormat::None)?;
+        let mut child_context = Context::new();
+        child_context.execution_type = context.execution_type.clone();
+        let mut configurator = Configurator::new_with_context(&config_json, crate::progress::ProgressFormat::None, child_context)?;
         // don't process expressions again as they would have already been processed before being passed to the adapter
         configurator.context.process_mode.set(ProcessMode::NoExpressionEvaluation);
         configurator.context.reuse_resources &= context.reuse_resources;
@@ -387,7 +403,7 @@ impl Default for DscResource {
 
 impl ResourceInvoke for DscResource {
     fn get(&self, filter: &str, context: &Context) -> Result<GetResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.get(self, filter, context);
         }
@@ -413,7 +429,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn set(&self, desired: &str, skip_test: bool, context: &Context) -> Result<SetResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.set(self, desired, skip_test, context);
         }
@@ -439,7 +455,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn test(&self, expected: &str, context: &Context) -> Result<TestResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return config_resource.test(self, expected, context);
         }
@@ -462,6 +478,9 @@ impl ResourceInvoke for DscResource {
 
                 // if test is not directly implemented, then we need to handle it here
                 if manifest.test.is_none() {
+                    if command_resource::is_single_resource_adapter(self, context) {
+                        command_resource::verify_json_from_manifest(self, expected, context)?;
+                    }
                     let get_result = self.get(expected, context)?;
                     let mut desired_state = serde_json::from_str(expected)?;
                     let actual_state = match get_result {
@@ -507,7 +526,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn delete(&self, filter: &str, context: &Context) -> Result<DeleteResultKind, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -533,7 +552,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn validate(&self, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             config_resource.validate_input(config)?;
             return Ok(ValidateResult { valid: true, reason: None });
@@ -557,7 +576,11 @@ impl ResourceInvoke for DscResource {
     }
 
     fn schema(&self, context: &Context) -> Result<String, DscError> {
-        if let Err(error) = self.ensure_available() {
+        let availability = self.ensure_available();
+        if let Err(error) = availability {
+            if self.path.is_some() {
+                return Err(error);
+            }
             if let Some(SchemaKind::Embedded(schema)) = self.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref()) {
                 return Ok(serde_json::to_string(schema)?);
             }
@@ -568,6 +591,7 @@ impl ResourceInvoke for DscResource {
             }
             return Err(error);
         }
+        let _cache_lease = availability?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
@@ -601,7 +625,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn export(&self, input: &str, context: &Context) -> Result<ExportResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -620,7 +644,7 @@ impl ResourceInvoke for DscResource {
     }
 
     fn resolve(&self, input: &str, context: &Context) -> Result<ResolveResult, DscError> {
-        self.ensure_available()?;
+        let _cache_lease = self.ensure_available()?;
         if let Some(config_resource) = self.as_config_resource()? {
             return Err(config_resource.unsupported());
         }
@@ -701,24 +725,160 @@ pub fn get_well_known_properties() -> HashMap<String, Value> {
 ///
 /// Original value if not sensitive, otherwise a redacted value
 pub fn redact(value: &Value) -> Value {
-    if is_secure_value(value) {
+    redact_secure_values(value, false)
+}
+
+fn redact_secure_values(value: &Value, diagnostic: bool) -> Value {
+    if value.as_object().is_some_and(|object| (diagnostic || object.len() == 1)
+        && (object.contains_key("secureString") || object.contains_key("secureObject"))) {
         return Value::String(SECURE_VALUE_REDACTED.to_string());
     }
 
     if let Some(map) = value.as_object() {
         let mut new_map = Map::new();
         for (key, val) in map {
-            new_map.insert(key.clone(), redact(val));
+            new_map.insert(key.clone(), redact_secure_values(val, diagnostic));
         }
         return Value::Object(new_map);
     }
 
     if let Some(array) = value.as_array() {
-        let new_array: Vec<Value> = array.iter().map(redact).collect();
+        let new_array: Vec<Value> = array.iter().map(|value| redact_secure_values(value, diagnostic)).collect();
         return Value::Array(new_array);
     }
 
     value.clone()
+}
+
+pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
+    redact_with_schemas(value, [schema])
+}
+
+pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
+    fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
+        if reference.split_once('#').is_some_and(|(_, fragment)| fragment.contains('%')) {
+            return None;
+        }
+        let scope_schema: &schemars::Schema = scope.try_into().ok()?;
+        if !std::ptr::eq(document, scope) && scope_schema.get_id_as_url().is_none() {
+            return None;
+        }
+        if let Some(pointer) = reference.strip_prefix('#') {
+            let mut referenced = scope;
+            let mut referenced_scope = scope;
+            if !pointer.is_empty() {
+                for segment in pointer.strip_prefix('/')?.split('/') {
+                    referenced = referenced.pointer(&format!("/{segment}"))?;
+                    // A pointer can cross an embedded schema-resource boundary.
+                    if referenced.get("$id").is_some() {
+                        referenced_scope = referenced;
+                    }
+                }
+            }
+            return Some((referenced, referenced_scope));
+        }
+        let document_schema: &schemars::Schema = document.try_into().ok()?;
+        let absolute = scope_schema.get_id_as_url().and_then(|base| base.join(reference).ok());
+        let id = match &absolute {
+            Some(uri) => uri.as_str(),
+            None if reference.starts_with("https://") => reference,
+            None => return None,
+        };
+        let referenced = scope_schema.get_defs_subschema_from_id(id)
+            .or_else(|| document_schema.get_defs_subschema_from_id(id))?.as_value();
+        Some((referenced, referenced))
+    }
+
+    fn redact_node(
+        value: &mut Value, schema: &Value, root: &Value, scope: &Value,
+        visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
+    ) {
+        let scope = if schema.get("$id").is_some() { schema } else { scope };
+        // Recursive schemas can revisit a schema for a different child value.
+        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), std::ptr::from_ref(scope));
+        if !visited.insert(pair) {
+            return;
+        }
+        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
+            *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+        } else {
+            if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+                if let Some((referenced, referenced_scope)) = resolve_reference(reference, root, scope) {
+                    redact_node(value, referenced, root, referenced_scope, visited);
+                } else {
+                    // Unresolved references cannot establish whether the value is sensitive.
+                    *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+                }
+            }
+            if let Value::Object(properties) = value
+                && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
+                    for (name, value) in properties {
+                        for (_, property_schema) in schemas.iter().filter(|(key, _)| {
+                            key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
+                        }) {
+                            redact_node(value, property_schema, root, scope, visited);
+                        }
+                    }
+            }
+            if let Value::Array(items) = value {
+                let (prefix, remaining) = match schema.get("items") {
+                    Some(Value::Array(prefix)) => (Some(prefix), schema.get("additionalItems")),
+                    remaining => (schema.get("prefixItems").and_then(Value::as_array), remaining),
+                };
+                for (index, item) in items.iter_mut().enumerate() {
+                    if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
+                        redact_node(item, item_schema, root, scope, visited);
+                    }
+                    if let Some(contains_schema) = schema.get("contains") {
+                        redact_node(item, contains_schema, root, scope, visited);
+                    }
+                }
+            }
+            for keyword in ["allOf", "anyOf", "oneOf"] {
+                if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
+                    for branch in branches {
+                        redact_node(value, branch, root, scope, visited);
+                    }
+                }
+            }
+            for keyword in ["if", "then", "else"] {
+                if let Some(branch) = schema.get(keyword) {
+                    redact_node(value, branch, root, scope, visited);
+                }
+            }
+        }
+        visited.remove(&pair);
+    }
+
+    // Diagnostics also mask malformed wrappers, including properties without a schema.
+    let mut redacted = redact_secure_values(value, true);
+    for schema in schemas {
+        redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new());
+    }
+    redacted
+}
+
+pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> String {
+    let redacted = redact_with_schemas(value, schemas);
+    if redacted == *value {
+        return error.to_string();
+    }
+    let mut instance_path = error.instance_path().to_string();
+    let message = if matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
+        && redacted.pointer(&instance_path).is_some_and(Value::is_object) {
+            error.to_string().into()
+    } else if is_secure_value(error.instance())
+        && matches!(error.kind(), ValidationErrorKind::Type { .. }) {
+            t!("dscresources.commandResource.redactedSchemaErrorMessage")
+    } else {
+        t!("dscresources.commandResource.sensitiveSchemaErrorMessage")
+    };
+    // A redacted object can contain sensitive property names as well as values.
+    while redacted.pointer(&instance_path).is_none() {
+        instance_path.truncate(instance_path.rfind('/').unwrap_or(0));
+    }
+    t!("dscresources.commandResource.schemaErrorLocation", message = message,
+        instancePath = instance_path, schemaPath = error.schema_path()).to_string()
 }
 
 /// Gets the input kind for an adapter resource
@@ -754,6 +914,12 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 }
 
 #[must_use]
+/// Compares state without logging potentially sensitive property names.
+pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
+    get_diff_impl(expected, actual, None, false)
+}
+
+#[must_use]
 /// Performs a comparison of two JSON Values using an optional JSON Schema.
 /// Properties whose schema sets `writeOnly` to `true` are ignored. If a property exists
 /// in `expected` but not in `actual`, the schema's `default` value for that property is
@@ -769,6 +935,10 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 ///
 /// An array of top level properties that differ, if any
 pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Option<&Value>) -> Vec<String> {
+    get_diff_impl(expected, actual, schema, true)
+}
+
+fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {
     let mut diff_properties: Vec<String> = Vec::new();
     if expected.is_null() {
         return diff_properties;
@@ -823,9 +993,11 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                     }
                     Some(property_schema)
                 });
-                let sub_diff = get_diff_with_schema(value, &actual[key], sub_schema);
+                let sub_diff = get_diff_impl(value, &actual[key], sub_schema, log_changes);
                 if !sub_diff.is_empty() {
-                    debug!("{}", t!("dscresources.dscresource.subDiff", key = key));
+                    if log_changes {
+                        debug!("{}", t!("dscresources.dscresource.subDiff", key = key));
+                    }
                     diff_properties.push(key.to_string());
                 }
             }
@@ -840,11 +1012,15 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                         if let Some(value_array) = value.as_array() {
                             if let Some(actual_array) = actual[key].as_array() {
                                 if !is_same_array(value_array, actual_array) {
-                                    info!("{}", t!("dscresources.dscresource.diffArray", key = key));
+                                    if log_changes {
+                                        info!("{}", t!("dscresources.dscresource.diffArray", key = key));
+                                    }
                                     diff_properties.push(key.to_string());
                                 }
                             } else {
-                                info!("{}", t!("dscresources.dscresource.diffNotArray", key = actual[key]));
+                                if log_changes {
+                                    info!("{}", t!("dscresources.dscresource.diffNotArray", key = key));
+                                }
                                 diff_properties.push(key.to_string());
                             }
                         } else if value != &actual[key] {
@@ -854,16 +1030,22 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
                         // Property not in actual - check schema for a default value
                         if let Some(default_value) = get_schema_default(schema, key) {
                             if value != &default_value {
-                                info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                                if log_changes {
+                                    info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                                }
                                 diff_properties.push(key.to_string());
                             }
                         } else {
-                            info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                            if log_changes {
+                                info!("{}", t!("dscresources.dscresource.diffKeyMissing", key = key));
+                            }
                             diff_properties.push(key.to_string());
                         }
                     }
                 } else {
-                    info!("{}", t!("dscresources.dscresource.diffKeyNotObject", key = key));
+                    if log_changes {
+                        info!("{}", t!("dscresources.dscresource.diffKeyNotObject", key = key));
+                    }
                     diff_properties.push(key.to_string());
                 }
             }
@@ -1000,7 +1182,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
     debug!("{}: {source}", t!("dscresources.dscresource.validatingSchema"));
-    trace!("{}", t!("dscresources.dscresource.json", json = redact(json)));
+    trace!("{}", t!("dscresources.dscresource.json", json = redact_with_schema(json, schema)));
     trace!("{}", t!("dscresources.dscresource.schema", schema = schema));
     let compiled_schema = match Validator::new(schema) {
         Ok(compiled_schema) => compiled_schema,
@@ -1010,7 +1192,8 @@ pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), D
     };
 
     if let Err(err) = compiled_schema.validate(json) {
-        return Err(DscError::Validation(format!("{}: '{source}' {err}", t!("dscresources.dscresource.validationFailed"))));
+        return Err(DscError::Validation(format!("{}: '{source}' {}", t!("dscresources.dscresource.validationFailed"),
+            schema_error_message(&err, json, [schema]))));
     }
 
     Ok(())
@@ -1360,6 +1543,315 @@ fn diff_without_schema_reports_missing_property() {
     let actual = json!({"name": "test"});
     let diff = get_diff_with_schema(&expected, &actual, None);
     assert_eq!(diff, vec!["enabled".to_string()]);
+}
+
+#[test]
+fn schema_redaction_preserves_wrappers_and_resolves_recursive_compositions() {
+    use serde_json::json;
+    let schema = json!({
+        "$defs": {
+            "secret": {"type": "integer", "writeOnly": true},
+            "node": {
+                "allOf": [{"$ref": "#/$defs/node"}],
+                "properties": {
+                    "password": {"anyOf": [{"$ref": "#/$defs/secret"}]},
+                    "child": {"$ref": "#/$defs/node"}
+                }
+            }
+        },
+        "properties": {
+            "known": {"type": "integer"},
+            "node": {"$ref": "#/$defs/node"}
+        }
+    });
+    let input = json!({
+        "known": {"secureString": "canary-string"},
+        "unknown": {"secureObject": {"password": "canary-object"}},
+        "node": {"password": "canary-parent", "child": {"password": "canary-child"}}
+    });
+    let output = redact_with_schema(&input, &schema);
+    assert_eq!(output, json!({
+        "known": SECURE_VALUE_REDACTED,
+        "unknown": SECURE_VALUE_REDACTED,
+        "node": {"password": SECURE_VALUE_REDACTED, "child": {"password": SECURE_VALUE_REDACTED}}
+    }));
+}
+
+#[test]
+fn schema_validation_errors_redact_referenced_sensitive_values() {
+    use serde_json::json;
+    for keyword in ["allOf", "anyOf", "oneOf"] {
+        let schema = json!({
+            "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+            "properties": {"password": {keyword: [{"$ref": "#/$defs/secret"}]}}
+        });
+        let input = json!({"password": "validation-canary"});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("validation-canary"), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_preserves_embedded_resource_scope() {
+    use serde_json::json;
+    for (reference, nested_input, expected) in [
+        ("https://example.test/inner.json", json!({"password": "scope-canary", "name": "example"}),
+            json!({"password": SECURE_VALUE_REDACTED, "name": "example"})),
+        ("#/$defs/inner", json!({"password": "scope-canary", "name": "example"}),
+            json!({"password": SECURE_VALUE_REDACTED, "name": "example"})),
+        ("#/$defs/inner/properties/password", json!("scope-canary"), json!(SECURE_VALUE_REDACTED)),
+    ] {
+        let schema = json!({
+            "$id": "https://example.test/outer.json",
+            "$defs": {
+                "secret": {"type": "integer"},
+                "inner": {
+                    "$id": "https://example.test/inner.json",
+                    "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+                    "properties": {"password": {"$ref": "#/$defs/secret"}, "name": {"type": "string"}}
+                }
+            },
+            "properties": {"nested": {"$ref": reference}}
+        });
+        let input = json!({"nested": nested_input});
+        assert_eq!(redact_with_schema(&input, &schema), json!({"nested": expected}));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("scope-canary"), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_resolves_site_relative_references_in_current_origin() {
+    use serde_json::json;
+    let schema = json!({
+        "$id": "https://public.test/outer.json",
+        "$defs": {
+            "public": {"$id": "https://public.test/secret.json", "type": "integer"},
+            "private": {"$id": "https://private.test/secret.json", "type": "integer", "writeOnly": true},
+            "inner": {
+                "$id": "https://private.test/inner.json",
+                "properties": {"password": {"$ref": "/secret.json"}}
+            }
+        },
+        "properties": {"nested": {"$ref": "https://private.test/inner.json"}}
+    });
+    let input = json!({"nested": {"password": "origin-canary"}});
+    assert_eq!(redact_with_schema(&input, &schema), json!({"nested": {"password": SECURE_VALUE_REDACTED}}));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("redacted"), "{error}");
+    assert!(!error.contains("origin-canary"), "{error}");
+}
+
+#[test]
+fn schema_redaction_applies_contains_to_every_array_element() {
+    use serde_json::json;
+    for (contains, input, expected) in [
+        (
+            json!({"type": "integer", "writeOnly": true}),
+            json!(["contains-first-canary", "contains-second-canary"]),
+            json!([SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED]),
+        ),
+        (
+            json!({"type": "object", "properties": {"password": {"type": "integer", "writeOnly": true}}}),
+            json!([{"name": "public", "password": "contains-nested-canary"}]),
+            json!([{"name": "public", "password": SECURE_VALUE_REDACTED}]),
+        ),
+    ] {
+        let schema = json!({"type": "array", "contains": contains});
+        assert_eq!(redact_with_schema(&input, &schema), expected);
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_applies_positional_and_remaining_array_schemas() {
+    use serde_json::json;
+    for (dialect, prefix, remaining) in [
+        ("https://json-schema.org/draft/2020-12/schema", "prefixItems", "items"),
+        ("http://json-schema.org/draft-07/schema#", "items", "additionalItems"),
+    ] {
+        let schema = json!({
+            "$schema": dialect,
+            "type": "array",
+            prefix: [{"type": "string"}, {"type": "integer", "writeOnly": true}],
+            remaining: {"type": "integer", "writeOnly": true}
+        });
+        let input = json!(["public", "tuple-canary", "remaining-canary", "last-canary"]);
+        assert_eq!(redact_with_schema(&input, &schema), json!([
+            "public", SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED, SECURE_VALUE_REDACTED
+        ]));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
+}
+
+#[test]
+fn bundled_configuration_redaction_preserves_public_errors_and_sensitive_paths() {
+    use crate::schemas::dsc_repo::{RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix};
+    use serde_json::json;
+    let mut schema = serde_json::to_value(Configuration::generate_schema(
+        RecognizedSchemaVersion::default(), SchemaForm::Bundled, SchemaUriPrefix::AkaDotMs,
+    )).unwrap();
+    let mut input = json!({
+        "$schema": Configuration::default_schema_id_uri(),
+        "resources": [{"name": 42, "type": "Test/Example"}]
+    });
+    assert_eq!(redact_with_schema(&input, &schema), input);
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("42") && error.contains("string"), "{error}");
+    assert!(!error.contains("redacted"), "{error}");
+
+    schema["properties"]["credential"] = json!({"type": "string", "writeOnly": true});
+    input["credential"] = json!("bundled-sibling-canary");
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("instance path '/resources/0/name'"), "{error}");
+    assert!(!error.contains("bundled-sibling-canary"), "{error}");
+}
+
+#[test]
+fn schema_redaction_applies_all_case_insensitive_property_matches() {
+    use serde_json::json;
+    let schema = json!({
+        "properties": {
+            "Password": {"type": "string"},
+            "password": {"type": "integer", "writeOnly": true}
+        }
+    });
+    for name in ["Password", "password", "PASSWORD"] {
+        let input = json!({name: "case-collision-canary"});
+        assert_eq!(redact_with_schema(&input, &schema), json!({name: SECURE_VALUE_REDACTED}));
+    }
+    let error = validate_json("test", &schema, &json!({"password": "case-collision-canary"})).unwrap_err().to_string();
+    assert!(!error.contains("case-collision-canary"), "{error}");
+}
+
+#[test]
+fn response_redaction_preserves_states_with_secure_looking_property_names() {
+    use serde_json::json;
+    for marker in ["secureString", "secureObject"] {
+        let input = json!({
+            "name": "example", marker: "ordinary-field",
+            "credential": {"secureString": "response-canary"}
+        });
+        assert_eq!(redact(&input), json!({
+            "name": "example", marker: "ordinary-field", "credential": SECURE_VALUE_REDACTED
+        }));
+        assert_eq!(redact_with_schema(&input, &json!({})), json!(SECURE_VALUE_REDACTED));
+    }
+}
+
+#[test]
+fn schema_redaction_masks_unresolved_encoded_pointers_and_anchors() {
+    use serde_json::json;
+    for reference in ["#/$defs/secret%20value", "#secret"] {
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {
+                "secret value": {"$anchor": "secret", "type": "integer", "writeOnly": true},
+                "secret%20value": {"type": "integer"}
+            },
+            "properties": {"password": {"$ref": reference}, "name": {"type": "string"}}
+        });
+        let input = json!({"password": "unresolved-reference-canary", "name": "example"});
+        assert_eq!(redact_with_schema(&input, &schema), json!({
+            "password": SECURE_VALUE_REDACTED, "name": "example"
+        }));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("unresolved-reference-canary"), "{error}");
+    }
+}
+
+#[test]
+fn validation_redacts_malformed_wrappers_and_unicode_sensitive_names() {
+    use serde_json::json;
+    for marker in ["secureString", "secureObject"] {
+        let schema = json!({"properties": {"value": {"type": "integer"}}});
+        let input = json!({"value": {marker: "malformed-wrapper-canary", "extra": true}});
+        assert!(!redact_with_schema(&input, &schema).to_string().contains("canary"));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(!error.contains("canary"), "{error}");
+    }
+    for (name, variant) in [("Cl\u{e9}", "CL\u{c9}"), ("Stra\u{df}e", "STRASSE"), ("\u{212a}ey", "key")] {
+        let schema = json!({"additionalProperties": false, "properties": {name: {"type": "string", "writeOnly": true}}});
+        let input = json!({variant: "unicode-canary"});
+        assert!(!redact_with_schema(&input, &schema).to_string().contains("unicode-canary"));
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(!error.contains("unicode-canary"), "{error}");
+    }
+}
+
+#[test]
+fn sensitive_validation_errors_identify_unrelated_failures_without_wrapper_advice() {
+    use serde_json::json;
+    let schema = json!({
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+            "name": {"type": "string"},
+            "count": {"type": "integer"},
+            "credential": {"type": "object", "writeOnly": true}
+        }
+    });
+    for credential in [json!({"secureString": "wrapper-canary"}), json!({"password": "credential-canary"})] {
+        for (input, instance_path, schema_path) in [
+            (json!({"name": "test", "count": "bad", "credential": credential}), "/count", "/properties/count/type"),
+            (json!({"credential": credential}), "", "/required"),
+        ] {
+            let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+            assert!(error.contains(&format!("instance path '{instance_path}'")), "{error}");
+            assert!(error.contains(&format!("schema path '{schema_path}'")), "{error}");
+            assert!(!error.contains("use '.secureString'"), "{error}");
+            assert!(!error.contains("canary"), "{error}");
+        }
+    }
+    let schema = json!({"properties": {"credential": {"type": "string"}}});
+    let input = json!({"credential": {"secureString": "incompatible-wrapper-canary"}});
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("use '.secureString'"), "{error}");
+    assert!(error.contains("instance path '/credential'"), "{error}");
+    assert!(!error.contains("incompatible-wrapper-canary"), "{error}");
+}
+
+#[test]
+fn sensitive_validation_errors_preserve_safe_property_names() {
+    use serde_json::json;
+    let schema = json!({
+        "type": "object", "required": ["name"], "additionalProperties": false,
+        "properties": {"name": {"type": "string"}, "credential": {"writeOnly": true}}
+    });
+    for (input, name, schema_path) in [
+        (json!({"credential": "sibling-canary"}), "name", "/required"),
+        (json!({"name": "test", "PascalName": "public", "credential": "sibling-canary"}), "PascalName", "/additionalProperties"),
+    ] {
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains(name), "{error}");
+        assert!(error.contains("instance path ''"), "{error}");
+        assert!(error.contains(&format!("schema path '{schema_path}'")), "{error}");
+        assert!(!error.contains("sibling-canary"), "{error}");
+    }
+}
+
+#[test]
+fn sensitive_validation_paths_do_not_reveal_keys_inside_redacted_objects() {
+    use serde_json::json;
+    for (credential_schema, schema_path) in [
+        (json!({"writeOnly": true, "type": "object", "additionalProperties": {"type": "integer"}}), "/additionalProperties/type"),
+        (json!({"writeOnly": true, "type": "object", "additionalProperties": false}), "/additionalProperties"),
+        (json!({"writeOnly": true, "type": "object", "required": ["private-missing-key-canary"]}), "/required"),
+    ] {
+        let schema = json!({"properties": {"credential": credential_schema}});
+        let input = json!({"credential": {"private-key-canary": "private-value-canary"}});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("instance path '/credential'"), "{error}");
+        assert!(error.contains(&format!("schema path '/properties/credential{schema_path}'")), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
 }
 
 #[test]

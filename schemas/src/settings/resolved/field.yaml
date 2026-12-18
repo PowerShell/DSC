@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/resolved/field.yaml
+
+title: Resolved settings field
+description: >-
+  Reports the effective value of a setting and the scope that supplied it.
+markdownDescription: |-
+  Reports the effective value of a setting and the scope that supplied it.
+
+  For example, if a workspace preference sets `tracing.level` to `warn` and no higher-priority
+  source overrides it, DSC reports the resolved `level` as:
+
+  ```json
+  {"value":"warn","scope":"workspace"}
+  ```
+
+  The `scope` identifies the source even when the value matches the code default. This object is
+  read-only output. In a preference or policy file, set `level` to `warn` directly under `tracing`;
+  do not wrap it in `value` and `scope`.
+
+examples:
+  - value: warn
+    scope: workspace
+
+# DSC serializes exactly these two fields for every resolved leaf
+# (9f39e338 lib/dsc-lib/src/settings/resolved/field.rs:13-20,27-38).
+readOnly: true
+type: object
+required:
+  - value
+  - scope
+unevaluatedProperties: false
+properties:
+  # The concrete setting supplies T's schema (lib/dsc-lib/src/settings/resolved/field.rs:35).
+  value: {}
+  scope:
+    $ref: /<PREFIX>/<VERSION>/settings/scope.yaml

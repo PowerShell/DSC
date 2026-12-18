@@ -598,21 +598,24 @@ impl Configurator {
 
     /// Create a new `Configurator` instance with a prepared context.
     ///
-    /// The public constructors prepare the context and delegate to this function. It validates
-    /// the configuration against the context, which must already define the values that
-    /// validation depends on, like the DSC version, and then registers the discovered extensions
-    /// on the context.
+    /// Validates the configuration and discovers resources immediately using the supplied
+    /// context, then registers discovered extensions on it. Prepare caller-specific values
+    /// before construction; changing them afterward cannot undo discovery side effects.
     ///
     /// # Arguments
     ///
     /// * `json` - The configuration to use in JSON.
     /// * `progress_format` - The format to report progress in.
-    /// * `context` - The context to process the configuration with.
+    /// * `context` - The context to process the configuration with. Set `dsc_version` to the
+    ///   host's DSC version for version requirements, and `execution_type` to `WhatIf` for a
+    ///   preview, before calling this constructor: validation and resource discovery run here.
+    ///   Other values may retain `Context::new()` defaults unless the caller needs inherited
+    ///   configuration roots, reuse restrictions, or resource execution context.
     ///
     /// # Errors
     ///
     /// This function will return an error if the configuration is invalid or the underlying discovery fails.
-    pub(crate) fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
+    pub fn new_with_context(json: &str, progress_format: ProgressFormat, mut context: Context) -> Result<Configurator, DscError> {
         let value: Value = serde_json::from_str(json)?;
         let json = if matches!(value.get("$schema"), Some(Value::String(schema)) if ConfigResource::is_recognized_schema_uri(schema)) {
             // Running the file as a configuration doesn't require a symmetric resource contract.
@@ -624,7 +627,8 @@ impl Configurator {
         };
         let document: Configuration = serde_json::from_str(&json)?;
         context.reuse_resources &= document.directives.as_ref().and_then(|directives| directives.reuse_resources).unwrap_or(true);
-        let discovery = Discovery::new();
+        let mut discovery = Discovery::new();
+        discovery.execution_type = context.execution_type.clone();
         let mut config = Configurator {
             json,
             config: Configuration::new(),
@@ -1199,11 +1203,26 @@ impl Configurator {
     ///
     /// This function will return an error if the output processing fails.
     pub fn process_output(&mut self) -> Result<(), DscError> {
+        self.process_output_filtered(false)
+    }
+
+    pub(crate) fn process_parameter_outputs(&mut self) -> Result<(), DscError> {
+        self.process_output_filtered(true)
+    }
+
+    fn process_output_filtered(&mut self, parameters_only: bool) -> Result<(), DscError> {
         if self.config.outputs.is_none() || self.context.execution_type == ExecutionKind::WhatIf {
             return Ok(());
         }
         if let Some(outputs) = &self.config.outputs {
             for (name, output) in outputs {
+                if parameters_only && !self.context.parameters.contains_key(name) {
+                    continue;
+                }
+                if matches!(output.r#type, DataType::SecureString | DataType::SecureObject) {
+                    warn!("{}", t!("configure.mod.secureOutputSkipped", name = name));
+                    continue;
+                }
                 if let Some(condition) = &output.condition {
                     let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
                     if condition_result != Value::Bool(true) {
@@ -1214,10 +1233,6 @@ impl Configurator {
 
                 if let ValueOrCopy::Value(value) = &output.value_or_copy {
                     let value_result = self.statement_parser.parse_and_execute(value, &self.context)?;
-                    if output.r#type == DataType::SecureString || output.r#type == DataType::SecureObject {
-                        warn!("{}", t!("configure.mod.secureOutputSkipped", name = name));
-                        continue;
-                    }
                     // TODO: handle nullable when supported
                     if value_result.is_string() && output.r#type != DataType::String ||
                         value_result.is_i64() && output.r#type != DataType::Int ||
@@ -1539,6 +1554,7 @@ impl Configurator {
                     }
                 }
             }
+            self.discovery.execution_type = self.context.execution_type.clone();
             self.discovery.find_resources(&discovery_filter, self.progress_format)?;
 
             // now check that each resource in the config was found

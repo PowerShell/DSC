@@ -1,6 +1,6 @@
 ---
 description: Author reusable DSC resources as parameterized configuration documents.
-ms.date: 12/03/2026
+ms.date: 12/10/2026
 ms.topic: reference
 title: DSC configuration resource schema reference
 ---
@@ -29,7 +29,7 @@ ordinary configuration schema don't accept `manifest`; command-resource manifest
 
 The same file can also run directly with `dsc config get`, `set`, `test`, or `validate --file <path>`.
 In this mode, DSC processes the nested configuration normally. The manifest's operation list and
-the resource-only requirement for matching parameter/output schemas don't apply.
+the resource-only requirement for matching types on shared parameter/output names don't apply.
 
 ## Manifest
 
@@ -48,15 +48,25 @@ resource actually invokes. The first implementation doesn't support export, dele
 or what-if for configuration resources. These requests fail before the resource invokes its children.
 
 Don't declare `schema` in the manifest. DSC infers the resource's JSON Schema from `parameters` and
-`outputs`. Both declarations must have the same property names and types when the file is used as a
-resource; mismatches are errors before child operations run. DSC maps `int` to JSON Schema `integer`,
-`bool` to `boolean`, and secure types to their underlying type with `writeOnly: true`. Object and
-array declarations don't infer nested property or item types. Output copy loops infer arrays of their
-declared item type and must also match the input schema.
+`outputs`. Parameter-only names become write-only properties (`writeOnly: true`); non-secure
+output-only names become read-only properties (`readOnly: true`). Names declared in both must have
+matching types when the file is used as a resource; mismatches are errors before child operations run.
+DSC maps `int` to JSON Schema `integer`, `bool` to `boolean`, and secure parameters to their underlying
+type with `writeOnly: true`. Secure output-only names are omitted from the public schema because
+secure outputs are skipped. Object and array declarations don't infer nested property or item types.
+Output copy loops aren't supported and are skipped at runtime. Output-only copy names are omitted
+from the public schema. A copy declaration sharing a parameter name still participates in structural
+type matching as an array of its declared item type.
 
 Parameter defaults and constraints retain their normal input-binding behavior; they aren't output
 constraints or part of structural schema matching. Conditional outputs may omit properties. These
 resource-contract restrictions don't apply when running the file as an ordinary configuration.
+
+Consumers can supply only properties declared in `parameters`. A read-only output isn't an accepted
+input, even though it appears in the inferred schema. To expose an input in public state, declare a
+non-secure output with the same name and type; declaring a parameter alone doesn't return its value.
+Don't add `readOnly` or `writeOnly` fields to parameter or output declarations. DSC infers these
+annotations from the declarations.
 
 ## Inputs and defaults
 
@@ -66,6 +76,7 @@ configuration scope. A supplied literal string that looks like an expression isn
 
 Existing parameter types, constraints, default values, and secure-value handling apply. After binding
 parameters and their defaults, DSC validates their declared types and constraints.
+Resource listings omit secure parameter defaults and allowed values without changing input binding.
 Secure parameter constraints apply to the unwrapped value for both defaults and explicitly supplied
 inputs; DSC retains the secure wrapper for storage and forwarding.
 Unknown parameter names, missing required parameters, and validation failures are errors before any
@@ -84,7 +95,8 @@ caller's environment. Nested configuration resources are supported, and recursiv
 ## Outputs and operation results
 
 Define at least one non-secure value [output][02]. Secure outputs are skipped according to the existing
-configuration rules. Public outputs must not contain secure transport values. Conditional outputs
+configuration rules and their definitions are omitted from resource listings. Public outputs must not
+contain secure transport values. Conditional outputs
 can be omitted; if all conditions are false, the public state is an empty object.
 
 Secure values can be forwarded intact to resources without exposing their contents in DSC trace logs.
@@ -105,11 +117,13 @@ retain their existing behavior.
   `afterState`. Compliant pretests preserve observed-only properties in both views.
   `changedProperties` lists changed public output names.
 - **Test** returns outputs evaluated against child desired/actual result views. `inDesiredState`
-  aggregates every child test result, even if the public outputs don't expose the drift.
+  aggregates every child test result, even if the public outputs don't expose the drift. Read-only
+  outputs appear only in `actualState`; DSC doesn't evaluate them against child desired state or
+  include them in `differingProperties`.
 
-Resource inputs and outputs have matching declared schemas, but DSC doesn't compare input parameters
-directly to the public output object to decide compliance. Parent `reference()` reads output
-properties directly.
+Resource properties shared by inputs and outputs have matching declared types, but DSC doesn't
+compare input parameters directly to the public output object to decide compliance. Parent
+`reference()` reads output properties directly, including read-only properties.
 Parent `stateChanged()` retains aggregate child changes, including changes hidden by public outputs.
 Restart requirements flow through execution information, not extra public state properties.
 Groups preserve child compliance and restart requirements across subprocess boundaries.
@@ -126,7 +140,9 @@ and operation; normal result objects don't include child result trees. Child fai
 As with ordinary configurations, execution isn't transactional: a later failure doesn't roll back
 resources already applied.
 
-## Example
+## Examples
+
+### Discover and invoke a configuration resource
 
 The repository includes a reusable greeting at
 `dsc\examples\config-resources\greeting.dsc.configResource.yaml` and a consumer at
@@ -143,6 +159,67 @@ dsc config get --file .\dsc\examples\config-resources\greeting.dsc.configResourc
 
 The consumer reads `greeting` with
 `[reference(resourceId('Example/Greeting', 'greeting')).greeting]`, which returns `Hello, DSC!`.
+
+### Expose input-only, shared, and computed properties
+
+Save the following definition as `message.dsc.configResource.json` in a resource search directory.
+The example requires the debug Echo resource.
+
+```json
+{
+  "$schema": "https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.json",
+  "manifest": {
+    "type": "Example/Message",
+    "version": "1.0.0",
+    "operations": ["get", "set", "test"]
+  },
+  "parameters": {
+    "prefix": { "type": "string", "defaultValue": "Hello, " },
+    "message": { "type": "string", "defaultValue": "DSC!" }
+  },
+  "resources": [
+    {
+      "name": "message",
+      "type": "Microsoft.DSC.Debug/Echo",
+      "properties": { "output": "[parameters('message')]" }
+    }
+  ],
+  "outputs": {
+    "message": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output]"
+    },
+    "renderedMessage": {
+      "type": "string",
+      "value": "[concat(parameters('prefix'), reference(resourceId('Microsoft.DSC.Debug/Echo', 'message')).output)]"
+    }
+  }
+}
+```
+
+Inspect the inferred schema with `dsc resource schema -r Example/Message`:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "prefix": { "type": "string", "writeOnly": true },
+    "message": { "type": "string" },
+    "renderedMessage": { "type": "string", "readOnly": true }
+  },
+  "additionalProperties": false
+}
+```
+
+With the defaults, `dsc resource get -r Example/Message` returns `message: "DSC!"` and
+`renderedMessage: "Hello, DSC!"` in `actualState`, but doesn't return `prefix`. Consumers can override
+`prefix` and `message`, not `renderedMessage`.
+
+For `dsc resource test -r Example/Message`, `renderedMessage` appears in `actualState` only. DSC
+doesn't evaluate that output against the child's desired state or report it in `differingProperties`.
+The shared `message` output is projected for both desired and actual state, while child test results
+determine `inDesiredState`. An input-only property such as `prefix` doesn't itself appear in either
+public state projection.
 
 [01]: ../config/document.md
 [02]: ../config/output.md

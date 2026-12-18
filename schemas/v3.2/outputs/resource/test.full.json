@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/outputs/resource/test.full.json",
+  "title": "Resource instance test result",
+  "description": "Identifies one tested resource instance and reports its findings.",
+  "type": "object",
+  "required": [
+    "name",
+    "result",
+    "type"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executionInformation": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/executionInformation.json",
+      "title": "Resource execution information",
+      "description": "Describes the test operation for this resource instance."
+    },
+    "metadata": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/config/document.metadata.json",
+      "title": "Resource result metadata",
+      "description": "Metadata associated with this instance's test result."
+    },
+    "name": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/instanceName.json",
+      "title": "Resource instance name",
+      "description": "The name of the tested instance."
+    },
+    "type": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceType.json",
+      "title": "Resource type",
+      "description": "The fully qualified type name of the resource."
+    },
+    "result": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/outputs/resource/test.json",
+      "title": "Test response",
+      "description": "The test findings for an ordinary resource or the nested results from a group or adapter."
+    }
+  }
+}

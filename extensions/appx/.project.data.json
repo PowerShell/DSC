@@ -1,10 +1,14 @@
 {
     "Name": "extensions/appx",
     "Kind": "Extension",
+    "IsRust": true,
+    "RustPackageName": "appx-discover",
     "SupportedPlatformOS": "Windows",
+    "Binaries": [
+        "appx-discover"
+    ],
     "CopyFiles": {
         "Windows": [
-            "appx-discover.ps1",
             "appx.dsc.extension.json"
         ]
     }

@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the reviewed resourceTypeArg contract (lib/dsc-lib/src/dscresources/command_resource.rs:960-963).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/commandArgs/resourceTypeArg.yaml
+
+title: Resource type argument
+# DSC supplies the type name as a separate argument
+# (lib/dsc-lib/src/dscresources/command_resource.rs:960-963).
+description: >-
+  DSC passes the argument name followed by the fully qualified type name as a separate argument.
+markdownDescription: |-
+  Specify the argument name, not the type name itself. For example, with
+  `{"resourceTypeArg":"-ResourceType"}`, an adapter handling `Contoso/Example` receives two
+  arguments: `-ResourceType` and `Contoso/Example`.
+
+  For a resource operation, DSC passes the resource type. For an extension's discovery command, DSC
+  passes the extension's own type name.
+
+type: object
+required:
+  - resourceTypeArg
+unevaluatedProperties: false
+properties:
+  resourceTypeArg:
+    title: Resource type argument name
+    description: >-
+      The name of the command-line argument that accepts the type name, for example -ResourceType.
+    markdownDescription: |-
+      The name of the command-line argument that accepts the type name, for example `-ResourceType`.
+    type: string
