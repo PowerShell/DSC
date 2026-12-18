@@ -307,7 +307,19 @@ function Invoke-DscCacheRefresh {
                 if ($dscResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)) {
                     try {
                         $classes = foreach ($mof in Get-ChildItem -LiteralPath $dscResource.ParentPath -Filter '*.schema.mof' -File) {
-                            [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::ReadCimSchemaMof($mof.FullName)
+                            # Get-DscResource normally populated this cache; importing again can report duplicate classes.
+                            $cachedClasses = [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::GetCachedClassByFileName($mof.FullName)
+                            if ($cachedClasses) {
+                                $cachedClasses
+                                continue
+                            }
+                            $mofErrors = [System.Collections.ObjectModel.Collection[System.Exception]]::new()
+                            $moduleIdentity = [System.Tuple[string, version]]::new($moduleName, [version]$DscResourceInfo.Version)
+                            $importedClasses = [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::ImportClasses($mof.FullName, $moduleIdentity, $mofErrors, $false)
+                            if ($mofErrors.Count -gt 0) {
+                                throw ($mofErrors.Message -join '; ')
+                            }
+                            $importedClasses
                         }
                         $cimClass = $classes | Where-Object { $_.CimSystemProperties.ClassName -eq $dscResource.ResourceType } |
                             Select-Object -First 1

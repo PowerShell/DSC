@@ -669,11 +669,39 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
             $windowsModulePath = Join-Path $windowsModuleRoot 'TestSchemaResource'
             New-Item -Path $windowsModuleRoot -ItemType Directory | Out-Null
             Copy-Item -Path $modulePath -Destination $windowsModulePath -Recurse
-            # The MOF parser rejects hyphenated names and nullable enums defined in the module.
+            # The MOF compiler rejects shadowed keys, hyphenated names and nullable module enums.
             $windowsModuleFile = Join-Path $windowsModulePath 'TestSchemaResource.psm1'
-            (Get-Content -Raw $windowsModuleFile).Replace('${Resource-Name}', '$ResourceName').
-                Replace('[Nullable[SchemaEnsure]]', '[SchemaEnsure]') |
+            $windowsModule = (Get-Content -Raw $windowsModuleFile).Replace('${Resource-Name}', '$ResourceName').
+                Replace('[Nullable[SchemaEnsure]]', '[SchemaEnsure]')
+            $windowsModule -replace '(?s)(class TestSchemaResource : SchemaBase \{)\s*\[DscProperty\(Key\)\]\s*\[string\] \$Name = ''default-key''', '$1' |
                 Set-Content -Path $windowsModuleFile
+            if ($IsWindows) {
+                $mofModulePath = Join-Path $windowsModuleRoot 'TestMofResource'
+                $mofResourcePath = Join-Path $mofModulePath 'DSCResources' 'ObservedResource'
+                New-Item -Path $mofResourcePath -ItemType Directory -Force | Out-Null
+                @'
+@{
+    RootModule = 'TestMofResource.psm1'
+    ModuleVersion = '1.0.0'
+    DscResourcesToExport = @('ObservedResource')
+}
+'@ | Set-Content -Path (Join-Path $mofModulePath 'TestMofResource.psd1')
+                '' | Set-Content -Path (Join-Path $mofModulePath 'TestMofResource.psm1')
+                @'
+function Get-TargetResource { param([string]$Name, [PSCredential]$Credential) return @{ Name = $Name; Result = 'observed' } }
+function Set-TargetResource { param([string]$Name, [PSCredential]$Credential) }
+function Test-TargetResource { param([string]$Name, [PSCredential]$Credential) return $true }
+'@ | Set-Content -Path (Join-Path $mofResourcePath 'ObservedResource.psm1')
+                @'
+[ClassVersion("1.0.0.0"), FriendlyName("ObservedResource")]
+class Schema_ObservedResource : OMI_BaseResource
+{
+    [Key] string Name;
+    [Required, EmbeddedInstance("MSFT_Credential")] string Credential;
+    [Read] string Result;
+};
+'@ | Set-Content -Path (Join-Path $mofResourcePath 'ObservedResource.schema.mof')
+            }
             $env:PSModulePath = $windowsModuleRoot + [IO.Path]::PathSeparator + $PSScriptRoot
             $executable = if ($IsWindows) { 'powershell' } else { 'pwsh' }
             $expectedAdapter = if ($IsWindows) { 'Microsoft.Adapter/WindowsPowerShell' } else { 'Microsoft.Adapter/PowerShell' }
@@ -704,15 +732,23 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
                     Should -BeFalse
                 if ($IsWindows) {
                     $scriptResource = $windowsResources | ConvertFrom-Json |
-                        Where-Object -Property type -EQ 'TestScriptBaseDSC/CredentialValidation'
+                        Where-Object -Property type -EQ 'TestMofResource/ObservedResource'
+                    (Get-Content -Raw (Join-Path $TestDrive 'windows-schema-error.log')) |
+                        Should -Not -Match "Cannot read MOF output metadata for 'TestMofResource/ObservedResource'"
                     $scriptResource.schema.properties.Credential.type | Should -Contain 'object'
                     $scriptResource.schema.properties.result.readOnly | Should -BeTrue
+                    $scriptResource.schema.'x-dsc-getRequired' | Should -Be @('name')
                     $scriptResource.schema.properties.PSObject.Properties.Name | Should -Not -Contain 'dependsOn'
                     $scriptResource.schema.properties.PSObject.Properties.Name | Should -Not -Contain 'psDscRunAsCredential'
                     $scriptSchema = $scriptResource.schema | ConvertTo-Json -Depth 100
                     Test-Json -Json '{"name":"test","credential":{"username":"user","password":"secret"}}' -Schema $scriptSchema -ErrorAction Stop |
                         Should -BeTrue
                     Test-Json -Json '{"name":"test"}' -Schema $scriptSchema -ErrorAction Ignore |
+                        Should -BeFalse
+                    $scriptOutputSchema = $scriptResource.schema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100
+                    Test-Json -Json '{"name":"test","result":"observed"}' -Schema $scriptOutputSchema -ErrorAction Stop |
+                        Should -BeTrue
+                    Test-Json -Json '{"name":"test","result":"observed","unknown":"invalid"}' -Schema $scriptOutputSchema -ErrorAction Ignore |
                         Should -BeFalse
                 }
             }
