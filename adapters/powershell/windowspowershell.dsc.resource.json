@@ -81,23 +81,7 @@
   },
   "schema": {
     "embedded": {
-      "type": "object",
-      "required": ["resources"],
-      "properties": {
-        "resources": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["name", "type"],
-            "properties": {
-              "name": { "type": "string" },
-              "type": { "type": "string" },
-              "properties": { "type": "object" }
-            }
-          }
-        },
-        "psmodulepath": { "type": "string" }
-      }
+      "type": "object"
     }
   },
   "exitCodes": {

@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 9
+$script:CurrentCacheSchemaVersion = 10
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -121,11 +121,13 @@ function Add-AstMember {
                         }
                     }
                     $prop.Values = $values
+                    $prop.HasValidateSet = $true
                 } catch {
                     Write-Warning -Message "Cannot resolve ValidateSet for '$($TypeAst.Name).$($property.Name)': $_. PowerShell will validate this constraint."
                 }
             }
         }
+        [void]$Properties.RemoveAll({ param($existing) $existing.Name -eq $prop.Name })
         $Properties.Add($prop)
     }
 }
@@ -794,6 +796,7 @@ class DscResourcePropertyInfo {
     [bool] $IsReadOnly
     [bool] $IsClass
     [bool] $IsEnum
+    [bool] $HasValidateSet
     [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
 }

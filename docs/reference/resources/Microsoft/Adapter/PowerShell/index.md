@@ -191,7 +191,10 @@ configuration document with the following exceptions:
    type. Optional nullable value types can be omitted but don't accept explicit `null`. The adapter
    returns camelCase property names and omits unset optional null properties unless they explicitly
    allow null. Allowing a null array doesn't allow null array items unless the element type is
-   nullable, as in `Nullable[int][]`. Allowing null doesn't bypass validation sets for non-null values.
+   nullable, as in `Nullable[int][]`. `ValidateSet` still applies after PowerShell's type conversion:
+   null becomes an empty string, zero, or false for scalar string, numeric, or boolean properties,
+   respectively, and is accepted only if that converted value belongs to the set. A constrained
+   nullable value or array rejects null. Inferred enum members aren't a `ValidateSet` constraint.
 
    SecureString input must be a string, not its serialized `Length` object. Credential and
    SecureString fields, including arrays, are marked `writeOnly`; schema-validation diagnostics

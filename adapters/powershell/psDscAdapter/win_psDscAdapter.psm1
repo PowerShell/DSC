@@ -3,7 +3,7 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 7
+$script:CurrentCacheSchemaVersion = 8
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -932,11 +932,13 @@ function GetClassBasedProperties {
                                 }
                             }
                             $prop.Values = $values
+                            $prop.HasValidateSet = $true
                         } catch {
                             Write-Warning -Message "Cannot resolve ValidateSet for '$($currentType.Name).$($property.Name)': $_. PowerShell will validate this constraint."
                         }
                     }
                 }
+                [void]$properties.RemoveAll({ param($existing) $existing.Name -eq $prop.Name })
                 $properties.Add($prop)
             }
         }
@@ -1052,6 +1054,7 @@ class DscResourcePropertyInfo {
     [bool] $IsReadOnly
     [bool] $IsClass
     [bool] $IsEnum
+    [bool] $HasValidateSet
     [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
 }

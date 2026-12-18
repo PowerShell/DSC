@@ -231,14 +231,39 @@ $ps = [PowerShell]::Create().AddScript({
                 [bool]$IsClass,
                 [bool]$IsEnum,
                 [switch]$ForOutput,
-                [bool]$IgnoreCase = $true
+                [bool]$IgnoreCase = $true,
+                [bool]$HasValidateSet = $true
             )
 
             # Windows PowerShell metadata can wrap type names in brackets.
             $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
+            if ($AllowNull -and -not $ForOutput -and $HasValidateSet -and $Values.Count -gt 0) {
+                if ($typeName.EndsWith('[]') -or $typeName -match '^(?:System\.)?Nullable\[') {
+                    $AllowNull = $false
+                } else {
+                    $nullType = [System.Management.Automation.PSTypeName]::new($typeName).Type
+                    if ($null -eq $nullType -and $IsEnum) {
+                        Write-Warning -Message "Cannot resolve null conversion for enum '$PropertyType'. PowerShell will validate this constraint."
+                    } else {
+                        $AllowNull = $false
+                        if ($nullType -and ($nullType.IsPrimitive -or $nullType.IsEnum -or
+                            $nullType -in @([string], [decimal], [datetime], [datetimeoffset], [guid], [timespan]))) {
+                            try {
+                                $convertedNull = [System.Management.Automation.LanguagePrimitives]::ConvertTo($null, $nullType)
+                                if ($null -ne $convertedNull) {
+                                    $AllowNull = if ($IgnoreCase) { $Values -contains [string]$convertedNull } else { $Values -ccontains [string]$convertedNull }
+                                }
+                            } catch [System.Management.Automation.PSInvalidCastException] {
+                                # Some value types reject null before validation runs.
+                                $AllowNull = $false
+                            }
+                        }
+                    }
+                }
+            }
             if ($typeName.EndsWith('[]')) {
                 $elementType = $typeName.Substring(0, $typeName.Length - 2)
-                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
+                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -HasValidateSet $HasValidateSet -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
                 $arraySchema = @{
                     type = if ($AllowNull) { @('array', 'null') } else { 'array' }
                     items = $itemSchema
@@ -354,7 +379,7 @@ $ps = [PowerShell]::Create().AddScript({
                     $propertyName = ConvertTo-CanonicalPropertyName -Name $prop.Name
                     $allowNull = Test-PropertyAllowsNull -Property $prop
                     $isKey = $prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)
-                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase)
+                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase) -HasValidateSet ([bool]$prop.HasValidateSet)
                     $outputProperties[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -AllowNull (-not $isKey) -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -ForOutput
                     if ($prop.IsReadOnly) {
                         $propertySchemas[$propertyName].readOnly = $true
