@@ -199,8 +199,11 @@ configuration document with the following exceptions:
    Paths within redacted objects stop at the redacted field.
    Redaction follows bundled schema references and both uniform and positional array constraints.
    Array `contains` constraints also contribute sensitivity rules for every element.
+   Percent-encoded reference fragments are masked conservatively rather than interpreted.
    Returned-state diagnostics retain sensitivity annotations from both input and output schemas;
    output validation still uses only the observed-state constraints.
+   Required/additional-property errors retain safe field names unless their containing object
+   has itself been redacted.
    References use the current embedded schema resource's scope rather than outer definitions.
    Diagnostics conservatively redact values whose schema references can't be resolved locally,
    including encoded pointers and anchors, rather than risk exposing sensitive values.
@@ -228,6 +231,8 @@ configuration document with the following exceptions:
    `x-dsc-getRequired` annotation lists the names required for a `get` filter. DSC uses that list
    instead of the full `required` list for single-resource adapted `get` input only, including when
    no input is supplied. Set/test input and export output still use the full desired-state schema.
+   Schemas without `x-dsc-getRequired` retain parameterless get behavior and omit optional input
+   arguments when no input was supplied.
    MOF metadata that doesn't distinguish
    keys from mandatory properties retains all mandatory names in the get-filter list.
 

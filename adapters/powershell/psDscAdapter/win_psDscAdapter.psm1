@@ -72,6 +72,9 @@ function Merge-MofPropertyMetadata {
             'Reference' { 'CimInstance' }
             default { $_ }
         }
+        if ($property.Qualifiers['EmbeddedInstance'].Value -eq 'MSFT_Credential') {
+            $typeName = 'PSCredential'
+        }
         [pscustomobject]@{
             Name = $property.Name
             PropertyType = $typeName + $(if ($isArray) { '[]' })

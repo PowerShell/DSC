@@ -90,12 +90,17 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     let Some(get) = &manifest.get else {
         return Err(DscError::NotImplemented("get".to_string()));
     };
-    let filter = if filter.is_empty() && is_single_resource_adapter(resource, context) { "{}" } else { filter };
     let command_resource = match context.target_resource.as_ref() {
         Some(target) => target,
         None => resource
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
+    let filter = if filter.is_empty() && is_single_resource_adapter(resource, context) {
+        let schema: Value = serde_json::from_str(&get_schema(resource, context)?)?;
+        if schema.get("x-dsc-getRequired").and_then(Value::as_array).is_some() { "{}" } else { filter }
+    } else {
+        filter
+    };
     let args = if use_jsonrpc(resource, &get.executable, context) { None }
         else { process_get_args(get.args.as_ref(), filter, command_resource, context)? };
     if !filter.is_empty() {

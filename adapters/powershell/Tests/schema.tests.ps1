@@ -329,11 +329,27 @@ class TestNullableResource {
             [pscustomobject]@{ Name = 'GetScript'; Qualifiers = @{ Write = @{ Value = $true } } }
             [pscustomobject]@{ Name = 'Result'; CimType = 'String'; Qualifiers = @{ Read = @{ Value = $true } } }
         )
+        foreach ($cimType in 'String', 'Instance', 'StringArray', 'InstanceArray') {
+            $cimProperties += [pscustomobject]@{
+                Name = "Credential$cimType"; CimType = $cimType
+                Qualifiers = @{ Read = @{ Value = $true }; EmbeddedInstance = @{ Value = 'MSFT_Credential' } }
+            }
+        }
         $merged = @(Merge-MofPropertyMetadata -Properties $properties -CimProperties $cimProperties)
         $mofSchema = ConvertTo-ResourceSchema -Type 'Test/Script' -ResourceInfo @{
             ImplementationDetail = 'ScriptBased'; OutputSchemaComplete = $true; Properties = $merged
         }
         $mofSchema.properties.result.readOnly | Should -BeTrue
+        foreach ($cimType in 'String', 'Instance', 'StringArray', 'InstanceArray') {
+            $propertyName = "credential$cimType"
+            $mofSchema.properties[$propertyName].writeOnly | Should -BeTrue
+            $mofSchema.properties[$propertyName].readOnly | Should -BeTrue
+            $credential = @{ UserName = 'user'; Password = @{} }
+            $credentialState = @{ name = 'test' }
+            $credentialState[$propertyName] = if ($cimType.EndsWith('Array')) { ,@($credential) } else { $credential }
+            Test-Json -Json ($credentialState | ConvertTo-Json -Depth 10) -Schema ($mofSchema.'x-dsc-outputSchema' | ConvertTo-Json -Depth 100) -ErrorAction Stop |
+                Should -BeTrue
+        }
         $mofSchema.'x-dsc-getRequired' | Should -Be @('name')
         $observed = ConvertTo-ResourceState -State @{
             Name = 'test'; Result = 'observed'; PSComputerName = 'localhost'
@@ -888,7 +904,7 @@ Describe 'Single-input adapter state validation' {
         $fixture = Join-Path $resourcePath 'adapter.ps1'
         $marker = Join-Path $resourcePath 'mutation.txt'
         @'
-param($Operation, $InvalidOperation, $ReturnKind)
+param($Operation, $InvalidOperation, $ReturnKind, $JsonInput)
 if ($Operation -eq 'validate') {
     '{"valid":true}'
     return
@@ -899,6 +915,9 @@ if ($Operation -eq 'list') {
 }
 if ($Operation -eq 'set') {
     'mutated' | Set-Content (Join-Path $PSScriptRoot 'mutation.txt')
+}
+if ($Operation -eq 'get') {
+    $PSBoundParameters.ContainsKey('JsonInput') | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot 'get-input.json')
 }
 $state = @{ name = 'test'; requiredValue = 'value'; count = 1 }
 if ($Operation -eq $InvalidOperation) { $state.count = 'output-sensitivity-canary' }
@@ -950,6 +969,36 @@ else { '{"secret":{"secureString":"reverse-diff-canary"}}' }
         $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'diff-info.log')
         $diagnostic | Should -Match "diff: 'secret' is not an array"
         $diagnostic | Should -Not -Match 'reverse-diff-canary'
+    }
+
+    It 'Preserves absent get argument semantics with annotation opt-in <OptIn>' -ForEach @(
+        @{ OptIn = $false }
+        @{ OptIn = $true }
+    ) {
+        $targetFile = Join-Path $resourcePath 'target.json'
+        $originalTarget = Get-Content -Raw $targetFile
+        try {
+            $target = $originalTarget | ConvertFrom-Json -AsHashtable
+            if ($OptIn) {
+                $target.schema.'x-dsc-getRequired' = @()
+            } else {
+                $target.schema.Remove('x-dsc-getRequired')
+            }
+            $target | ConvertTo-Json -Depth 20 -Compress | Set-Content $targetFile
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
+                adapter = @{ inputKind = 'single'; list = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'list') } }
+                get = @{ executable = 'pwsh'; args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', 'get', @{ jsonInputArg = '-JsonInput'; mandatory = $false }) }
+                schema = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
+            $output = dsc resource get -r Test/StateTarget 2> (Join-Path $TestDrive 'absent-get.log') | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'absent-get.log'))
+            $output.actualState.name | Should -BeExactly 'test'
+            Get-Content -Raw (Join-Path $resourcePath 'get-input.json') | ConvertFrom-Json | Should -Be $OptIn
+        } finally {
+            $originalTarget | Set-Content $targetFile
+        }
     }
 
     It 'Redacts <SensitiveSchema> sensitivity when validating returned state at trace level' -ForEach @(

@@ -756,6 +756,9 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
     fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
+        if reference.split_once('#').is_some_and(|(_, fragment)| fragment.contains('%')) {
+            return None;
+        }
         let scope_schema: &schemars::Schema = scope.try_into().ok()?;
         if !std::ptr::eq(document, scope) && scope_schema.get_id_as_url().is_none() {
             return None;
@@ -860,13 +863,16 @@ pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Valu
     if redacted == *value {
         return error.to_string();
     }
-    let message = if is_secure_value(error.instance())
+    let mut instance_path = error.instance_path().to_string();
+    let message = if matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
+        && redacted.pointer(&instance_path).is_some_and(Value::is_object) {
+            error.to_string().into()
+    } else if is_secure_value(error.instance())
         && matches!(error.kind(), ValidationErrorKind::Type { .. }) {
             t!("dscresources.commandResource.redactedSchemaErrorMessage")
     } else {
         t!("dscresources.commandResource.sensitiveSchemaErrorMessage")
     };
-    let mut instance_path = error.instance_path().to_string();
     // A redacted object can contain sensitive property names as well as values.
     while redacted.pointer(&instance_path).is_none() {
         instance_path.truncate(instance_path.rfind('/').unwrap_or(0));
@@ -1723,7 +1729,10 @@ fn schema_redaction_masks_unresolved_encoded_pointers_and_anchors() {
     for reference in ["#/$defs/secret%20value", "#secret"] {
         let schema = json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$defs": {"secret value": {"$anchor": "secret", "type": "integer", "writeOnly": true}},
+            "$defs": {
+                "secret value": {"$anchor": "secret", "type": "integer", "writeOnly": true},
+                "secret%20value": {"type": "integer"}
+            },
             "properties": {"password": {"$ref": reference}, "name": {"type": "string"}}
         });
         let input = json!({"password": "unresolved-reference-canary", "name": "example"});
@@ -1788,18 +1797,39 @@ fn sensitive_validation_errors_identify_unrelated_failures_without_wrapper_advic
 }
 
 #[test]
-fn sensitive_validation_paths_do_not_reveal_keys_inside_redacted_objects() {
+fn sensitive_validation_errors_preserve_safe_property_names() {
     use serde_json::json;
     let schema = json!({
-        "properties": {"credential": {
-            "writeOnly": true, "type": "object", "additionalProperties": {"type": "integer"}
-        }}
+        "type": "object", "required": ["name"], "additionalProperties": false,
+        "properties": {"name": {"type": "string"}, "credential": {"writeOnly": true}}
     });
-    let input = json!({"credential": {"private-key-canary": "private-value-canary"}});
-    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
-    assert!(error.contains("instance path '/credential'"), "{error}");
-    assert!(error.contains("schema path '/properties/credential/additionalProperties/type'"), "{error}");
-    assert!(!error.contains("canary"), "{error}");
+    for (input, name, schema_path) in [
+        (json!({"credential": "sibling-canary"}), "name", "/required"),
+        (json!({"name": "test", "PascalName": "public", "credential": "sibling-canary"}), "PascalName", "/additionalProperties"),
+    ] {
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains(name), "{error}");
+        assert!(error.contains("instance path ''"), "{error}");
+        assert!(error.contains(&format!("schema path '{schema_path}'")), "{error}");
+        assert!(!error.contains("sibling-canary"), "{error}");
+    }
+}
+
+#[test]
+fn sensitive_validation_paths_do_not_reveal_keys_inside_redacted_objects() {
+    use serde_json::json;
+    for (credential_schema, schema_path) in [
+        (json!({"writeOnly": true, "type": "object", "additionalProperties": {"type": "integer"}}), "/additionalProperties/type"),
+        (json!({"writeOnly": true, "type": "object", "additionalProperties": false}), "/additionalProperties"),
+        (json!({"writeOnly": true, "type": "object", "required": ["private-missing-key-canary"]}), "/required"),
+    ] {
+        let schema = json!({"properties": {"credential": credential_schema}});
+        let input = json!({"credential": {"private-key-canary": "private-value-canary"}});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("instance path '/credential'"), "{error}");
+        assert!(error.contains(&format!("schema path '/properties/credential{schema_path}'")), "{error}");
+        assert!(!error.contains("canary"), "{error}");
+    }
 }
 
 #[test]
