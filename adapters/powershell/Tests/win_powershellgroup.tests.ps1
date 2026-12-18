@@ -552,4 +552,249 @@ $out | Should -BeNullOrEmpty
 
     }
   }
+
+  Context 'Pretest behavior during set' {
+    BeforeAll {
+      $winProbeDir = Join-Path $windowsPowerShellPath 'WinPretestProbe' '1.0.0'
+      New-Item -ItemType Directory -Path $winProbeDir -Force | Out-Null
+
+      @'
+@{
+    RootModule           = 'WinPretestProbe.psm1'
+    ModuleVersion        = '1.0.0'
+    GUID                 = 'a85b6d21-6c44-4d2c-8e77-1590b8f392c3'
+    Author               = 'Microsoft Corporation'
+    Description          = 'Windows PowerShell probe resource for verifying adapter pretest behavior'
+    PowerShellVersion    = '5.1'
+    DscResourcesToExport = @('WinProbe')
+    PrivateData          = @{
+        PSData = @{
+            DscCapabilities = @('get', 'test', 'set')
+        }
+    }
+}
+'@ | Set-Content -LiteralPath (Join-Path $winProbeDir 'WinPretestProbe.psd1') -Force
+
+      @'
+[DscResource()]
+class WinProbe {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [string] $LogPath
+
+    [DscProperty()]
+    [string] $DesiredValue
+
+    [DscProperty()]
+    [bool] $InDesiredState
+
+    [DscProperty()]
+    [bool] $ThrowOnTest
+
+    [WinProbe] Get() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Get'
+        }
+        $statePath = "$($this.LogPath).state"
+        $current = if ($this.LogPath -and (Test-Path -LiteralPath $statePath)) {
+            Get-Content -LiteralPath $statePath -Raw
+        } else {
+            'initial'
+        }
+        $result = [WinProbe]::new()
+        $result.Name = $this.Name
+        $result.LogPath = $this.LogPath
+        $result.DesiredValue = $current
+        $result.InDesiredState = $this.InDesiredState
+        $result.ThrowOnTest = $this.ThrowOnTest
+        return $result
+    }
+
+    [bool] Test() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Test'
+        }
+        if ($this.ThrowOnTest) {
+            throw 'Simulated Test failure'
+        }
+        return $this.InDesiredState
+    }
+
+    [void] Set() {
+        if ($this.LogPath) {
+            Add-Content -LiteralPath $this.LogPath -Value 'Set'
+            Set-Content -LiteralPath "$($this.LogPath).state" -Value $this.DesiredValue -NoNewline
+        }
+    }
+}
+'@ | Set-Content -LiteralPath (Join-Path $winProbeDir 'WinPretestProbe.psm1') -Force
+    }
+
+    BeforeEach {
+      Remove-Item -Force -ErrorAction Ignore -Path (Join-Path $env:LocalAppData 'dsc' 'WindowsPSAdapterCache.json')
+    }
+
+    It 'Skips Set() during dsc config set when Test() returns true' {
+      $logPath = Join-Path $TestDrive 'win-pretest-true.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'WinPretestProbe/WinProbe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/WindowsPowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'changed'
+              InDesiredState = $true
+            }
+          }
+        )
+        outputs   = @{
+          changed = @{
+            type  = 'bool'
+            value = "[stateChanged(resourceId('WinPretestProbe/WinProbe', 'probe'))]"
+          }
+        }
+      }
+
+      $errorPath = Join-Path $TestDrive 'win-pretest-true-err.log'
+      $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
+      $out.outputs.changed | Should -BeFalse
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Calls Test() before Set() during dsc config set when Test() returns false' {
+      $logPath = Join-Path $TestDrive 'win-pretest-false.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'WinPretestProbe/WinProbe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/WindowsPowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'updated'
+              InDesiredState = $false
+            }
+          }
+        )
+        outputs   = @{
+          changed = @{
+            type  = 'bool'
+            value = "[stateChanged(resourceId('WinPretestProbe/WinProbe', 'probe'))]"
+          }
+        }
+      }
+
+      $errorPath = Join-Path $TestDrive 'win-pretest-false-err.log'
+      $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Contain 'Set'
+      [Array]::IndexOf($calls, 'Test') | Should -BeLessThan ([Array]::IndexOf($calls, 'Set'))
+      $out.outputs.changed | Should -BeTrue
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'updated'
+      $out.results[0].result.changedProperties | Should -Contain 'DesiredValue'
+    }
+
+    It 'Aborts before Set() during dsc config set when Test() throws' {
+      $logPath = Join-Path $TestDrive 'win-pretest-throw.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'WinPretestProbe/WinProbe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/WindowsPowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'should-not-apply'
+              InDesiredState = $false
+              ThrowOnTest    = $true
+            }
+          }
+        )
+      }
+
+      $errorPath = Join-Path $TestDrive 'win-pretest-throw-err.log'
+      $null = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath
+      $errorLog = Get-Content -LiteralPath $errorPath -Raw
+      $LASTEXITCODE | Should -Not -Be 0 -Because $errorLog
+      $errorLog | Should -Match 'Simulated Test failure'
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
+    }
+
+    It 'Still invokes Set() directly during dsc resource set even when Test() returns true' {
+      $logPath = Join-Path $TestDrive 'win-resource-set-direct.log'
+      $inputJson = @{
+        Name           = 'probe1'
+        LogPath        = $logPath
+        DesiredValue   = 'direct'
+        InDesiredState = $true
+      } | ConvertTo-Json -Compress
+
+      $errorPath = Join-Path $TestDrive 'win-resource-set-direct-err.log'
+      $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+      try {
+        # Exclude pwsh so discovery routes exclusively through Microsoft.Adapter/WindowsPowerShell
+        $env:DSC_RESTRICTED_PATH = $dscHome + [System.IO.Path]::PathSeparator + $psexeHome
+        $out = dsc -l trace resource set -r 'WinPretestProbe/WinProbe' -i $inputJson 2> $errorPath | ConvertFrom-Json
+      } finally {
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+      }
+      $errorLog = Get-Content -LiteralPath $errorPath -Raw
+      $LASTEXITCODE | Should -Be 0 -Because $errorLog
+      $errorLog | Should -Match "Invoking set for 'Microsoft\.Adapter/WindowsPowerShell'"
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Not -Contain 'Test'
+      $calls | Should -Contain 'Set'
+      $out.afterState.DesiredValue | Should -BeExactly 'direct'
+    }
+
+    It 'Supports synthetic what-if during dsc config set --what-if without calling Set()' {
+      $logPath = Join-Path $TestDrive 'win-config-set-whatif.log'
+      $config = @{
+        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+        resources = @(
+          @{
+            name       = 'probe'
+            type       = 'WinPretestProbe/WinProbe'
+            directives = @{ requireAdapter = 'Microsoft.Adapter/WindowsPowerShell' }
+            properties = @{
+              Name           = 'probe1'
+              LogPath        = $logPath
+              DesiredValue   = 'preview'
+              InDesiredState = $false
+            }
+          }
+        )
+      }
+
+      $errorPath = Join-Path $TestDrive 'win-config-set-whatif-err.log'
+      $out = dsc config set --what-if -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+      $calls = @(Get-Content -LiteralPath $logPath)
+      $calls | Should -Contain 'Test'
+      $calls | Should -Not -Contain 'Set'
+      $out.results[0].result.beforeState.DesiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.DesiredValue | Should -BeExactly 'preview'
+    }
+  }
 }
