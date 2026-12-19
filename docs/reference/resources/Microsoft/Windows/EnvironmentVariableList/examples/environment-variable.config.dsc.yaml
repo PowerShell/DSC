@@ -1,0 +1,9 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Ensure the example greeting variable
+    type: Microsoft.Windows/EnvironmentVariableList
+    properties:
+      environmentVariables:
+        - scope: currentUser
+          name: DSCExampleGreeting
+          value: Hello from DSC
