@@ -137,4 +137,20 @@ resources:
         $log = Get-Content -Path $tracePath -Raw
         $log | Should -Match "'outpt' was unexpected"
     }
+
+    It 'Instance of <Type> without properties is tested with an empty object' -TestCases @(
+        @{ Type = 'Microsoft/OSInfo' }
+        @{ Type = 'Test/Operation' }
+    ) {
+        param($Type)
+        $configYaml = @"
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+- name: example
+  type: $Type
+"@
+        $out = dsc config test -i $configYaml 2> "$TestDrive/error.log" | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+        $out.results.Count | Should -Be 1
+    }
 }

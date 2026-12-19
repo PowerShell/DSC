@@ -316,6 +316,16 @@ fn escape_property_values(properties: &Map<String, Value>) -> Result<Option<Map<
     Ok(Some(result))
 }
 
+/// `properties` is optional for an instance, but `set` and `test` parse their input as JSON, so
+/// send an empty object when there is none. Actions keep taking no input.
+fn default_to_empty_object(dsc_resource: &dyn ResourceInvoke, input: String) -> String {
+    if input.is_empty() && dsc_resource.kind() != ResourceKind::Action {
+        String::from("{}")
+    } else {
+        input
+    }
+}
+
 fn add_metadata(dsc_resource: &dyn ResourceInvoke, mut properties: Option<Map<String, Value>>, resource_metadata: Option<Metadata>, context: &Context) -> Result<String, DscError> {
     if dsc_resource.kind() == ResourceKind::Adapter && get_adapter_input_kind(dsc_resource)? == AdapterInputKind::Full {
         // add metadata to the properties so the adapter knows this is a config
@@ -850,6 +860,7 @@ impl Configurator {
             };
 
             let desired = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
+            let desired = default_to_empty_object(&*dsc_resource, desired);
             trace!("{}", t!("configure.mod.desired", state =
                 serde_json::from_str::<serde_json::Value>(&desired).map(|value| redact(&value)) : {:?}));
 
@@ -1040,6 +1051,7 @@ impl Configurator {
 
             let start_datetime = local_now();
             let expected = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
+            let expected = default_to_empty_object(&*dsc_resource, expected);
             trace!("{}", t!("configure.mod.expectedState", state =
                 serde_json::from_str::<serde_json::Value>(&expected).map(|value| redact(&value)) : {:?}));
             let mut test_result = match dsc_resource.test(&expected, &self.context) {
