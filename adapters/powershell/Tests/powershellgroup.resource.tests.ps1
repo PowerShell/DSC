@@ -194,6 +194,45 @@ Describe 'PowerShell adapter resource tests' {
         }
     }
 
+    It 'A class-based resource that fails to parse does not hide the other resources' {
+
+        $moduleDir = Join-Path $TestDrive 'ParseErrorModules'
+        $null = New-Item -ItemType Directory -Force -Path "$moduleDir/ExampleNoKey"
+        @'
+@{
+    RootModule           = 'ExampleNoKey.psm1'
+    ModuleVersion        = '0.0.1'
+    GUID                 = 'd2a4e6f8-1b3c-4d5e-8f7a-9b0c1d2e3f40'
+    DscResourcesToExport = @('NoKey')
+}
+'@ | Set-Content -Path "$moduleDir/ExampleNoKey/ExampleNoKey.psd1"
+        # A DSC resource class without a key property is a parse error.
+        @'
+[DscResource()]
+class NoKey {
+    [DscProperty()] [string] $Value
+    [NoKey] Get() { return $this }
+    [bool] Test() { return $true }
+    [void] Set() { }
+}
+'@ | Set-Content -Path "$moduleDir/ExampleNoKey/ExampleNoKey.psm1"
+
+        $oldPath = $env:PSModulePath
+        try {
+            $env:PSModulePath += [System.IO.Path]::PathSeparator + $moduleDir
+
+            $r = dsc resource list '*' -a Microsoft.DSC/PowerShell 2> $TestDrive/tracing.txt
+            $LASTEXITCODE | Should -Be 0
+            $resources = $r | ConvertFrom-Json
+            ($resources | Where-Object -Property type -EQ 'TestClassResource/TestClassResource').Count | Should -Be 1
+            ($resources | Where-Object -Property type -EQ 'ExampleNoKey/NoKey').Count | Should -Be 0
+            "$TestDrive/tracing.txt" | Should -FileContentMatch 'ExampleNoKey\.psm1'
+        }
+        finally {
+            $env:PSModulePath = $oldPath
+        }
+    }
+
     It 'Verify inheritance works in class-based resources' {
 
         $r = dsc resource list '*' -a Microsoft.DSC/PowerShell
