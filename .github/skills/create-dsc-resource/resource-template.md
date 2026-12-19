@@ -5,9 +5,12 @@ resource, rather than imposing a new CLI or library layout on an existing implem
 
 ## Project setup
 
-Create the binary under `resources/` with `cargo new --bin <resource_name>`. Register the crate
-in the root workspace and use `{ workspace = true }` for dependencies, adding workspace entries
-when necessary. Keep platform-only dependencies under the relevant target table.
+Create the binary under `resources/` with `cargo new --bin <resource_name>`. Register its path in
+the root `Cargo.toml` under both `workspace.members` and `workspace.default-members`, and in every
+supported platform list under `workspace.metadata.groups`. The build helper rewrites
+`default-members` from the selected platform group; a targeted build alone does not prove that an
+unfiltered platform build includes the resource. Use `{ workspace = true }` for dependencies,
+adding workspace entries when necessary. Keep platform-only dependencies under the relevant target table.
 
 Example `Cargo.toml`:
 
@@ -99,6 +102,7 @@ properties, operations, version, security context, and arguments to the actual i
     },
     "schema": {
         "embedded": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "required": ["name"],
             "properties": {

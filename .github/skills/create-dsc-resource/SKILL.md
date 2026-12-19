@@ -82,6 +82,15 @@ Build and run selected tests:
 ./build.ps1 -Project <resource_name> -Clippy -Test
 ```
 
-For a fresh build that also needs the DSC CLI, include `tree-sitter-dscexpression,dsc` in `-Project`.
+For a fresh build that also needs the DSC CLI, build the CLI and resource first, then select only
+the resource for testing:
+
+```powershell
+./build.ps1 -Project tree-sitter-dscexpression,dsc,<resource_name>
+./build.ps1 -Project <resource_name> -SkipBuild -Test
+```
+
+Including `dsc` in the test selection also runs the CLI suites, which need additional test resources
+such as `dscecho` and `dsctest` that this targeted build does not produce.
 Keep architecture and release/debug selection consistent across build and test invocations. See
 the [build guide](../../instructions/instructions.md) for additional filters and packaging commands.

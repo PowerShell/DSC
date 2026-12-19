@@ -84,6 +84,13 @@ foreach ($file in $files) {
     }
 
     $links = [System.Collections.Generic.List[string]]::new()
+    $targets = [System.Collections.Generic.List[string]]::new()
+    $html = (Microsoft.PowerShell.Utility\ConvertFrom-Markdown -InputObject $content).Html
+    foreach ($link in [regex]::Matches($html, '<(?:a|img)\b[^>]*?\s(?:href|src)="(?<target>[^"]*)"')) {
+        $targets.Add([System.Net.WebUtility]::HtmlDecode($link.Groups['target'].Value))
+    }
+
+    # Also validate unused reference definitions, which do not appear in rendered HTML.
     $fenceCharacter = $null
     $fenceLength = 0
     foreach ($line in ($content -split '\r?\n')) {
@@ -102,26 +109,24 @@ foreach ($file in $files) {
             continue
         }
 
-        $linkMatches = @(
-            [regex]::Matches($line, '!?\[[^\]\r\n]*\]\(\s*(?<target><[^>\r\n]+>|[^\s)]+)(?:\s+"[^"]*")?\s*\)')
-            [regex]::Matches($line, '^\s{0,3}\[[^\]\r\n]+\]:\s*(?<target><[^>\r\n]+>|\S+)')
-        )
-        foreach ($link in $linkMatches) {
-            $target = $link.Groups['target'].Value.Trim([char[]]'<>')
-            if ($target -match '^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)') {
-                continue
-            }
-            $path = [uri]::UnescapeDataString(($target -split '[?#]', 2)[0])
-            if ([string]::IsNullOrEmpty($path)) {
-                continue
-            }
-            $basePath = $path.StartsWith('/') ? $root : $file.DirectoryName
-            $resolvedPath = [System.IO.Path]::GetFullPath((Join-Path $basePath $path.TrimStart('/')))
-            if (-not (Test-Path -LiteralPath $resolvedPath)) {
-                $errors.Add("$($file.FullName): Broken local link '$target'.")
-            }
-            $links.Add($resolvedPath)
+        if ($line -match '^\s{0,3}\[[^\]\r\n]+\]:\s*(?<target><[^>\r\n]+>|\S+)') {
+            $targets.Add($Matches.target.Trim([char[]]'<>'))
         }
+    }
+    foreach ($target in ($targets | Select-Object -Unique)) {
+        if ($target -match '^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)') {
+            continue
+        }
+        $path = [uri]::UnescapeDataString(($target -split '[?#]', 2)[0])
+        if ([string]::IsNullOrEmpty($path)) {
+            continue
+        }
+        $basePath = $path.StartsWith('/') ? $root : $file.DirectoryName
+        $resolvedPath = [System.IO.Path]::GetFullPath((Join-Path $basePath $path.TrimStart('/')))
+        if (-not (Test-Path -LiteralPath $resolvedPath)) {
+            $errors.Add("$($file.FullName): Broken local link '$target'.")
+        }
+        $links.Add($resolvedPath)
     }
     $linksByFile[$file.FullName] = $links
 }

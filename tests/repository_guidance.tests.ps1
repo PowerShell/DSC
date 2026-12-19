@@ -73,6 +73,16 @@ description: Engine review.
         { & $checker -RepositoryRoot $fixture } | Should -Throw $Expected
     }
 
+    It 'Rejects invalid frontmatter: <Case>' -ForEach @(
+        @{ Case = 'missing'; Content = '# Review'; Expected = '*YAML frontmatter is required*' }
+        @{ Case = 'sequence'; Content = "---`n- code-review`n---"; Expected = '*Frontmatter must be a YAML mapping*' }
+        @{ Case = 'scalar'; Content = "---`ncode-review`n---"; Expected = '*Frontmatter must be a YAML mapping*' }
+    ) {
+        Set-Content -LiteralPath $skillPath -Value $Content
+
+        { & $checker -RepositoryRoot $fixture } | Should -Throw $Expected
+    }
+
     It 'Rejects a broken <Style> local link' -ForEach @(
         @{ Style = 'inline'; Link = '[Missing](./missing.md)' }
         @{ Style = 'reference'; Link = '[missing]: ./missing.md' }
@@ -91,14 +101,55 @@ description: Engine review.
         { & $checker -RepositoryRoot $fixture } | Should -Throw '*Broken local link*with%20spaces.md*'
     }
 
-    It 'Rejects a review area without routing patterns' {
-        Set-Content -LiteralPath (Join-Path $areaDirectory 'engine.instructions.md') -Value @'
----
-description: Engine review.
----
-# Engine
-'@
+    It 'Ignores inline code links: <Example>' -ForEach @(
+        @{ Example = '`[Example](./placeholder.md)`' }
+        @{ Example = '``[Example](./placeholder.md) with `inside` ticks``' }
+    ) {
+        Add-Content -LiteralPath $skillPath -Value "$Example [Real](../../instructions/guide.md)"
+
+        { & $checker -RepositoryRoot $fixture | Out-Null } | Should -Not -Throw
+    }
+
+    It 'Resolves balanced link destinations: <Link>' -ForEach @(
+        @{ Link = '[Guide](../../instructions/guide(v2).md)' }
+        @{ Link = '[Guide](../../instructions/guide(v2).md "Guide")' }
+        @{ Link = "[Guide](../../instructions/guide(v2).md 'Guide')" }
+        @{ Link = '[Guide](../../instructions/guide(v2).md (Guide))' }
+    ) {
+        Set-Content -LiteralPath (Join-Path $instructionDirectory 'guide(v2).md') -Value '# Guide'
+        Add-Content -LiteralPath $skillPath -Value $Link
+
+        { & $checker -RepositoryRoot $fixture | Out-Null } | Should -Not -Throw
+    }
+
+    It 'Rejects a broken link with <Title> title delimiters' -ForEach @(
+        @{ Title = 'double-quoted'; Link = '[Guide](./missing.md "Guide")' }
+        @{ Title = 'single-quoted'; Link = "[Guide](./missing.md 'Guide')" }
+        @{ Title = 'parenthesized'; Link = '[Guide](./missing.md (Guide))' }
+    ) {
+        Add-Content -LiteralPath $skillPath -Value $Link
+
+        { & $checker -RepositoryRoot $fixture } | Should -Throw "*Broken local link './missing.md'*"
+    }
+
+    It 'Rejects invalid routing patterns: <Case>' -ForEach @(
+        @{ Case = 'missing'; Metadata = 'description: Engine review.' }
+        @{ Case = 'non-string'; Metadata = 'applyTo: [lib/**]' }
+        @{ Case = 'empty'; Metadata = "applyTo: ''" }
+        @{ Case = 'empty segment'; Metadata = "applyTo: 'lib/**,,dsc/**'" }
+        @{ Case = 'leading empty segment'; Metadata = "applyTo: ',lib/**'" }
+        @{ Case = 'trailing whitespace segment'; Metadata = "applyTo: 'lib/**, '" }
+    ) {
+        Set-Content -LiteralPath (Join-Path $areaDirectory 'engine.instructions.md') -Value "---`n$Metadata`n---`n# Engine"
+
         { & $checker -RepositoryRoot $fixture } | Should -Throw '*applyTo must contain*'
+    }
+
+    It 'Rejects a missing review skill even without a broken link to it' {
+        Set-Content -LiteralPath (Join-Path -Path $fixture -ChildPath '.github' -AdditionalChildPath 'copilot-instructions.md') -Value '# Guidance'
+        Remove-Item -LiteralPath $skillPath
+
+        { & $checker -RepositoryRoot $fixture } | Should -Throw '*Review skill is required*'
     }
 
     It 'Rejects a new review area omitted from the skill index' {

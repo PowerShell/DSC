@@ -368,10 +368,13 @@ showing the `### valueData` property with its `<details>` block, sub-property su
 Embed the JSON Schema that validates an instance of the selected resource:
 
 - For `schema.embedded`, use the embedded object.
-- For `schema.command`, build the relevant project with the repository-root `./build.ps1` if
-  needed, then retrieve the schema through `dsc resource schema -r <TypeName>`. Verify that
-  discovery selected the intended version. Alternatively, inspect the manifest's schema command
-  and its source when execution is unavailable; report any unresolved schema information.
+- For `schema.command` on a resource (not an adapter), build the relevant project with the
+  repository-root `./build.ps1` if needed, then retrieve the schema through
+  `dsc resource schema -r <TypeName>`. Verify that discovery selected the intended version.
+- Adapter types are rejected by `dsc resource schema`, even when they declare `schema.command`.
+  Retrieve an adapter's schema through its declared executable command or JSON-RPC schema
+  operation instead. When execution is unavailable, inspect the schema command or transport
+  implementation and its source; report any unresolved schema information.
 - Resolve `$ref` targets from the returned schema as needed. `schema.url` is not a supported
   manifest schema variant.
 
