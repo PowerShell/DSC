@@ -53,7 +53,8 @@ Describe 'FunctionName or FeatureName' {
 - **`BeforeEach`**: Runs before every `It` in block, use for test-specific setup
 - **`AfterEach`**: Runs after every `It`, guaranteed even if test fails
 - **`AfterAll`**: Runs once at end of block, use for cleanup
-- **Variable Scoping**: `BeforeAll` variables available to child blocks (read-only), `BeforeEach/It/AfterEach` share same scope
+- **Variable Scoping**: `BeforeAll` setup is visible to child blocks. Use `BeforeEach` for fresh
+  mutable state so one test cannot affect another.
 
 ## Assertions (Should)
 
@@ -140,7 +141,8 @@ Context 'Integration tests' -Skip { }
 
 ## Error Handling
 
-- **Continue on Failure**: Use `Should.ErrorAction = 'Continue'` to collect multiple failures
+- **Continue on Failure**: Set `$configuration.Should.ErrorAction = 'Continue'` on an object from
+  `New-PesterConfiguration` and pass it to `Invoke-Pester -Configuration $configuration`.
 - **Stop on Critical**: Use `-ErrorAction Stop` for pre-conditions
 - **Test Exceptions**: Use `{ Code } | Should -Throw` for exception testing
 
@@ -194,7 +196,8 @@ Context 'Integration tests' -Skip { }
 - **AAA Pattern**: Arrange (setup), Act (execute), Assert (verify)
 - **Isolated Tests**: Each test should be independent
 - **Avoid Aliases**: Use full cmdlet names (`Where-Object` not `?`)
-- **Single Responsibility**: One assertion per test when possible
+- **Single Responsibility**: Test one behavior per case. Use multiple assertions when needed to
+  verify its exit code, output, diagnostics, and side effects together.
 - **Test File Organization**: Group related tests in Context blocks. Context blocks can be nested.
 - **Operating System Specific Tests**: Use `-Skip` with conditions to skip tests on unsupported platforms (e.g., `-Skip:(-not $IsWindows)` for Windows-only tests).
 - **Elevated Privileges**: For tests requiring admin rights, use this example function with `-Skip` to conditionally skip if not elevated:
@@ -213,56 +216,41 @@ BeforeDiscovery {
 ## Example Test Pattern
 
 ```powershell
-Describe 'Windows Service set tests' -Skip:(!$IsWindows) {
-    BeforeDiscovery {
-        $isAdmin = if ($IsWindows) {
-            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-            $principal = [Security.Principal.WindowsPrincipal]$identity
-            $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        }
-        else {
-            $false
-        }
-    }
-
+Describe 'Configuration file updates' {
     BeforeAll {
-        $resourceType = 'Microsoft.Windows/Service'
-        # Use the Print Spooler service for set tests — it exists on all Windows
-        # machines and is safe to reconfigure briefly.
-        $testServiceName = 'Spooler'
+        function Set-TestConfiguration {
+            [CmdletBinding(SupportsShouldProcess)]
+            param(
+                [string]$Path,
+                [string]$Value
+            )
 
-        function Get-ServiceState {
-            param([string]$Name)
-            $json = @{ name = $Name } | ConvertTo-Json -Compress
-            $out = $json | dsc resource get -r $resourceType -f - 2>$testdrive/error.log
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
-            return ($out | ConvertFrom-Json).actualState
-        }
-    }
-
-    Context 'Input validation' -Skip:(!$isAdmin) {
-        BeforeAll {
-            $script:originalState = Get-ServiceState -Name $testServiceName
-        }
-
-        AfterAll {
-            # Restore original logon account
-            if ($script:originalState -and $script:originalState.logonAccount) {
-                $restoreJson = @{
-                    name         = $testServiceName
-                    logonAccount = $script:originalState.logonAccount
-                } | ConvertTo-Json -Compress
-                $restoreJson | dsc resource set -r $resourceType -f - 2>$testdrive/error.log
+            if ($PSCmdlet.ShouldProcess($Path, 'Write configuration')) {
+                Set-Content -LiteralPath $Path -Value $Value -NoNewline
             }
         }
+    }
 
-        It 'Fails when name is not provided' {
-            $json = @{ startType = 'Manual' } | ConvertTo-Json -Compress
-            $out = $json | dsc resource set -r $resourceType -f - 2>&1
-            $LASTEXITCODE | Should -Not -Be 0
-        }
+    BeforeEach {
+        $path = Join-Path $TestDrive 'configuration.txt'
+        Set-Content -LiteralPath $path -Value 'original' -NoNewline
+    }
+
+    It 'Preserves the file in what-if mode' {
+        Set-TestConfiguration -Path $path -Value 'updated' -WhatIf
+        Get-Content -LiteralPath $path -Raw | Should -BeExactly 'original'
+    }
+
+    It 'Writes the requested value' {
+        Set-TestConfiguration -Path $path -Value 'updated'
+        Get-Content -LiteralPath $path -Raw | Should -BeExactly 'updated'
     }
 }
 ```
+
+`TestDrive` isolates these files and Pester cleans them up. For integration tests that modify
+external state, create uniquely named test-owned objects and restore their complete state in
+teardown. Do not reconfigure built-in services such as the Print Spooler as a generic fixture;
+an original service account cannot necessarily be restored without credentials.
 
 **Key Sections**: Run (Path, Exit), Filter (Tag, ExcludeTag), Output (Verbosity), TestResult (Enabled, OutputFormat), CodeCoverage (Enabled, Path), Should (ErrorAction), Debug

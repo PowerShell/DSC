@@ -185,6 +185,8 @@ function Update-ResourceStatus {
   - Set appropriate `ConfirmImpact` level
   - Call `$PSCmdlet.ShouldProcess()` for system changes
   - Use `ShouldContinue()` for additional confirmations
+  - Always honor `ShouldProcess`, including with `-Force -WhatIf`. `Force` may bypass an
+    additional `ShouldContinue` prompt, never the `ShouldProcess` gate.
 
 - **Message Streams:**
   - `Write-Verbose` for operational details with `-Verbose`
@@ -244,11 +246,12 @@ function Remove-UserAccount {
 
             # Confirmation
             $shouldProcessMessage = "Remove user account '$Username'"
-            if ($Force -or $PSCmdlet.ShouldProcess($Username, $shouldProcessMessage)) {
+            if ($PSCmdlet.ShouldProcess($Username, $shouldProcessMessage) -and
+                ($Force -or $PSCmdlet.ShouldContinue($shouldProcessMessage, 'Confirm account removal'))) {
                 Write-Verbose "Removing user account: $Username"
 
                 # Main operation
-                Remove-ADUser -Identity $Username -ErrorAction Stop
+                Remove-ADUser -Identity $Username -Confirm:$false -ErrorAction Stop
                 Write-Warning "User account '$Username' has been removed"
             }
         } catch [Microsoft.ActiveDirectory.Management.ADException] {
