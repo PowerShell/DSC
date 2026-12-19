@@ -167,8 +167,11 @@ function FindAndParseResourceDefinitions {
     [System.Management.Automation.Language.Token[]] $tokens = $null
     [System.Management.Automation.Language.ParseError[]] $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($filePath, [ref]$tokens, [ref]$errors)
-    foreach ($e in $errors) {
-        Write-Error -Message ($e | Out-String)
+    if ($errors.Count -gt 0) {
+        # One file PowerShell can't parse would otherwise end discovery for every module on PSModulePath,
+        # so warn with its path and skip only this file.
+        Write-Warning -Message ("Skipping DSC resources in '$filePath' because it has parse errors:" + [Environment]::NewLine + ($errors | Out-String))
+        return
     }
 
     $typeDefinitions = $ast.FindAll(
