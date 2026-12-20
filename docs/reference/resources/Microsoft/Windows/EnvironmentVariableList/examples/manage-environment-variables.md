@@ -126,8 +126,14 @@ results:
 
 ## Export the variable
 
-Export without a filter returns all exportable variables in both scopes. To limit output to the
-example variable, pass a filter to [dsc resource export][05]:
+Export without a filter returns all exportable variables in both scopes. Use [dsc resource
+export][05] with the resource type:
+
+```powershell
+dsc resource export -r Microsoft.Windows/EnvironmentVariableList
+```
+
+To limit output to the example variable, pass a filter:
 
 ```powershell
 $filter = @{

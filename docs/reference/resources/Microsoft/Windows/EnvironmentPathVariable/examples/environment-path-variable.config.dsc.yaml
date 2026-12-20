@@ -1,0 +1,24 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config get|test|set --file environment-path-variable.config.dsc.yaml
+resources:
+  - name: Ensure the example path variable
+    type: Microsoft.Windows/EnvironmentPathVariable
+    properties:
+      scope: currentUser
+      name: DSCExamplePath
+      value:
+        - C:\DSCExample\Bin
+        - C:\DSCExample\Tools
+      delimiter: ';'
+      setAction: append
+
+  - name: Ensure the example path variable using a custom delimiter
+    type: Microsoft.Windows/EnvironmentPathVariable
+    properties:
+      scope: currentUser
+      name: DSCExamplePathCustom
+      value:
+        - one
+        - two
+      delimiter: '::'
+      setAction: clobber

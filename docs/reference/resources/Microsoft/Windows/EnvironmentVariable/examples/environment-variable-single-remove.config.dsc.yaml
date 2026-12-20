@@ -1,0 +1,9 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config set --file environment-variable-single-remove.config.dsc.yaml
+resources:
+  - name: Remove the example scalar variable
+    type: Microsoft.Windows/EnvironmentVariable
+    properties:
+      scope: currentUser
+      name: DSCExampleSingle
+      _exist: false

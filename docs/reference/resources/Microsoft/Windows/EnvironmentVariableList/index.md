@@ -87,6 +87,15 @@ The resource has the following capabilities:
 
 For more information about resource capabilities, see [DSC resource capabilities][01].
 
+To export all variables in both scopes, run:
+
+```powershell
+dsc resource export -r Microsoft.Windows/EnvironmentVariableList
+```
+
+This is the only resource in the environment variable family that implements `export`. To filter
+the output or export path variables, see [environmentVariables](#environmentvariables).
+
 ## Examples
 
 1. [Configure, get, test, set, and export environment variables][02] - Demonstrates a configuration
