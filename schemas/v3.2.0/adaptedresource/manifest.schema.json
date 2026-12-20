@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.schema.json",
+  "$comment": "This reference preserves the original URI for the adapted manifest's schema property. It points\nto the whole property, not just the instance schema nested under embedded.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json#/properties/schema"
+}

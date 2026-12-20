@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ExecutionKind contract
+# (lib/dsc-lib/src/configure/config_doc.rs:67).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:67).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/executionInformation/executionType.yaml
+
+title: Execution type
+description: >-
+  Reports whether DSC ran the operation normally or in what-if mode.
+markdownDescription: |-
+  Reports whether DSC ran the operation normally (`actual`) or previewed its changes (`whatIf`). For
+  example, `dsc config set --what-if` previews the changes that a set operation would make.
+
+type: string
+enum:
+  - actual
+  - whatIf
+markdownEnumDescriptions:
+  - |- # actual
+      <!-- force a line break -->
+
+      DSC ran the operation normally. This does not imply that anything changed:
+      a get operation reads state, and a test operation checks it.
+  - |- # whatIf
+      <!-- force a line break -->
+
+      DSC reported the changes the operation would make without applying them.

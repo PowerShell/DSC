@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/definitions/extensionCapabilities.json",
+  "title": "Extension capabilities",
+  "description": "One or more distinct operations advertised by a DSC extension.",
+  "type": "array",
+  "minItems": 1,
+  "uniqueItems": true,
+  "items": {
+    "title": "Extension capability",
+    "description": "One operation the extension advertises.",
+    "type": "string",
+    "enum": [
+      "discover",
+      "secret",
+      "import"
+    ]
+  }
+}

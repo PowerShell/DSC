@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/stdout/delete.json",
+  "title": "Delete resource operation stdout",
+  "description": "Describes stdout for actual delete and native delete what-if operations.",
+  "anyOf": [
+    {
+      "type": "null"
+    },
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.json"
+    }
+  ],
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.json",
+      "title": "Resource delete result",
+      "description": "The result a resource returns for a native delete what-if operation.",
+      "examples": [
+        {},
+        {
+          "_metadata": {
+            "whatIf": [
+              "Would remove the managed instance."
+            ]
+          }
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "_metadata": {
+          "title": "Delete operation metadata",
+          "description": "Metadata DSC reports for a what-if simulation of the delete operation.",
+          "anyOf": [
+            {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.whatIf.json"
+            }
+          ]
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.whatIf.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/resource/delete.whatIf.json",
+      "title": "Delete what-if metadata",
+      "description": "Metadata describing what a resource would change if it deleted the instance.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "whatIf": {
+          "title": "Planned changes",
+          "description": "Describes the changes the resource would make. The resource chooses the format; DSC 3.2.0 accepts any JSON value.",
+          "examples": [
+            [
+              "Would remove the managed instance."
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

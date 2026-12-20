@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceKind.json",
   "title": "Resource kind",
-  "description": "Defines whether the resource is a normal DSC resource, a group resource, or an adapter resource. This property is only required for group resources.",
+  "description": "Identifies the resource's role in DSC. Its capabilities describe which operations and behaviors it supports.",
   "type": "string",
   "enum": [
-    "resource",
     "adapter",
+    "exporter",
     "group",
     "importer",
-    "exporter"
+    "resource"
   ]
 }

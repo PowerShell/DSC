@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized Output contract (lib/dsc-lib/src/configure/config_doc.rs:294).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:294).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/document.output.yaml
+
+title: Configuration output
+description: >-
+  Declares one named configuration output and its DSC data type.
+markdownDescription: |-
+  Declares one named configuration output and its DSC data type. The key in the configuration's
+  `outputs` map supplies the name. Specify `type` and exactly one of `value` or `copy`. DSC does not
+  evaluate configuration outputs in what-if mode.
+
+examples:
+  - type: string
+    value: "[parameters('environment')]"
+
+type: object
+required:
+  - type
+unevaluatedProperties: false
+properties:
+  condition:
+    title: Output condition
+    description: >-
+      A DSC expression that determines whether this output is included.
+    markdownDescription: |-
+      A DSC expression that determines whether this output is included. Omit it for an unconditional
+      output. Only the boolean result `true` lets evaluation proceed; the string `"true"` does not.
+    type: string
+  type:
+    title: Output data type
+    description: >-
+      The DSC data type of the evaluated output.
+    markdownDescription: |-
+      The DSC data type of the evaluated output. This describes the result, not the text written in
+      `value`. DSC 3.2.0 warns and skips outputs declared as `secureString` or `secureObject`.
+    $ref: /<PREFIX>/<VERSION>/definitions/parameters/dataTypes.yaml
+  value:
+    title: Output value
+    description: >-
+      Literal text or a DSC expression that produces the output value.
+    markdownDescription: |-
+      Literal text or a DSC expression that produces the output value. Write this field as a string.
+      An expression can produce a non-string result, which must match the declared `type`. Use
+      `value` rather than `copy` for an output DSC 3.2.0 can evaluate.
+    type: string
+  copy:
+    title: Output copy loop
+    description: >-
+      A copy-loop declaration in place of a single output value.
+    markdownDescription: |-
+      A copy-loop declaration in place of a single output value. DSC 3.2.0 recognizes this form but
+      warns and skips the output. It does not return an empty array or run the loop.
+    $ref: /<PREFIX>/<VERSION>/config/document.copy.yaml
+
+allOf:
+  # Output flattens ValueOrCopy into exactly one property
+  # (lib/dsc-lib/src/configure/config_doc.rs:286).
+  - $comment: A copy declaration excludes a value; without copy, a value is required.
+    if:
+      required: [copy]
+    then:
+      not:
+        required: [value]
+      errorMessage: The 'value' and 'copy' properties are mutually exclusive. Specify only one.
+    else:
+      required: [value]
+      errorMessage: >-
+        The output has neither 'value' nor 'copy'. Add 'value' for an output DSC can evaluate.
+        DSC 3.2.0 recognizes 'copy' but does not execute output copy loops.

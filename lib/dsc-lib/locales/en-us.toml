@@ -288,10 +288,12 @@ noAdaptedContent = "No adapted content available for resource '%{resource}'"
 invalidAdaptedContent = "Invalid adapted content for resource '%{resource}': %{error}"
 exportFilteringNotSupported = "Resource '%{resource}' does not support export filtering"
 retrievedSchemaFromCache = "Retrieved schema for resource '%{resource}' with version '%{version}' from cache"
-writingStdin = "Writing to command STDIN: %{input}"
+writingStdin = "Writing to command STDIN"
 processTrace = "PID %{process_id}: %{message}"
 processTraceWithTarget = "PID %{process_id}: %{target}: %{line_number}: %{message}"
 redactedSchemaErrorMessage = "'secureString' and 'secureObject' values are not compatible with the schema, use '.secureString' or '.secureObject' in an expression to convert to string or object"
+sensitiveSchemaErrorMessage = "Resource data does not match the schema; sensitive values have been redacted"
+schemaErrorLocation = "%{message}; instance path '%{instancePath}', schema path '%{schemaPath}'"
 invokeNotSupportedForResources = "Operation argument 'invoke' is not supported for resources"
 
 [dscresources.dscresource]

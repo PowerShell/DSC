@@ -1,108 +1,206 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/config/get.json",
-  "title": "Result for `dsc config get` command",
-  "description": "Represents the data structure returned by the `dsc config get` command.",
+  "title": "Configuration get result",
+  "description": "Reports the state of the resource instances DSC queried and any evaluated configuration outputs.",
   "type": "object",
   "required": [
-    "metadata",
     "results",
     "messages",
     "hadErrors"
   ],
+  "unevaluatedProperties": false,
   "properties": {
+    "executionInformation": {
+      "title": "Configuration execution information",
+      "description": "Describes the configuration get operation as a whole. Individual resource results can carry their own execution information.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/config/executionInformation.json"
+    },
+    "outputs": {
+      "title": "Evaluated configuration outputs",
+      "description": "Maps each configuration output name to its evaluated value. DSC omits this property when there are no output values.",
+      "type": "object",
+      "unevaluatedProperties": true
+    },
     "metadata": {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/configurationDocumentResult.json"
+      "title": "Configuration metadata",
+      "description": "Metadata for the configuration operation. Prefer executionInformation for details about the operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/config/document.metadata.json"
     },
     "results": {
-      "title": "Results",
-      "description": "The results of the `get` method for every DSC resource instance in the DSC configuration document with the instance's name and type.",
+      "title": "Resource instance get results",
+      "description": "Each entry identifies a resource instance by its evaluated name and resource type and contains its get result. Instances skipped because their condition is false have no entry.",
       "type": "array",
       "items": {
+        "title": "Resource instance get result",
+        "description": "The get result for one resource instance, identified by its evaluated name and resource type.",
         "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json"
       }
     },
     "messages": {
+      "title": "Resource messages",
+      "description": "Structured messages reported by resources during the get operation.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/messages.json"
     },
     "hadErrors": {
+      "title": "Operation had errors",
+      "description": "Indicates whether the returned get result records an error.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/hadErrors.json"
     }
   },
   "$defs": {
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/configurationDocumentResult.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/executionInformation.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/configurationDocumentResult.json",
-      "title": "Configuration result metadata",
-      "description": "Defines metadata DSC returns for a configuration operation, as from the `dsc config get` or `dsc config set` commands. The metadata properties under the `Microsoft.DSC` property describe the context of the operation.",
-      "type": "object",
-      "required": [
-        "Microsoft.DSC"
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/executionInformation.json",
+      "title": "Execution information",
+      "description": "Details DSC reports about a configuration operation or an individual resource operation.",
+      "examples": [
+        {
+          "operation": "set",
+          "executionType": "actual",
+          "restartRequired": [
+            {
+              "service": "sshd"
+            }
+          ]
+        }
       ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "copyLoops": {
+          "title": "Copy loop indices",
+          "description": "The zero-based iteration index for each named copy loop that produced this resource instance.",
+          "type": "object",
+          "unevaluatedProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "duration": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/duration.json"
+        },
+        "endDatetime": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/endDatetime.json"
+        },
+        "executionType": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/executionType.json"
+        },
+        "operation": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/operation.json"
+        },
+        "restartRequired": {
+          "title": "Reported restart targets",
+          "description": "The systems, services, or processes that resources reported need to restart.",
+          "items": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/restartRequired.json"
+          },
+          "type": "array"
+        },
+        "securityContext": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
+        },
+        "startDatetime": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/startDatetime.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/version.json"
+        },
+        "whatIf": {
+          "title": "Planned changes",
+          "description": "Resource-reported information about changes an operation would make in what-if mode."
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.metadata.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.metadata.json",
+      "title": "Configuration metadata",
+      "description": "Annotations about a configuration or resource instance.",
+      "type": "object",
       "properties": {
         "Microsoft.DSC": {
-          "title": "DSC context metadata",
-          "description": "The child properties for this metadata describe the context of a DSC operation, including the version of DSC used, when the operation started and ended, and the security context the operation was invoked under.",
           "type": "object",
-          "required": [
-            "version",
-            "operation",
-            "executionType",
-            "startDatetime",
-            "endDatetime",
-            "duration",
-            "securityContext"
-          ],
+          "title": "DSC metadata",
+          "description": "Metadata reserved for DSC when processing a configuration or resource instance.",
+          "unevaluatedProperties": false,
           "properties": {
+            "securityContext": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json",
+              "default": "current",
+              "deprecated": true,
+              "description": "The caller privileges required for this configuration or resource instance."
+            },
             "version": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/version.json"
-            },
-            "operation": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/operation.json"
-            },
-            "executionType": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/executionType.json"
+              "type": "string"
             },
             "startDatetime": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/startDatetime.json"
+              "type": "string"
+            },
+            "restartRequired": {
+              "type": "array",
+              "items": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/restartRequired.json"
+              }
+            },
+            "operation": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/operation.json"
+            },
+            "executionType": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/executionType.json"
             },
             "endDatetime": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/endDatetime.json"
+              "type": "string"
             },
             "duration": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/duration.json"
+              "type": "string"
             },
-            "securityContext": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json"
+            "copyLoops": {
+              "type": "object",
+              "unevaluatedProperties": true
             }
           }
         }
-      }
+      },
+      "unevaluatedProperties": true
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json",
-      "title": "dsc resource get result (full)",
-      "description": "Describes the return data for the full result of the `get` operation for a\nresource instance. This data is returned:\n\n- For every instance in a configuration document when you use the\n  `dsc config get` command.\n\n- For nested instances of a group or adapter resource when you use the\n  `dsc resource get` command.",
+      "title": "Resource instance get result",
+      "description": "Identifies one queried resource instance and reports its get result.",
       "type": "object",
       "required": [
-        "metadata",
         "name",
         "result",
         "type"
       ],
+      "unevaluatedProperties": false,
       "properties": {
+        "executionInformation": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/config/executionInformation.json",
+          "title": "Resource execution information",
+          "description": "Describes the get operation for this resource instance."
+        },
         "metadata": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/resourceInstanceResult.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/config/document.metadata.json",
+          "title": "Resource result metadata",
+          "description": "Metadata associated with this instance's get result."
         },
         "name": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/instanceName.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/instanceName.json",
+          "title": "Resource instance name",
+          "description": "The name of the queried instance."
         },
         "type": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json",
+          "title": "Resource type",
+          "description": "The fully qualified type name of the queried resource."
         },
         "result": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.json",
+          "title": "Get response",
+          "description": "The actual state of an ordinary resource or the nested results from a group or adapter."
         }
       }
     },
@@ -123,18 +221,39 @@
       "description": "Indicates whether any of the DSC resources returned a non-zero exit code.",
       "type": "boolean"
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/version.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/duration.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/version.json",
-      "title": "DSC Version",
-      "description": "Defines the version of DSC that ran the command. This value is always the semantic version of the DSC command, like `3.0.0-preview.7`.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/duration.json",
+      "$comment": "JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only\nwhole seconds. DSC reports fractional seconds, so applying that format would reject values\nsuch as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and\n`-PT0.000000001S`.\n\nThe expanded pattern below uses named groups and line breaks for readability:\n\n```regex\n^\n(?:\n  (?<zero>P0D)\n  |\n  (?<sign>-)?\n  (?<timePrefix>PT)\n  (?<wholeSeconds>[0-9]+)\n  (?<fraction>\\.[0-9]{1,9})?\n  (?<unit>S)\n)\n$\n```\n\n- `^` and `$` anchor both alternatives to the start and end of the string.\n- `zero` matches `P0D`, the value DSC emits for zero elapsed time.\n- `sign` allows a leading minus sign only in the seconds alternative.\n- `timePrefix` matches the literal `PT` that introduces the time component.\n- `wholeSeconds` requires one or more digits before the fraction or unit, even for values below\n  one second.\n- `fraction` optionally matches a decimal point followed by one to nine digits.\n- `unit` matches the final `S` for seconds.",
+      "title": "Duration",
+      "description": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with a minus sign.",
+      "type": "string",
+      "pattern": "^(?:P0D|-?PT[0-9]+(?:\\.[0-9]{1,9})?S)$"
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/operation.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/endDatetime.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/operation.json",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/endDatetime.json",
+      "title": "End date and time",
+      "description": "Defines the end date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/executionType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/executionType.json",
+      "title": "Execution type",
+      "description": "Reports whether DSC ran the operation normally or in what-if mode.",
+      "type": "string",
+      "enum": [
+        "actual",
+        "whatIf"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/operation.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/operation.json",
       "title": "Operation",
-      "description": "Defines the operation that DSC applied to the configuration document: `Get`, `Set`, `Test`, or `Export`.",
+      "description": "Identifies the operation DSC ran for the configuration.",
       "type": "string",
       "enum": [
         "get",
@@ -143,46 +262,57 @@
         "export"
       ]
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/executionType.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/restartRequired.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/executionType.json",
-      "title": "Execution type",
-      "description": "Defines whether DSC actually applied an operation to the configuration or was run in `WhatIf` mode. This property is always `Actual` for `Get`, `Test`, and `Export` operations. For `Set` operations, this value is `WhatIf` when DSC is invoked with the `--whatIf` argument.",
-      "type": "string",
-      "enum": [
-        "actual",
-        "whatIf"
-      ]
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/restartRequired.json",
+      "title": "Restart target",
+      "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "process": {
+          "title": "Process",
+          "description": "Identifies the process by its name and process ID.",
+          "type": "object",
+          "required": [
+            "name",
+            "id"
+          ],
+          "properties": {
+            "name": {
+              "title": "Process name",
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "title": "Process ID",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        },
+        "service": {
+          "title": "Service",
+          "description": "Names the service that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "title": "System",
+          "description": "Identifies the system that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/startDatetime.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/startDatetime.json",
-      "title": "Start date and time",
-      "description": "Defines the start date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
-      "type": "string",
-      "format": "date-time"
-    },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/endDatetime.json": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/endDatetime.json",
-      "title": "Start date and time",
-      "description": "Defines the end date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
-      "type": "string",
-      "format": "date-time"
-    },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/duration.json": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/duration.json",
-      "title": "Duration",
-      "description": "Defines the duration of a DSC operation against a configuration document or resource instance as a string following the format defined in ISO8601 ABNF for `duration`. For example, `PT0.611216S` represents a duration of about `0.61` seconds. For more information, see: https://datatracker.ietf.org/doc/html/rfc3339#appendix-A",
-      "type": "string",
-      "format": "duration"
-    },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json",
       "title": "Security context",
-      "description": "Defines the security context that DSC was run under. If the value for this metadata property is `elevated`, DSC was run as root (non-Windows) or an elevated session with Administrator privileges (on Windows). If the value is `restricted`, DSC was run as a normal user or account in a non-elevated session.",
+      "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
       "type": "string",
       "enum": [
         "current",
@@ -190,39 +320,41 @@
         "restricted"
       ]
     },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/startDatetime.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/startDatetime.json",
+      "title": "Start date and time",
+      "description": "Defines the start date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/version.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/executionInformation/version.json",
+      "title": "DSC Version",
+      "description": "Defines the version of DSC that ran the command. This value is always the semantic version of the DSC command, like `3.0.0-preview.7`.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+    },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json",
-      "type": "string",
-      "title": "Semantic Version",
-      "description": "A valid semantic version (semver) string.\n\nFor reference, see https://semver.org/\n",
-      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
-      "$comment": "A valid semantic version ([semver][01]) string.\n\nThis value uses the [suggested regular expression][02] to validate whether the string is valid\nsemver. This is the same pattern, made multi-line for easier readability:\n\n```regex\n^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\n(?:-(\n  (?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n  (?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))\n*))?\n(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\nThe first line matches the `major.minor.patch` components of the version. The middle lines match\nthe pre-release components. The last line matches the build metadata component.\n\n[01]: https://semver.org/\n[02]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string\n"
-    },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/resourceInstanceResult.json": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/resourceInstanceResult.json",
-      "title": "Resource instance result metadata",
-      "description": "Defines metadata DSC returns for a DSC configuration operation against a resource instance in a configuration document, as from the `dsc config get` or `dsc config set` commands. The metadata properties under the `Microsoft.DSC` property describe the context of the operation.",
-      "type": "object",
-      "required": [
-        "Microsoft.DSC"
+      "examples": [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "1.0.0+ci.123",
+        "1.0.0-rc.1+ci.123"
       ],
-      "properties": {
-        "Microsoft.DSC": {
-          "title": "DSC context metadata",
-          "description": "The child properties for this metadata describe the context of the DSC operation against a resource instance, including the duration of the operation.",
-          "type": "object",
-          "required": [
-            "duration"
-          ],
-          "properties": {
-            "duration": {
-              "$ref": "/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/duration.json"
-            }
-          }
-        }
-      }
+      "type": "string",
+      "title": "Semantic version",
+      "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+      "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/metadata/Microsoft.DSC/securityContext.json",
+      "$comment": "The security context schema moved to executionInformation as DSC moves away from storing\nDSC-specific execution details in metadata. This reference preserves the original schema URI for\nexisting consumers.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/executionInformation/securityContext.json"
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/instanceName.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -237,23 +369,29 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceType.json",
       "title": "DSC resource fully qualified type name",
-      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User\n",
+      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
       "type": "string",
-      "pattern": "^\\w+(\\.\\w+){0,3}\\/\\w+$"
+      "pattern": "^\\w+(\\.\\w+)*\\/\\w+$"
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.json",
-      "title": "dsc resource get result",
-      "description": "Describes the return data for a DSC resource instance from the `dsc resource get` command. The return data is either a single object that describes the actual state of a non-nested instance or an array of objects that describe the actual state of the nested instances for a group or adapter resource.",
+      "title": "Resource get response",
+      "description": "The response from dsc resource get contains the reported state of one instance or an array of nested instance results.",
       "anyOf": [
         {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json"
+          "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json",
+          "title": "State reported for one instance",
+          "description": "Contains the state reported by the resource in its actualState property."
         },
         {
+          "title": "Nested instance get results",
+          "description": "A full get result for each nested instance reported by a group or adapter.",
           "type": "array",
           "items": {
-            "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json"
+            "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json",
+            "title": "Resource instance get result",
+            "description": "Identifies one nested resource instance and reports its get response."
           }
         }
       ]
@@ -261,16 +399,17 @@
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json",
-      "title": "dsc resource get result (simple)",
-      "description": "Describes the return data for a single DSC resource instance from the `dsc resource get` command. This data is returned for instances that aren't group resources, adapter resources, or nested inside a group or adapter resource.\nWhen you use `dsc resource get` for a group or adapter resource, the command returns an array of full test result objects that include the name and type for the nested instances.",
+      "title": "State reported for one instance",
+      "description": "The get response containing the state reported for one resource instance.",
       "type": "object",
       "required": [
         "actualState"
       ],
+      "unevaluatedProperties": false,
       "properties": {
         "actualState": {
           "title": "Actual state",
-          "description": "This property always represents the current state of the DSC resource instance as returned by its `get` method. DSC validates this return value against the DSC resource's schema.",
+          "description": "The state reported by the resource for this instance.",
           "type": "object"
         }
       }
@@ -279,7 +418,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/message.json",
       "title": "Message",
-      "description": "A message emitted by a DSC resource with associated metadata.",
+      "description": "A structured message from a resource instance, identifying its source, text, and severity.",
       "type": "object",
       "required": [
         "name",
@@ -287,6 +426,7 @@
         "message",
         "level"
       ],
+      "unevaluatedProperties": false,
       "properties": {
         "name": {
           "title": "Message source instance name",

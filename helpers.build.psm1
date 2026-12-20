@@ -2919,7 +2919,7 @@ if (`$result.Result -ne 'Passed') { exit 1 }
 "@
     $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     $pwsh = (Get-Process -Id $PID).Path
-    & $pwsh -NoProfile -NonInteractive -EncodedCommand $encodedCommand
+    & $pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encodedCommand
     if ($LASTEXITCODE -ne 0) {
         throw "Pester failed with exit code $LASTEXITCODE."
     }

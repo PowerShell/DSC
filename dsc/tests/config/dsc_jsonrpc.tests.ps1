@@ -3,6 +3,25 @@
 
 Describe 'JSON-RPC resource lifecycle' {
     BeforeAll {
+        . "$PSScriptRoot\..\..\..\schemas\test.helpers.ps1"
+        $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
+
+        $lifecycleDirectory = (New-Item -ItemType Directory -Path (
+            Join-Path $TestDrive 'lifecycle-resource'
+        )).FullName
+        $executable = (Get-Command dsctest -CommandType Application -ErrorAction Stop).Source
+        $lifecycleExecutable = Join-Path $lifecycleDirectory (Split-Path $executable -Leaf)
+        Copy-Item -LiteralPath $executable -Destination $lifecycleExecutable
+
+        $manifestPath = Join-Path $PSScriptRoot '..\..\..\tools\dsctest\dsctest.dsc.manifests.json'
+        $manifests = Get-Content -LiteralPath $manifestPath -Raw |
+            ConvertFrom-Json -AsHashtable
+        $lifecycleManifest = @($manifests.resources | Where-Object type -CEQ 'Test/JsonRpc')
+        $lifecycleManifest.Count | Should -Be 1 -ErrorAction Stop
+        $lifecycleManifest[0].jsonrpc.executable = $lifecycleExecutable
+        $lifecycleManifest[0] | ConvertTo-Json -Depth 30 |
+            Set-Content -LiteralPath (Join-Path $lifecycleDirectory 'lifecycle.dsc.resource.json')
+
         function New-RpcConfiguration {
             param(
                 [string]$ResourceType = 'Test/JsonRpc',
@@ -71,8 +90,8 @@ Describe 'JSON-RPC resource lifecycle' {
         ($events | Where-Object event -EQ dsc_invoke).params.operation | Should -Contain 'validate'
     }
 
-    It 'validates JSON-RPC manifests against the published bundle' {
-        $schemaPath = Join-Path $PSScriptRoot '../../../schemas/v3/bundled/resource/manifest.json'
+    It 'validates JSON-RPC manifests against the current-source bundle' {
+        $schemaPath = Join-Path $schemaDirectory 'bundled\resource\manifest.json'
         $manifestPath = Join-Path $PSScriptRoot '../../../tools/dsctest/dsctest.dsc.manifests.json'
         $manifests = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
         foreach ($manifest in $manifests.resources | Where-Object jsonrpc) {
@@ -100,21 +119,24 @@ Describe 'JSON-RPC resource lifecycle' {
         @((Get-RpcEvent) | Where-Object event -EQ initialize) | Should -HaveCount 1
     }
 
-    It 'rejects an empty export executable in the published bundle with JSON-RPC <UseJsonRpc>' -ForEach @(
+    It 'rejects an empty export executable in the current-source bundle with JSON-RPC <UseJsonRpc>' -ForEach @(
         @{ UseJsonRpc = $true }
         @{ UseJsonRpc = $false }
     ) {
-        $schemaPath = Join-Path $PSScriptRoot '../../../schemas/v3/bundled/resource/manifest.json'
+        $schemaPath = Join-Path $schemaDirectory 'bundled\resource\manifest.json'
         $manifest = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
             type = 'Test/EmptyExportExecutable'
             version = '0.1.0'
             get = @{ executable = 'dsctest' }
-            export = @{ executable = '' }
+            export = @{ executable = 'dsctest' }
         }
         if ($UseJsonRpc) {
             $manifest.jsonrpc = @{ executable = 'dsctest' }
         }
+        $manifest | ConvertTo-Json -Depth 10 | Test-Json -SchemaFile $schemaPath -ErrorAction Stop |
+            Should -BeTrue
+        $manifest.export.executable = ''
         $manifest | ConvertTo-Json -Depth 10 | Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue |
             Should -BeFalse
     }
@@ -566,21 +588,30 @@ Describe 'JSON-RPC resource lifecycle' {
     }
 
     It 'fails and cleans up for lifecycle fault <Fault>' -ForEach @(
-        @{ Fault = 'initializeError' }
-        @{ Fault = 'initializeVersion' }
-        @{ Fault = 'initializeTimeout' }
-        @{ Fault = 'shutdownError' }
-        @{ Fault = 'shutdownTimeout' }
-        @{ Fault = 'exitTimeout' }
-        @{ Fault = 'exitOutput' }
+        @{ Fault = 'initializeError'; Method = 'initialize' }
+        @{ Fault = 'initializeVersion'; Method = 'initialize' }
+        @{ Fault = 'initializeTimeout'; Method = 'initialize' }
+        @{ Fault = 'shutdownError'; Method = 'shutdown' }
+        @{ Fault = 'shutdownTimeout'; Method = 'shutdown' }
+        @{ Fault = 'exitTimeout'; Method = 'exit' }
+        @{ Fault = 'exitOutput'; Method = 'exit' }
     ) {
-        $env:DSC_TEST_JSONRPC_FAULT = $Fault
-        $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        $null = dsc resource get -r Test/JsonRpc 2>&1
-        $LASTEXITCODE | Should -Not -Be 0
-        $timer.Elapsed.TotalSeconds | Should -BeLessThan 6
-        if ($Fault.StartsWith('initialize')) {
-            @((Get-RpcEvent) | Where-Object event -EQ dsc_invoke) | Should -HaveCount 0
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $lifecycleDirectory
+            $env:DSC_TEST_JSONRPC_FAULT = $Fault
+            $timer = [System.Diagnostics.Stopwatch]::StartNew()
+            $null = dsc resource get -r Test/JsonRpc 2>&1
+            $LASTEXITCODE | Should -Not -Be 0
+            $timer.Elapsed.TotalSeconds | Should -BeLessThan 6
+
+            $events = @(Get-RpcEvent)
+            $events.event | Should -Contain $Method
+            if ($Method -eq 'initialize') {
+                @($events | Where-Object event -EQ dsc_invoke) | Should -HaveCount 0
+            }
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
     }
 

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.3.0: the exported schema name changed; the validation pattern did not
+# (lib/dsc-lib/src/types/semantic_version_req.rs:404,969-979).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/semverReq.yaml
+
+title: Semantic version requirement
+description: >-
+  Specifies which semantic versions match. Each comparison requires an explicit operator. When
+  comparisons are separated by commas, a version must satisfy all of them.
+markdownDescription: |-
+  Specifies which semantic versions match. Each comparison requires an explicit operator. When
+  comparisons are separated by commas, a version must satisfy all of them.
+
+  Start each comparison with `=`, `>`, `>=`, `<`, `<=`, `^`, or `~`.
+  To select one version, write `=1.2.3`, not `1.2.3`. To select a range,
+  separate comparisons with commas. For example, `>=1.2.3, <2.0.0`
+  matches `1.2.3` and `1.9.0`, but not `2.0.0`.
+
+  Use `*`, not `x` or `X`, for a wildcard, as in `=1.2.*`. A prerelease
+  suffix requires a full major.minor.patch version, as in `=1.2.3-rc.1`.
+  Don't include build metadata such as `+build` in a requirement.
+
+examples:
+  - '=1.2.3'
+  - '>=1.2.3, <2.0.0'
+  - '^1.2'
+  - '~2.3'
+
+type: string
+pattern:
+  ^(?:>=|>|<|<=|=|\^|~)\s*(?:(?:(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)(?:-(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\d*)(?:\.(?:(?:(?:0|[1-9]\d*)(?:\.(?:(?:0|[1-9]\d*)|\*))?)|\*))?)(?:\s*,\s*(?:>=|>|<|<=|=|\^|~)\s*(?:(?:(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)(?:-(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:(?:0|[1-9]\d*)|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\d*)(?:\.(?:(?:(?:0|[1-9]\d*)(?:\.(?:(?:0|[1-9]\d*)|\*))?)|\*))?))*$
+patternErrorMessage: >-
+  Start each comparison with an operator, such as '=1.2.3'.
+  Separate comparisons with commas, as in '>=1.2.3, <2.0.0'.

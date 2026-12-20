@@ -1,29 +1,62 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.full.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/get.full.yaml
 
-title: dsc resource get result (full)
-description: |-
-  Describes the return data for the full result of the `get` operation for a
-  resource instance. This data is returned:
-  
-  - For every instance in a configuration document when you use the
-    `dsc config get` command.
+title: Resource instance get result
+description: >-
+  Identifies one queried resource instance and reports its get result.
 
-  - For nested instances of a group or adapter resource when you use the
-    `dsc resource get` command.
-
+markdownDescription: |-
+  Each entry in the `results` array from `dsc config get` identifies one instance DSC queried and
+  reports its get result. `dsc resource get` also uses this form for nested instance results from a
+  group or adapter.
 type: object
+# Unset metadata and execution information are omitted (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:36-44).
 required:
-  - metadata
   - name
   - result
   - type
+# Only declared per-instance fields belong here (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:36-44).
+unevaluatedProperties: false
 properties:
+  # Execution details describe this get operation (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:37-38).
+  executionInformation:
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+    title: Resource execution information
+    description: >-
+      Describes the get operation for this resource instance.
+    markdownDescription: |-
+      Describes the operation on this resource instance, not the configuration operation as a whole.
+      DSC omits `executionInformation` when it is unset.
   metadata:
-    $ref: /<PREFIX>/<VERSION>/metadata/resourceInstanceResult.yaml
+    # Use the shared configuration Metadata type (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:39-40).
+    $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+    title: Resource result metadata
+    description: >-
+      Metadata associated with this instance's get result.
+    markdownDescription: |-
+      Metadata associated with this instance's result. DSC omits `metadata` when it is unset. For
+      operation details, read `executionInformation` when present.
   name:
     $ref: /<PREFIX>/<VERSION>/definitions/instanceName.yaml
+    title: Resource instance name
+    description: >-
+      The name of the queried instance.
+    markdownDescription: |-
+      The name of the queried instance. For a configuration operation, DSC reports the evaluated
+      name.
   type:
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+    title: Resource type
+    description: >-
+      The fully qualified type name of the queried resource.
+    markdownDescription: |-
+      The fully qualified type name of the queried resource. The separate `name` property identifies
+      the individual instance.
   result:
     $ref: /<PREFIX>/<VERSION>/outputs/resource/get.yaml
+    title: Get response
+    description: >-
+      The actual state of an ordinary resource or the nested results from a group or adapter.
+    markdownDescription: |-
+      For an ordinary resource, the response contains `actualState`. For a group or adapter
+      returning nested results, the response is an array of full resource instance get results.

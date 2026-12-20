@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/definitions/semverRequirement.json",
+  "$comment": "This reference preserves the semantic version requirement URI published before DSC v3.3.0.\nUse definitions/semverReq for new references.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.3/definitions/semverReq.json"
+}

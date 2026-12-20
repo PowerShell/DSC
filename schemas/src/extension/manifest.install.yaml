@@ -1,42 +1,200 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/extension/manifest.install.yaml
+
 title: Install operation command
-description: Defines how DSC invokes an extension to install an artifact into the user cache.
+description: >-
+  Defines how DSC invokes a command to install an artifact into the per-user cache.
+markdownDescription: |-
+  Defines how DSC invokes a command to install an artifact into the per-user cache.
+
+  Include exactly one `inputArg` entry and one `cacheArg` entry in `args` so DSC can supply
+  the JSON install request and the absolute path to the cache root.
+
+  DSC passes literal string arguments exactly as defined in the manifest. DSC passes every
+  argument in the order you define them.
+
+  This schema describes the direct-command form, not the JSON-RPC form.
+
 type: object
-additionalProperties: false
+# InstallMethod requires both fields and rejects unknown fields
+# (c3a298e9 lib/dsc-lib/src/extensions/install.rs:24-49).
 required: [executable, args]
+unevaluatedProperties: false
 properties:
   executable:
-    type: string
-    minLength: 1
+    # InstallMethod::validate rejects an empty executable
+    # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:93-98).
+    $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
   args:
+    title: Install command arguments
+    description: >-
+      Defines the ordered arguments DSC passes to the executable when invoking it.
+    markdownDescription: |-
+      Defines the ordered arguments DSC passes to the executable when invoking it.
+
+      The install method needs two pieces of data from DSC: the JSON install request and the
+      absolute path to the cache root. Define exactly one `inputArg` entry and one `cacheArg`
+      entry so DSC can supply those values when it invokes the executable.
+
+      - DSC passes a literal string argument exactly as defined in the manifest as a single
+        argument. You may define any number of string arguments. String arguments don't need
+        to be unique.
+      - An `inputArg` object tells DSC which flag to pass before the JSON install request.
+        DSC passes the request as a single argument. Define exactly one `inputArg` object.
+        Set its value to an empty string to pass the request without a preceding flag.
+      - A `cacheArg` object tells DSC which flag to pass before the absolute path to the cache
+        root. DSC passes the path as a single argument. Define exactly one `cacheArg` object.
+        Set its value to an empty string to pass the path without a preceding flag.
+
+      DSC passes every argument in the order you define them.
+
+      DSC handles the two flags independently. Define a nonempty string for each flag the
+      executable expects, and an empty string for each value it accepts positionally. You can
+      name both flags, omit both flags, or name either flag while omitting the other.
+
+      For example, given this definition:
+
+      ```json
+      {
+        "executable": "example-installer",
+        "args": [
+          "install",
+          { "inputArg": "--input" },
+          { "cacheArg": "--cache" }
+        ]
+      }
+      ```
+
+      DSC passes `install`, then `--input` followed by the install request JSON, then `--cache`
+      followed by the absolute path to the cache root.
+
+      If the executable expects positional values, define empty flags instead:
+
+      ```json
+      {
+        "executable": "example-installer",
+        "args": [
+          "install",
+          { "inputArg": "" },
+          { "cacheArg": "" }
+        ]
+      }
+      ```
+
+      DSC passes `install`, then the install request JSON, then the absolute path to the cache
+      root. Empty flags omit the flag arguments; they do not add empty arguments. A literal
+      empty string in `args` instead tells DSC to pass an argument whose value is empty.
+
+      You can also combine a named argument with a positional value:
+
+      ```json
+      {
+        "executable": "example-installer",
+        "args": [
+          "install",
+          { "inputArg": "--input" },
+          { "cacheArg": "" }
+        ]
+      }
+      ```
+
+      DSC passes `install`, then `--input` followed by the install request JSON, then the
+      absolute path to the cache root without a preceding flag. You can reverse the choice:
+      set `inputArg` to an empty string and give `cacheArg` a nonempty flag.
     type: array
-    allOf:
-      - contains:
-          type: object
-          required: [inputArg]
-        minContains: 1
-        maxContains: 1
-      - contains:
-          type: object
-          required: [cacheArg]
-        minContains: 1
-        maxContains: 1
+    # The two required dynamic inputs occupy distinct argument objects
+    # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:52-64,93-98).
+    minItems: 2
     items:
+      # InstallArgKind permits strings or closed single-key argument objects
+      # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:52-64).
       oneOf:
-        - type: string
-        - type: object
-          additionalProperties: false
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - title: Install request argument
+          description: >-
+            Defines how DSC passes the JSON install request to the executable.
+          markdownDescription: |-
+            Defines how DSC passes the JSON install request to the executable.
+
+            Specify `inputArg` with the flag the executable expects, or an empty string
+            when it expects the request as a positional argument.
+          type: object
           required: [inputArg]
+          unevaluatedProperties: false
           properties:
             inputArg:
+              title: Install request flag
+              description: >-
+                Defines the flag DSC passes before the JSON install request.
+              markdownDescription: |-
+                Defines the flag DSC passes before the JSON install request.
+
+                With `{"inputArg":"--input"}`, DSC passes `--input` followed by the request
+                as one JSON string argument. With `{"inputArg":""}`, DSC passes only the
+                JSON string argument. This choice is independent of the `cacheArg` flag.
               type: string
-              description: Argument receiving the JSON install request.
-        - type: object
-          additionalProperties: false
+        - title: Cache root argument
+          description: >-
+            Defines how DSC passes the absolute cache-root path to the executable.
+          markdownDescription: |-
+            Defines how DSC passes the absolute cache-root path to the executable.
+
+            Specify `cacheArg` with the flag the executable expects, or an empty string
+            when it expects the path as a positional argument.
+          type: object
           required: [cacheArg]
+          unevaluatedProperties: false
           properties:
             cacheArg:
+              title: Cache root flag
+              description: >-
+                Defines the flag DSC passes before the absolute cache-root path.
+              markdownDescription: |-
+                Defines the flag DSC passes before the absolute cache-root path.
+
+                With `{"cacheArg":"--cache"}`, DSC passes `--cache` followed by the absolute
+                cache-root path as one argument. With `{"cacheArg":""}`, DSC passes only
+                the path argument. This choice is independent of the `inputArg` flag.
               type: string
-              description: Argument receiving the absolute user cache root.
+    # Validate presence and duplication separately for actionable diagnostics
+    # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:93-98).
+    allOf:
+      - $comment: |-
+          Require an argument entry for the JSON install request.
+        contains:
+          type: object
+          required: [inputArg]
+        minContains: 1
+        errorMessage: >-
+          The install command is missing its request argument. Add one object with
+          'inputArg' to 'install.args'.
+      - $comment: |-
+          Check duplication independently of whether the request entry is present.
+        contains:
+          type: object
+          required: [inputArg]
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The install command has multiple request arguments. Keep only one 'inputArg'
+          entry in 'install.args'.
+      - $comment: |-
+          Require an argument entry for the absolute cache-root path.
+        contains:
+          type: object
+          required: [cacheArg]
+        minContains: 1
+        errorMessage: >-
+          The install command is missing its cache-root argument. Add one object with
+          'cacheArg' to 'install.args'.
+      - $comment: |-
+          Check duplication independently of whether the cache-root entry is present.
+        contains:
+          type: object
+          required: [cacheArg]
+        minContains: 0
+        maxContains: 1
+        errorMessage: >-
+          The install command has multiple cache-root arguments. Keep only one 'cacheArg'
+          entry in 'install.args'.

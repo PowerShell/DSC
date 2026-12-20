@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/outputs/resource/delete.json",
+  "title": "Resource delete result",
+  "description": "The result a resource returns for a native delete what-if operation.",
+  "markdownDescription": "A native delete what-if operation can return `{}` when it has no metadata to report. An actual\ndelete writes no result object. If DSC simulates what-if rather than using native support, the CLI\nlogs a message instead of writing this object.",
+  "examples": [
+    {},
+    {
+      "_metadata": {
+        "whatIf": [
+          "Would remove the managed instance."
+        ]
+      }
+    }
+  ],
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "_metadata": {
+      "title": "Delete operation metadata",
+      "description": "Metadata DSC reports for a what-if simulation of the delete operation.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.1/outputs/resource/delete.whatIf.json"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "PowerShell": {
+      "DSC": {
+        "main": {
+          "schemas": {
+            "v3.2.1": {
+              "outputs": {
+                "resource": {
+                  "delete.whatIf.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "Delete what-if metadata",
+                    "description": "Metadata describing what a resource would change if it deleted the instance.",
+                    "type": "object",
+                    "unevaluatedProperties": false,
+                    "properties": {
+                      "whatIf": {
+                        "title": "Planned changes",
+                        "description": "Describes the changes the resource would make. The resource chooses the format; DSC 3.2.0 accepts any JSON value.",
+                        "markdownDescription": "Describes planned changes, not changes already made. The resource chooses the format. The\n`whatIf` value can be any JSON value, including `null`; do not assume it is a string or a\nlist of messages.",
+                        "examples": [
+                          [
+                            "Would remove the managed instance."
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

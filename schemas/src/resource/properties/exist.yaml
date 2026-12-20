@@ -22,7 +22,7 @@ markdownDescription: |
 
 
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/properties/exist?<DOCS_VERSION_PIN>
-  [02]: <DOCS?BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>
+  [02]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/delete?<DOCS_VERSION_PIN>
 markdownEnumDescriptions:
   - | # false
     _Instance shouldn't exist._

@@ -121,6 +121,10 @@
             "title": "Property Two",
             "description": "This is property two of the adapted resource."
           },
+          "path": {
+            "type": "string",
+            "description": "The path passed to the adapter for this resource."
+          },
           "_name": {
             "type": "string",
             "title": "Name",
@@ -378,7 +382,7 @@
       "set": {"return": "stateAndDiff", "implementsPretest": true, "supportsWhatIf": true},
       "test": {"return": "stateAndDiff"},
       "delete": {"supportsWhatIf": true},
-      "export": {"schema": {"embedded": {"type": "object"}}},
+      "export": {"schema": {"embedded": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}}},
       "schema": {"command": {}}
     },
     {
@@ -404,7 +408,7 @@
         "args": ["jsonrpc", "--operation", "get", {"jsonInputArg": "--input"}],
         "input": "env"
       },
-      "schema": {"embedded": {"type": "object", "additionalProperties": true}}
+      "schema": {"embedded": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": {"nested": {}}, "additionalProperties": true}}
     },
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",

@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/configResource/manifest.yaml
+
+title: Reusable configuration resource manifest
+description: >-
+  Identifies the configuration document as a reusable DSC resource and lists the operations it
+  supports.
+markdownDescription: |-
+  Identifies the configuration document as a reusable DSC resource and lists the operations it
+  supports.
+
+  Set `type` to the name other configuration authors will use to declare an instance of your
+  resource. For example, if you specify `Example/Greeting`, another configuration can use
+  `type: Example/Greeting` to run your configuration without copying its resource declarations.
+
+examples:
+  - type: Example/Greeting
+    version: '1.0.0'
+    operations:
+      - get
+      - set
+      - test
+
+# ConfigResourceManifest rejects unknown fields and requires the identity and operations
+# (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:43-58).
+type: object
+required:
+  - type
+  - version
+  - operations
+unevaluatedProperties: false
+properties:
+  type:
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+  version:
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
+  description:
+    type: string
+  author:
+    type: string
+  tags:
+    $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
+  # The loader rejects empty and duplicate operations; the enum admits only get, set, and test
+  # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:34-41,56-58,89-94).
+  operations:
+    title: Supported resource operations
+    description: >-
+      Lists the operations DSC reports as capabilities for this resource.
+    markdownDescription: |-
+      Lists the operations DSC reports as capabilities for this resource.
+
+      Choose at least one of `get`, `set`, and `test`. List each operation only once. For
+      example, a resource that supports only `get` does not need to declare `set` or `test`.
+    type: array
+    uniqueItems: true
+    minItems: 1
+    items:
+      type: string
+      enum:
+        - get
+        - set
+        - test

@@ -130,8 +130,11 @@ Build for a specific architecture:
 
 ```powershell
 # Build only specific projects
-./build.ps1 -Project dsc,y2j
+./build.ps1 -Project tree-sitter-dscexpression,dsc,y2j
 ```
+
+Include `tree-sitter-dscexpression` for a fresh targeted CLI build so the build script generates
+the grammar bindings before compiling `dsc`.
 
 ### Clean Build
 
@@ -153,6 +156,9 @@ After a successful build, artifacts are located in:
 
 - `bin/`: Compiled binaries and executables
 - `target/`: Rust build artifacts (debug or release)
+
+Keep `-Release` and `-Architecture` consistent when building and then testing with `-SkipBuild`.
+Without `-Release`, the test invocation uses debug artifacts instead of the release build.
 
 ## Running Tests
 
@@ -216,6 +222,32 @@ discovery, setup, and teardown failures remain fatal.
 
 # Run multiple test groups
 ./build.ps1 -SkipBuild -Test -ExcludeRustTests -PesterTestGroup dsc,resources
+
+# Run build-helper and tooling tests
+./build.ps1 -SkipBuild -Test -ExcludeRustTests -PesterTestGroup tests
+```
+
+Use `-Project <project-name>` with `-Test` to limit both Rust and Pester tests to selected projects.
+For Rust tests, `-RustTestFilter <test-name>` further narrows the test selection.
+Use `-PesterExcludePath <path-pattern>` to exclude unrelated Pester files.
+
+### Check Repository Guidance
+
+Instructions and skills have a lightweight check that does not compile DSC:
+
+```powershell
+pwsh -NoProfile -File ./.github/scripts/Test-RepositoryGuidance.ps1
+```
+
+The check requires the existing `YaYaml` module. It validates skill metadata, local
+Markdown link targets outside code fences, and review-area routing. External URLs and fragments
+are not checked. Keep review path patterns only in each area file's `applyTo` frontmatter.
+
+The `guidance.yml` workflow runs this check and its focused Pester regression tests independently
+of Rust builds. To run only those tooling tests locally with Pester 5:
+
+```powershell
+Invoke-Pester -Path ./tests/repository_guidance.tests.ps1
 ```
 
 ### Test Documentation
@@ -235,20 +267,24 @@ Clippy is the recommended linter for Rust code:
 ```powershell
 # Lint and build
 ./build.ps1 -Clippy
-
-# Lint without building (faster)
-./build.ps1 -SkipBuild -Clippy
 ```
+
+Do not use `-SkipBuild -Clippy` as lint validation: it installs prerequisites but skips the
+compilation block that invokes Clippy. Use `-Project <project-name>` to narrow linting and building.
 
 Clippy checks are enforced in CI and must pass before merging pull requests.
 
 ### Security Audit
 
-Run cargo audit to check for security vulnerabilities:
+The build script's `-Audit` switch runs `cargo audit fix` before building. It is a **mutating
+repair operation**, not a read-only vulnerability check, and can update dependency files:
 
 ```powershell
 ./build.ps1 -Audit
 ```
+
+Run it only when dependency remediation is intended, inspect the resulting diff, and rerun
+validation for any updated dependencies. Do not include it in routine read-only validation.
 
 ## Creating Packages
 
@@ -479,7 +515,7 @@ The `rust.yml` workflow runs on every push and pull request to `main` and `relea
    - Uploads build artifacts
 
 3. **linux-pester**: Runs Pester tests on Ubuntu (depends on linux-build)
-   - Matrix strategy for test groups: dsc, adapters, extensions, resources
+   - Matrix strategy for test groups: dsc, adapters, extensions, resources, tests
    - Downloads build artifacts
    - Runs specific test groups
 
@@ -501,7 +537,6 @@ To simulate the CI workflow locally:
 
 ```powershell
 # Install prerequisites and build with Clippy (matches CI)
-./build.ps1 -SkipBuild -Clippy -Verbose
 ./build.ps1 -Clippy -Verbose
 
 # Run Rust tests (matches CI)
@@ -574,17 +609,19 @@ The build script automatically installs these. If issues persist:
 | `-SkipBuild` | Switch | Skip building (useful for testing only) |
 | `-Test` | Switch | Run tests after building |
 | `-GetPackageVersion` | Switch | Output current package version |
-| `-PackageType` | String | Create package (msix, msix-private, msixbundle, tgz, zip) |
+| `-PackageType` | String | Create package (deb, msix, msix-private, msixbundle, rpm, tgz, zip) |
 | `-CreateResourcePackages` | Switch | Create resource package folders with implementation ZIPs and individual manifests from existing release artifacts |
 | `-Project` | String[] | Build specific projects only |
 | `-ExcludeRustTests` | Switch | Skip Rust tests (use with -Test) |
+| `-RustTestFilter` | String | Run Rust tests matching a test-name filter |
 | `-ExcludePesterTests` | Switch | Skip Pester tests (use with -Test) |
-| `-PesterTestGroup` | String[] | Run specific Pester test groups (dsc, adapters, extensions, grammars, resources) |
+| `-PesterTestGroup` | String[] | Run specific Pester test groups (dsc, adapters, extensions, grammars, resources, tests) |
+| `-PesterExcludePath` | String[] | Exclude matching Pester test paths |
 | `-SkipLinkCheck` | Switch | Skip Windows C++ link tools check |
 | `-UseX64MakeAppx` | Switch | Use x64 version of MakeAppx.exe |
 | `-UseCFS` | Switch | Use Component Framework Service |
 | `-UpdateLockFile` | Switch | Update Cargo.lock file |
-| `-Audit` | Switch | Run cargo audit for security vulnerabilities |
+| `-Audit` | Switch | Run `cargo audit fix` before building; may modify dependency files |
 | `-Clean` | Switch | Clean build artifacts before building |
 | `-CacheRustBuild` | Switch | Cache Rust build artifacts |
 | `-RustDocs` | Switch | Generate Rust documentation |
@@ -606,21 +643,21 @@ For detailed build information:
 
 ## Validating Changes
 
-Before submitting a pull request, validate your changes with the following commands:
+Before submitting a pull request, run the smallest build and test selection that covers the
+change. Use `-Project`, `-RustTestFilter`, and Pester selections where applicable. Documentation-only
+changes do not require a Rust build; instruction and skill changes use the guidance check above.
+For broad release validation, keep the same build profile throughout:
 
 ```powershell
 # 1. Clean build with linting
 ./build.ps1 -Clean -Clippy -Release
 
 # 2. Run all tests
-./build.ps1 -SkipBuild -Test
+./build.ps1 -SkipBuild -Test -Release
 
-# 3. Check for security vulnerabilities
-./build.ps1 -Audit
-
-# 4. Generate and test documentation (optional)
-./build.ps1 -RustDocs
-./build.ps1 -SkipBuild -RustDocs -Test -ExcludeRustTests -ExcludePesterTests
+# 3. Generate and test Rust documentation when relevant
+./build.ps1 -RustDocs -Release
+./build.ps1 -SkipBuild -RustDocs -Test -ExcludeRustTests -ExcludePesterTests -Release
 ```
 
 This ensures your changes:
@@ -628,14 +665,12 @@ This ensures your changes:
 - Build successfully with optimizations
 - Pass all linting checks
 - Pass all tests
-- Have no known security vulnerabilities
 - Have valid documentation
 
 ## Additional Resources
 
-- **Main README**: [README.md](README.md)
-- **Contributing Guide**: [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Documentation**: [docs/](docs/)
-- **Build Helper Module**: [build.helpers.psm1](build.helpers.psm1)
-- **Legacy Build Script**: [packaging.ps1](packaging.ps1) - legacy packaging script, retained for
-  release packaging and certain package types (`rpm`, `deb`).
+- **Main README**: [README.md](../../README.md)
+- **Contributing Guide**: [CONTRIBUTING.md](../../CONTRIBUTING.md)
+- **Documentation**: [docs/](../../docs/)
+- **Build Helper Module**: [helpers.build.psm1](../../helpers.build.psm1)
+- **Build Script**: [build.ps1](../../build.ps1), including `rpm` and `deb` packaging.

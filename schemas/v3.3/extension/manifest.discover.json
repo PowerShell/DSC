@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/extension/manifest.discover.json",
+  "title": "Discover operation command",
+  "description": "Defines how DSC calls the extension to discover resource manifests.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Discovery command arguments",
+      "description": "DSC passes these arguments to the discovery command in the order listed.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "type": "object",
+            "required": [
+              "extensionsArg"
+            ],
+            "unevaluatedProperties": false,
+            "properties": {
+              "extensionsArg": {
+                "title": "Manifest extensions argument name",
+                "description": "The command-line flag that accepts the list of manifest filename suffixes.",
+                "type": "string"
+              },
+              "includeQuotes": {
+                "title": "Include quotes around the suffix list",
+                "description": "Whether DSC wraps the suffix list in literal double quotes.",
+                "type": "boolean",
+                "default": false,
+                "enum": [
+                  true,
+                  false
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "contains": {
+        "type": "object",
+        "required": [
+          "extensionsArg"
+        ]
+      },
+      "minContains": 0,
+      "maxContains": 1
+    }
+  }
+}

@@ -2,17 +2,10 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/metadata/Microsoft.DSC/operation.yaml
 # Documentation
-title: Operation
-description: >-
-  Defines the operation that DSC applied to the configuration document: `Get`, `Set`, `Test`, or
-  `Export`.
-markdownDescription: |-
-  Defines the operation that DSC applied to the configuration document: `Get`, `Set`, `Test`, or
-  `Export`.
+$comment: >-
+  The canonical schema for `operation` is `executionInformation/operation.yaml`.
+  This reference preserves the original `metadata/Microsoft.DSC/operation.yaml` URI for existing consumers.
+
 # Definition
-type: string
-enum:
-  - get
-  - set
-  - test
-  - export
+# Preserve this URI while using the execution operation contract (v3.2.0 lib/dsc-lib/src/configure/config_doc.rs:172-174).
+$ref: /<PREFIX>/<VERSION>/executionInformation/operation.yaml

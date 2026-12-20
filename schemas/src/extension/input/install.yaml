@@ -1,19 +1,79 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/extension/input/install.yaml
+
 title: Install extension request
-description: Identifies the exact resource version and registered registry to install from.
+description: >-
+  Identifies the resource release and registered registry for an installation request.
+markdownDescription: |-
+  Identifies the resource release and registered registry for an installation request.
+
+  DSC supplies this request to an extension's install operation. For a direct command, DSC
+  passes the request as JSON through the argument defined by `inputArg`. For JSON-RPC, DSC
+  includes the request in the invocation parameters under `input`.
+
+  DSC supplies the cache-root path separately. It isn't part of this request.
+
+  For example:
+
+  ```json
+  {
+    "type": "Example/Resource",
+    "version": "1.2.3",
+    "registry": "production"
+  }
+  ```
+
 type: object
-additionalProperties: false
+# InstallRequest requires the complete resource identity and registry
+# (c3a298e9 lib/dsc-lib/src/extensions/install.rs:73-79).
 required: [type, version, registry]
+# InstallRequest rejects unknown fields
+# (c3a298e9 lib/dsc-lib/src/extensions/install.rs:65-66).
+unevaluatedProperties: false
 properties:
   type:
+    title: Resource type
+    description: >-
+      Identifies the fully qualified type name of the resource to install.
+    markdownDescription: |-
+      Identifies the fully qualified type name of the resource to install.
+
+      This value names the requested resource, not the extension that installs it.
+      For syntax and examples, see [DSC resource fully qualified type names][01].
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/definitions/resourcetype?<DOCS_VERSION_PIN>
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
   version:
-    anyOf:
-      - $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
-      - type: string
-        pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(-[a-zA-Z]+)?$'
+    title: Resource version
+    description: >-
+      Identifies the exact resource release DSC requests the extension to install.
+    markdownDescription: |-
+      Identifies the exact resource release DSC requests the extension to install.
+
+      DSC supplies a concrete version, such as `1.2.3`, not a version requirement such as
+      `>=1.2.3`. Date versions remain supported for compatibility.
+
+      For more information, see [resource versions][01].
+
+      [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/root?<DOCS_VERSION_PIN>#version
+    # InstallRequest uses the shared ResourceVersion type
+    # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:76).
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
   registry:
+    title: Registry name
+    description: >-
+      Identifies the registered registry that supplies the requested resource.
+    markdownDescription: |-
+      Identifies the registered registry that supplies the requested resource.
+
+      DSC supplies the registry's friendly name, such as `production`, not its URL or
+      credentials. The name must contain at least one non-whitespace character.
     type: string
     minLength: 1
+    # A registry name must contain a non-whitespace character, matching discovery
+    # and OCI registry settings (c3a298e9 lib/dsc-lib/src/extensions/discover.rs:201-205;
+    # resources/oci_registry/src/settings.rs:68-77).
+    pattern: '\S'
+    patternErrorMessage: >-
+      Specify a registry name that contains at least one non-whitespace character.

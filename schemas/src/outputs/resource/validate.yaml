@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/validate.yaml
+
+title: Resource validation result
+description: >-
+  Reports whether the supplied configuration passed validation and can explain the finding.
+examples:
+  - valid: true
+  - valid: false
+    reason: The port must be between 1 and 65535.
+
+# Both outcomes use the same closed record; only valid is required
+# (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:134-142).
+type: object
+required:
+  - valid
+unevaluatedProperties: false
+properties:
+  # The finding is a boolean (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:137-139).
+  valid:
+    title: Validation outcome
+    description: >-
+      Whether the supplied resource configuration passed validation.
+    type: boolean
+  # Publish an unset reason by omission, not the null emitted by config validate
+  # (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:140-141; dsc/src/subcommand.rs:393-424).
+  reason:
+    title: Validation reason
+    description: >-
+      An optional explanation of the validation outcome.
+    markdownDescription: |-
+      Read `valid` for the finding. A string `reason` can explain either outcome; it is not required
+      when `valid` is `false`. The published schema accepts an omitted `reason`, but not
+      `reason: null`. DSC 3.2.0 can emit `reason: null` from `dsc config validate`.
+    type: string

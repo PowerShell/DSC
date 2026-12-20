@@ -3,7 +3,7 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 2
+$script:CurrentCacheSchemaVersion = 8
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -37,6 +37,53 @@ function ConvertTo-SemanticVersionString {
         $version.Minor,
         $patch
     )
+}
+
+function Merge-MofPropertyMetadata {
+    param($Properties, $CimProperties)
+
+    foreach ($property in $Properties) {
+        $cimProperty = $CimProperties | Where-Object -Property Name -EQ $property.Name | Select-Object -First 1
+        [pscustomobject]@{
+            Name = $property.Name
+            PropertyType = $property.PropertyType
+            IsMandatory = $property.IsMandatory
+            IsKey = if ($cimProperty) { [bool]$cimProperty.Qualifiers['Key'].Value } else { $property.IsMandatory }
+            Values = $property.Values
+        }
+    }
+    foreach ($property in $CimProperties) {
+        if ($Properties.Name -contains $property.Name -or
+            -not $property.Qualifiers['Read'].Value -or $property.Qualifiers['Write'].Value) {
+            continue
+        }
+        $typeName = [string]$property.CimType
+        $isArray = $typeName.EndsWith('Array')
+        $typeName = switch ($typeName -replace 'Array$', '') {
+            'SInt8' { 'sbyte' }
+            'SInt16' { 'short' }
+            'SInt32' { 'int' }
+            'SInt64' { 'long' }
+            'UInt8' { 'byte' }
+            'Real32' { 'single' }
+            'Real64' { 'double' }
+            'Char16' { 'char' }
+            'Instance' { 'CimInstance' }
+            'Reference' { 'CimInstance' }
+            default { $_ }
+        }
+        if ($property.Qualifiers['EmbeddedInstance'].Value -eq 'MSFT_Credential') {
+            $typeName = 'PSCredential'
+        }
+        [pscustomobject]@{
+            Name = $property.Name
+            PropertyType = $typeName + $(if ($isArray) { '[]' })
+            IsMandatory = $false
+            IsKey = $false
+            IsReadOnly = $true
+            Values = @()
+        }
+    }
 }
 
 <# public function Invoke-DscCacheRefresh
@@ -255,6 +302,35 @@ function Invoke-DscCacheRefresh {
                     }
 
                     $dscResourceInfo.Capabilities = GetClassBasedCapabilities -filePath $dscResource.Path -className $dscResource.Name
+                }
+
+                if ($dscResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)) {
+                    try {
+                        $classes = foreach ($mof in Get-ChildItem -LiteralPath $dscResource.ParentPath -Filter '*.schema.mof' -File) {
+                            # Get-DscResource normally populated this cache; importing again can report duplicate classes.
+                            $cachedClasses = [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::GetCachedClassByFileName($mof.FullName)
+                            if ($cachedClasses) {
+                                $cachedClasses
+                                continue
+                            }
+                            $mofErrors = [System.Collections.ObjectModel.Collection[System.Exception]]::new()
+                            $moduleIdentity = [System.Tuple[string, version]]::new($moduleName, [version]$DscResourceInfo.Version)
+                            $importedClasses = [Microsoft.PowerShell.DesiredStateConfiguration.Internal.DscClassCache]::ImportClasses($mof.FullName, $moduleIdentity, $mofErrors, $false)
+                            if ($mofErrors.Count -gt 0) {
+                                throw ($mofErrors.Message -join '; ')
+                            }
+                            $importedClasses
+                        }
+                        $cimClass = $classes | Where-Object { $_.CimSystemProperties.ClassName -eq $dscResource.ResourceType } |
+                            Select-Object -First 1
+                        if (-not $cimClass) {
+                            throw "MOF class '$($dscResource.ResourceType)' not found."
+                        }
+                        $dscResourceInfo.Properties = @(Merge-MofPropertyMetadata -Properties $dscResourceInfo.Properties -CimProperties $cimClass.CimClassProperties)
+                        $dscResourceInfo.OutputSchemaComplete = $true
+                    } catch {
+                        Write-Warning -Message "Cannot read MOF output metadata for '$moduleName/$($dscResource.Name)': $_. Unrecognized output properties will remain unrestricted."
+                    }
                 }
 
                 # fill in resource files (and their last-write-times) that will be used for up-do-date checks
@@ -769,35 +845,102 @@ function GetClassBasedProperties {
             },
             $false);
 
-        $typeDefinition = $typeDefinitions | Where-Object -Property Name -EQ $className
+        $typeDefinitionsByName = @{}
+        foreach ($definition in $typeDefinitions) {
+            $typeDefinitionsByName[$definition.Name] = $definition
+        }
+        $typeDefinition = $typeDefinitionsByName[$className]
 
-        foreach ($member in $typeDefinition.Members) {
-            $property = $member -as [System.Management.Automation.Language.PropertyMemberAst]
-            if (($null -eq $property) -or ($property.IsStatic)) {
-                continue;
+        $pendingTypes = [System.Collections.Generic.Queue[object]]::new()
+        $pendingTypes.Enqueue($typeDefinition)
+        $visitedTypes = @{}
+        $orderedTypes = [System.Collections.Generic.List[object]]::new()
+        while ($pendingTypes.Count -gt 0) {
+            $currentType = $pendingTypes.Dequeue()
+            if ($null -eq $currentType -or $visitedTypes.ContainsKey($currentType.Name)) {
+                continue
             }
-            $skipProperty = $true
-            $isKeyProperty = $false
-            foreach ($attr in $property.Attributes) {
-                if ($attr.TypeName.Name -eq 'DscProperty') {
-                    $skipProperty = $false
-                    foreach ($attrArg in $attr.NamedArguments) {
-                        if ($attrArg.ArgumentName -eq 'Key') {
-                            $isKeyProperty = $true
-                            break
+            $visitedTypes[$currentType.Name] = $true
+            $orderedTypes.Insert(0, $currentType)
+            foreach ($baseType in $currentType.BaseTypes) {
+                $pendingTypes.Enqueue($typeDefinitionsByName[$baseType.TypeName.Name])
+            }
+        }
+        foreach ($currentType in $orderedTypes) {
+            foreach ($member in $currentType.Members) {
+                $property = $member -as [System.Management.Automation.Language.PropertyMemberAst]
+                if (($null -eq $property) -or ($property.IsStatic)) {
+                    continue;
+                }
+                $skipProperty = $true
+                $isRequiredProperty = $false
+                $isKey = $false
+                $isReadOnly = $false
+                foreach ($attr in $property.Attributes) {
+                    if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?DscProperty(Attribute)?$') {
+                        $skipProperty = $false
+                        foreach ($attrArg in $attr.NamedArguments) {
+                            if ($attrArg.ArgumentName -notin @('Key', 'Mandatory', 'NotConfigurable')) {
+                                continue
+                            }
+                            try {
+                                $flagValue = $attrArg.Argument.SafeGetValue()
+                            } catch [System.Management.Automation.MethodInvocationException] {
+                                Write-Warning -Message "Cannot resolve DscProperty flag '$($attrArg.ArgumentName)' for '$className.$($property.Name)': $_. This flag remains unset."
+                                continue
+                            }
+                            if ($attrArg.ArgumentName -in @('Key', 'Mandatory') -and $flagValue) {
+                                $isRequiredProperty = $true
+                            }
+                            if ($attrArg.ArgumentName -eq 'NotConfigurable' -and $flagValue) {
+                                $isReadOnly = $true
+                            }
+                            if ($attrArg.ArgumentName -eq 'Key' -and $flagValue) {
+                                $isKey = $true
+                            }
                         }
                     }
                 }
-            }
-            if ($skipProperty) {
-                continue;
-            }
+                if ($skipProperty) {
+                    continue;
+                }
 
-            [DscResourcePropertyInfo]$prop = [DscResourcePropertyInfo]::new()
-            $prop.Name = $property.Name
-            $prop.PropertyType = $property.PropertyType.TypeName.Name
-            $prop.IsMandatory = $isKeyProperty
-            $properties.Add($prop)
+                [DscResourcePropertyInfo]$prop = [DscResourcePropertyInfo]::new()
+                $prop.Name = $property.Name
+                $prop.PropertyType = $property.PropertyType.TypeName.Name
+                $prop.IsMandatory = $isRequiredProperty
+                $prop.IsReadOnly = $isReadOnly
+                $prop.IsKey = $isKey
+                $enumTypeName = $prop.PropertyType -replace '\[\]$', '' -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
+                $enumType = $typeDefinitionsByName[$enumTypeName]
+                $prop.IsEnum = $null -ne $enumType -and $enumType.IsEnum
+                $isFlags = $enumType.Attributes.TypeName.Name -match '^(System\.)?Flags(Attribute)?$'
+                if ($enumType.IsEnum -and -not $isFlags) {
+                    $prop.Values = @($enumType.Members.Name)
+                }
+                $prop.IsClass = $null -ne $enumType -and -not $enumType.IsEnum
+                foreach ($attr in $property.Attributes) {
+                    if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?AllowNull(Attribute)?$') {
+                        $prop.AllowNull = $true
+                    }
+                    if ($attr.TypeName.Name -match '^(System\.Management\.Automation\.)?ValidateSet(Attribute)?$') {
+                        try {
+                            $values = @($attr.PositionalArguments | ForEach-Object { $_.SafeGetValue() })
+                            foreach ($argument in $attr.NamedArguments) {
+                                if ($argument.ArgumentName -eq 'IgnoreCase') {
+                                    $prop.IgnoreCase = $argument.Argument.SafeGetValue()
+                                }
+                            }
+                            $prop.Values = $values
+                            $prop.HasValidateSet = $true
+                        } catch {
+                            Write-Warning -Message "Cannot resolve ValidateSet for '$($currentType.Name).$($property.Name)': $_. PowerShell will validate this constraint."
+                        }
+                    }
+                }
+                [void]$properties.RemoveAll({ param($existing) $existing.Name -eq $prop.Name })
+                $properties.Add($prop)
+            }
         }
         return $properties
     }
@@ -906,11 +1049,19 @@ class DscResourcePropertyInfo {
     [string] $Name
     [string] $PropertyType
     [bool] $IsMandatory
+    [bool] $IsKey
+    [bool] $AllowNull
+    [bool] $IsReadOnly
+    [bool] $IsClass
+    [bool] $IsEnum
+    [bool] $HasValidateSet
+    [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
 }
 
 # dsc resource type (settable clone)
 class DscResourceInfo {
+    [bool] $OutputSchemaComplete
     [dscResourceType] $ImplementationDetail
     [string] $ResourceType
     [string] $Name

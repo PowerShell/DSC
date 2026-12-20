@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/directive/resourceDiscovery.json",
+  "title": "Resource discovery timing",
+  "description": "Specifies when DSC discovers the resources used by the configuration.",
+  "type": "string",
+  "default": "preDeployment",
+  "enum": [
+    "preDeployment",
+    "duringDeployment"
+  ]
+}

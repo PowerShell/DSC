@@ -19,45 +19,111 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/resource/manifest.vscode.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/manifest.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/manifest.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.json",
-        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.vscode.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.3.0/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1.0/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1.0/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.0/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.0/bundled/resource/manifest.vscode.json",
-        "https://aka.ms/dsc/schemas/v3.0.0/resource/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.0.1/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.json",
         "https://aka.ms/dsc/schemas/v3.0.1/bundled/resource/manifest.vscode.json",
-        "https://aka.ms/dsc/schemas/v3.0.2/resource/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.0.2/bundled/resource/manifest.vscode.json"
+        "https://aka.ms/dsc/schemas/v3.0.0/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.0.0/bundled/resource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/vNext/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/manifest.vscode.json"
       ]
     },
     "type": {
@@ -66,7 +132,7 @@
     "version": {
       "title": "Resource Semantic Version",
       "description": "The semantic version (semver) of the DSC resource. This version identifies the DSC resource, not the version of the application it manages.",
-      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/resourceVersion.json"
     },
     "description": {
       "title": "Resource Description",
@@ -79,12 +145,7 @@
     "tags": {
       "title": "Tags",
       "description": "Defines a list of searchable terms for the resource.",
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "type": "string",
-        "pattern": "^\\w+$"
-      }
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/tags.json"
     },
     "get": {
       "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.get.json"
@@ -116,20 +177,6 @@
     "exitCodes": {
       "title": "Exit Codes",
       "description": "This property defines a map of valid exit codes for the DSC resource. DSC always interprets exit code `0` as a successful operation and any other exit code as an error. Use this property to indicate human-readable semantic meanings for the DSC resource's exit codes.",
-      "type": "object",
-      "propertyNames": {
-        "pattern": "^-?[0-9]+$"
-      },
-      "patternProperties": {
-        "^-?[0-9]+$": {
-          "type": "string"
-        }
-      },
-      "unevaluatedProperties": false,
-      "default": {
-        "0": "Success",
-        "1": "Error"
-      },
       "examples": [
         {
           "0": "Success",
@@ -138,10 +185,30 @@
           "3": "Registry error",
           "4": "JSON serialization failed"
         }
-      ]
+      ],
+      "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json"
     },
     "schema": {
       "$ref": "/PowerShell/DSC/main/schemas/v3/resource/manifest.schema.json"
+    },
+    "metadata": {
+      "unevaluatedProperties": true,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "deprecationMessage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "condition": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "allOf": [
@@ -160,7 +227,6 @@
         "required": [
           "adapter",
           "get",
-          "test",
           "set"
         ]
       }
@@ -308,5 +374,6 @@
         ]
       }
     }
-  ]
+  ],
+  "unevaluatedProperties": false
 }

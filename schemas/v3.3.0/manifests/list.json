@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/manifests/list.json",
+  "title": "DSC manifest list",
+  "description": "Groups adapted resource, command resource, and extension manifests in one discovery file.",
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "adaptedResources": {
+      "title": "Adapted resource manifests",
+      "description": "Manifests for resources that DSC operates through an adapter.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/resource/adapted/manifest.json"
+      }
+    },
+    "resources": {
+      "title": "Command resource manifests",
+      "description": "Manifests for command resources.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.json"
+      }
+    },
+    "extensions": {
+      "title": "Extension manifests",
+      "description": "Manifests for DSC extensions.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/extension/manifest.json"
+      }
+    }
+  }
+}

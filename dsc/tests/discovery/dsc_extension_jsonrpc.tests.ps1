@@ -3,6 +3,8 @@
 
 Describe 'JSON-RPC extensions and reverse secret requests' {
     BeforeAll {
+        . "$PSScriptRoot\..\..\..\schemas\test.helpers.ps1"
+        $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
         $fixtureRoot = (Resolve-Path "$PSScriptRoot/../../../extensions/test/jsonrpc").Path
         $discoverPath = Join-Path $fixtureRoot discover
         $secretPath = Join-Path $fixtureRoot secret
@@ -285,12 +287,12 @@ if ($Operation -eq 'list') {
         $resource.path | Should -BeNullOrEmpty
         $resource.manifest | Should -BeNullOrEmpty
         $resource.schema | Should -BeNullOrEmpty
-        $schemaRoot = Join-Path "$PSScriptRoot/../../../schemas/v3" 'bundled/outputs/resource'
+        $schemaRoot = Join-Path $schemaDirectory 'bundled\outputs\resource'
         $bundle = Get-Content (Join-Path $schemaRoot list.json) -Raw | ConvertFrom-Json -AsHashtable
         foreach ($schemaKind in @('standalone', 'published', 'authoring')) {
             $schema = switch ($schemaKind) {
                 standalone {
-                    $value = Get-Content "$PSScriptRoot/../../../schemas/v3/outputs/resource/list.json" -Raw |
+                    $value = Get-Content (Join-Path $schemaDirectory 'outputs\resource\list.json') -Raw |
                         ConvertFrom-Json -AsHashtable
                     $value['$defs'] = $bundle['$defs']
                     $value | ConvertTo-Json -Depth 100
@@ -365,9 +367,23 @@ if ($Operation -eq 'list') {
             ConvertFrom-Json)
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $resources | Should -HaveCount 0
+    }
+
+    It 'validates annotation-only list output when metadata omits description' {
+        New-NetworkDiscoverFixture
+        $settings.requests = @()
+        $settings.results = @(@{
+            resourceMetadata = @{
+                type = 'Test/AnnotationOnly'; version = '0.2.0'; kind = 'resource'
+                capabilities = @('get')
+            }
+            registry = 'oci-test'
+        })
+        Set-RpcSettings
         $output = dsc resource list Test/AnnotationOnly 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
-        $output | Test-Json -SchemaFile "$PSScriptRoot/../../../schemas/v3/bundled/outputs/resource/list.json" |
+        $output | Should -Not -BeNullOrEmpty
+        $output | Test-Json -SchemaFile (Join-Path $schemaDirectory 'bundled\outputs\resource\list.json') |
             Should -BeTrue
     }
 
@@ -1592,7 +1608,11 @@ Start-Sleep -Seconds 30
                 Set-Content -LiteralPath "$testDirectory/slow-secret.dsc.extension.json"
         }
         $env:PATH = @($testDirectory, $providerPath, $previousPath) -join [IO.Path]::PathSeparator
-        $env:DSC_RESTRICTED_PATH = @($testDirectory, $providerPath, $PSHOME) -join [IO.Path]::PathSeparator
+        $env:DSC_RESTRICTED_PATH = @(
+            $testDirectory
+            $providerPath
+            $PSHOME
+        ) -join [IO.Path]::PathSeparator
         $env:DSC_TEST_SECRET_RPC_FAULT = 'timeout'
         $stopwatch = [Diagnostics.Stopwatch]::StartNew()
         Get-SecretDiscoveredResource | Should -BeNullOrEmpty
@@ -1665,63 +1685,156 @@ Start-Sleep -Seconds 30
         @((Get-ExtensionRpcEvent) | Where-Object event -EQ callback) | Should -HaveCount 2
     }
 
-    It 'validates registry discovery results with <SchemaPath>' -ForEach @(
+    Context 'Registry discovery with <SchemaPath>' -ForEach @(
         @{ SchemaPath = 'extension\stdout\discover.json' }
         @{ SchemaPath = 'bundled\extension\stdout\discover.json' }
         @{ SchemaPath = 'bundled\extension\stdout\discover.vscode.json' }
     ) {
-        $schemaFile = Join-Path "$PSScriptRoot\..\..\..\schemas\v3" $SchemaPath
-        $schema = Get-Content -LiteralPath $schemaFile -Raw | ConvertFrom-Json -AsHashtable
-        if ($SchemaPath -eq 'extension\stdout\discover.json') {
-            # Resolve the standalone schema's references locally, without network requests.
-            $bundle = Get-Content "$PSScriptRoot\..\..\..\schemas\v3\bundled\extension\stdout\discover.json" -Raw |
-                ConvertFrom-Json -AsHashtable
-            $schema['$defs'] = $bundle['$defs']
-        }
-        $schema = $schema | ConvertTo-Json -Depth 50
-        $metadata = @{
-            type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
-            capabilities = @('get', 'set', 'test'); requireAdapter = $null
-            author = 'Test publisher'; description = 'Annotation description'
-        }
-        foreach ($value in @(
-            @{ manifestPath = (Join-Path $testDirectory 'resource.dsc.resource.json'); registry = 'oci-test' }
-            @{ manifestContent = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
-            @{ resourceMetadata = $metadata; registry = 'oci-test' }
-        )) {
-            $value | ConvertTo-Json -Depth 10 | Test-Json -Schema $schema | Should -BeTrue
-        }
-        foreach ($value in @(
-            @{ registry = 'oci-test' }
-            @{ manifestPath = 'example'; manifestContent = @{}; registry = 'oci-test' }
-            @{ resourceMetadata = $metadata }
-            @{ resourceMetadata = $metadata; manifestContent = @{} }
-            @{ resourceMetadata = $metadata; manifestPath = 'example' }
-            @{ resourceMetadata = $metadata; manifestContent = @{}; registry = 'oci-test' }
-            @{ resourceMetadata = $metadata; manifestPath = 'example'; registry = 'oci-test' }
-            @{ resourceMetadata = $metadata; manifestContent = @{}; manifestPath = 'example' }
-            @{ resourceMetadata = $metadata; manifestContent = @{}; manifestPath = 'example'; registry = 'oci-test' }
-            @{ manifestContent = @{}; registry = 42 }
-            @{ resourceMetadata = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
-            @{
-                resourceMetadata = @{
-                    type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
-                    capabilities = @('get'); path = 'untrusted'
-                }
-                registry = 'oci-test'
+        BeforeEach {
+            $schemaFile = Join-Path $schemaDirectory $SchemaPath
+            $schema = Get-Content -LiteralPath $schemaFile -Raw | ConvertFrom-Json -AsHashtable
+            if ($SchemaPath -eq 'extension\stdout\discover.json') {
+                # Resolve the standalone schema's references locally, without network requests.
+                $bundle = Get-Content (Join-Path $schemaDirectory 'bundled\extension\stdout\discover.json') -Raw |
+                    ConvertFrom-Json -AsHashtable
+                $schema['$defs'] = $bundle['$defs']
             }
-        )) {
+            $schema = $schema | ConvertTo-Json -Depth 50
+            $manifestPath = Join-Path $testDirectory 'resource.dsc.resource.json'
+            $resourceManifest = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/Example'
+                version = '1.0.0'
+                get = @{ executable = 'dsctest' }
+            }
+            $metadata = @{
+                type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
+                capabilities = @('get', 'set', 'test'); requireAdapter = $null
+                author = 'Test publisher'; description = 'Annotation description'
+            }
+        }
+
+        It 'accepts <Case>' -ForEach @(
+            @{
+                Case = 'local path with registry'
+                Payload = { @{ manifestPath = $manifestPath; registry = 'local' } }
+            }
+            @{
+                Case = 'local path without registry'
+                Payload = { @{ manifestPath = $manifestPath } }
+            }
+            @{
+                Case = 'complete remote manifest'
+                Payload = { @{ manifestContent = $resourceManifest; registry = 'oci-test' } }
+            }
+            @{
+                Case = 'remote metadata'
+                Payload = { @{ resourceMetadata = $metadata; registry = 'oci-test' } }
+            }
+        ) {
+            $value = & $Payload
+            $value | ConvertTo-Json -Depth 10 |
+                Test-Json -Schema $schema -ErrorAction Stop | Should -BeTrue
+        }
+
+        It 'rejects <Case>' -ForEach @(
+            @{
+                Case = 'remote path'
+                Payload = { @{ manifestPath = $manifestPath; registry = 'oci-test' } }
+            }
+            @{
+                Case = 'incomplete remote manifest'
+                Payload = {
+                    @{ manifestContent = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
+                }
+            }
+            @{
+                Case = 'missing payload'
+                Payload = { @{ registry = 'oci-test' } }
+            }
+            @{
+                Case = 'path and content'
+                Payload = {
+                    @{
+                        manifestPath = $manifestPath
+                        manifestContent = $resourceManifest
+                        registry = 'local'
+                    }
+                }
+            }
+            @{
+                Case = 'metadata without registry'
+                Payload = { @{ resourceMetadata = $metadata } }
+            }
+            @{
+                Case = 'metadata and content without registry'
+                Payload = { @{ resourceMetadata = $metadata; manifestContent = @{} } }
+            }
+            @{
+                Case = 'metadata and path without registry'
+                Payload = { @{ resourceMetadata = $metadata; manifestPath = 'example' } }
+            }
+            @{
+                Case = 'metadata and content with registry'
+                Payload = {
+                    @{ resourceMetadata = $metadata; manifestContent = @{}; registry = 'oci-test' }
+                }
+            }
+            @{
+                Case = 'metadata and path with registry'
+                Payload = {
+                    @{ resourceMetadata = $metadata; manifestPath = 'example'; registry = 'oci-test' }
+                }
+            }
+            @{
+                Case = 'all payloads without registry'
+                Payload = {
+                    @{ resourceMetadata = $metadata; manifestContent = @{}; manifestPath = 'example' }
+                }
+            }
+            @{
+                Case = 'all payloads with registry'
+                Payload = {
+                    @{
+                        resourceMetadata = $metadata; manifestContent = @{}
+                        manifestPath = 'example'; registry = 'oci-test'
+                    }
+                }
+            }
+            @{
+                Case = 'non-string registry'
+                Payload = { @{ manifestContent = $resourceManifest; registry = 42 } }
+            }
+            @{
+                Case = 'incomplete metadata'
+                Payload = {
+                    @{ resourceMetadata = @{ type = 'Test/Example'; version = '1.0.0' }; registry = 'oci-test' }
+                }
+            }
+            @{
+                Case = 'metadata with undeclared path'
+                Payload = {
+                    @{
+                        resourceMetadata = @{
+                            type = 'Test/Example'; version = '1.0.0'; kind = 'resource'
+                            capabilities = @('get'); path = 'untrusted'
+                        }
+                        registry = 'oci-test'
+                    }
+                }
+            }
+        ) {
+            $value = & $Payload
             $value | ConvertTo-Json -Depth 10 |
                 Test-Json -Schema $schema -ErrorAction SilentlyContinue | Should -BeFalse
         }
+
     }
 
     It 'validates JSON-RPC extension manifests with the <SchemaKind> schema' -ForEach @(
         @{ SchemaKind = 'engine' }
         @{ SchemaKind = 'published bundle' }
         @{ SchemaKind = 'authoring bundle' }
-        @{ SchemaKind = 'published extension-list bundle' }
-        @{ SchemaKind = 'authoring extension-list bundle' }
     ) {
         $schema = switch ($SchemaKind) {
             engine {
@@ -1729,22 +1842,15 @@ Start-Sleep -Seconds 30
                 $LASTEXITCODE | Should -Be 0
             }
             'published bundle' {
-                Get-Content -LiteralPath "$PSScriptRoot/../../../schemas/v3/bundled/extension/manifest.json" -Raw
+                Get-Content -LiteralPath (Join-Path $schemaDirectory 'bundled\extension\manifest.json') -Raw
             }
             'authoring bundle' {
-                Get-Content -LiteralPath "$PSScriptRoot/../../../schemas/v3/bundled/extension/manifest.vscode.json" -Raw
-            }
-            'published extension-list bundle' {
-                Get-Content -LiteralPath "$PSScriptRoot/../../../schemas/v3/bundled/outputs/extension/list.json" -Raw
-            }
-            'authoring extension-list bundle' {
-                Get-Content -LiteralPath "$PSScriptRoot/../../../schemas/v3/bundled/outputs/extension/list.vscode.json" -Raw
+                Get-Content -LiteralPath (Join-Path $schemaDirectory 'bundled\extension\manifest.vscode.json') -Raw
             }
         }
         foreach ($path in @("$discoverPath/discover.dsc.extension.json", "$secretPath/secret.dsc.extension.json")) {
             $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
-            $value = if ($SchemaKind -like '*extension-list*') { @{ manifest = $manifest } } else { $manifest }
-            $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema | Should -BeTrue
+            $manifest | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema | Should -BeTrue
         }
         foreach ($discover in @(
             @{ executable = 'pwsh'; network = $true }
@@ -1753,17 +1859,62 @@ Start-Sleep -Seconds 30
             $manifest = Get-Content (Join-Path $discoverPath discover.dsc.extension.json) -Raw |
                 ConvertFrom-Json -AsHashtable
             $manifest.discover = $discover
-            $value = if ($SchemaKind -like '*extension-list*') { @{ manifest = $manifest } } else { $manifest }
-            $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema | Should -BeTrue
+            $manifest | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema | Should -BeTrue
             $discover.network = 'true'
-            $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
+            $manifest | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
                 Should -BeFalse
         }
         $manifest = Get-Content -LiteralPath "$secretPath/secret.dsc.extension.json" -Raw |
             ConvertFrom-Json -AsHashtable
         $manifest.secret.executable = 'pwsh'
-        $value = if ($SchemaKind -like '*extension-list*') { @{ manifest = $manifest } } else { $manifest }
-        $value | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
+        $manifest | ConvertTo-Json -Depth 30 | Test-Json -Schema $schema -ErrorAction SilentlyContinue |
             Should -BeFalse
+    }
+
+    It 'validates serialized <Case> extension list output with <SchemaFile>' -ForEach @(
+        foreach ($schemaFile in 'list.json', 'list.vscode.json') {
+            foreach ($case in @(
+                @{ Case = 'JSON-RPC discover'; Operation = 'discover'; Discover = $null }
+                @{ Case = 'JSON-RPC secret'; Operation = 'secret'; Discover = $null }
+                @{
+                    Case = 'network command discover'; Operation = 'discover'
+                    Discover = @{ executable = 'pwsh'; network = $true }
+                }
+                @{
+                    Case = 'network JSON-RPC discover'; Operation = 'discover'
+                    Discover = @{ jsonrpc = @{ executable = 'pwsh' }; network = $true }
+                }
+            )) {
+                $case.SchemaFile = $schemaFile
+                $case
+            }
+        }
+    ) {
+        $schemaPath = Join-Path $schemaDirectory "bundled\outputs\extension\$SchemaFile"
+        $operationDirectory = Join-Path $fixtureRoot $Operation
+        $manifestFile = Join-Path $operationDirectory "$Operation.dsc.extension.json"
+        $manifest = Get-Content -LiteralPath $manifestFile -Raw | ConvertFrom-Json -AsHashtable
+        if ($null -ne $Discover) {
+            $manifest.discover = $Discover
+            $manifestFile = Join-Path $testDirectory 'network.dsc.extension.json'
+            $manifest | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $manifestFile
+        }
+        $errorPath = Join-Path $TestDrive 'extension-list-errors.log'
+        $env:DSC_RESTRICTED_PATH = @([IO.Path]::GetDirectoryName($manifestFile), $PSHOME) -join [IO.Path]::PathSeparator
+        $extensions = @(dsc extension list 2>$errorPath | ConvertFrom-Json -AsHashtable -Depth 30)
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $matches = @($extensions | Where-Object { $_.type -ceq $manifest.type })
+        $matches | Should -HaveCount 1
+        $record = $matches[0]
+        $record | ConvertTo-Json -Depth 30 |
+            Test-Json -SchemaFile $schemaPath -ErrorAction Stop | Should -BeTrue
+
+        if ($Operation -eq 'discover') {
+            $record.manifest.discover.network = 'true'
+        } else {
+            $record.manifest.secret.executable = 'pwsh'
+        }
+        $record | ConvertTo-Json -Depth 30 |
+            Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue | Should -BeFalse
     }
 }

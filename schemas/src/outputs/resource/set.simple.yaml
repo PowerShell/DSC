@@ -1,46 +1,59 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
-$id:     <HOST>/<PREFIX>/<VERSION>/outputs/resource/set.simple.yaml
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/set.simple.yaml
 
-title: dsc resource set result (simple)
+title: Set outcome for one instance
 description: >-
-  Describes the return data for a DSC resource instance from the
-  `dsc resource set` command. This data is returned for instances that aren't
-  group resources, adapter resources, or nested inside a group or adapter
-  resource.
+  Reports the before and after states for one resource instance.
 
-  When you use `dsc resource set` for a group or adapter resource, the command
-  returns an array of full test result objects that include the name and
-  type for the nested instances.
-
+markdownDescription: |-
+  `dsc resource set` can return this object directly. It can also appear under `result` in a full
+  instance set result. With `--what-if`, it describes a prediction, not an applied change.
 type: object
+# Publish an unreported change list by omission; the optional Rust field can serialize as null
+# (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:76-89).
 required:
   - beforeState
   - afterState
-  - changedProperties
+# Close the response wrapper without closing either state object (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:76-89).
+unevaluatedProperties: false
 properties:
   beforeState:
-    title: State before enforcing
+    title: State before the operation
     description: >-
-      This property always represents the desired state of the DSC resource
-      instance before the `set` method runs. DSC validates this return value
-      against the DSC resource's schema.
+      The state DSC reports for the instance before the operation.
+    markdownDescription: |-
+      `beforeState` is the state DSC reports for the instance before the operation, not a separate
+      declaration of desired state.
     type: object
   afterState:
-    title: State after enforcing
+    title: State after the operation
     description: >-
-      This property always represents the current state of the DSC resource
-      instance as returned by its `set` method after enforcing the desired
-      state. DSC validates this return value against the DSC resource's schema.
+      The state DSC reports after an actual operation or predicts in what-if mode.
+    markdownDescription: |-
+      After an actual operation, `afterState` is the resulting state DSC reports. With `--what-if`,
+      it is the predicted state.
     type: object
   changedProperties:
     title: Changed properties
     description: >-
-      This property always represents the list of property names for the DSC
-      resource instance that the `set` method modified. When this value is an
-      empty array, the `set` method didn't enforce any properties for the
-      instance.
+      Optional list of property names reported as changed, or predicted to change in what-if mode.
+      An empty array means no names were reported.
+    markdownDescription: |-
+      Lists the names of properties reported as changed, or predicted to change with `--what-if`. An
+      empty array (`[]`) means no names were reported. If the field is absent, no list was supplied.
+      Neither case tells you whether the set command ran.
+
+      The published schema accepts an omitted `changedProperties` but not an explicit `null`. DSC
+      3.2.0 can nevertheless emit `"changedProperties": null`, for example when a pre-test finds the
+      instance already in its desired state and DSC skips the set command. The schema's `default: []`
+      does not replace a missing or null value.
     type: array
     default: []
     items:
+      title: Changed property name
+      description: >-
+        The name of one property reported as changed or predicted to change.
+      markdownDescription: |-
+        The name of one property reported as changed, or predicted to change with `--what-if`.
       type: string
