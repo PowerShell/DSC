@@ -1817,9 +1817,6 @@ $defs:
           to inherit the adapter's requirement. Set it to `current` to accept the caller's existing
           privilege level instead. DSC checks privileges; it does not change them.
         $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
-  # PR #1802: SetOperation adds an optional return kind that overrides the adapter's set.return
-  # and rejects unknown keys (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:29-36;
-  # resolve_return_kind in lib/dsc-lib/src/dscresources/command_resource.rs).
   setOperation:
     type: object
     unevaluatedProperties: false
@@ -1855,10 +1852,6 @@ $defs:
 
               > Indicates that the adapter returns the instance's final state and an array of
               > property names that it modified.
-  # PR #1802: TestOperation adds an optional return kind that overrides the adapter's
-  # test.return and rejects unknown keys
-  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:46-53;
-  # resolve_return_kind in lib/dsc-lib/src/dscresources/command_resource.rs).
   testOperation:
     type: object
     unevaluatedProperties: false
