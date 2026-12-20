@@ -7,7 +7,7 @@ use crate::functions::try_which::LookupCache;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
-use std::{collections::HashMap, path::PathBuf, sync::{Arc, OnceLock}};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
 
 use super::config_doc::{DataType, RestartRequired, SecurityContextKind};
 
@@ -82,6 +82,8 @@ pub struct Context {
     pub references: Map<String, Value>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
+    /// The resource IDs of the instances whose what-if set DSC simulated from a test.
+    pub(crate) simulated_sets: HashSet<String>,
     pub start_datetime: OffsetDateTime,
     pub state_changed: HashMap<String, bool>,
     pub stdout: Option<String>,
@@ -162,6 +164,7 @@ impl Context {
                 SecurityContext::Admin => SecurityContextKind::Elevated,
                 SecurityContext::User => SecurityContextKind::Restricted,
             },
+            simulated_sets: HashSet::new(),
             start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,

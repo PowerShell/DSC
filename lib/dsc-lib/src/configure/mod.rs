@@ -881,8 +881,13 @@ impl Configurator {
             let end_datetime;
             let mut set_result;
             let mut delete_what_if_metadata: Option<DeleteResult> = None;
+            // Whether a what-if of this instance is simulated from its test. An adapted resource
+            // counts as simulated, because its adapter decides how the set is previewed.
+            let simulated;
             if exist || dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) || dsc_resource.kind() == ResourceKind::Action {
                 debug!("{}", t!("configure.mod.handlesExist"));
+                simulated = !(dsc_resource.has_resource_capability(&ResourceCapability::SetWhatIf)
+                    && dsc_resource.as_dsc_resource().is_some_and(|resource| resource.require_adapter.is_none()));
                 set_result = match dsc_resource.set(&desired, skip_test, &self.context) {
                     Ok(result) => result,
                     Err(e) => {
@@ -913,6 +918,7 @@ impl Configurator {
                     },
                 };
 
+                simulated = matches!(delete_result, DeleteResultKind::SyntheticWhatIf(_));
                 match delete_result {
                     DeleteResultKind::SyntheticWhatIf(test_result) => {
                         end_datetime = local_now();
@@ -959,6 +965,10 @@ impl Configurator {
                 }
             } else {
                 return Err(DscError::NotImplemented(t!("configure.mod.deleteNotSupported", resource = resource.resource_type).to_string()));
+            }
+
+            if simulated && self.context.execution_type == ExecutionKind::WhatIf {
+                self.context.simulated_sets.insert(resource_id(&resource.resource_type, &evaluated_name));
             }
 
             // Process metadata - only add whatIf if we have ResourceWhatIf variant
@@ -1278,9 +1288,13 @@ impl Configurator {
             let (reported, would_remove) = if dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
                 debug!("{}", t!("configure.mod.handlesExist"));
                 let mut result = dsc_resource.set(&desired, false, &self.context)?;
+                // A nested configuration resource knows whether its own children changed, which its
+                // state doesn't always show.
+                let changed = take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
+                    .unwrap_or_else(|| result.is_changed());
                 // A simulated set compares every desired property, so it also reports a change for
                 // an instance that is already gone.
-                let would_remove = result.is_changed() && (existed || !what_if);
+                let would_remove = changed && (existed || !what_if);
                 let reported = match &mut result {
                     SetResult::Resource(response) => {
                         // The restart requirements and what-if messages arrive with the state.
@@ -1293,17 +1307,16 @@ impl Configurator {
                 (reported, would_remove)
             } else {
                 debug!("{}", t!("configure.mod.implementsDelete"));
-                match dsc_resource.delete(&desired, &self.context)? {
+                let (reported, would_remove) = match dsc_resource.delete(&desired, &self.context)? {
                     DeleteResultKind::ResourceWhatIf(result) => (result.metadata.and_then(|metadata| metadata.what_if), existed),
                     // The simulated delete has the same blind spot as the simulated set above.
                     DeleteResultKind::SyntheticWhatIf(result) => (None, existed && !get_in_desired_state(&result)),
                     DeleteResultKind::ResourceActual => (None, existed),
-                }
+                };
+                // A nested configuration resource applies the same guard to its own children.
+                (reported, take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
+                    .unwrap_or(would_remove))
             };
-            // A nested configuration resource knows whether its own children changed, which its
-            // state doesn't always show.
-            let would_remove = take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
-                .unwrap_or(would_remove);
             changed |= would_remove;
             if !what_if {
                 continue;

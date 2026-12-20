@@ -17,7 +17,6 @@ use crate::{
         constraints::{check_allowed_values, check_length, check_number_limits},
         context::{Context, ConfigResourceOutcome},
     },
-    discovery::discovery_trait::DiscoveryFilter,
     progress::ProgressFormat,
     parser::Statement,
     resources::invoke_result::{
@@ -447,38 +446,6 @@ impl ConfigResource {
         Self::outputs(configurator)
     }
 
-    /// Whether DSC simulates the set of a child from its test during a what-if.
-    ///
-    /// A child with its own what-if support returns the state that it expects after the set. An
-    /// adapted child counts as simulated, because its adapter decides how the set is previewed.
-    /// When the definition uses the type with different requirements and they don't agree, the
-    /// child counts as simulated as well.
-    ///
-    /// # Arguments
-    ///
-    /// * `configurator` - The nested configurator that invoked the child.
-    /// * `resource_type` - The type of the child.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the lookup of the child resource fails.
-    fn simulates_set(configurator: &mut Configurator, resource_type: &FullyQualifiedTypeName) -> Result<bool, DscError> {
-        let filters: Vec<DiscoveryFilter> = configurator.get_config().resources.iter()
-            .filter(|definition| definition.resource_type == *resource_type)
-            .map(|definition| DiscoveryFilter::new(resource_type, definition.require_version.clone(),
-                definition.directives.as_ref().and_then(|directives| directives.require_adapter.clone())))
-            .collect();
-        for filter in &filters {
-            let native = configurator.discovery().find_resource(filter)?.is_some_and(|resource|
-                resource.has_resource_capability(&ResourceCapability::SetWhatIf)
-                    && resource.as_dsc_resource().is_some_and(|resource| resource.require_adapter.is_none()));
-            if !native {
-                return Ok(true);
-            }
-        }
-        Ok(filters.is_empty())
-    }
-
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
     /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
@@ -522,8 +489,9 @@ impl ConfigResource {
         if what_if {
             // The engine skips outputs during what-if, so project them from the simulated child states.
             for child in &result.results {
-                let simulated = Self::simulates_set(&mut config, &child.resource_type)?;
-                config.context.references.insert(resource_id(&child.resource_type, &child.name), what_if_view(&child.result, simulated)?);
+                let id = resource_id(&child.resource_type, &child.name);
+                let simulated = config.context.simulated_sets.contains(&id);
+                config.context.references.insert(id, what_if_view(&child.result, simulated)?);
             }
             config.project_outputs()?;
         }

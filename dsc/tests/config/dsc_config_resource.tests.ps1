@@ -635,7 +635,8 @@ if (Test-Path -LiteralPath $path) {
         }
 
         It 'removes the instance when a configuration sets _exist to false' {
-            $present = dsc resource test -r Test/ConfigResource -i '{"_exist":false}' | ConvertFrom-Json
+            $present = dsc resource test -r Test/ConfigResource -i '{"_exist":false}' 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $present.inDesiredState | Should -BeFalse
             $present.differingProperties | Should -Be @('_exist')
             Remove-Item -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG
@@ -667,6 +668,34 @@ if (Test-Path -LiteralPath $path) {
             # Children that are already gone still differ from their present-state properties.
             $null = dsc resource delete -r Test/ConfigResource -i '{}' 2> $errorFile
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result = dsc resource delete -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result._metadata.whatIf | Should -BeNullOrEmpty
+        }
+
+        It 'previews no removal for a nested configuration resource that is already gone' {
+            $inner = New-ConfigResourceDefinition
+            $inner.manifest.type = 'Test/ConfigResourceInner'
+            $inner.manifest.operations = @('get', 'set')
+            $inner.parameters._exist = @{ type = 'bool'; defaultValue = $true }
+            $inner.resources = @(@{
+                name = 'first'; type = 'Test/ConfigResourceRemovableBySet'
+                properties = @{ name = 'first'; value = "[parameters('publicValue')]"; _exist = "[parameters('_exist')]" }
+            })
+            $inner.outputs = @{
+                publicValue = @{ type = 'string'; value = "[reference(resourceId('Test/ConfigResourceRemovableBySet', 'first')).value]" }
+                _exist = @{ type = 'bool'; value = "[reference(resourceId('Test/ConfigResourceRemovableBySet', 'first'))._exist]" }
+            }
+            Save-ConfigResourceDefinition $inner 'inner.dsc.configResource.json'
+            $definition.resources = @(@{ name = 'inner'; type = 'Test/ConfigResourceInner'; properties = @{} })
+            $definition.outputs.publicValue.value = "[reference(resourceId('Test/ConfigResourceInner', 'inner')).publicValue]"
+            $definition.outputs._exist.value = "[reference(resourceId('Test/ConfigResourceInner', 'inner'))._exist]"
+            Save-ConfigResourceDefinition $definition
+            $result = dsc resource delete -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
+            $result._metadata.whatIf | Should -Be @("Would remove resource 'inner' of type 'Test/ConfigResourceInner'")
+            # The simulated set of the child still differs on its present-state properties.
+            Get-ChildItem -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_ITEMS | Remove-Item
             $result = dsc resource delete -r Test/ConfigResource -i '{}' --what-if 2> $errorFile | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $result._metadata.whatIf | Should -BeNullOrEmpty
