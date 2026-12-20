@@ -1712,14 +1712,17 @@ properties:
     $ref: '#/$defs/operation'
   # v3.3.0: optional set settings
   # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:96-97).
+  # PR #1802: set accepts a return kind as well, so it uses its own definition
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:29-36).
   set:
     title: Set operation settings
     description: >-
-      Defines the security requirement for applying the desired state of this resource.
+      Defines the security requirement and output format for applying the desired state of this
+      resource.
     markdownDescription: |-
-      Defines the security requirement for applying the desired state of this resource. Omit `set`
-      or use `{}` to inherit the adapter's set requirement.
-    $ref: '#/$defs/operation'
+      Defines the security requirement and output format for applying the desired state of this
+      resource. Omit `set` or use `{}` to inherit the adapter's set settings.
+    $ref: '#/$defs/setOperation'
   # v3.3.0: optional delete settings
   # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:98-99).
   delete:
@@ -1735,11 +1738,12 @@ properties:
   test:
     title: Test operation settings
     description: >-
-      Defines the security requirement for testing whether an instance is in its desired state.
+      Defines the security requirement and output format for testing whether an instance is in its
+      desired state.
     markdownDescription: |-
-      Defines the security requirement for testing whether an instance is in its desired state.
-      Omit `test` or use `{}` to inherit the adapter's test requirement.
-    $ref: '#/$defs/operation'
+      Defines the security requirement and output format for testing whether an instance is in its
+      desired state. Omit `test` or use `{}` to inherit the adapter's test settings.
+    $ref: '#/$defs/testOperation'
   # v3.3.0: optional export settings
   # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:102-103).
   export:
@@ -1813,3 +1817,76 @@ $defs:
           to inherit the adapter's requirement. Set it to `current` to accept the caller's existing
           privilege level instead. DSC checks privileges; it does not change them.
         $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+  # PR #1802: SetOperation adds an optional return kind that overrides the adapter's set.return
+  # and rejects unknown keys (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:29-36;
+  # resolve_return_kind in lib/dsc-lib/src/dscresources/command_resource.rs).
+  setOperation:
+    type: object
+    unevaluatedProperties: false
+    properties:
+      requireSecurityContext:
+        $ref: '#/$defs/operation/properties/requireSecurityContext'
+      return:
+        title: Set output for this resource
+        description: >-
+          Defines what the adapter emits when it invokes the set operation for this resource. If
+          omitted, DSC uses the set return kind from the adapter's manifest.
+        markdownDescription: |-
+          Defines what the adapter emits when it invokes the set operation for this resource. When
+          defined, DSC uses this value instead of `set.return` from the adapter's manifest. Omit it
+          to inherit the adapter's value.
+
+          DSC also uses this value for what-if output when the adapter's manifest doesn't define
+          `set.whatIfReturns`. It doesn't apply to the adapter's legacy `whatIf` method, and it
+          only applies when DSC invokes the adapter for a single instance.
+        $ref: /<PREFIX>/<VERSION>/definitions/returnKind.yaml
+        markdownEnumDescriptions:
+          - |- # state
+              <!-- force a line break -->
+
+              _Final state only_
+
+              > Indicates that the adapter returns only the instance's final state after the set
+              > operation as a JSON blob.
+          - |- # stateAndDiff
+              <!-- force a line break -->
+
+              _Final state and changed properties_
+
+              > Indicates that the adapter returns the instance's final state and an array of
+              > property names that it modified.
+  # PR #1802: TestOperation adds an optional return kind that overrides the adapter's
+  # test.return and rejects unknown keys
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:46-53;
+  # resolve_return_kind in lib/dsc-lib/src/dscresources/command_resource.rs).
+  testOperation:
+    type: object
+    unevaluatedProperties: false
+    properties:
+      requireSecurityContext:
+        $ref: '#/$defs/operation/properties/requireSecurityContext'
+      return:
+        title: Test output for this resource
+        description: >-
+          Defines what the adapter emits when it invokes the test operation for this resource. If
+          omitted, DSC uses the test return kind from the adapter's manifest.
+        markdownDescription: |-
+          Defines what the adapter emits when it invokes the test operation for this resource.
+          When defined, DSC uses this value instead of `test.return` from the adapter's manifest.
+          Omit it to inherit the adapter's value. This only applies when DSC invokes the adapter
+          for a single instance.
+        $ref: /<PREFIX>/<VERSION>/definitions/returnKind.yaml
+        markdownEnumDescriptions:
+          - |- # state
+              <!-- force a line break -->
+
+              _Actual state only_
+
+              > Indicates that the adapter returns only the instance's actual state as a JSON blob.
+          - |- # stateAndDiff
+              <!-- force a line break -->
+
+              _Actual state and differing properties_
+
+              > Indicates that the adapter returns the instance's actual state and an array of
+              > property names that are out of the desired state.
