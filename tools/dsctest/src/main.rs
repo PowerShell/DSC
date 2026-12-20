@@ -87,8 +87,8 @@ fn run() -> Result<(), u8> {
                 }
             }
         },
-        SubCommand::Adapter { input , resource_type, resource_path, resource_version, operation } => {
-            match adapter::adapt(&resource_type, &input, &operation, &resource_path, &resource_version) {
+        SubCommand::Adapter { input , resource_type, resource_path, resource_version, operation, what_if } => {
+            match adapter::adapt(&resource_type, &input, &operation, &resource_path, &resource_version, what_if) {
                 Ok(result) => result,
                 Err(err) => {
                     eprintln!("Error adapting resource: {err}");

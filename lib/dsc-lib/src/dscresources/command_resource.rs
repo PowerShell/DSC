@@ -333,6 +333,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.setUnexpectedDiff").to_string()));
             };
             let diff_properties: Vec<String> = serde_json::from_str(diff_line)?;
+            pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
                 after_state: actual_value,
@@ -458,7 +459,8 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     let command_input = native_input(resource, &test.executable, test.input.as_ref(), expected, context)?;
 
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let (exit_code, stdout, stderr) = invoke_native(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, ||
+    let return_kind = resolve_return_kind(context.target_resource.as_ref(), test.returns.as_ref(), &Operation::Test);
+    let (exit_code, stdout, stderr) = invoke_native(resource, "test", Some(expected), context, return_kind, None, &test.executable, ||
         invoke_command(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
 
     if command_resource.kind == Kind::Importer {
@@ -473,7 +475,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     }
 
     let mut expected_value: Value = serde_json::from_str(expected)?;
-    match resolve_return_kind(context.target_resource.as_ref(), test.returns.as_ref(), &Operation::Test) {
+    match return_kind {
         Some(ReturnKind::State) => {
             if command_resource.kind == Kind::Resource {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &command_resource.type_name, executable = &test.executable));

@@ -89,6 +89,8 @@ pub enum SubCommand {
         resource_version: Option<String>,
         #[clap(name = "operation", short, long, help = "The operation to perform")]
         operation: AdapterOperation,
+        #[clap(name = "what-if", long, help = "Run the operation as a what-if executionType instead of actual executionType")]
+        what_if: bool,
     },
 
     #[clap(name = "copy-resource", about = "Copy a resource")]

@@ -56,7 +56,7 @@ pub struct DscResource {
     pub require_adapter: Option<String>,
 }
 
-pub fn adapt(resource_type: &str, input: &str, operation: &AdapterOperation, resource_path: &Option<String>, resource_version: &Option<String>) -> Result<String, String> {
+pub fn adapt(resource_type: &str, input: &str, operation: &AdapterOperation, resource_path: &Option<String>, resource_version: &Option<String>, what_if: bool) -> Result<String, String> {
     if matches!(operation, AdapterOperation::Set)
         && let Some(log_path) = std::env::var_os("DSC_TEST_ADAPTER_PATH_LOG") {
             let path = serde_json::to_vec(resource_path).map_err(|err| err.to_string())?;
@@ -154,8 +154,16 @@ pub fn adapt(resource_type: &str, input: &str, operation: &AdapterOperation, res
                     };
                     Ok(serde_json::to_string(&adapted_security_context_current).unwrap())
                 },
-                "Adapted/ReturnState" | "Adapted/ReturnStateAndDiff" | "AdaptedReturn/Inherit" | "AdaptedReturn/Override" => {
-                    Ok(serde_json::json!({ "one": "fromGet" }).to_string())
+                "Adapted/ReturnState" | "Adapted/ReturnStateAndDiff" | "AdaptedReturn/Inherit" | "AdaptedReturn/Override"
+                | "AdaptedWhatIf/Override" | "AdaptedWhatIfReturns/Override" => {
+                    let mut state = serde_json::json!({ "one": "fromGet" });
+                    // Echo the secret from the input so tests can verify DSC redacts it in the before state.
+                    let input: serde_json::Value = serde_json::from_str(input)
+                        .map_err(|e| format!("Failed to parse input for {resource_type}: {e}"))?;
+                    if let Some(secret) = input.get("secret") {
+                        state["secret"] = secret.clone();
+                    }
+                    Ok(state.to_string())
                 },
                 _ => Err(format!("Unknown resource type: {resource_type}")),
             }
@@ -198,12 +206,24 @@ pub fn adapt(resource_type: &str, input: &str, operation: &AdapterOperation, res
                         .map_err(|e| format!("Failed to parse input for Adapted/SecurityContextCurrent: {e}"))?;
                     Ok(serde_json::to_string(&adapted_security_context_current).unwrap())
                 },
-                "Adapted/ReturnState" | "AdaptedReturn/Override" => {
+                // The what-if output is always the state only, whichever return kind applies to the actual set.
+                "AdaptedWhatIf/Override" | "AdaptedWhatIfReturns/Override" if what_if => {
+                    Ok(serde_json::json!({ "one": "fromWhatIf" }).to_string())
+                },
+                "Adapted/ReturnState" | "AdaptedReturn/Override" | "AdaptedWhatIf/Override" => {
                     Ok(serde_json::json!({ "one": "fromOperation" }).to_string())
                 },
-                "Adapted/ReturnStateAndDiff" | "AdaptedReturn/Inherit" => {
+                "Adapted/ReturnStateAndDiff" | "AdaptedReturn/Inherit" | "AdaptedWhatIfReturns/Override" => {
+                    // Report no differences when the input already matches the state the adapter returns.
+                    let input: serde_json::Value = serde_json::from_str(input)
+                        .map_err(|e| format!("Failed to parse input for {resource_type}: {e}"))?;
+                    let diff: Vec<&str> = if input.get("one").and_then(serde_json::Value::as_str) == Some("fromOperation") {
+                        Vec::new()
+                    } else {
+                        vec!["fromAdapter"]
+                    };
                     println!("{}", serde_json::json!({ "one": "fromOperation" }));
-                    println!("{}", serde_json::json!(["fromAdapter"]));
+                    println!("{}", serde_json::json!(diff));
                     Ok(String::new())
                 },
                 _ => Err(format!("Unknown resource type: {resource_type}")),

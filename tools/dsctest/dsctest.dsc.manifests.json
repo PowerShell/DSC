@@ -370,6 +370,11 @@
               "type": "string",
               "title": "Property One",
               "description": "This is property one of the adapted resource."
+            },
+            "secret": {
+              "type": "object",
+              "title": "Secret",
+              "description": "A secure value the adapter echoes in the output of the get operation."
             }
           }
         }
@@ -409,6 +414,11 @@
               "type": "string",
               "title": "Property One",
               "description": "This is property one of the adapted resource."
+            },
+            "secret": {
+              "type": "object",
+              "title": "Secret",
+              "description": "A secure value the adapter echoes in the output of the get operation."
             }
           }
         }
@@ -472,6 +482,76 @@
           "$schema": "http://json-schema.org/draft-07/schema#",
           "$id": "https://github.com/powershell/dsc",
           "title": "AdaptedReturn/Override",
+          "description": "An adapted resource for testing.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "one": {
+              "type": "string",
+              "title": "Property One",
+              "description": "This is property one of the adapted resource."
+            }
+          }
+        }
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+      "type": "AdaptedWhatIf/Override",
+      "kind": "resource",
+      "version": "1.0.0",
+      "capabilities": [
+        "get",
+        "set"
+      ],
+      "description": "An adapted resource that overrides the return kind 'stateAndDiff' of an adapter with native what-if support and no whatIfReturns with 'state'.",
+      "author": "DSC Team",
+      "requireAdapter": "Test/AdapterWhatIf",
+      "path": "adaptedTest.dsc.adaptedResource.json",
+      "set": {
+        "return": "state"
+      },
+      "schema": {
+        "embedded": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "$id": "https://github.com/powershell/dsc",
+          "title": "AdaptedWhatIf/Override",
+          "description": "An adapted resource for testing.",
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "one": {
+              "type": "string",
+              "title": "Property One",
+              "description": "This is property one of the adapted resource."
+            }
+          }
+        }
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+      "type": "AdaptedWhatIfReturns/Override",
+      "kind": "resource",
+      "version": "1.0.0",
+      "capabilities": [
+        "get",
+        "set"
+      ],
+      "description": "An adapted resource that defines the return kind 'stateAndDiff' for set while its adapter defines 'state' for whatIfReturns.",
+      "author": "DSC Team",
+      "requireAdapter": "Test/AdapterWhatIfReturns",
+      "path": "adaptedTest.dsc.adaptedResource.json",
+      "set": {
+        "return": "stateAndDiff"
+      },
+      "schema": {
+        "embedded": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "$id": "https://github.com/powershell/dsc",
+          "title": "AdaptedWhatIfReturns/Override",
           "description": "An adapted resource for testing.",
           "type": "object",
           "required": [],
@@ -1688,6 +1768,95 @@
           }
         ],
         "return": "stateAndDiff"
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/AdapterWhatIf",
+      "version": "0.1.0",
+      "kind": "adapter",
+      "description": "An adapter with native what-if support that defines the return kind 'stateAndDiff' for set and doesn't define whatIfReturns.",
+      "adapter": {
+        "inputKind": "single"
+      },
+      "get": {
+        "executable": "dsctest",
+        "args": [
+          "adapter",
+          "--operation",
+          "get",
+          {
+            "jsonInputArg": "--input",
+            "mandatory": true
+          },
+          {
+            "resourceTypeArg": "--resource-type"
+          }
+        ]
+      },
+      "set": {
+        "executable": "dsctest",
+        "args": [
+          "adapter",
+          "--operation",
+          "set",
+          {
+            "jsonInputArg": "--input",
+            "mandatory": true
+          },
+          {
+            "resourceTypeArg": "--resource-type"
+          },
+          {
+            "whatIfArg": "--what-if"
+          }
+        ],
+        "return": "stateAndDiff"
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/AdapterWhatIfReturns",
+      "version": "0.1.0",
+      "kind": "adapter",
+      "description": "An adapter with native what-if support that defines the return kind 'stateAndDiff' for set and 'state' for whatIfReturns.",
+      "adapter": {
+        "inputKind": "single"
+      },
+      "get": {
+        "executable": "dsctest",
+        "args": [
+          "adapter",
+          "--operation",
+          "get",
+          {
+            "jsonInputArg": "--input",
+            "mandatory": true
+          },
+          {
+            "resourceTypeArg": "--resource-type"
+          }
+        ]
+      },
+      "set": {
+        "executable": "dsctest",
+        "args": [
+          "adapter",
+          "--operation",
+          "set",
+          {
+            "jsonInputArg": "--input",
+            "mandatory": true
+          },
+          {
+            "resourceTypeArg": "--resource-type"
+          },
+          {
+            "whatIfArg": "--what-if"
+          }
+        ],
+        "return": "stateAndDiff",
+        "whatIfReturns": "state"
       }
     },
     {

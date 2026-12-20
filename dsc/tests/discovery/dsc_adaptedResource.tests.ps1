@@ -165,6 +165,101 @@ Describe 'Tests for adapted resources' {
             $errorTxt | Should -Not -BeLike "*Adapted resource 'AdaptedReturn/Override' defines return kind 'state' for operation 'set'*"
         }
 
+        It 'Uses whatIfReturns of the adapter instead of the return kind the adapted resource defines for set during native what-if' {
+            $out = dsc resource set --what-if -r AdaptedWhatIfReturns/Override -i $desired 2>$TestDrive/error.txt | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.txt -Raw)
+            $out.beforeState.one | Should -BeExactly 'fromGet'
+            $out.afterState.one | Should -BeExactly 'fromWhatIf'
+            $out.changedProperties | Should -Be @('one')
+        }
+
+        It 'Uses the return kind the adapted resource defines for set during native what-if when the adapter does not define whatIfReturns' {
+            $out = dsc -l debug resource set --what-if -r AdaptedWhatIf/Override -i $desired 2>$TestDrive/error.txt | ConvertFrom-Json
+            $errorTxt = Get-Content -Path $TestDrive/error.txt -Raw
+            $LASTEXITCODE | Should -Be 0 -Because $errorTxt
+            $out.beforeState.one | Should -BeExactly 'fromGet'
+            $out.afterState.one | Should -BeExactly 'fromWhatIf'
+            $out.changedProperties | Should -Be @('one')
+            $errorTxt | Should -BeLike "*Adapted resource 'AdaptedWhatIf/Override' defines return kind 'state' for operation 'set'*"
+        }
+
+        It 'Redacts secure values in the before state when <resourceType> defines the return kind for set' -TestCases @(
+            @{ resourceType = 'Adapted/ReturnState' }
+            @{ resourceType = 'Adapted/ReturnStateAndDiff' }
+        ) {
+            param($resourceType)
+
+            $secret = @{ one = 'desired'; secret = @{ secureString = 'topSecret' } } | ConvertTo-Json -Compress
+            $out = dsc resource set -r $resourceType -i $secret 2>$TestDrive/error.txt | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.txt -Raw)
+            $out.beforeState.one | Should -BeExactly 'fromGet'
+            $out.beforeState.secret | Should -BeExactly '<secureValue>'
+        }
+
+        It 'Skips set in a configuration when the test of <resourceType> reports the desired state' -TestCases @(
+            @{ resourceType = 'Adapted/ReturnState' }
+            @{ resourceType = 'Adapted/ReturnStateAndDiff' }
+        ) {
+            param($resourceType)
+
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'compliant'
+                        type       = $resourceType
+                        properties = @{ one = 'fromOperation' }
+                    }
+                )
+            } | ConvertTo-Json -Depth 5 -Compress
+            # The adapter writes this file when it's invoked for the set operation
+            $setLog = Join-Path $TestDrive "compliant-$($resourceType -replace '/', '-').json"
+            $oldSetLog = $env:DSC_TEST_ADAPTER_PATH_LOG
+            try {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $setLog
+                $out = dsc config set -i $config 2>$TestDrive/error.txt | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.txt -Raw)
+            }
+            finally {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $oldSetLog
+            }
+            $setLog | Should -Not -Exist
+            $out.results[0].result.afterState.one | Should -BeExactly 'fromGet'
+            $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+        }
+
+        It 'Invokes set in a configuration when the test of <resourceType> reports differences' -TestCases @(
+            @{ resourceType = 'Adapted/ReturnState'; changedProperties = @('one') }
+            @{ resourceType = 'Adapted/ReturnStateAndDiff'; changedProperties = @('fromAdapter') }
+        ) {
+            param($resourceType, $changedProperties)
+
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'noncompliant'
+                        type       = $resourceType
+                        properties = @{ one = 'desired' }
+                    }
+                )
+            } | ConvertTo-Json -Depth 5 -Compress
+            # The adapter writes this file when it's invoked for the set operation
+            $setLog = Join-Path $TestDrive "noncompliant-$($resourceType -replace '/', '-').json"
+            $oldSetLog = $env:DSC_TEST_ADAPTER_PATH_LOG
+            try {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $setLog
+                $out = dsc config set -i $config 2>$TestDrive/error.txt | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.txt -Raw)
+            }
+            finally {
+                $env:DSC_TEST_ADAPTER_PATH_LOG = $oldSetLog
+            }
+            $setLog | Should -Exist
+            $out.results[0].result.afterState.one | Should -BeExactly 'fromOperation'
+            $out.results[0].result.changedProperties | Should -Be $changedProperties
+        }
+
         It 'Rejects an adapted resource manifest with an invalid return kind for <operation>' -TestCases @(
             @{ operation = 'set' }
             @{ operation = 'test' }
@@ -193,8 +288,11 @@ Describe 'Tests for adapted resources' {
                 $env:DSC_RESTRICTED_PATH = $null
                 $env:DSC_RESOURCE_PATH = $manifestDir + [System.IO.Path]::PathSeparator + (Split-Path (Get-Command dsctest).Source)
                 $out = dsc resource list 'Adapted/InvalidReturn' 2>$TestDrive/error.txt
+                $errorTxt = Get-Content -Path $TestDrive/error.txt -Raw
+                # Discovery skips the invalid manifest with a warning instead of failing
+                $LASTEXITCODE | Should -Be 0 -Because $errorTxt
                 $out | Should -BeNullOrEmpty
-                Get-Content -Path $TestDrive/error.txt -Raw | Should -BeLike '*unknown variant*diff*'
+                $errorTxt | Should -BeLike '*unknown variant*diff*'
             }
             finally {
                 $env:DSC_RESOURCE_PATH = $oldPath
