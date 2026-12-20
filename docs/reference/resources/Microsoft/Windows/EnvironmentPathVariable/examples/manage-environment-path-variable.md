@@ -187,7 +187,9 @@ dsc config export --file ./environment-path-variable-export.config.dsc.yaml
 ```
 
 The output is a configuration document that you can use as a starting point for managing the
-exported variables:
+exported variables. Export omits the write-only `delimiter` property. Before testing or applying
+this document, add `delimiter: '::'` to the `DSCExamplePathCustom` entry; otherwise, applying it
+uses `;` and changes the stored value from `one::two` to `one;two`:
 
 ```yaml
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
