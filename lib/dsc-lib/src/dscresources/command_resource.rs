@@ -202,7 +202,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         }
         if get_in_desired_state(&test_result) && (context.execution_type == ExecutionKind::Actual || is_synthetic_what_if) {
             let mut result: SetResult = test_result.into();
-            if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
+            if resource.kind == Kind::Adapter && manifest.test.is_some() && let SetResult::Resource(response) = &mut result {
                 // Adapter tests can return only compliance flags rather than the observed resource properties.
                 let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
                     return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
