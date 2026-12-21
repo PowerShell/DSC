@@ -62,6 +62,9 @@ pub enum Command {
         input: Option<String>,
         #[clap(short = 'c', long, help = t!("args.exportCompare").to_string())]
         compare: bool,
+        // Used to export the instances of a repeatable keyword resource instead of `sshd_config`
+        #[clap(short = 's', long, hide = true)]
+        setting: Option<Setting>,
     },
     Schema {
         // Used to inform which schema to generate

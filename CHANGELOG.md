@@ -114,6 +114,21 @@ changes since the last release, see the [diff on GitHub][unreleased].
   before applying them. Passing `what_if` with an operation that doesn't support it returns an
   invalid parameters error.
 
+- Added the `export` operation to the `Microsoft.OpenSSH.SSHD/Subsystem` and
+  `Microsoft.OpenSSH.SSHD/SubsystemList` resources. The `dsc resource export` command no longer
+  needs an instance for these resources and only returns the `subsystem` entries of `sshd_config`.
+  `Subsystem` returns one instance per entry and `SubsystemList` returns a single instance that
+  contains every entry. You can provide a filter instance that sets `sshd_config_filepath` to
+  export from a file other than the default, and `subsystem` to limit the exported entries, where
+  the `name` supports the asterisk (`*`) wildcard. Both resources are now version `0.3.0`.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1898][#1898]
+  - PRs: _None_
+
+  </details>
+
 ### Changed
 
 - **Breaking change:** PowerShell adapters now expose embedded resource schemas instead of an
@@ -2059,3 +2074,4 @@ Version `3.0.0` is the first generally available release of DSC.
 [#1755]: https://github.com/PowerShell/DSC/issues/1755
 [#1758]: https://github.com/PowerShell/DSC/issues/1758
 [#1759]: https://github.com/PowerShell/DSC/issues/1759
+[#1898]: https://github.com/PowerShell/DSC/issues/1898
