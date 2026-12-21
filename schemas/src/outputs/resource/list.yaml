@@ -726,12 +726,13 @@ $defs:
           - $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml#/properties/condition
       get:
         $ref: '#/$defs/adaptedOperation'
+      # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:28-53).
       set:
-        $ref: '#/$defs/adaptedOperation'
+        $ref: '#/$defs/adaptedSetOperation'
       delete:
         $ref: '#/$defs/adaptedOperation'
       test:
-        $ref: '#/$defs/adaptedOperation'
+        $ref: '#/$defs/adaptedTestOperation'
       export:
         $ref: '#/$defs/adaptedOperation'
     # v3.3.0: path_or_content flattens exactly one variant
@@ -752,6 +753,31 @@ $defs:
             oneOf:
               - type: 'null'
               - $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+  # (lib/dsc-lib/src/dscresources/adapted_resource_manifest.rs:28-53).
+  adaptedSetOperation:
+    oneOf:
+      - type: 'null'
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          requireSecurityContext:
+            oneOf:
+              - type: 'null'
+              - $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+          return:
+            $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml#/$defs/setOperation/properties/return
+  adaptedTestOperation:
+    oneOf:
+      - type: 'null'
+      - type: object
+        unevaluatedProperties: false
+        properties:
+          requireSecurityContext:
+            oneOf:
+              - type: 'null'
+              - $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+          return:
+            $ref: /<PREFIX>/<VERSION>/resource/adapted/manifest.yaml#/$defs/testOperation/properties/return
   # ConfigResource flattens Configuration. Reuse its field contracts except for the resource
   # instances, and require contentVersion even when null (9f39e338
   # lib/dsc-lib/src/dscresources/config_resource.rs:69-72; lib/dsc-lib/src/configure/config_doc.rs:445-465).
