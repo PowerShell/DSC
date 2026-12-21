@@ -4,6 +4,8 @@
 pub mod adapted_resource_manifest;
 pub mod command_resource;
 pub mod dscresource;
+pub mod config_resource;
 pub mod resource_manifest;
 
 use super::dscerror;
+pub(crate) mod jsonrpc;

@@ -13,6 +13,7 @@ pub struct ShallowMerge {}
 impl Function for ShallowMerge {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "shallowMerge".to_string(),
             description: t!("functions.shallowMerge.description").to_string(),
             syntax: t!("functions.shallowMerge.syntax").to_string(),

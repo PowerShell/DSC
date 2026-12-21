@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/stdout/whatIf.json",
+  "title": "Set (what-if mode) resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Set** operation in what-if mode.",
+  "markdownDescription": "For a set simulation, DSC prefers `set` with a `whatIfArg` over the deprecated standalone\n`whatIf` method. On the selected method, `whatIfReturns` takes precedence over `return`. For\n`state`, write the predicted state. For `stateAndDiff`, write the predicted state on the\nfirst line and an array of distinct property names predicted to change on the second. These\nare predictions, not applied changes.\n\n[Online documentation][00] | [whatif return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/whatIf?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true#return",
+  "oneOf": [
+    {
+      "title": "state output",
+      "description": "When the selected return format is `state` or `stateAndDiff`, write the predicted instance state as a JSON object.",
+      "markdownDescription": "When the selected return format is `state` or `stateAndDiff`, write the predicted\ninstance state as a JSON object.\n\n[Online documentation][00] | [whatif return][01] | [command][02] | [embedded][03]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/whatIf?view=dsc-3.0&preserve-view=true#state-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true#return\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/command?view=dsc-3.0&preserve-view=true\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/embedded?view=dsc-3.0&preserve-view=true",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "When the selected return format is `stateAndDiff`, write an array of distinct property names predicted to change on the second line, after the predicted state.",
+      "markdownDescription": "When the selected return format is `stateAndDiff`, write an array of distinct property\nnames predicted to change on the second line, after the predicted state.\n\n[Online documentation][00] | [whatif return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/whatIf?view=dsc-3.0&preserve-view=true#diff-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/whatif?view=dsc-3.0&preserve-view=true#return",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ],
+  "$defs": {}
+}

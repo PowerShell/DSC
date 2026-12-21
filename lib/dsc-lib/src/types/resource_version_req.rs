@@ -233,7 +233,6 @@ impl ResourceVersionReq {
     /// strings:
     ///
     /// ```rust
-    /// # use chrono::Datelike;
     /// # use dsc_lib::types::ResourceVersionReq;
     /// let semantic = ResourceVersionReq::parse("^1.2, <1.5").unwrap();
     /// assert!(semantic.matches(

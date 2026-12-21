@@ -2,39 +2,45 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/definitions/extensionCapabilities.yaml
 
-title: Resource capabilities
+title: Extension capabilities
 description: >-
-  Define the operations DSC can invoke for an extension and how the extension behaves when invoked.
-  
+  One or more distinct operations advertised by a DSC extension.
 markdownDescription: |-
-  ***
-  [_Online Documentation_][00]
-  ***
-
-  DSC extensions always have at least one capability. Extension capabilities define the operations
-  DSC can invoke for an extension and how the extension behaves when invoked.
-
-  <!-- Link reference definitions -->
-  [00]: <DOCS_BASE_URL>/reference/schemas/definitions/extensionCapabilities?<DOCS_VERSION_PIN>
+  Lists the operations advertised by a DSC extension. The list must contain at least one capability
+  and must not repeat a capability.
 
 type: array
+# The published list requires at least one operation; the Rust field itself is a Vec
+# (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:22-23).
+minItems: 1
+# Discovery adds each operation at most once (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:839-852).
+uniqueItems: true
 items:
+  title: Extension capability
+  description: >-
+    Identifies an operation the extension advertises.
+  markdownDescription: |-
+    Identifies an operation the extension advertises.
+
+    The capabilities are `discover`, `secret`, `import`, and `install`.
   type: string
+  # The tagged capability enum includes secret and import (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:40-51).
   enum:
     - discover
+    - secret
+    - import
+    # Install is advertised alongside existing capabilities
+    # (c3a298e9 lib/dsc-lib/src/extensions/dscextension.rs:52-61).
+    - install
   markdownEnumDescriptions:
     - |- # discover
-      ***
-      [_Online Documentation_][00]
-      ***
-
-      An extension with the `discover` capability supports retrieving the path to DSC resource
-      manifests that aren't included in the `PATH` or `DSC_RESOURCE_PATH`, like manifests for
-      software installed as AppX packages.
-
-      An extension has this capability when its manifest defines the [discover][02]
-      property.
-
-      <!-- Link reference definitions -->
-      [00]: <DOCS_BASE_URL>/reference/schemas/definitions/extensionCapabilities?<DOCS_VERSION_PIN>#discover
-      [02]: <DOCS_BASE_URL>/reference/schemas/extension/manifest/discover?<DOCS_VERSION_PIN>
+      The extension finds DSC resource manifests outside the normal search paths, such as manifests
+      for software installed as AppX packages.
+    - |- # secret
+      The extension retrieves secrets for DSC.
+    - |- # import
+      The extension advertises support for importing configuration from another format. Check
+      `import.fileExtensions` in the list record for supported suffixes. If `import` is `null`,
+      DSC has no usable import settings.
+    - |- # install
+      The extension supports installing artifacts into the per-user DSC cache.

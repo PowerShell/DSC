@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/fields/resourceReuse.yaml
+
+title: Resource process reuse
+description: >-
+  Specifies whether DSC may reuse a JSON-RPC resource process across invocations.
+markdownDescription: |-
+  Specifies whether DSC may reuse a JSON-RPC resource process across invocations.
+
+  Only resources that implement the JSON-RPC protocol support process reuse. Set `resourceReuse` to
+  `false` to prevent reuse. Set it to `true` to permit reuse, not to require it. The code default is
+  `true`.
+
+  A configuration document can disable reuse for the whole document by setting
+  `directives.reuseResources` to `false`, or for one resource instance by setting
+  `directives.reuseResource` to `false` on that instance. Neither directive can re-enable reuse
+  when the resolved DSC setting forbids it.
+
+# Both file types use Option<bool>; omit the property instead of supplying null
+# (lib/dsc-lib/src/settings/sources/preference_file.rs:83 and policy_file.rs:72).
+type: boolean
+enum:
+  - true
+  - false
+markdownEnumDescriptions:
+  - |- # true
+      <!-- force a line break -->
+
+      Permit reuse of JSON-RPC resource processes. A configuration document or a resource instance
+      can still disable reuse. The code default is `true`.
+  - |- # false
+      <!-- force a line break -->
+
+      Prevent reuse of JSON-RPC resource processes. A configuration document or a resource instance
+      cannot enable reuse when the resolved setting is `false`.

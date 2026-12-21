@@ -2,6 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/stdout/delete.json",
   "title": "Delete resource operation stdout",
-  "description": "DSC does not expect the **Delete** operation for a resource to return any JSON to stdout.",
-  "type": "null"
+  "description": "Describes stdout for actual delete and native delete what-if operations.",
+  "anyOf": [
+    {
+      "type": "null"
+    },
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/delete.json"
+    }
+  ]
 }

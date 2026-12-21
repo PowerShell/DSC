@@ -1,0 +1,1295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/outputs/resource/resolve.json",
+  "title": "Resource resolve result",
+  "description": "A resolved DSC configuration document and any evaluated parameter values.",
+  "type": "object",
+  "required": [
+    "configuration"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "configuration": {
+      "title": "Resolved configuration",
+      "description": "The configuration document returned by the resolve operation.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.json"
+    },
+    "parameters": {
+      "title": "Resolved parameter values",
+      "description": "Maps parameter names to their evaluated values, not to the declarations that define their types or defaults.",
+      "examples": [
+        {
+          "environment": "production",
+          "retryCount": 3
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/validValueTypes.json"
+      }
+    }
+  },
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json",
+      "title": "DSC configuration document schema",
+      "description": "Describes a valid DSC configuration document.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "resources"
+      ],
+      "properties": {
+        "$schema": {
+          "title": "Schema",
+          "description": "Indicates the URI that resolves to the version of this schema that the document adheres to. DSC uses this property when validating and processing the configuration document.",
+          "type": "string",
+          "format": "uri",
+          "enum": [
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3/config/document.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.vscode.json",
+            "https://aka.ms/dsc/schemas/vNext/config/document.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/config/document.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/config/document.vscode.json"
+          ]
+        },
+        "parameters": {
+          "title": "DSC configuration document parameters",
+          "description": "Defines runtime options for the configuration. Users and integrating tools can override use the defined parameters to pass alternate values to the configuration.",
+          "type": "object",
+          "unevaluatedProperties": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.parameter.json"
+          }
+        },
+        "variables": {
+          "title": "Configuration variables",
+          "description": "Defines a set of reusable values for the configuration document. The names of this value's properties are the strings used to reference a variable's value.",
+          "type": "object"
+        },
+        "resources": {
+          "title": "DSC configuration document resources",
+          "description": "Defines a list of DSC resource instances for the configuration to manage.",
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.resource.json"
+          }
+        },
+        "metadata": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.metadata.json"
+        },
+        "directives": {
+          "title": "Configuration directives",
+          "description": "Settings that control how DSC processes this configuration and what it requires from the environment.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/directive.json"
+        },
+        "contentVersion": {
+          "title": "Configuration content version",
+          "description": "The version assigned to the contents of this configuration document.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "functions": {
+          "title": "User-defined function namespaces",
+          "description": "Namespaces that group user-defined functions for use in configuration expressions.",
+          "type": "array",
+          "items": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.function.json"
+          }
+        },
+        "outputs": {
+          "title": "Configuration output declarations",
+          "description": "Named outputs that DSC can evaluate when it processes this configuration.",
+          "type": "object",
+          "unevaluatedProperties": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.output.json"
+          }
+        },
+        "executionInformation": {
+          "title": "Configuration execution information",
+          "description": "Details DSC reports about an operation on this configuration.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/executionInformation.json"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/validValueTypes.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/validValueTypes.json",
+      "$comment": "This schema fragment makes it a little easier to compose the valid properties for DSC\nconfiguration document parameters. As-written, values must be one of those on this list - the\nschema definition for dataType excludes `null` and numbers with fractional parts, like `3.5`.",
+      "type": [
+        "string",
+        "integer",
+        "object",
+        "array",
+        "boolean"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.parameter.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.parameter.json",
+      "title": "Parameter",
+      "description": "Defines a runtime option for a DSC configuration document.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json"
+        },
+        "defaultValue": {
+          "title": "Default value",
+          "description": "Defines the default value for the parameter.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/validValueTypes.json"
+        },
+        "allowedValues": {
+          "title": "Allowed values",
+          "description": "Lists the choices for a supplied parameter value or its resolved default.",
+          "type": "array",
+          "items": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/validValueTypes.json"
+          },
+          "minItems": 1
+        },
+        "description": {
+          "title": "Parameter description",
+          "description": "Defines a synopsis for the parameter explaining its purpose.",
+          "type": "string"
+        },
+        "metadata": {
+          "title": "Parameter metadata",
+          "description": "Annotations about the parameter declaration.",
+          "type": "object",
+          "unevaluatedProperties": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "int"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "minValue": {
+                "title": "Minimum value",
+                "description": "The inclusive lower bound for an integer parameter.",
+                "type": "integer"
+              },
+              "maxValue": {
+                "title": "Maximum value",
+                "description": "The inclusive upper bound for an integer parameter.",
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "oneOf": [
+              {
+                "properties": {
+                  "type": {
+                    "const": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "secureString"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "array"
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "minLength": {
+                "title": "Minimum length",
+                "description": "The inclusive minimum length in UTF-8 bytes for strings or items for arrays.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxLength": {
+                "title": "Maximum length",
+                "description": "The inclusive maximum length in UTF-8 bytes for strings or items for arrays.",
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "oneOf": [
+              {
+                "properties": {
+                  "type": {
+                    "const": "string"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "secureString"
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
+                "type": "string"
+              },
+              "allowedValues": {
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "oneOf": [
+              {
+                "properties": {
+                  "type": {
+                    "const": "object"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "secureObject"
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "$ref": "#/$defs/defaultExpression"
+                  }
+                ]
+              },
+              "allowedValues": {
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "int"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "$ref": "#/$defs/defaultExpression"
+                  }
+                ]
+              },
+              "allowedValues": {
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
+                "anyOf": [
+                  {
+                    "type": "array"
+                  },
+                  {
+                    "$ref": "#/$defs/defaultExpression"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bool"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "defaultValue": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "$ref": "#/$defs/defaultExpression"
+                  }
+                ]
+              },
+              "allowedValues": {
+                "items": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false,
+      "$defs": {
+        "defaultExpression": {
+          "type": "string",
+          "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.resource.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.resource.json",
+      "title": "DSC resource instance",
+      "description": "Defines an instance of a DSC resource in a configuration.",
+      "type": "object",
+      "required": [
+        "type",
+        "name"
+      ],
+      "properties": {
+        "type": {
+          "title": "Resource type",
+          "description": "The fully qualified name of the DSC resource to use, such as `Microsoft/OSInfo`.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceType.json"
+        },
+        "name": {
+          "title": "Instance name",
+          "description": "The name that identifies this resource instance together with its resource type.",
+          "type": "string"
+        },
+        "dependsOn": {
+          "title": "Instance depends on",
+          "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each entry must be a `resourceId()` expression. The same expression string cannot appear twice in one `dependsOn` array.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^\\[resourceId\\(\\s*'\\w+(\\.\\w+){0,2}\\/\\w+'\\s*,\\s*'[a-zA-Z0-9 ]+'\\s*\\)\\]$"
+          }
+        },
+        "properties": {
+          "title": "Managed instance properties",
+          "description": "Holds the instance data for the resource named by `type`.",
+          "type": "object",
+          "unevaluatedProperties": true
+        },
+        "resources": {
+          "title": "Child resource instances",
+          "description": "Lists the child resource instances declared under this instance.",
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          }
+        },
+        "requireVersion": {
+          "title": "Required resource version",
+          "description": "Specifies which versions of the resource named by `type` DSC can use for this instance.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceVersionReq.json"
+        },
+        "metadata": {
+          "title": "Resource instance metadata",
+          "description": "Annotations about this resource instance rather than the configuration as a whole.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.metadata.json"
+        },
+        "executionInformation": {
+          "title": "Resource execution information",
+          "description": "Records details about DSC's processing of this instance, such as the operation, duration, and any reported restart targets.",
+          "readOnly": true,
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/executionInformation.json"
+        },
+        "directives": {
+          "title": "Resource instance directives",
+          "description": "Settings that control how DSC locates and runs this resource instance.",
+          "examples": [
+            {
+              "requireAdapter": "Microsoft.DSC/PowerShell",
+              "securityContext": "elevated"
+            }
+          ],
+          "type": "object",
+          "unevaluatedProperties": false,
+          "properties": {
+            "requireAdapter": {
+              "title": "Required adapter",
+              "description": "The fully qualified type name of the adapter required for this resource instance.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceType.json"
+            },
+            "securityContext": {
+              "title": "Required security context",
+              "description": "The privileges required to run this resource instance.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json"
+            }
+          }
+        },
+        "copy": {
+          "title": "Resource copy loop",
+          "description": "Repeats this resource declaration for the specified number of iterations.",
+          "deprecated": true,
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.copy.json"
+        },
+        "condition": {
+          "title": "Resource processing condition",
+          "description": "A DSC expression that controls whether DSC processes this resource instance.",
+          "type": "string"
+        }
+      },
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "$comment": "Check for both spellings separately so an invalid value alone does not trigger the\nduplicate-name diagnostic.",
+          "not": {
+            "type": "object",
+            "required": [
+              "requireVersion",
+              "apiVersion"
+            ]
+          }
+        },
+        {
+          "oneOf": [
+            {
+              "$comment": "No version requirement is specified; both spellings are absent.",
+              "properties": {
+                "requireVersion": false,
+                "apiVersion": false
+              }
+            },
+            {
+              "$comment": "The recommended requireVersion property is present, so its apiVersion alias is forbidden.",
+              "required": [
+                "requireVersion"
+              ],
+              "properties": {
+                "apiVersion": false
+              }
+            },
+            {
+              "$comment": "The apiVersion alias uses the same version requirement schema and cannot accompany\nrequireVersion.",
+              "required": [
+                "apiVersion"
+              ],
+              "properties": {
+                "requireVersion": false,
+                "apiVersion": {
+                  "title": "Alias for requireVersion",
+                  "description": "An alternative spelling of `requireVersion` that constrains the resource version.",
+                  "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceVersionReq.json"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "$comment": "Only a resource copy declaration can use an expression in place of a literal name.",
+          "if": {
+            "required": [
+              "copy"
+            ]
+          },
+          "then": {
+            "properties": {
+              "name": {
+                "anyOf": [
+                  {
+                    "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/instanceName.json"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$"
+                  }
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "name": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/instanceName.json"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.metadata.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.metadata.json",
+      "title": "Configuration metadata",
+      "description": "Annotations about a configuration or resource instance.",
+      "type": "object",
+      "properties": {
+        "Microsoft.DSC": {
+          "type": "object",
+          "title": "DSC metadata",
+          "description": "Metadata reserved for DSC when processing a configuration or resource instance.",
+          "unevaluatedProperties": false,
+          "properties": {
+            "securityContext": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/metadata/Microsoft.DSC/securityContext.json",
+              "default": "current",
+              "deprecated": true,
+              "description": "The caller privileges required for this configuration or resource instance."
+            },
+            "version": {
+              "type": "string"
+            },
+            "startDatetime": {
+              "type": "string"
+            },
+            "restartRequired": {
+              "type": "array",
+              "items": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/restartRequired.json"
+              }
+            },
+            "operation": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/operation.json"
+            },
+            "executionType": {
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/executionType.json"
+            },
+            "endDatetime": {
+              "type": "string"
+            },
+            "duration": {
+              "type": "string"
+            },
+            "copyLoops": {
+              "type": "object",
+              "unevaluatedProperties": true
+            }
+          }
+        }
+      },
+      "unevaluatedProperties": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/directive.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/directive.json",
+      "title": "Configuration directives",
+      "description": "Settings that control resource discovery and specify what the configuration requires from DSC and its environment.",
+      "examples": [
+        {
+          "version": ">=3.2.0, <3.3.0"
+        },
+        {
+          "resourceDiscovery": "duringDeployment",
+          "securityContext": "restricted"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "resourceDiscovery": {
+          "title": "Resource discovery timing",
+          "description": "The point during a configuration operation when DSC discovers resources.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/directive/resourceDiscovery.json"
+        },
+        "securityContext": {
+          "title": "Required security context",
+          "description": "The security context required to run the configuration.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json"
+        },
+        "version": {
+          "title": "Required DSC version",
+          "description": "The semantic version requirement for DSC itself.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/semverReq.json"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.function.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.function.json",
+      "title": "User-defined function namespace",
+      "description": "Groups user-defined functions under a namespace used in DSC expressions.",
+      "examples": [
+        {
+          "namespace": "greetings",
+          "members": {
+            "hello": {
+              "output": {
+                "type": "string",
+                "value": "Hello"
+              }
+            }
+          }
+        }
+      ],
+      "type": "object",
+      "required": [
+        "namespace",
+        "members"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "members": {
+          "title": "Functions in the namespace",
+          "description": "Maps each function name in the namespace to its definition.",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9]+$"
+          },
+          "unevaluatedProperties": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/definition.json"
+          },
+          "type": "object"
+        },
+        "namespace": {
+          "title": "Function namespace",
+          "description": "The name before the dot in a user-defined function call.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.output.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.output.json",
+      "title": "Configuration output",
+      "description": "Declares one named configuration output and its DSC data type.",
+      "examples": [
+        {
+          "type": "string",
+          "value": "[parameters('environment')]"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "condition": {
+          "title": "Output condition",
+          "description": "A DSC expression that determines whether this output is included.",
+          "type": "string"
+        },
+        "type": {
+          "title": "Output data type",
+          "description": "The DSC data type of the evaluated output.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json"
+        },
+        "value": {
+          "title": "Output value",
+          "description": "Literal text or a DSC expression that produces the output value.",
+          "type": "string"
+        },
+        "copy": {
+          "title": "Output copy loop",
+          "description": "A copy-loop declaration in place of a single output value.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/config/document.copy.json"
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "A copy declaration excludes a value; without copy, a value is required.",
+          "if": {
+            "required": [
+              "copy"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "value"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "value"
+            ]
+          }
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/executionInformation.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/executionInformation.json",
+      "title": "Execution information",
+      "description": "Details DSC reports about a configuration operation or an individual resource operation.",
+      "examples": [
+        {
+          "operation": "set",
+          "executionType": "actual",
+          "restartRequired": [
+            {
+              "service": "sshd"
+            }
+          ]
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "copyLoops": {
+          "title": "Copy loop indices",
+          "description": "The zero-based iteration index for each named copy loop that produced this resource instance.",
+          "type": "object",
+          "unevaluatedProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "duration": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/duration.json"
+        },
+        "endDatetime": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/endDatetime.json"
+        },
+        "executionType": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/executionType.json"
+        },
+        "operation": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/operation.json"
+        },
+        "restartRequired": {
+          "title": "Reported restart targets",
+          "description": "The systems, services, or processes that resources reported need to restart.",
+          "items": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/restartRequired.json"
+          },
+          "type": "array"
+        },
+        "securityContext": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json"
+        },
+        "startDatetime": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/startDatetime.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/version.json"
+        },
+        "whatIf": {
+          "title": "Planned changes",
+          "description": "Resource-reported information about changes an operation would make in what-if mode."
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json",
+      "title": "Data Types",
+      "description": "Defines the data type for the parameter value.",
+      "type": "string",
+      "enum": [
+        "string",
+        "secureString",
+        "int",
+        "bool",
+        "object",
+        "secureObject",
+        "array"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceType.json",
+      "title": "DSC resource fully qualified type name",
+      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+)*\\/\\w+$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceVersionReq.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/resourceVersionReq.json",
+      "title": "Resource version requirement",
+      "description": "Specifies which releases of a DSC resource match. Use a semantic version requirement unless the resource uses date versions.",
+      "examples": [
+        "=1.2.3",
+        ">=1.2.0, <2.0.0",
+        "2026-01-15-rc"
+      ],
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/semverReq.json"
+        },
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/dateVersion.json",
+          "deprecated": true
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json",
+      "title": "Security context",
+      "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
+      "type": "string",
+      "enum": [
+        "current",
+        "elevated",
+        "restricted"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.copy.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/config/document.copy.json",
+      "title": "Configuration copy loop",
+      "description": "A named loop declaration on a resource instance or configuration output.",
+      "examples": [
+        {
+          "name": "servers",
+          "count": 3
+        }
+      ],
+      "type": "object",
+      "required": [
+        "name",
+        "count"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "name": {
+          "title": "Loop name",
+          "description": "The name that identifies the loop in copy expressions.",
+          "type": "string",
+          "minLength": 1
+        },
+        "count": {
+          "title": "Iteration count",
+          "description": "The number of iterations, given as an integer or a DSC expression.",
+          "$ref": "#/$defs/IntOrExpression",
+          "minimum": 0
+        },
+        "mode": {
+          "title": "Execution mode",
+          "description": "The declared execution mode for the loop.",
+          "type": "string",
+          "enum": [
+            "serial",
+            "parallel"
+          ]
+        },
+        "batchSize": {
+          "title": "Batch size",
+          "description": "The declared number of instances in a loop batch.",
+          "$ref": "#/$defs/IntOrExpression"
+        }
+      },
+      "$defs": {
+        "IntOrExpression": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "format": "int64"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/instanceName.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/instanceName.json",
+      "title": "Instance name",
+      "description": "The short, human-readable name for a DSC resource instance. Must be unique within a DSC Configuration document. Must be a non-empty string containing only letters, numbers, and spaces.",
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9 ]+$",
+      "minLength": 1
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/semverReq.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/semverReq.json",
+      "title": "Semantic version requirement",
+      "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
+      "examples": [
+        "=1.2.3",
+        ">=1.2.3, <2.0.0",
+        "^1.2",
+        "~2.3"
+      ],
+      "type": "string",
+      "pattern": "^(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?)(?:\\s*,\\s*(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?))*$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/dateVersion.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/dateVersion.json",
+      "title": "Date version",
+      "description": "A resource version expressed as a calendar date with an optional prerelease suffix. Prefer semantic versioning unless compatibility requires a date version.",
+      "examples": [
+        "2028-02-29",
+        "2026-02-28-rc"
+      ],
+      "type": "string",
+      "pattern": "^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/metadata/Microsoft.DSC/securityContext.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/metadata/Microsoft.DSC/securityContext.json",
+      "$comment": "The security context schema moved to executionInformation as DSC moves away from storing\nDSC-specific execution details in metadata. This reference preserves the original schema URI for\nexisting consumers.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/securityContext.json"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/restartRequired.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/restartRequired.json",
+      "title": "Restart target",
+      "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "process": {
+          "title": "Process",
+          "description": "Identifies the process by its name and process ID.",
+          "type": "object",
+          "required": [
+            "name",
+            "id"
+          ],
+          "properties": {
+            "name": {
+              "title": "Process name",
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "title": "Process ID",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        },
+        "service": {
+          "title": "Service",
+          "description": "Names the service that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "title": "System",
+          "description": "Identifies the system that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/operation.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/operation.json",
+      "title": "Operation",
+      "description": "Identifies the operation DSC ran for the configuration.",
+      "type": "string",
+      "enum": [
+        "get",
+        "set",
+        "test",
+        "export"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/executionType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/executionType.json",
+      "title": "Execution type",
+      "description": "Reports whether DSC ran the operation normally or in what-if mode.",
+      "type": "string",
+      "enum": [
+        "actual",
+        "whatIf"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/duration.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/duration.json",
+      "$comment": "JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only\nwhole seconds. DSC reports fractional seconds, so applying that format would reject values\nsuch as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and\n`-PT0.000000001S`.\n\nThe expanded pattern below uses named groups and line breaks for readability:\n\n```regex\n^\n(?:\n  (?<zero>P0D)\n  |\n  (?<sign>-)?\n  (?<timePrefix>PT)\n  (?<wholeSeconds>[0-9]+)\n  (?<fraction>\\.[0-9]{1,9})?\n  (?<unit>S)\n)\n$\n```\n\n- `^` and `$` anchor both alternatives to the start and end of the string.\n- `zero` matches `P0D`, the value DSC emits for zero elapsed time.\n- `sign` allows a leading minus sign only in the seconds alternative.\n- `timePrefix` matches the literal `PT` that introduces the time component.\n- `wholeSeconds` requires one or more digits before the fraction or unit, even for values below\n  one second.\n- `fraction` optionally matches a decimal point followed by one to nine digits.\n- `unit` matches the final `S` for seconds.",
+      "title": "Duration",
+      "description": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with a minus sign.",
+      "type": "string",
+      "pattern": "^(?:P0D|-?PT[0-9]+(?:\\.[0-9]{1,9})?S)$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/endDatetime.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/endDatetime.json",
+      "title": "End date and time",
+      "description": "Defines the end date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/startDatetime.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/startDatetime.json",
+      "title": "Start date and time",
+      "description": "Defines the start date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/version.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/executionInformation/version.json",
+      "title": "DSC Version",
+      "description": "Defines the version of DSC that ran the command. This value is always the semantic version of the DSC command, like `3.0.0-preview.7`.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/semver.json"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/semver.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/semver.json",
+      "examples": [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "1.0.0+ci.123",
+        "1.0.0-rc.1+ci.123"
+      ],
+      "type": "string",
+      "title": "Semantic version",
+      "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+      "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/directive/resourceDiscovery.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/directive/resourceDiscovery.json",
+      "title": "Resource discovery timing",
+      "description": "Specifies when DSC discovers the resources used by the configuration.",
+      "type": "string",
+      "default": "preDeployment",
+      "enum": [
+        "preDeployment",
+        "duringDeployment"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/definition.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/definition.json",
+      "title": "User-defined function",
+      "description": "Defines the parameters a function accepts and the value it returns.",
+      "examples": [
+        {
+          "parameters": [
+            {
+              "name": "displayName",
+              "type": "string"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[parameters('displayName')]"
+          }
+        }
+      ],
+      "type": "object",
+      "required": [
+        "output"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/output.json",
+          "title": "Function output",
+          "description": "The function's return type and the value it returns.",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "unevaluatedProperties": false,
+          "properties": {
+            "type": {
+              "title": "Return type",
+              "description": "The DSC data type the function must return.",
+              "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json"
+            },
+            "value": {
+              "title": "Return value",
+              "description": "Literal text or a DSC expression that produces the return value.",
+              "type": "string"
+            }
+          }
+        },
+        "parameters": {
+          "title": "Function parameters",
+          "description": "The function's parameter declarations, in call order.",
+          "type": "array",
+          "items": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/definitions/functions/user/parameter.json",
+            "title": "Function parameter",
+            "description": "One named, typed parameter in the function signature.",
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "unevaluatedProperties": false,
+            "properties": {
+              "name": {
+                "title": "Parameter name",
+                "description": "The name used to read the argument inside the function.",
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "title": "Parameter type",
+                "description": "The DSC data type the caller must supply for this parameter.",
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/parameters/dataTypes.json"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/manifest.test.json",
+  "title": "Test Method",
+  "description": "Defines how DSC calls the resource to test whether an instance is in its desired state. Specify the executable and at least one way to pass the desired instance data.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Executable Command Arguments",
+      "description": "The list of arguments to pass to the command, in order. Each item is a static string argument, a JSON input argument, a resource path argument, or a resource type argument. String arguments can repeat. Each other kind can appear at most once.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/resourceTypeArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/jsonInputArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/resourcePathArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    },
+    "input": {
+      "description": "Defines how DSC should pass input to the command, either as environment variables or JSON over stdin. If this property is omitted, the test command must receive the desired instance data through a JSON input argument. If both are defined, DSC sends the data both ways.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/inputKind.json"
+    },
+    "return": {
+      "title": "Test Command Return Type",
+      "description": "Specifies how the test command reports actual state and differing properties for a resource instance. If omitted, DSC calls get after the test command to retrieve the actual state.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/returnKind.json"
+    },
+    "requireSecurityContext": {
+      "title": "Required security context for test",
+      "description": "Specifies the privileges DSC requires before running the test command. If omitted, DSC accepts the calling process's current privileges.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/executionInformation/securityContext.json"
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "input"
+          ]
+        },
+        {
+          "required": [
+            "args"
+          ],
+          "properties": {
+            "args": {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/commandArgs/jsonInputArg.json"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

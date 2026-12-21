@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/semverRequirement.json",
+  "title": "Semantic version requirement",
+  "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
+  "examples": [
+    "=1.2.3",
+    ">=1.2.3, <2.0.0",
+    "^1.2",
+    "~2.3"
+  ],
+  "type": "string",
+  "pattern": "^(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?)(?:\\s*,\\s*(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?))*$"
+}

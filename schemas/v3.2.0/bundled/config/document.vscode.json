@@ -1,0 +1,1591 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.json",
+  "title": "DSC configuration document schema",
+  "description": "Describes a valid DSC configuration document.",
+  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDescribes a valid DSC configuration document.\n\nA configuration document declares resource instances in the required `resources` array. Use\n`resources: []` when there are no instances to declare. Parameters and variables are optional.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/document?view=dsc-3.0&preserve-view=true",
+  "type": "object",
+  "required": [
+    "$schema",
+    "resources"
+  ],
+  "properties": {
+    "$schema": {
+      "title": "Schema",
+      "description": "Indicates the URI that resolves to the version of this schema that the document adheres to. DSC uses this property when validating and processing the configuration document.",
+      "type": "string",
+      "format": "uri",
+      "enum": [
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3/config/document.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.0/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.1.0/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.0/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.2/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.0.1/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.1/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.0.0/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/v3.0.0/bundled/config/document.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/config/document.vscode.json",
+        "https://aka.ms/dsc/schemas/vNext/config/document.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/config/document.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/config/document.vscode.json"
+      ],
+      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nThe `$schema` property indicates the URI that resolves to the version of this schema that the\ndocument adheres to. DSC uses this property when validating and processing the configuration\ndocument.\n\nThe JSON schemas for DSC are published in multiple versions and forms. This documentation is\nfor the latest version of the schema. As a convenience, you can specify either the full URI\nfor the schema hosted in GitHub or use the shorter `aka.ms` URI. You can specify the schema\nfor a specific semantic version, the latest schema for a minor version, or the latest schema\nfor a major version of DSC. For more information about schema URIs and versioning, see\n[DSC JSON Schema URIs][01].\n\nFor every version of the schema, there are three valid urls:\n\n```yaml\n.../config/document.json\n```\n\n> The URL to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n\n```yaml\n.../bundled/config/document.json\n```\n\n> The URL to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can still\n> validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n\n```yaml\n.../bundled/config/document.vscode.json\n```\n\n> The URL to the enhanced authoring schema. This schema is much larger than the other schemas,\n> as it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This schema uses keywords that are only recognized by VS Code. While DSC can still validate\n> the document when it uses this schema, other tools may error or behave in unexpected ways.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/document?view=dsc-3.0&preserve-view=true#schema\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/schema-uris?view=dsc-3.0&preserve-view=true",
+      "markdownEnumDescriptions": [
+        "<!-- force a line break -->\n\n> #### `v3` non-bundled\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3` bundled\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3` enhanced authoring\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the canonical non-bundled schema. When it's used for validation, the validating client\n> needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the bundled schema. When it's used for validation, the validating client only needs to\n> retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3` schema. This URL points to\n> the enhanced authoring schema. This schema is much larger than the other schemas, as it\n> includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a major version folder. If you pin to a major version\n> folder, like `v3`, the schemas you use will update with every nonbreaking release. You\n> can use those schemas until you want or need to migrate to a new major version of DSC.",
+        "<!-- force a line break -->\n\n> #### `v3.2` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.2`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.2.0` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.2.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.2.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.1`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.3` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.3` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.3`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.2` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.2` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.1` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.1` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.1.0` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.1.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.1.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a minor version folder. If you pin to a minor version\n> folder, like `v3.0`, the schemas you use will update with every patch release. Pinning\n> to a minor version folder enables you to take advantage of fixes to the schemas without\n> continually updating your schema URIs. However, to take advantage of any improvements or\n> new features, you need to update the URI whenever a new minor version is released.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.2` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.2` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.2`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.1` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.1` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.1`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the canonical non-bundled schema. When it's used for validation, the\n> validating client needs to retrieve this schema and every schema it references.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the bundled schema. When it's used for validation, the validating client only\n> needs to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `v3.0.0` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `v3.0.0` schema. This URL\n> points to the enhanced authoring schema. This schema is much larger than the other\n> schemas, as it includes additional definitions that provide contextual help and snippets\n> that the others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI is for the schemas in a full semantic version folder. If you pin to a full\n> semantic version folder, like `v3.0.0`, you're pinning to schemas that won't change.\n> However, to take advantage of any improvements or fixes to the schemas, you need to\n> update the URI with each release.",
+        "<!-- force a line break -->\n\n> #### `vNext` non-bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead.",
+        "<!-- force a line break -->\n\n> #### `vNext` bundled, canonical URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead.",
+        "<!-- force a line break -->\n\n> #### `vNext` enhanced authoring, canonical URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead.",
+        "<!-- force a line break -->\n\n> #### `vNext` non-bundled, short URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the canonical non-bundled schema. When it's used for validation, the validating\n> client needs to retrieve this schema and every schema it references.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead.",
+        "<!-- force a line break -->\n\n> #### `vNext` bundled, short URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the bundled schema. When it's used for validation, the validating client only needs\n> to retrieve this schema.\n>\n> This schema uses the bundling model introduced for JSON Schema 2020-12. While DSC can\n> still validate the document when it uses this schema, other tools may error or behave in\n> unexpected ways.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead.",
+        "<!-- force a line break -->\n\n> #### `vNext` enhanced authoring, short URI\n>\n> Indicates that the configuration document adheres to the `vNext` schema. This URL points\n> to the enhanced authoring schema. This schema is much larger than the other schemas, as\n> it includes additional definitions that provide contextual help and snippets that the\n> others don't include.\n>\n> This bundle includes VS Code keywords for editor guidance. Selecting it does not change\n> how DSC validates the configuration at runtime.\n>\n> This URI follows the development schema. To pin the configuration document to a\n> published release, use an exact release version instead."
+      ]
+    },
+    "parameters": {
+      "title": "DSC configuration document parameters",
+      "description": "Defines runtime options for the configuration. Users and integrating tools can override use the defined parameters to pass alternate values to the configuration.",
+      "type": "object",
+      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines runtime options for the configuration. Users and integrating tools can override use\nthe defined parameters to pass alternate values to the configuration.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/document?view=dsc-3.0&preserve-view=true#parameters",
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.parameter.json"
+      },
+      "defaultSnippets": [
+        {
+          "label": " New Parameter",
+          "markdownDescription": "Defines a new runtime option for the configuration.\n\n```yaml\nparameterId:\n  type:          <type>\n  description:   <description text>\n  defaultValue:  <value>\n  allowedValues:\n    - <first>\n```",
+          "body": {
+            "${1:parameterId}": {
+              "type": "$2",
+              "description": "$3",
+              "defaultValue": "$4",
+              "allowedValues": [
+                "$5"
+              ]
+            }
+          }
+        },
+        {
+          "label": " New Integer Parameter",
+          "markdownDescription": "Defines a new runtime option for the configuration as an integer value.\n\n```yaml\nparameterId:\n  type:          int\n  description:   <description text>\n  defaultValue:  <value>\n  minValue:      <minimum>\n  minValue:      <maximum>\n```",
+          "body": {
+            "${1:parameterId}": {
+              "type": "int",
+              "description": "$2",
+              "defaultValue": "$3",
+              "minValue": "$4",
+              "maxValue": "$5"
+            }
+          }
+        }
+      ]
+    },
+    "variables": {
+      "title": "Configuration variables",
+      "description": "Defines a set of reusable values for the configuration document. The names of this value's properties are the strings used to reference a variable's value.",
+      "type": "object",
+      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a set of reusable values for the configuration document. The names of this value's\nproperties are the strings used to reference a variable's value.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/document?view=dsc-3.0&preserve-view=true#variables",
+      "defaultSnippets": [
+        {
+          "label": " New variable property",
+          "markdownDescription": "Defines a new variable as a key-value pair.\n\n```yaml\nvariableName: variableValue\n```",
+          "body": {
+            "${1:variableName}": "${2:variableValue}"
+          }
+        },
+        {
+          "label": " New variable property (object)",
+          "markdownDescription": "Defines a new key-value pair for the variables where the value is an object.\n\n```yaml\nvariableName:\n  key: value\n```",
+          "body": {
+            "${1:variableName}": {
+              "${2:key}": "${3:value}"
+            }
+          }
+        },
+        {
+          "label": " New variable property (array)",
+          "markdownDescription": "Defines a new key-value pair for the variables where the value is an array.\n\n```yaml\nvariableName:\n  - firstValue\n  - secondValue\n```",
+          "body": {
+            "${1:variableName}": [
+              "${2:firstValue}",
+              "${3:secondValue}"
+            ]
+          }
+        }
+      ]
+    },
+    "resources": {
+      "title": "DSC configuration document resources",
+      "description": "Defines a list of DSC resource instances for the configuration to manage.",
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.resource.json"
+      },
+      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a list of DSC resource instances for the configuration to manage.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/document?view=dsc-3.0&preserve-view=true#resources"
+    },
+    "metadata": {
+      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.metadata.json"
+    },
+    "directives": {
+      "title": "Configuration directives",
+      "description": "Settings that control how DSC processes this configuration and what it requires from the environment.",
+      "markdownDescription": "Settings that control how DSC processes this configuration and what it requires from the\nenvironment. Use directives to specify a DSC version requirement, resource discovery timing,\nor a required security context. A security-context requirement does not elevate privileges.",
+      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/directive.json"
+    },
+    "contentVersion": {
+      "title": "Configuration content version",
+      "description": "The version assigned to the contents of this configuration document.",
+      "markdownDescription": "The version assigned to the contents of this configuration document. Unlike `$schema`, it does\nnot identify the document schema; unlike `directives.version`, it does not constrain the DSC\nversion. No version syntax is required. Omission and `null` both mean that no content version\nwas supplied.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "functions": {
+      "title": "User-defined function namespaces",
+      "description": "Namespaces that group user-defined functions for use in configuration expressions.",
+      "markdownDescription": "Namespaces that group user-defined functions for use in configuration expressions. Each array\nentry defines a namespace and its named members. For example, `[greetings.hello()]` calls\n`hello` in the `greetings` namespace. An empty array defines no functions.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.function.json"
+      }
+    },
+    "outputs": {
+      "title": "Configuration output declarations",
+      "description": "Named outputs that DSC can evaluate when it processes this configuration.",
+      "markdownDescription": "Named outputs that DSC can evaluate when it processes this configuration. Each key names an\noutput; its value is a declaration, not the evaluated result. An empty object declares no\noutputs. DSC does not evaluate configuration outputs in what-if mode.",
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.output.json"
+      }
+    },
+    "executionInformation": {
+      "title": "Configuration execution information",
+      "description": "Details DSC reports about an operation on this configuration.",
+      "markdownDescription": "Details DSC reports about an operation on this configuration. Timing and reported restart\ntargets here apply to the operation as a whole, not to an individual resource instance. Unlike\n`directives`, this information reports what happened rather than specifying how the\nconfiguration should run.",
+      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/executionInformation.json"
+    }
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "PowerShell": {
+      "DSC": {
+        "main": {
+          "schemas": {
+            "v3.2.0": {
+              "config": {
+                "document.parameter.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Parameter",
+                  "description": "Defines a runtime option for a DSC configuration document.",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a runtime option for a DSC configuration document.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true",
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+                    },
+                    "defaultValue": {
+                      "title": "Default value",
+                      "description": "Defines the default value for the parameter.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/validValueTypes.json",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC uses this default only when no value is supplied for the parameter. If the default is a\nDSC expression, DSC evaluates it before checking the result against the parameter's declared\ntype and constraints.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#defaultvalue"
+                    },
+                    "allowedValues": {
+                      "title": "Allowed values",
+                      "description": "Lists the choices for a supplied parameter value or its resolved default.",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/validValueTypes.json"
+                      },
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC 3.2.0 checks a supplied parameter value or its resolved default against this list. Only\nstrings and signed 64-bit integers support this check. For those values, provide a nonempty\nlist of choices or omit `allowedValues` to skip the membership check. Omit `allowedValues` for\nbooleans, arrays, and objects: even if the declaration passes schema validation, DSC rejects\nthose values when it checks the list.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#allowedvalues",
+                      "minItems": 1
+                    },
+                    "description": {
+                      "title": "Parameter description",
+                      "description": "Defines a synopsis for the parameter explaining its purpose.",
+                      "type": "string",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a synopsis for the parameter explaining its purpose.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#description-1"
+                    },
+                    "metadata": {
+                      "title": "Parameter metadata",
+                      "description": "Annotations about the parameter declaration.",
+                      "type": "object",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nUse `metadata` to annotate the parameter declaration. Omit it or use `{}` when no annotations\nare needed. Each key can hold any JSON value, including `null`, but the metadata object itself\ncannot be `null`. `Microsoft.DSC` is an ordinary key here.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#metadata-1",
+                      "unevaluatedProperties": true,
+                      "defaultSnippets": [
+                        {
+                          "label": " New metadata property",
+                          "markdownDescription": "Defines a key-value pair for the metadata:\n\n```yaml\nmetadataName: value\n```",
+                          "body": {
+                            "${1:metadataName}": "${2:value}"
+                          }
+                        },
+                        {
+                          "label": " New metadata property (object)",
+                          "markdownDescription": "Defines a new key-value pair for the metadata where the value is an object.\n\n```yaml\nmetadataName:\n  key: value\n```",
+                          "body": {
+                            "${1:metadataName}": {
+                              "${2:key}": "${3:value}"
+                            }
+                          }
+                        },
+                        {
+                          "label": " New metadata property (array)",
+                          "markdownDescription": "Defines a new key-value pair for the metadata where the value is an array.\n\n```yaml\nmetadataName:\n  - firstValue\n  - secondValue\n```",
+                          "body": {
+                            "${1:metadataName}": [
+                              "${2:firstValue}",
+                              "${3:secondValue}"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "int"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "minValue": {
+                            "title": "Minimum value",
+                            "description": "The inclusive lower bound for an integer parameter.",
+                            "type": "integer",
+                            "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe inclusive lower bound for an integer parameter. If `minValue` and `maxValue` are\nboth `3`, only `3` satisfies these bounds.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#minvalue"
+                          },
+                          "maxValue": {
+                            "title": "Maximum value",
+                            "description": "The inclusive upper bound for an integer parameter.",
+                            "type": "integer",
+                            "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe inclusive upper bound for an integer parameter. Set `minValue` and `maxValue` to the\nsame integer to require that exact value.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#maxvalue"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "string"
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "secureString"
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "array"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "minLength": {
+                            "title": "Minimum length",
+                            "description": "The inclusive minimum length in UTF-8 bytes for strings or items for arrays.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe inclusive minimum length for a `string`, `secureString`, or `array`. DSC counts\nUTF-8 bytes for strings and items for arrays. Set both length bounds to the same number\nto require an exact length.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#minLength"
+                          },
+                          "maxLength": {
+                            "title": "Maximum length",
+                            "description": "The inclusive maximum length in UTF-8 bytes for strings or items for arrays.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe inclusive maximum length for a `string`, `secureString`, or `array`. DSC counts\nUTF-8 bytes for strings and items for arrays. Set both length bounds to the same number\nto require an exact length.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/parameter?view=dsc-3.0&preserve-view=true#maxLength"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "string"
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "secureString"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "defaultValue": {
+                            "type": "string"
+                          },
+                          "allowedValues": {
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "object"
+                              }
+                            }
+                          },
+                          {
+                            "properties": {
+                              "type": {
+                                "const": "secureObject"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "defaultValue": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.parameter.json/$defs/defaultExpression"
+                              }
+                            ]
+                          },
+                          "allowedValues": {
+                            "items": {
+                              "type": "object"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "int"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "defaultValue": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.parameter.json/$defs/defaultExpression"
+                              }
+                            ]
+                          },
+                          "allowedValues": {
+                            "items": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "array"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "defaultValue": {
+                            "anyOf": [
+                              {
+                                "type": "array"
+                              },
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.parameter.json/$defs/defaultExpression"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "bool"
+                          }
+                        }
+                      },
+                      "then": {
+                        "properties": {
+                          "defaultValue": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.parameter.json/$defs/defaultExpression"
+                              }
+                            ]
+                          },
+                          "allowedValues": {
+                            "items": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false,
+                  "$defs": {
+                    "defaultExpression": {
+                      "type": "string",
+                      "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$",
+                      "patternErrorMessage": "Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than `[[`."
+                    }
+                  }
+                },
+                "document.resource.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC resource instance",
+                  "description": "Defines an instance of a DSC resource in a configuration.",
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "name"
+                  ],
+                  "properties": {
+                    "type": {
+                      "title": "Resource type",
+                      "description": "The fully qualified name of the DSC resource to use, such as `Microsoft/OSInfo`.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+                    },
+                    "name": {
+                      "title": "Instance name",
+                      "description": "The name that identifies this resource instance together with its resource type.",
+                      "markdownDescription": "Use a literal instance name, or, on a resource with `copy`, a DSC expression that evaluates to\na string for each iteration. `copy.name` identifies the loop and does not replace this\nrequired field.",
+                      "type": "string"
+                    },
+                    "dependsOn": {
+                      "title": "Instance depends on",
+                      "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each entry must be a `resourceId()` expression. The same expression string cannot appear twice in one `dependsOn` array.",
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^\\[resourceId\\(\\s*'\\w+(\\.\\w+){0,2}\\/\\w+'\\s*,\\s*'[a-zA-Z0-9 ]+'\\s*\\)\\]$",
+                        "patternErrorMessage": "Use the type and name of the instance to wait for. For example:\n\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"",
+                        "defaultSnippets": [
+                          {
+                            "label": " New dependency",
+                            "markdownDescription": "Defines a new dependency for the resource instance.\n\n```yaml\n\"[resourceId('dependencyInstance/Type', 'dependencyInstanceName')]\"\n```",
+                            "bodyText": "\"[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]\""
+                          }
+                        ]
+                      },
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a list of DSC resource instances that DSC must successfully process before processing\nthis instance. Each entry must be a `resourceId()` expression. The same expression string\ncannot appear twice in one `dependsOn` array.\n\nFor example, to wait for the `Microsoft.Windows/Registry` instance named `Tailspin Key`:\n\n```yaml\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"\n```\n\nBoth arguments identify the instance to wait for, not the instance declaring `dependsOn`.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#dependson"
+                    },
+                    "properties": {
+                      "title": "Managed instance properties",
+                      "description": "Holds the instance data for the resource named by `type`.",
+                      "type": "object",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\n`properties` holds the instance data for the resource named by `type`. The configuration\nschema lets you omit it. If supplied, it must be an object, not `null`. The configuration\nschema accepts `{}`, but the selected resource's own schema can require specific properties.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#properties-1",
+                      "unevaluatedProperties": true
+                    },
+                    "resources": {
+                      "title": "Child resource instances",
+                      "description": "Lists the child resource instances declared under this instance.",
+                      "markdownDescription": "Lists the child resource instances declared under this instance. Each child is a resource\ndeclaration with its own `type` and `name`. Omit `resources` or use `[]` when this instance\nhas no children. `null` is not valid.",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.resource.json"
+                      }
+                    },
+                    "requireVersion": {
+                      "title": "Required resource version",
+                      "description": "Specifies which versions of the resource named by `type` DSC can use for this instance.",
+                      "markdownDescription": "Specifies which versions of the resource named by `type` DSC can use, not the version of DSC\nitself. For example, `requireVersion: '=1.1.2'` selects that exact semantic version. Omit both\n`requireVersion` and `apiVersion` if the instance needs no version constraint. Use at most one\nspelling; prefer `requireVersion` in new configurations.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersionReq.json"
+                    },
+                    "metadata": {
+                      "title": "Resource instance metadata",
+                      "description": "Annotations about this resource instance rather than the configuration as a whole.",
+                      "markdownDescription": "Use `metadata` for annotations about this resource instance. Put the data the resource manages\nin `properties` instead. Omit `metadata` or use `{}` when there are no annotations. Custom\nkeys accept any JSON value, including `null`, but `metadata` itself cannot be `null`. The\nreserved `Microsoft.DSC` key has its own schema.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.metadata.json"
+                    },
+                    "executionInformation": {
+                      "title": "Resource execution information",
+                      "description": "Records details about DSC's processing of this instance, such as the operation, duration, and any reported restart targets.",
+                      "markdownDescription": "DSC reports details about this instance here, such as its operation, duration, or reported\nrestart targets. For example, an exported instance can include timing information. Omit\n`executionInformation` when authoring a configuration. To specify how DSC should run the\ninstance, use `directives` instead.",
+                      "readOnly": true,
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/executionInformation.json"
+                    },
+                    "directives": {
+                      "title": "Resource instance directives",
+                      "description": "Settings that control how DSC locates and runs this resource instance.",
+                      "markdownDescription": "Settings that control how DSC locates and runs this resource instance. Both directives are\noptional. Omit `directives` or use `{}` when neither is needed. Only `requireAdapter` and\n`securityContext` are accepted here. Put directives on the resource declaration, not inside\nits `properties` instance data.",
+                      "examples": [
+                        {
+                          "requireAdapter": "Microsoft.DSC/PowerShell",
+                          "securityContext": "elevated"
+                        }
+                      ],
+                      "type": "object",
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "requireAdapter": {
+                          "title": "Required adapter",
+                          "description": "The fully qualified type name of the adapter required for this resource instance.",
+                          "markdownDescription": "The fully qualified type name of the adapter required for this resource instance. `type`\nnames the resource; `directives.requireAdapter` names its adapter. For example,\n`Microsoft.DSC/PowerShell` identifies the adapter, not the resource it manages.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+                        },
+                        "securityContext": {
+                          "title": "Required security context",
+                          "description": "The privileges required to run this resource instance.",
+                          "markdownDescription": "The privileges required to run this resource instance. `current` accepts the caller's\nexisting context. `elevated` and `restricted` require the caller to already be in that\ncontext. DSC checks privileges; it does not change them.",
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                        }
+                      }
+                    },
+                    "copy": {
+                      "title": "Resource copy loop",
+                      "description": "Repeats this resource declaration for the specified number of iterations.",
+                      "markdownDescription": "DSC 3.2.0 supports resource copy loops but warns that they are deprecated. DSC creates one\ninstance per iteration; a `count` of zero creates none. `copy.name` identifies the loop and\ndoes not replace the required resource `name`. Omit `mode` and `batchSize`: DSC 3.2.0 rejects\nboth on resource loops.",
+                      "deprecated": true,
+                      "deprecationMessage": "Resource copy loops are deprecated and will be removed in a future release. Avoid using them in new configurations. See https://github.com/PowerShell/DSC/issues/1429.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json"
+                    },
+                    "condition": {
+                      "title": "Resource processing condition",
+                      "description": "A DSC expression that controls whether DSC processes this resource instance.",
+                      "markdownDescription": "Supply a DSC expression as a string, or omit `condition` to process the instance without a\ncondition. Only the boolean `true` lets processing proceed. Any other result, including the\nstring `\"true\"`, skips the instance. If DSC cannot evaluate the expression, it reports an\nerror instead of skipping the instance.",
+                      "type": "string"
+                    }
+                  },
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines an instance of a DSC resource in a configuration.\n\nEach entry in a configuration document's `resources` array declares a resource instance. The array\nis required, but it can be empty.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true",
+                  "unevaluatedProperties": false,
+                  "allOf": [
+                    {
+                      "$comment": "Check for both spellings separately so an invalid value alone does not trigger the\nduplicate-name diagnostic.",
+                      "not": {
+                        "type": "object",
+                        "required": [
+                          "requireVersion",
+                          "apiVersion"
+                        ]
+                      },
+                      "errorMessage": "'requireVersion' and 'apiVersion' name the same resource version requirement. Remove one; prefer 'requireVersion' in new configurations."
+                    },
+                    {
+                      "oneOf": [
+                        {
+                          "$comment": "No version requirement is specified; both spellings are absent.",
+                          "properties": {
+                            "requireVersion": false,
+                            "apiVersion": false
+                          }
+                        },
+                        {
+                          "$comment": "The recommended requireVersion property is present, so its apiVersion alias is forbidden.",
+                          "required": [
+                            "requireVersion"
+                          ],
+                          "properties": {
+                            "apiVersion": false
+                          }
+                        },
+                        {
+                          "$comment": "The apiVersion alias uses the same version requirement schema and cannot accompany\nrequireVersion.",
+                          "required": [
+                            "apiVersion"
+                          ],
+                          "properties": {
+                            "requireVersion": false,
+                            "apiVersion": {
+                              "title": "Alias for requireVersion",
+                              "description": "An alternative spelling of `requireVersion` that constrains the resource version.",
+                              "markdownDescription": "`apiVersion` is an alias for `requireVersion`. It constrains the resource named by\n`type`, not DSC itself. For example, `apiVersion: '=1.1.2'` selects that exact\nsemantic version. Omit both names if the instance needs no version constraint. Never\nspecify both; prefer `requireVersion` in new configurations.",
+                              "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersionReq.json"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$comment": "Only a resource copy declaration can use an expression in place of a literal name.",
+                      "if": {
+                        "required": [
+                          "copy"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "name": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/instanceName.json"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^\\[(?!\\[)\\s*\\S[\\s\\S]*\\]$",
+                                "patternErrorMessage": "For a computed resource name, use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than `[[`."
+                              }
+                            ],
+                            "errorMessage": "Use a literal instance name or a bracketed DSC expression that evaluates to a string for each copy iteration."
+                          }
+                        }
+                      },
+                      "else": {
+                        "properties": {
+                          "name": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/instanceName.json"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "defaultSnippets": [
+                    {
+                      "label": " New resource instance",
+                      "markdownDescription": "Defines a new instance of a DSC resource for the configuration.\n\n```yaml\ntype: Contoso/Example\nname: Example instance\nproperties:\n  propertyName: propertyValue\n```",
+                      "body": {
+                        "type": "${1:Contoso/Example}",
+                        "name": "${2:Example instance}",
+                        "properties": {
+                          "${3:propertyName}": "${4:propertyValue}"
+                        }
+                      }
+                    },
+                    {
+                      "label": " New dependent resource instance",
+                      "markdownDescription": "Defines a new instance of a DSC resource for the configuration that depends on another\ninstance.\n\n```yaml\ntype:      Contoso/Example\nname:      Example instance\ndependsOn:\n  - \"[resourceId('dependencyInstance/Type', 'dependencyInstanceName')]\"\nproperties:\n  propertyName: propertyValue\n```",
+                      "body": {
+                        "type": "${1:Contoso/Example}",
+                        "name": "${2:Example instance}",
+                        "dependsOn": [
+                          "[resourceId('${3:dependencyInstance/Type}', '${4:dependencyInstanceName}')]"
+                        ],
+                        "properties": {
+                          "${5:propertyName}": "${6:propertyValue}"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "document.metadata.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration metadata",
+                  "description": "Annotations about a configuration or resource instance.",
+                  "type": "object",
+                  "properties": {
+                    "Microsoft.DSC": {
+                      "type": "object",
+                      "title": "DSC metadata",
+                      "description": "Metadata reserved for DSC when processing a configuration or resource instance.",
+                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\n`Microsoft.DSC` is reserved for DSC. Only documented fields are valid here. All are optional:\nomit fields with no value instead of setting them to `null`. An empty object (`{}`) is valid.\nPut custom annotations alongside `Microsoft.DSC`, not inside it.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "securityContext": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/metadata/Microsoft.DSC/securityContext.json",
+                          "default": "current",
+                          "deprecated": true,
+                          "deprecationMessage": "Use directives.securityContext on the same configuration or resource instance instead.",
+                          "description": "The caller privileges required for this configuration or resource instance.",
+                          "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDSC still checks the caller's privileges but warns when this metadata setting is used. Use\n`directives.securityContext` on the same configuration or resource instance instead. If\nboth settings are present at that scope, their values must match. DSC does not change the\ncaller's privileges. The default, `current`, requires no particular privilege level.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                          "markdownEnumDescriptions": [
+                            "<!-- force a line break -->\n\n> ### Current security context\n>\n> Indicates that the configuration document is usable under any security context. You\n> can invoke DSC operations against the document when elevated as root or an\n> administrator and as a normal user or account.",
+                            "<!-- force a line break -->\n\n> ### Elevated security context\n>\n> Indicates that the configuration document is usable only in an elevated security\n> context. You can invoke DSC operations against the document when elevated as root or\n> an administrator. When you invoke DSC operations against the document as a\n> non-elevated user or account, DSC raises an error when it validates the\n> configuration document.",
+                            "<!-- force a line break -->\n\n> ### Restricted security context\n>\n> Indicates that the configuration document is usable only in a non-elevated security\n> context. You can invoke DSC operations against the document as a non-elevated user\n> or account. When you invoke DSC operations against the document as root or an\n> administrator, DSC raises an error when it validates the configuration document."
+                          ]
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "startDatetime": {
+                          "type": "string"
+                        },
+                        "restartRequired": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json"
+                          }
+                        },
+                        "operation": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/operation.json"
+                        },
+                        "executionType": {
+                          "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/executionType.json"
+                        },
+                        "endDatetime": {
+                          "type": "string"
+                        },
+                        "duration": {
+                          "type": "string"
+                        },
+                        "copyLoops": {
+                          "type": "object",
+                          "unevaluatedProperties": true
+                        }
+                      }
+                    }
+                  },
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nUse metadata to annotate a configuration or resource instance. Custom keys can hold any JSON\nvalue, including `null`. Put them alongside the reserved [Microsoft.DSC][02] key. Inside\n`Microsoft.DSC`, omit fields with no value rather than setting them to `null`; `{}` is valid.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/metadata?view=dsc-3.0&preserve-view=true#microsoft.dsc",
+                  "unevaluatedProperties": true,
+                  "defaultSnippets": [
+                    {
+                      "label": " New metadata property",
+                      "markdownDescription": "Defines a key-value pair for the metadata:\n\n```yaml\nmetadataName: value\n```",
+                      "body": {
+                        "${1:metadataName}": "${2:value}"
+                      }
+                    },
+                    {
+                      "label": " New metadata property (object)",
+                      "markdownDescription": "Defines a new key-value pair for the metadata where the value is an object.\n\n```yaml\nmetadataName:\n  key: value\n```",
+                      "body": {
+                        "${1:metadataName}": {
+                          "${2:key}": "${3:value}"
+                        }
+                      }
+                    },
+                    {
+                      "label": " New metadata property (array)",
+                      "markdownDescription": "Defines a new key-value pair for the metadata where the value is an array.\n\n```yaml\nmetadataName:\n  - firstValue\n  - secondValue\n```",
+                      "body": {
+                        "${1:metadataName}": [
+                          "${2:firstValue}",
+                          "${3:secondValue}"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "directive.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration directives",
+                  "description": "Settings that control resource discovery and specify what the configuration requires from DSC and its environment.",
+                  "markdownDescription": "Settings that control resource discovery and specify what the configuration requires from DSC and\nits environment. All three directives are optional. Omit `directives` or use `{}` when none are\nneeded. The published schema rejects unrecognized directive names.",
+                  "examples": [
+                    {
+                      "version": ">=3.2.0, <3.3.0"
+                    },
+                    {
+                      "resourceDiscovery": "duringDeployment",
+                      "securityContext": "restricted"
+                    }
+                  ],
+                  "type": "object",
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "resourceDiscovery": {
+                      "title": "Resource discovery timing",
+                      "description": "The point during a configuration operation when DSC discovers resources.",
+                      "markdownDescription": "The point during a configuration operation when DSC discovers resources. With `preDeployment`\n(the default), DSC discovers resources before deployment begins. `duringDeployment` defers\ndiscovery until resources are needed.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/directive/resourceDiscovery.json"
+                    },
+                    "securityContext": {
+                      "title": "Required security context",
+                      "description": "The security context required to run the configuration.",
+                      "markdownDescription": "The security context required to run the configuration. `current` accepts the caller's\nexisting context. `elevated` and `restricted` require the caller to already be in that\ncontext; DSC does not change privileges.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                    },
+                    "version": {
+                      "title": "Required DSC version",
+                      "description": "The semantic version requirement for DSC itself.",
+                      "markdownDescription": "The semantic version requirement for DSC itself. For example, `>=3.2.0, <3.3.0` requires\nDSC 3.2.0 or later, but below 3.3.0. It does not constrain resource versions or set the\nconfiguration document's `contentVersion`.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/semverRequirement.json"
+                    }
+                  }
+                },
+                "document.function.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "User-defined function namespace",
+                  "description": "Groups user-defined functions under a namespace used in DSC expressions.",
+                  "markdownDescription": "Groups user-defined functions under a namespace used in DSC expressions. Each entry in the\nconfiguration's `functions` array requires both `namespace` and `members`. Put function\ndefinitions inside `members`, not alongside it.",
+                  "examples": [
+                    {
+                      "namespace": "greetings",
+                      "members": {
+                        "hello": {
+                          "output": {
+                            "type": "string",
+                            "value": "Hello"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "type": "object",
+                  "required": [
+                    "namespace",
+                    "members"
+                  ],
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "members": {
+                      "title": "Functions in the namespace",
+                      "description": "Maps each function name in the namespace to its definition.",
+                      "markdownDescription": "Maps each function name in the namespace to its definition. Each key is the name after the\ndot. It must contain one or more ASCII letters or digits; unlike a namespace, it cannot\ncontain an underscore. In `[greetings.hello()]`, the member is `hello`. An empty map is valid\nand defines no functions.",
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z0-9]+$",
+                        "patternErrorMessage": "Use one or more ASCII letters or digits for the function name after the dot."
+                      },
+                      "unevaluatedProperties": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/functions/user/definition.json"
+                      },
+                      "type": "object"
+                    },
+                    "namespace": {
+                      "title": "Function namespace",
+                      "description": "The name before the dot in a user-defined function call.",
+                      "markdownDescription": "The name before the dot in a user-defined function call. Start with an ASCII letter or\nunderscore. Subsequent characters may also be digits. In `[greetings.hello()]`, the namespace\nis `greetings`.",
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "patternErrorMessage": "Start the namespace with an ASCII letter or underscore. Use only ASCII letters, digits, or underscores after that."
+                    }
+                  }
+                },
+                "document.output.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration output",
+                  "description": "Declares one named configuration output and its DSC data type.",
+                  "markdownDescription": "Declares one named configuration output and its DSC data type. The key in the configuration's\n`outputs` map supplies the name. Specify `type` and exactly one of `value` or `copy`. DSC does not\nevaluate configuration outputs in what-if mode.",
+                  "examples": [
+                    {
+                      "type": "string",
+                      "value": "[parameters('environment')]"
+                    }
+                  ],
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "condition": {
+                      "title": "Output condition",
+                      "description": "A DSC expression that determines whether this output is included.",
+                      "markdownDescription": "A DSC expression that determines whether this output is included. Omit it for an unconditional\noutput. Only the boolean result `true` lets evaluation proceed; the string `\"true\"` does not.",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Output data type",
+                      "description": "The DSC data type of the evaluated output.",
+                      "markdownDescription": "The DSC data type of the evaluated output. This describes the result, not the text written in\n`value`. DSC 3.2.0 warns and skips outputs declared as `secureString` or `secureObject`.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+                    },
+                    "value": {
+                      "title": "Output value",
+                      "description": "Literal text or a DSC expression that produces the output value.",
+                      "markdownDescription": "Literal text or a DSC expression that produces the output value. Write this field as a string.\nAn expression can produce a non-string result, which must match the declared `type`. Use\n`value` rather than `copy` for an output DSC 3.2.0 can evaluate.",
+                      "type": "string"
+                    },
+                    "copy": {
+                      "title": "Output copy loop",
+                      "description": "A copy-loop declaration in place of a single output value.",
+                      "markdownDescription": "A copy-loop declaration in place of a single output value. DSC 3.2.0 recognizes this form but\nwarns and skips the output. It does not return an empty array or run the loop.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json"
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$comment": "A copy declaration excludes a value; without copy, a value is required.",
+                      "if": {
+                        "required": [
+                          "copy"
+                        ]
+                      },
+                      "then": {
+                        "not": {
+                          "required": [
+                            "value"
+                          ]
+                        },
+                        "errorMessage": "The 'value' and 'copy' properties are mutually exclusive. Specify only one."
+                      },
+                      "else": {
+                        "required": [
+                          "value"
+                        ],
+                        "errorMessage": "The output has neither 'value' nor 'copy'. Add 'value' for an output DSC can evaluate. DSC 3.2.0 recognizes 'copy' but does not execute output copy loops."
+                      }
+                    }
+                  ]
+                },
+                "executionInformation.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Execution information",
+                  "description": "Details DSC reports about a configuration operation or an individual resource operation.",
+                  "markdownDescription": "Details DSC reports about a configuration operation or an individual resource operation. On a\nconfiguration result, the fields describe the operation as a whole. On a resource result, they\ndescribe that instance's operation. All fields are optional: `{}` is valid, but unrecognized\ntop-level fields are not.",
+                  "examples": [
+                    {
+                      "operation": "set",
+                      "executionType": "actual",
+                      "restartRequired": [
+                        {
+                          "service": "sshd"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "object",
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "copyLoops": {
+                      "title": "Copy loop indices",
+                      "description": "The zero-based iteration index for each named copy loop that produced this resource instance.",
+                      "markdownDescription": "The zero-based iteration index for each named copy loop that produced this resource instance.\nFor example, `{\"webServers\": 0}` identifies the first iteration of `webServers`. The keys are\nloop names, not fixed execution-information fields.",
+                      "type": "object",
+                      "unevaluatedProperties": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/duration.json"
+                    },
+                    "endDatetime": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/endDatetime.json"
+                    },
+                    "executionType": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/executionType.json"
+                    },
+                    "operation": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/operation.json"
+                    },
+                    "restartRequired": {
+                      "title": "Reported restart targets",
+                      "description": "The systems, services, or processes that resources reported need to restart.",
+                      "markdownDescription": "The systems, services, or processes that resources reported need to restart. A configuration\nresult can list the same target more than once when multiple resources report it. A listed\ntarget is a restart requirement, not a record that the restart occurred.",
+                      "items": {
+                        "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/restartRequired.json"
+                      },
+                      "type": "array"
+                    },
+                    "securityContext": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                    },
+                    "startDatetime": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/startDatetime.json"
+                    },
+                    "version": {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/version.json"
+                    },
+                    "whatIf": {
+                      "title": "Planned changes",
+                      "description": "Resource-reported information about changes an operation would make in what-if mode.",
+                      "markdownDescription": "Resource-reported information about changes an operation would make in what-if mode. DSC 3.2.0\ndefines no common format for this value. It may be any JSON value, including `null` or an\nobject with resource-defined keys. Do not assume it is a list of messages."
+                    }
+                  }
+                },
+                "document.copy.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Configuration copy loop",
+                  "description": "A named loop declaration on a resource instance or configuration output.",
+                  "markdownDescription": "A named loop declaration on a resource instance or configuration output. For a resource, DSC\ncreates one instance per iteration. For an output, DSC 3.2.0 warns and skips the output; it does\nnot execute the loop or return an empty array.",
+                  "examples": [
+                    {
+                      "name": "servers",
+                      "count": 3
+                    }
+                  ],
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "count"
+                  ],
+                  "unevaluatedProperties": false,
+                  "properties": {
+                    "name": {
+                      "title": "Loop name",
+                      "description": "The name that identifies the loop in copy expressions.",
+                      "markdownDescription": "The name that identifies the loop in copy expressions. Use this name with `copyIndex()` to\nread the current zero-based iteration index.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "count": {
+                      "title": "Iteration count",
+                      "description": "The number of iterations, given as an integer or a DSC expression.",
+                      "markdownDescription": "The number of iterations, given as an integer or a DSC expression. Use a nonnegative count.\nZero is valid and creates no resource instances. DSC evaluates an expression at runtime; the\nschema cannot check its result.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json/$defs/IntOrExpression",
+                      "minimum": 0
+                    },
+                    "mode": {
+                      "title": "Execution mode",
+                      "description": "The declared execution mode for the loop.",
+                      "markdownDescription": "The declared execution mode for the loop. The schema recognizes `serial` and `parallel`, but\nDSC 3.2.0 rejects either setting on a resource copy loop. Omit `mode` for resource loops in\nthis release.",
+                      "type": "string",
+                      "enum": [
+                        "serial",
+                        "parallel"
+                      ]
+                    },
+                    "batchSize": {
+                      "title": "Batch size",
+                      "description": "The declared number of instances in a loop batch.",
+                      "markdownDescription": "The declared number of instances in a loop batch. DSC 3.2.0 rejects `batchSize` on a resource\ncopy loop. Supplying a batch size does not enable batching.",
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/config/document.copy.json/$defs/IntOrExpression"
+                    }
+                  },
+                  "$defs": {
+                    "IntOrExpression": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "definitions": {
+                "parameters": {
+                  "dataTypes.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "Data Types",
+                    "description": "Defines the data type for the parameter value.",
+                    "type": "string",
+                    "enum": [
+                      "string",
+                      "secureString",
+                      "int",
+                      "bool",
+                      "object",
+                      "secureObject",
+                      "array"
+                    ],
+                    "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the data type for the parameter value.\n\nThe valid data types for a parameter are:\n\n- `array` for arrays\n- `bool` for booleans\n- `int` for integers\n- `object` for objects\n- `string` for strings\n- `secureObject` for secure objects\n- `secureString` for secure strings\n\nAccess parameters in a configuration using this syntax:\n\n```yaml\n\"[parameters('<parameter-name>')]\"\n```\n\nWrite the expression as a YAML string. Double quotes are convenient because the parameter name\nalready uses single quotes. Without the outer quotes, YAML reads this example as a sequence.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true",
+                    "markdownEnumDescriptions": [
+                      "<!-- force a line break -->\n\n_Strings are an arbitrary set of text._\n\n> Use `>` to fold ordinary line breaks into spaces, or `|` to preserve line breaks. Add `-`\n> (`>-` or `|-`) to remove the final line break and any trailing empty lines. Spaces at the\n> end of a content line are preserved.\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#strings",
+                      "<!-- force a line break -->\n\n_Secure strings are text that needs to be handled securely._\n\n> Secure strings are an arbitrary set of text that DSC and integrating tools shouldn't log or\n> record. If a secure data type parameter is used for a resource instance property that\n> doesn't expect a secure value, the resource may still log or record the value. If the\n> resource has independent logging or recording that isn't handled by DSC, the value may be\n> stored insecurely.\n>\n> Use secure strings for passwords and secrets. Never define a default value for secure string\n> parameters.\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#secure-strings-and-objects",
+                      "<!-- force a line break -->\n\n_Integer values are numbers without a fractional part._\n\n> Integer values may be limited by integrating tools or the DSC resources they're used with.\n> DSC accepts signed 64-bit integers, from `-9223372036854775808` to `9223372036854775807`\n> inclusive.\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#integers",
+                      "<!-- force a line break -->\n\n_Boolean values are either `true` or `false`._\n\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#booleans",
+                      "<!-- force a line break -->\n\n_Objects define a set of key-value pairs._\n\n> The value for each key can be any valid data type. The values can be the same type or\n> different types.\n>\n> Use dot notation to read a key from an object parameter:\n>\n> ```yaml\n> \"[parameters('registryKeys').productName.keyPath]\"\n> ```\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#objects",
+                      "<!-- force a line break -->\n\n_Secure objects are key-value pairs that need to be handled securely._\n\n> Secure objects define a set of key-value pairs that DSC and integrating tools shouldn't log\n> or record. If a secure data type parameter is used for a resource instance property that\n> doesn't expect a secure value, the resource may still log or record the value. If the\n> resource has independent logging or recording that isn't handled by DSC, the value may be\n> stored insecurely.\n>\n> Never define a default value for secure object parameters.\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#secure-strings-and-objects",
+                      "<!-- force a line break -->\n\n_An array can be empty, and its items can have different types._\n\n> Set `minLength: 1` on the parameter declaration to require at least one item.\n>\n> For more information, see the [_Online Documentation_][01].\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/parameters/datatypes?view=dsc-3.0&preserve-view=true#arrays"
+                    ]
+                  },
+                  "validValueTypes.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$comment": "This schema fragment makes it a little easier to compose the valid properties for DSC\nconfiguration document parameters. As-written, values must be one of those on this list - the\nschema definition for dataType excludes `null` and numbers with fractional parts, like `3.5`.",
+                    "type": [
+                      "string",
+                      "integer",
+                      "object",
+                      "array",
+                      "boolean"
+                    ]
+                  }
+                },
+                "resourceType.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC resource fully qualified type name",
+                  "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
+                  "type": "string",
+                  "pattern": "^\\w+(\\.\\w+)*\\/\\w+$",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nThe namespaced name of the DSC resource, using the syntax:\n\n```yaml\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n```\n\nFor example:\n\n- `Microsoft/OSInfo`\n- `Microsoft.SqlServer/Database`\n- `Microsoft.SqlServer.Database/User`\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/definitions/resourcetype?view=dsc-3.0&preserve-view=true",
+                  "patternErrorMessage": "Invalid type name. Valid resource type names always define an owner and a name separated by a\nslash, like `Microsoft/OSInfo`. Type names may optionally include the group, area, and subarea\nsegments to namespace the resource under the owner, like `Microsoft.Windows/Registry`."
+                },
+                "resourceVersionReq.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Resource version requirement",
+                  "description": "Specifies which releases of a DSC resource match. Use a semantic version requirement unless the resource uses date versions.",
+                  "markdownDescription": "For a semantically versioned resource, use `=1.2.3` to select that exact\nversion or combine comparisons to select a range. For example,\n`>=1.2.0, <2.0.0` matches `1.2.3` but not `2.0.0`. A semantic version\nrequirement never matches a date version.\n\nFor a resource that uses date versions, specify the exact date version without an operator. The\nprerelease suffix is case-sensitive: `2026-01-15-rc` matches neither `2026-01-15` nor\n`2026-01-15-RC`.",
+                  "examples": [
+                    "=1.2.3",
+                    ">=1.2.0, <2.0.0",
+                    "2026-01-15-rc"
+                  ],
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/semverRequirement.json"
+                    },
+                    {
+                      "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/dateVersion.json",
+                      "deprecated": true,
+                      "deprecationMessage": "Prefer a semantic version requirement when the resource publishes semantic versions. Use an exact date version only for compatibility with a date-versioned release."
+                    }
+                  ]
+                },
+                "instanceName.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Instance name",
+                  "description": "The short, human-readable name for a DSC resource instance. Must be unique within a DSC Configuration document. Must be a non-empty string containing only letters, numbers, and spaces.",
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9 ]+$",
+                  "minLength": 1,
+                  "patternErrorMessage": "Invalid value for instance name. An instance name must be a non-empty string containing only\nletters, numbers, and spaces.",
+                  "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines the short, human-readable name for a DSC resource instance. This property must be unique\nwithin a DSC configuration document. If any resource instances share the same name, DSC raises an\nerror.\n\nThe instance name must be a non-empty string containing only letters, numbers, and spaces.\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#name"
+                },
+                "restartRequired.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Restart target",
+                  "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+                  "markdownDescription": "Identifies one restart target. Specify exactly one of `system`, `service`, or `process`. For a\nsystem or service, give its name. For a process, give both its `name` and its `id`.\n\nReporting a target tells DSC that a restart is needed. It does not restart the target.",
+                  "type": "object",
+                  "unevaluatedProperties": false,
+                  "minProperties": 1,
+                  "maxProperties": 1,
+                  "properties": {
+                    "process": {
+                      "title": "Process",
+                      "description": "Identifies the process by its name and process ID.",
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "id"
+                      ],
+                      "properties": {
+                        "name": {
+                          "title": "Process name",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "id": {
+                          "title": "Process ID",
+                          "type": "integer",
+                          "format": "uint32",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "service": {
+                      "title": "Service",
+                      "description": "Names the service that needs to restart.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "system": {
+                      "title": "System",
+                      "description": "Identifies the system that needs to restart.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "semverRequirement.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Semantic version requirement",
+                  "description": "Specifies which semantic versions match. Each comparison requires an explicit operator. When comparisons are separated by commas, a version must satisfy all of them.",
+                  "markdownDescription": "Start each comparison with `=`, `>`, `>=`, `<`, `<=`, `^`, or `~`.\nTo select one version, write `=1.2.3`, not `1.2.3`. To select a range,\nseparate comparisons with commas. For example, `>=1.2.3, <2.0.0`\nmatches `1.2.3` and `1.9.0`, but not `2.0.0`.\n\nUse `*`, not `x` or `X`, for a wildcard, as in `=1.2.*`. A prerelease\nsuffix requires a full major.minor.patch version, as in `=1.2.3-rc.1`.\nDon't include build metadata such as `+build` in a requirement.",
+                  "examples": [
+                    "=1.2.3",
+                    ">=1.2.3, <2.0.0",
+                    "^1.2",
+                    "~2.3"
+                  ],
+                  "type": "string",
+                  "pattern": "^(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?)(?:\\s*,\\s*(?:>=|>|<|<=|=|\\^|~)\\s*(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)(?:-(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?)?)?)|(?:0|[1-9]\\d*)(?:\\.(?:(?:(?:0|[1-9]\\d*)(?:\\.(?:(?:0|[1-9]\\d*)|\\*))?)|\\*))?))*$",
+                  "patternErrorMessage": "Start each comparison with an operator, such as '=1.2.3'. Separate comparisons with commas, as in '>=1.2.3, <2.0.0'."
+                },
+                "functions": {
+                  "user": {
+                    "definition.json": {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "title": "User-defined function",
+                      "description": "Defines the parameters a function accepts and the value it returns.",
+                      "markdownDescription": "Defines the parameters a function accepts and the value it returns. Every function requires\n`output`. Omit `parameters` or use `[]` for a function that takes no arguments.",
+                      "examples": [
+                        {
+                          "parameters": [
+                            {
+                              "name": "displayName",
+                              "type": "string"
+                            }
+                          ],
+                          "output": {
+                            "type": "string",
+                            "value": "[parameters('displayName')]"
+                          }
+                        }
+                      ],
+                      "type": "object",
+                      "required": [
+                        "output"
+                      ],
+                      "unevaluatedProperties": false,
+                      "properties": {
+                        "output": {
+                          "$schema": "https://json-schema.org/draft/2020-12/schema",
+                          "title": "Function output",
+                          "description": "The function's return type and the value it returns.",
+                          "markdownDescription": "The function's return type and the value it returns. Declare both `type` and `value`.",
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "value"
+                          ],
+                          "unevaluatedProperties": false,
+                          "properties": {
+                            "type": {
+                              "title": "Return type",
+                              "description": "The DSC data type the function must return.",
+                              "markdownDescription": "The DSC data type the function must return. This is the type of the evaluated result, not\nthe type of the text in `output.value`.",
+                              "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+                            },
+                            "value": {
+                              "title": "Return value",
+                              "description": "Literal text or a DSC expression that produces the return value.",
+                              "markdownDescription": "Literal text or a DSC expression that produces the return value. Write this field as a\nstring. An expression can produce a non-string result, which must match `output.type`.",
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "parameters": {
+                          "title": "Function parameters",
+                          "description": "The function's parameter declarations, in call order.",
+                          "markdownDescription": "The function's parameter declarations, in call order. The first argument supplies the first\nparameter, the second supplies the second, and so on.",
+                          "type": "array",
+                          "items": {
+                            "$schema": "https://json-schema.org/draft/2020-12/schema",
+                            "title": "Function parameter",
+                            "description": "One named, typed parameter in the function signature.",
+                            "markdownDescription": "One named, typed parameter in the function signature. Declare both `name` and `type`.\nFunction parameters do not define default values.",
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "type"
+                            ],
+                            "unevaluatedProperties": false,
+                            "properties": {
+                              "name": {
+                                "title": "Parameter name",
+                                "description": "The name used to read the argument inside the function.",
+                                "markdownDescription": "The name used to read the argument inside the function. For a parameter named\n`displayName`, use `[parameters('displayName')]`. Use distinct names; lower camel case\nis a naming convention, not a validation rule.",
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "type": {
+                                "title": "Parameter type",
+                                "description": "The DSC data type the caller must supply for this parameter.",
+                                "markdownDescription": "The DSC data type the caller must supply for this parameter. The declaration describes\nthe argument's type; it does not supply the argument's value.",
+                                "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/parameters/dataTypes.json"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "dateVersion.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Date version",
+                  "description": "A resource version expressed as a calendar date with an optional prerelease suffix. Prefer semantic versioning unless compatibility requires a date version.",
+                  "markdownDescription": "Use `YYYY-MM-DD` for a release or append a hyphen and one or more ASCII letters for a prerelease,\nas in `2026-02-28-rc`. The year must be from `1000` through `9999`. Use two digits each for the\nmonth and day.\n\nThe date must exist. For example, `2028-02-29` is valid, but `2026-02-29` isn't a leap day. Both\nmatch the schema pattern; DSC rejects the second when it parses the version.\n\nPrefer semantic versioning unless compatibility requires a date version.",
+                  "examples": [
+                    "2028-02-29",
+                    "2026-02-28-rc"
+                  ],
+                  "type": "string",
+                  "pattern": "^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$",
+                  "patternErrorMessage": "Use YYYY-MM-DD with a year from 1000 through 9999 and two digits each for month and day. An optional prerelease suffix must be a hyphen followed by one or more ASCII letters, as in 2026-02-28-rc."
+                },
+                "semver.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "markdownDescription": "Specify all three numbers as `MAJOR.MINOR.PATCH`, for example `1.0.0`. Don't include a comparison\noperator or wildcard: this value identifies one version, not a range.\n\nAppend a prerelease suffix with `-` and build metadata with `+`.\nWhen both are present, the prerelease comes first, as in `1.0.0-rc.1+ci.123`.\nSee [Semantic Versioning](https://semver.org/) for the full syntax.",
+                  "examples": [
+                    "1.0.0",
+                    "1.0.0-rc.1",
+                    "1.0.0+ci.123",
+                    "1.0.0-rc.1+ci.123"
+                  ],
+                  "type": "string",
+                  "title": "Semantic version",
+                  "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+                  "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+                  "patternErrorMessage": "Specify a complete semantic version such as '1.0.0' or '1.0.0-rc.1+ci.123'. Include major, minor, and patch numbers without a comparison operator.",
+                  "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+                }
+              },
+              "executionInformation": {
+                "securityContext.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Security context",
+                  "description": "In a directive, the security context required for the operation. In execution information, the security context in which DSC ran.",
+                  "markdownDescription": "In a directive, the security context required for the operation. DSC checks the privileges of the\ncalling process; it does not change them.\n\nIn execution information, the security context in which DSC ran. On the local node,\n`context().security` reports the effective privileges as either `elevated` or `restricted`.",
+                  "type": "string",
+                  "enum": [
+                    "current",
+                    "elevated",
+                    "restricted"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nUse the security context of the calling process without requesting elevation.\nThe caller can already be elevated; this value does not require either privilege level.",
+                    "<!-- force a line break -->\n\nAdministrator privileges in an elevated session on Windows, or `root` privileges\non non-Windows systems.",
+                    "<!-- force a line break -->\n\nStandard user privileges: a non-elevated session on Windows, or a non-root\naccount on non-Windows systems."
+                  ]
+                },
+                "operation.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Operation",
+                  "description": "Identifies the operation DSC ran for the configuration.",
+                  "markdownDescription": "Identifies the operation DSC ran for the configuration. For example, a set operation reports `set`\neven in what-if mode. The `executionType` property distinguishes a preview from normal execution.",
+                  "type": "string",
+                  "enum": [
+                    "get",
+                    "set",
+                    "test",
+                    "export"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nRetrieve the current state of the resource instances in the configuration.",
+                    "<!-- force a line break -->\n\nBring the resource instances into the desired state, or preview the changes\nin what-if mode.",
+                    "<!-- force a line break -->\n\nCheck whether the resource instances are in the desired state without changing them.",
+                    "<!-- force a line break -->\n\nProduce a configuration document from the resource instances' current state."
+                  ]
+                },
+                "executionType.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Execution type",
+                  "description": "Reports whether DSC ran the operation normally or in what-if mode.",
+                  "markdownDescription": "Reports whether DSC ran the operation normally (`actual`) or previewed its changes (`whatIf`). For\nexample, `dsc config set --what-if` previews the changes that a set operation would make.",
+                  "type": "string",
+                  "enum": [
+                    "actual",
+                    "whatIf"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nDSC ran the operation normally. This does not imply that anything changed:\na get operation reads state, and a test operation checks it.",
+                    "<!-- force a line break -->\n\nDSC reported the changes the operation would make without applying them."
+                  ]
+                },
+                "duration.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$comment": "JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only\nwhole seconds. DSC reports fractional seconds, so applying that format would reject values\nsuch as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and\n`-PT0.000000001S`.\n\nThe expanded pattern below uses named groups and line breaks for readability:\n\n```regex\n^\n(?:\n  (?<zero>P0D)\n  |\n  (?<sign>-)?\n  (?<timePrefix>PT)\n  (?<wholeSeconds>[0-9]+)\n  (?<fraction>\\.[0-9]{1,9})?\n  (?<unit>S)\n)\n$\n```\n\n- `^` and `$` anchor both alternatives to the start and end of the string.\n- `zero` matches `P0D`, the value DSC emits for zero elapsed time.\n- `sign` allows a leading minus sign only in the seconds alternative.\n- `timePrefix` matches the literal `PT` that introduces the time component.\n- `wholeSeconds` requires one or more digits before the fraction or unit, even for values below\n  one second.\n- `fraction` optionally matches a decimal point followed by one to nine digits.\n- `unit` matches the final `S` for seconds.",
+                  "title": "Duration",
+                  "description": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with a minus sign.",
+                  "markdownDescription": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, `PT0.611216S`\nrepresents 0.611216 seconds. DSC emits `P0D` for zero duration and prefixes a negative duration\nwith a minus sign.",
+                  "type": "string",
+                  "pattern": "^(?:P0D|-?PT[0-9]+(?:\\.[0-9]{1,9})?S)$",
+                  "patternErrorMessage": "Use P0D or a duration in seconds such as PT12S, PT0.611216S, or -PT0.5S. A fractional part, if present, must have 1 to 9 digits."
+                },
+                "endDatetime.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "End date and time",
+                  "description": "Defines the end date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+                  "markdownDescription": "Defines the end date and time for the DSC operation as a timestamp following the format defined in\n[RFC3339, section 5.6 (see `date-time`)][01].\n\nFor example: `2024-04-14T08:49:51.395686600-07:00`\n\n[01]: https://datatracker.ietf.org/doc/html/rfc3339#section-5.6",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "startDatetime.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Start date and time",
+                  "description": "Defines the start date and time for the DSC operation as a timestamp following the format defined in RFC3339, section 5.6 as `date-time`, like `2024-04-14T08:49:51.395686600-07:00`.",
+                  "markdownDescription": "Defines the start date and time for the DSC operation as a timestamp following the format defined\nin [RFC3339, section 5.6 (see `date-time`)][01].\n\nFor example: `2024-04-14T08:49:51.395686600-07:00`\n\n[01]: https://datatracker.ietf.org/doc/html/rfc3339#section-5.6",
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "DSC Version",
+                  "description": "Defines the version of DSC that ran the command. This value is always the semantic version of the DSC command, like `3.0.0-preview.7`.",
+                  "markdownDescription": "Defines the version of DSC that ran the command. This value is always the semantic version of the\nDSC command, like `3.0.0-preview.7`.",
+                  "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/definitions/semver.json"
+                }
+              },
+              "metadata": {
+                "Microsoft.DSC": {
+                  "securityContext.json": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$comment": "The security context schema moved to executionInformation as DSC moves away from storing\nDSC-specific execution details in metadata. This reference preserves the original schema URI for\nexisting consumers.",
+                    "$ref": "#/$defs/PowerShell/DSC/main/schemas/v3.2.0/executionInformation/securityContext.json"
+                  }
+                }
+              },
+              "directive": {
+                "resourceDiscovery.json": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "Resource discovery timing",
+                  "description": "Specifies when DSC discovers the resources used by the configuration.",
+                  "markdownDescription": "Controls when DSC discovers the resources used by a configuration.\n\n- `preDeployment` (default): DSC discovers resources before deployment begins.\n- `duringDeployment`: DSC skips the initial discovery pass and discovers resources as needed.",
+                  "type": "string",
+                  "default": "preDeployment",
+                  "enum": [
+                    "preDeployment",
+                    "duringDeployment"
+                  ],
+                  "markdownEnumDescriptions": [
+                    "<!-- force a line break -->\n\nDiscover the resources before deployment begins. This is the default when the directive is\nomitted.",
+                    "<!-- force a line break -->\n\nSkip the initial discovery pass and discover resources as they are needed during deployment."
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

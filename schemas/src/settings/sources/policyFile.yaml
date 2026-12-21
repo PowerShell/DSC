@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/sources/policyFile.yaml
+
+title: Policy settings file
+description: >-
+  Defines the DSC settings enforced by system policy.
+markdownDescription: |-
+  Defines the DSC settings enforced by system policy.
+
+  Specify only the settings you want to enforce. Other settings sources cannot override a value
+  specified by policy. Omit a setting to let DSC resolve it from the other sources.
+
+  For example, to prevent callers from skipping existing machine, user, or workspace preference
+  files, set `forbidIgnoreSettingsFile` to `true`:
+
+  ```yaml
+  forbidIgnoreSettingsFile: true
+  ```
+
+  DSC then loads and resolves each preference file that exists, even if a caller passes
+  `--ignore-settings-file`. This policy does not require any preference file to exist.
+
+examples:
+  - forbidIgnoreSettingsFile: true
+
+# Reject unrecognized policy settings rather than silently ignoring them.
+# For the six optional fields, see lib/dsc-lib/src/settings/sources/policy_file.rs:63-156.
+type: object
+unevaluatedProperties: false
+properties:
+  resourceReuse:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourceReuse.yaml
+  resourceTimeouts:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml
+  forbidIgnoreSettingsFile:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/forbidIgnoreSettingsFile.yaml
+  ignoreSettingsFile:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/ignoreSettingsFile.yaml
+  tracing:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/tracing.yaml
+  resourcePath:
+    $ref: /<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml
+
+defaultSnippets:
+  - label: ' Prevent skipping preference files'
+    markdownDescription: |-
+      Require DSC to load each preference file that exists, even when a caller asks to skip it.
+      This policy does not require any preference file to exist.
+    body:
+      forbidIgnoreSettingsFile: true

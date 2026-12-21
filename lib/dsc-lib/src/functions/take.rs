@@ -14,6 +14,7 @@ pub struct Take {}
 impl Function for Take {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "take".to_string(),
             description: t!("functions.take.description").to_string(),
             syntax: t!("functions.take.syntax").to_string(),

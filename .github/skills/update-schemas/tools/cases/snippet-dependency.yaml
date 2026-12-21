@@ -1,0 +1,66 @@
+id: add-resource-dependency
+task: Add first as another dependency of consumer; keep the dependency on second.
+bundle: bundled/config/document.vscode.json
+schemaPointer: /$defs/PowerShell/DSC/main/schemas/vNext/config/document.resource.json/properties/dependsOn/items
+instancePointer: /resources/2/dependsOn/1
+label: ' New dependency'
+selector: &uri https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+json:
+  sample: |-
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+      "resources": [
+        {"type": "Example/Tool", "name": "first"},
+        {"type": "Example/Tool", "name": "second"},
+        {"type": "Example/Tool", "name": "consumer", "dependsOn": [
+          "[resourceId('Example/Tool', 'second')]",
+          @@cursor@@
+        ]}
+      ]
+    }
+  readiness: '{"directives":{"resourceDiscovery":@@cursor@@}}'
+  readyLabel: '"duringDeployment"'
+yaml:
+  sample: |-
+    # yaml-language-server: $schema=@@schema@@
+    $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+    resources:
+      - {type: Example/Tool, name: first}
+      - {type: Example/Tool, name: second}
+      - type: Example/Tool
+        name: consumer
+        dependsOn:
+          - "[resourceId('Example/Tool', 'second')]" # keep this dependency
+          - @@cursor@@
+  readiness: |-
+    # yaml-language-server: $schema=@@schema@@
+    resources: []
+    dire@@cursor@@
+  readyLabel: directives
+runs:
+  - tabs:
+      - {selected: dependencyInstance/Type}
+      - {selected: dependencyInstanceName}
+    expected:
+      $schema: *uri
+      resources:
+        - &first {type: Example/Tool, name: first}
+        - &second {type: Example/Tool, name: second}
+        - type: Example/Tool
+          name: consumer
+          dependsOn:
+            - "[resourceId('Example/Tool', 'second')]"
+            - "[resourceId('dependencyInstance/Type', 'dependencyInstanceName')]"
+  - tabs:
+      - {selected: dependencyInstance/Type, type: Example/Tool}
+      - {selected: dependencyInstanceName, type: first}
+    expected:
+      $schema: *uri
+      resources:
+        - *first
+        - *second
+        - type: Example/Tool
+          name: consumer
+          dependsOn:
+            - "[resourceId('Example/Tool', 'second')]"
+            - "[resourceId('Example/Tool', 'first')]"

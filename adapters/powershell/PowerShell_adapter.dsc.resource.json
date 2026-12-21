@@ -1,6 +1,7 @@
 {
     "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
     "type": "Microsoft.Adapter/PowerShell",
+    "author": "Microsoft Corporation",
     "version": "0.1.0",
     "kind": "adapter",
     "description": "Resource adapter to classic DSC Powershell resources.",
@@ -93,6 +94,9 @@
         "return": "state"
     },
     "export": {
+        "schema": {
+            "embedded": { "type": "object" }
+        },
         "executable": "pwsh",
         "args": [
             "-NoLogo",
@@ -114,18 +118,10 @@
         "input": "stdin",
         "return": "state"
     },
-    "validate": {
-        "executable": "pwsh",
-        "args": [
-            "-NoLogo",
-            "-NonInteractive",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "$Input | ./psDscAdapter/powershell.resource.ps1 Validate"
-        ],
-        "input": "stdin"
+    "schema": {
+        "embedded": {
+            "type": "object"
+        }
     },
     "exitCodes": {
         "0": "Success",

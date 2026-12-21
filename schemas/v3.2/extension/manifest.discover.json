@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.discover.json",
+  "title": "Discover operation command",
+  "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Discovery command arguments",
+      "description": "The ordered command-line arguments DSC uses to ask the extension for resource manifest paths.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/stringArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/jsonInputArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/resourcePathArg.json"
+          },
+          {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/resourceTypeArg.json"
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/jsonInputArg.json"
+          },
+          "$comment": "The JSON input argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/resourcePathArg.json"
+          },
+          "$comment": "The resource path argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/commandArgs/resourceTypeArg.json"
+          },
+          "$comment": "The resource type argument is optional and may appear once.",
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    }
+  }
+}

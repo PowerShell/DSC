@@ -252,7 +252,7 @@ pub fn process_expression_arg(processed_args: &mut Vec<String>, expression: &str
     let mut parser = Statement::new()?;
     // if mandatory is false, we can ignore errors and continue
     let mut expression_context = context.clone();
-    expression_context.process_mode = ProcessMode::Normal;
+    expression_context.process_mode.set(ProcessMode::Normal);
     let result = match parser.parse_and_execute(expression, &expression_context) {
         Ok(value) => value,
         Err(e) => {

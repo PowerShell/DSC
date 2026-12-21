@@ -1,16 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/resource/get.json",
-  "title": "dsc resource get result",
-  "description": "Describes the return data for a DSC resource instance from the `dsc resource get` command. The return data is either a single object that describes the actual state of a non-nested instance or an array of objects that describe the actual state of the nested instances for a group or adapter resource.",
+  "title": "Resource get response",
+  "description": "The response from dsc resource get contains the reported state of one instance or an array of nested instance results.",
   "anyOf": [
     {
-      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json"
+      "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.simple.json",
+      "title": "State reported for one instance",
+      "description": "Contains the state reported by the resource in its actualState property."
     },
     {
+      "title": "Nested instance get results",
+      "description": "A full get result for each nested instance reported by a group or adapter.",
       "type": "array",
       "items": {
-        "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json"
+        "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/get.full.json",
+        "title": "Resource instance get result",
+        "description": "Identifies one nested resource instance and reports its get response."
       }
     }
   ]

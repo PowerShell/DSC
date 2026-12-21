@@ -18,6 +18,7 @@ function Get-TargetResource {
     return @{
             Name = $Name
             Credential = $Credential
+            Result = 'Observed credential state'
     }
   
 }

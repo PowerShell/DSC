@@ -1,0 +1,295 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/action/manifest.yaml
+
+title: DSC action manifest
+description: >-
+  Defines a DSC action, the operations that can invoke it, and the command DSC runs.
+markdownDescription: |-
+  Defines a DSC action, the operations that can invoke it, and the command DSC runs.
+
+  Use `condition` to control whether DSC discovers the action, `supportedOperations` to select the
+  operations that can invoke it, and `invoke` to define the command DSC runs.
+
+examples:
+  - $schema: https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json
+    type: Example/RefreshCache
+    version: 1.0.0
+    description: Refreshes the application cache.
+    invoke:
+      executable: example-cache
+      args:
+        - refresh
+
+# These are the required members of an authored action. Resource method names aren't action fields
+# (9f39e338 lib/dsc-lib/src/actions/action_manifest.rs:13-58).
+type: object
+required:
+  - $schema
+  - type
+  - version
+  - invoke
+unevaluatedProperties: false
+properties:
+  $schema:
+    title: Action manifest schema URI
+    description: >-
+      Defines the JSON Schema the action manifest adheres to.
+    # ActionManifest opts into the bundled forms of the shared recognized URI catalog
+    # (action_manifest.rs:19-33; lib/dsc-lib-jsonschema/src/dsc_repo/mod.rs:77-103).
+    type: string
+    format: uri
+    enum:
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.3/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.3.0/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.3/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.2/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.1/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.0/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.3/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.2/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.1/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.0/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.0/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.1.0/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.2/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.2/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.2/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.1/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.0/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/action/manifest.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/action/manifest.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/action/manifest.vscode.json
+      - https://aka.ms/dsc/schemas/vNext/action/manifest.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/action/manifest.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/action/manifest.vscode.json
+  type:
+    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+    description: >-
+      Specifies the namespaced name of the action.
+  version:
+    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+    description: >-
+      Identifies the semantic version of the action.
+    markdownDescription: |-
+      Identifies the semantic version of the action. This is separate from the manifest schema
+      version selected by `$schema`.
+  author:
+    description: >-
+      Identifies the author of the action.
+    type: string
+  condition:
+    description: >-
+      Defines a DSC expression that determines whether DSC discovers the action.
+    markdownDescription: |-
+      Defines a DSC expression that determines whether DSC discovers the action. Omit it to make
+      discovery unconditional. If the expression returns `false`, DSC skips the action. If it
+      returns a non-boolean value, DSC reports an error.
+    # Discovery requires a boolean result; only the outer expression shape is checked here
+    # (lib/dsc-lib/src/discovery/command_discovery.rs:786-795,811-812).
+    type: string
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.
+  deprecationMessage:
+    description: >-
+      Specifies the message DSC shows when the deprecated action is used.
+    type: string
+  description:
+    description: >-
+      Summarizes what the action does.
+    type: string
+  tags:
+    $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
+    description: >-
+      Lists search terms for discovering the action.
+  invoke:
+    $ref: /<PREFIX>/<VERSION>/action/manifest.invoke.yaml
+    description: >-
+      Defines the command DSC runs for each supported operation.
+    markdownDescription: |-
+      Defines the command DSC runs for each supported operation. Use this property to specify the
+      executable, its arguments, and the schemas for the action's input and output.
+  supportedOperations:
+    description: >-
+      Lists the operations that can invoke this action.
+    markdownDescription: |-
+      Lists the operations that can invoke this action. List each operation only once. If you omit
+      this property, DSC assumes `["set"]`. An explicit `[]` declares none of the listed operations.
+      To support what-if execution, define `whatIfArg` in `invoke.args`; `whatIf` is not an
+      operation name in this list.
+    # DSC checks operation membership. Only an omitted list implies set, not an empty list
+    # (lib/dsc-lib/src/actions/dscaction.rs:124-168,332-337).
+    type: array
+    default: [set]
+    uniqueItems: true
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/actions/supportedOperations.yaml
+  exitCodes:
+    $ref: /<PREFIX>/<VERSION>/definitions/exitCodes.yaml
+    description: >-
+      Maps process exit codes to messages.
+    markdownDescription: |-
+      Maps process exit codes to messages. Exit code `0` indicates success; any nonzero code
+      indicates failure. A message explains the code without changing its meaning.
+
+defaultSnippets:
+  - label: ' Run a command without input and return a result'
+    markdownDescription: |-
+      Define a `set` action that takes no input. Have the command write its result as a JSON object
+      to stdout on success, for example `{"entriesRefreshed": 0}` when no entries needed refreshing.
+    body:
+      '${escape_dollar:$}schema': <HOST>/<PREFIX>/<VERSION>/bundled/action/manifest.vscode.json
+      type: '${1:Example/RefreshCache}'
+      version: '${2:0.1.0}'
+      author: '${3:Example team}'
+      description: '${4:Refreshes the default application cache.}'
+      tags:
+        - '${5:cache}'
+      supportedOperations:
+        - set
+      invoke:
+        executable: '${6:refresh-cache}'
+        outputSchema:
+          embedded:
+            '${escape_dollar:$}schema': https://json-schema.org/draft/2020-12/schema
+            type: object
+            required:
+              - '${7:entriesRefreshed}'
+            unevaluatedProperties: false
+            properties:
+              '$7':
+                description: Number of entries refreshed.
+                type: integer
+                minimum: 0
+      # Insert a flow map so the YAML provider preserves the quotes around numeric string keys.
+      exitCodes: >-
+        ^{"0": "Success", "${8:1}": "${9:Cache refresh failed}"}
+  - label: ' Pass input to a command and return a result'
+    markdownDescription: |-
+      Define a `set` action that reads a JSON object such as `{"cacheName": "images"}` from stdin.
+      Have the command write a result such as `{"entriesRefreshed": 3}` to stdout on success.
+    body:
+      '${escape_dollar:$}schema': <HOST>/<PREFIX>/<VERSION>/bundled/action/manifest.vscode.json
+      type: '${1:Example/RefreshCache}'
+      version: '${2:0.1.0}'
+      author: '${3:Example team}'
+      description: '${4:Refreshes the named application cache.}'
+      tags:
+        - '${5:cache}'
+      supportedOperations:
+        - set
+      invoke:
+        executable: '${6:refresh-cache}'
+        inputSchema:
+          embedded:
+            '${escape_dollar:$}schema': https://json-schema.org/draft/2020-12/schema
+            type: object
+            required:
+              - '${7:cacheName}'
+            unevaluatedProperties: false
+            properties:
+              '$7':
+                description: Name of the cache to refresh.
+                type: string
+                minLength: 1
+        outputSchema:
+          embedded:
+            '${escape_dollar:$}schema': https://json-schema.org/draft/2020-12/schema
+            type: object
+            required:
+              - '${8:entriesRefreshed}'
+            unevaluatedProperties: false
+            properties:
+              '$8':
+                description: Number of entries refreshed.
+                type: integer
+                minimum: 0
+      exitCodes: >-
+        ^{"0": "Success", "${9:1}": "${10:Cache refresh failed}"}

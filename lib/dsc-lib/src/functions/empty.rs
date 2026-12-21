@@ -14,6 +14,7 @@ pub struct Empty {}
 impl Function for Empty {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "empty".to_string(),
             description: t!("functions.empty.description").to_string(),
             syntax: t!("functions.empty.syntax").to_string(),

@@ -1,6 +1,7 @@
 {
     "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
     "type": "Microsoft.DSC/PowerShell",
+    "author": "Microsoft Corporation",
     "version": "0.1.0",
     "kind": "adapter",
     "deprecationMessage": "Use the 'Microsoft.Adapters/PowerShell' adapter instead.",
@@ -79,18 +80,10 @@
       "input": "stdin",
       "return": "state"
       },
-    "validate": {
-        "executable": "pwsh",
-        "args": [
-          "-NoLogo",
-          "-NonInteractive",
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          "$Input | ./psDscAdapter/powershell.resource.ps1 Validate"
-          ],
-        "input": "stdin"
+    "schema": {
+        "embedded": {
+            "type": "object"
+        }
       },
     "exitCodes": {
       "0": "Success",

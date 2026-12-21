@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/stdout/test.json",
+  "title": "Test resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Test** operation.",
+  "markdownDescription": "For an ordinary resource, `return: state` means write the actual state as one JSON object.\nFor `stateAndDiff`, write the actual state on the first line and an array of distinct\ndiffering property names on the second. DSC checks the state against the resource's instance\nschema, not the array of names. If `return` is omitted, DSC calls get for the actual state.\nA boolean `_inDesiredState` in returned state takes precedence over whether the difference\nlist is empty.\n\n[Online documentation][00] | [test return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/test?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/test?view=dsc-3.0&preserve-view=true#return",
+  "oneOf": [
+    {
+      "title": "state output",
+      "description": "With `state` or `stateAndDiff`, write the actual instance state first. If supplied, a boolean `_inDesiredState` determines the finding. Without an explicit return format, DSC gets the actual state from get.",
+      "markdownDescription": "With `state` or `stateAndDiff`, write the actual instance state first. If supplied, a\nboolean `_inDesiredState` determines the finding. Without an explicit return format, DSC\ngets the actual state from get.\n\n[Online documentation][00] | [inDesiredState][01] | [command][02] | [embedded][03]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/test?view=dsc-3.0&preserve-view=true#state-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/properties/inDesiredState?view=dsc-3.0&preserve-view=true\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/command?view=dsc-3.0&preserve-view=true\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/embedded?view=dsc-3.0&preserve-view=true",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "With `stateAndDiff`, write an array of distinct differing property names on the second line. The array can be empty; its length does not override a boolean `_inDesiredState` in the state object.",
+      "markdownDescription": "With `stateAndDiff`, write an array of distinct differing property names on the second\nline. The array can be empty; its length does not override a boolean `_inDesiredState`\nin the state object.\n\n[Online documentation][00] | [test return][01] | [inDesiredState][02]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/test?view=dsc-3.0&preserve-view=true#diff-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/test?view=dsc-3.0&preserve-view=true#return\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/properties/inDesiredState?view=dsc-3.0&preserve-view=true",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ],
+  "$defs": {}
+}

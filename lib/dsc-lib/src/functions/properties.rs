@@ -15,6 +15,7 @@ pub struct Properties {}
 impl Function for Properties {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "properties".to_string(),
             description: t!("functions.properties.description").to_string(),
             syntax: t!("functions.properties.syntax").to_string(),

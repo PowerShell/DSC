@@ -15,6 +15,7 @@ pub struct Envvar {}
 impl Function for Envvar {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "envvar".to_string(),
             description: t!("functions.envvar.description").to_string(),
             syntax: t!("functions.envvar.syntax").to_string(),
@@ -28,7 +29,11 @@ impl Function for Envvar {
         }
     }
 
-    fn invoke(&self, args: &[Value], _context: &Context) -> Result<Value, DscError> {
+    fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        if args[0].as_str() == Some("DSC_CONFIG_ROOT")
+            && let Some(root) = &context.config_root {
+                return Ok(Value::String(root.to_string_lossy().into_owned()));
+            }
         if let Ok(val) = env::var(args[0].as_str().unwrap_or_default()) {
             return Ok(Value::String(val));
         }

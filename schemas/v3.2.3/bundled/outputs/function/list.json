@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/outputs/function/list.json",
+  "title": "DSC function list result",
+  "description": "Describes one built-in function returned by dsc function list, including its name, categories, accepted arguments, and possible return types.",
+  "examples": [
+    {
+      "category": [
+        "Array",
+        "String"
+      ],
+      "name": "concat",
+      "description": "Concatenates two or more strings or arrays",
+      "minArgs": 2,
+      "maxArgs": 18446744073709551615,
+      "acceptedArgOrderedTypes": [
+        [
+          "String",
+          "Array"
+        ],
+        [
+          "String",
+          "Array"
+        ]
+      ],
+      "remainingArgAcceptedTypes": [
+        "String",
+        "Array"
+      ],
+      "returnTypes": [
+        "String",
+        "Array"
+      ]
+    }
+  ],
+  "type": "object",
+  "required": [
+    "category",
+    "name",
+    "description",
+    "minArgs",
+    "maxArgs",
+    "acceptedArgOrderedTypes",
+    "remainingArgAcceptedTypes",
+    "returnTypes"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "category": {
+      "title": "Function categories",
+      "description": "The categories the function belongs to. A function can belong to more than one category.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/category.json"
+      }
+    },
+    "name": {
+      "title": "Function name",
+      "description": "The name used to call the function in a DSC expression, for example concat.",
+      "type": "string"
+    },
+    "description": {
+      "title": "Function description",
+      "description": "A short, localized summary of what the function does.",
+      "type": "string"
+    },
+    "minArgs": {
+      "title": "Minimum argument count",
+      "description": "The fewest arguments the function accepts.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "maxArgs": {
+      "title": "Maximum argument count",
+      "description": "The greatest number of arguments the function accepts. When the function sets no upper limit, DSC reports the platform's largest unsigned pointer-sized integer (18446744073709551615 on a 64-bit build).",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "acceptedArgOrderedTypes": {
+      "title": "Accepted types by argument position",
+      "description": "Each inner array lists the types accepted at one argument position, starting with the first.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/argKind.json"
+        }
+      }
+    },
+    "remainingArgAcceptedTypes": {
+      "title": "Accepted types for additional arguments",
+      "description": "Lists the types accepted after the ordered argument positions. DSC returns null when no additional argument types are declared.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/argKind.json"
+      }
+    },
+    "returnTypes": {
+      "title": "Possible return types",
+      "description": "Lists the possible types of the single result.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/argKind.json"
+      }
+    }
+  },
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/category.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/category.json",
+      "title": "Built-in function category",
+      "description": "A category that describes what a built-in DSC function does. A function can belong to more than one category.",
+      "type": "string",
+      "enum": [
+        "Array",
+        "Cidr",
+        "Comparison",
+        "Date",
+        "Deployment",
+        "Lambda",
+        "Logical",
+        "Numeric",
+        "Object",
+        "Resource",
+        "String",
+        "System"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/argKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/definitions/functions/builtin/argKind.json",
+      "title": "Built-in function value type",
+      "description": "The name of a type that a built-in DSC function accepts as an argument or can return.",
+      "type": "string",
+      "enum": [
+        "Array",
+        "Boolean",
+        "Lambda",
+        "Null",
+        "Number",
+        "Object",
+        "String"
+      ]
+    }
+  }
+}

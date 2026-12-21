@@ -14,6 +14,7 @@ pub struct GreaterOrEquals {}
 impl Function for GreaterOrEquals {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "greaterOrEquals".to_string(),
             description: t!("functions.greaterOrEquals.description").to_string(),
             syntax: t!("functions.greaterOrEquals.syntax").to_string(),

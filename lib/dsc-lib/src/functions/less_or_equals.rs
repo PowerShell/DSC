@@ -14,6 +14,7 @@ pub struct LessOrEquals {}
 impl Function for LessOrEquals {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "lessOrEquals".to_string(),
             description: t!("functions.lessOrEquals.description").to_string(),
             syntax: t!("functions.lessOrEquals.syntax").to_string(),

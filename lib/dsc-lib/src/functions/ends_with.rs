@@ -15,6 +15,7 @@ pub struct EndsWith {}
 impl Function for EndsWith {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "endsWith".to_string(),
             description: t!("functions.endsWith.description").to_string(),
             syntax: t!("functions.endsWith.syntax").to_string(),

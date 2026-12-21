@@ -20,7 +20,7 @@ markdownDescription: | # VS Code only
   about what DSC expects for resource instance JSON Schemas, see
   [DSC Resource manifest embedded schema reference][02], which describes the expectations in full.
 
-  [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/export?<DOCS_VERSION_PIN>
+  [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/schema?<DOCS_VERSION_PIN>
   [01]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/command?<DOCS_VERSION_PIN>
   [02]: <DOCS_BASE_URL>/reference/schemas/resource/manifest/schema/embedded?<DOCS_VERSION_PIN>
 

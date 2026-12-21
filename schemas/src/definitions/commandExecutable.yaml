@@ -6,3 +6,6 @@ title: Executable Command Name
 description: >-
   The name of the command to run.
 type: string
+# A supplied executable must name a command; omission is a separate transport decision
+# (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:519-524,531-532).
+minLength: 1

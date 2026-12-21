@@ -169,7 +169,7 @@ fn enumerate_categories() -> Result<AuditBuffer<GUID>, AuditError> {
     let mut ptr: *mut GUID = ptr::null_mut();
     let mut count: u32 = 0;
     // SAFETY: both out pointers are valid for the duration of the call.
-    if !unsafe { AuditEnumerateCategories(&mut ptr, &mut count) } {
+    if unsafe { AuditEnumerateCategories(&mut ptr, &mut count) } == 0 {
         return Err(AuditError::Audit(
             t!("audit.enumerateCategoriesFailed", error = last_error().to_string()).to_string(),
         ));
@@ -183,9 +183,9 @@ fn enumerate_subcategories(category: Option<&GUID>) -> Result<AuditBuffer<GUID>,
     let mut count: u32 = 0;
     // The "retrieve all" flag makes the LSA ignore the category GUID, so it must only be set
     // when no category is given.
-    let retrieve_all = category.is_none();
+    let retrieve_all = u8::from(category.is_none());
     // SAFETY: the optional category pointer and both out pointers are valid for the call.
-    if !unsafe { AuditEnumerateSubCategories(category.map(ptr::from_ref), retrieve_all, &mut ptr, &mut count) } {
+    if unsafe { AuditEnumerateSubCategories(category.map(ptr::from_ref), retrieve_all, &mut ptr, &mut count) } == 0 {
         return Err(AuditError::Audit(
             t!("audit.enumerateSubcategoriesFailed", error = last_error().to_string()).to_string(),
         ));
@@ -203,7 +203,7 @@ fn lookup_error(guid: &GUID) -> AuditError {
 fn lookup_subcategory_name(guid: &GUID) -> Result<String, AuditError> {
     let mut name = PWSTR::null();
     // SAFETY: `guid` and `name` are valid pointers for the duration of the call.
-    if !unsafe { AuditLookupSubCategoryNameW(ptr::from_ref(guid), &mut name) } {
+    if unsafe { AuditLookupSubCategoryNameW(ptr::from_ref(guid), &mut name) } == 0 {
         return Err(lookup_error(guid));
     }
     Ok(AuditString(name).to_string_lossy())
@@ -213,7 +213,7 @@ fn lookup_subcategory_name(guid: &GUID) -> Result<String, AuditError> {
 fn lookup_category_name(guid: &GUID) -> Result<String, AuditError> {
     let mut name = PWSTR::null();
     // SAFETY: `guid` and `name` are valid pointers for the duration of the call.
-    if !unsafe { AuditLookupCategoryNameW(ptr::from_ref(guid), &mut name) } {
+    if unsafe { AuditLookupCategoryNameW(ptr::from_ref(guid), &mut name) } == 0 {
         return Err(lookup_error(guid));
     }
     Ok(AuditString(name).to_string_lossy())
@@ -298,7 +298,7 @@ fn query_policy(guids: &[GUID]) -> Result<AuditBuffer<AUDIT_POLICY_INFORMATION>,
         return Ok(AuditBuffer { ptr, count: 0 });
     }
     // SAFETY: `guids` is a valid slice and `ptr` a valid out pointer for the call.
-    if !unsafe { AuditQuerySystemPolicy(guids, &mut ptr) } {
+    if unsafe { AuditQuerySystemPolicy(guids, &mut ptr) } == 0 {
         return Err(last_error());
     }
     Ok(AuditBuffer { ptr, count: guids.len() })
@@ -576,7 +576,7 @@ fn apply(changes: &[&Change]) -> Result<(), AuditError> {
         })
         .collect();
     // SAFETY: the slice holds fully initialised policy entries for the duration of the call.
-    if !unsafe { AuditSetSystemPolicy(&policies) } {
+    if unsafe { AuditSetSystemPolicy(&policies) } == 0 {
         let error = last_error();
         let names = quoted_names(changes.iter().map(|change| &change.resolved));
         return Err(AuditError::Audit(t!("audit.setFailed", subcategories = names, error = error.to_string()).to_string()));

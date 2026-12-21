@@ -21,6 +21,7 @@ pub struct Context {}
 impl Function for Context {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "context".to_string(),
             description: t!("functions.context.description").to_string(),
             syntax: t!("functions.context.syntax").to_string(),

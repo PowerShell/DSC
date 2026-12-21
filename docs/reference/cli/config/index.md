@@ -34,6 +34,12 @@ set of resources. For more information, see [dsc config export][02].
 The `get` command retrieves the current state of the resource instances in a configuration
 document. For more information, see [dsc config get][03].
 
+### resolve
+
+The `resolve` command generates a self-contained configuration, embedding included configurations
+and evaluating static expressions without invoking resources. For more information, see
+[dsc config resolve][09].
+
 ### set
 
 The `set` command enforces the desired state of the resource instances in a configuration document.
@@ -62,6 +68,29 @@ information. For example, `dsc config --help` or `dsc config set --help`.
 
 ## Options
 
+### --parameter
+
+Specifies one configuration parameter as a name and value. Repeat this option for multiple
+parameters. Names and values are case-sensitive. Values for `string` parameters are passed
+literally, `int` values must be signed integers, and `bool` values must be `true` or `false`.
+For an `array` parameter, provide comma-separated strings; empty elements are preserved.
+Object, secure string, and secure object parameters can't be passed with this option. Use
+`--parameters` or `--parameters-file` for those types, and avoid exposing secure values on
+the command line.
+
+Values provided by `--parameter` override values from `--parameters`, `--parameters-file`, or
+an include's parameters. If a name is repeated, its last value takes precedence.
+
+```sh
+dsc config --parameter osFamily Windows --parameter name test get -f ./foo.dsc.yaml
+```
+
+```yaml
+Type        : string pair
+Mandatory   : false
+LongSyntax  : --parameter <NAME> <VALUE>
+```
+
 ### -f, --parameters-file
 
 <a id="-f"></a>
@@ -86,6 +115,12 @@ When you use `--parameters-file` and `--parameters` together DSC merges the defi
 a parameter is specified in both the parameters file and the inline parameters, the value for the
 inline parameter definition takes precedence over the value from the parameters file. In prior
 versions of DSC, this option is mutually exclusive with the `--parameters` option.
+
+DSC detects the parameter format separately for each source before merging. One source can use
+wrapped entries such as `{"parameters":{"region":{"value":"fr"}}}` while another uses simple values
+such as `{"parameters":{"urls":["https://example.test"]}}`. In a wrapped source, every parameter
+entry must be an object with a `value` property. Wrap an object parameter's entire value when that
+object itself contains a `value` property and could otherwise be interpreted as a wrapper.
 
 For more information about defining parameters in a configuration document, see
 [DSC Configuration document parameter schema][06]. For more information about using parameters in
@@ -171,7 +206,8 @@ containing the specified configuration document.
 > overrides the existing environment variable's value for an operation.
 
 You can use the [envvar][08] configuration function to reference that folder path for resource
-instances in the configuration.
+instances in the configuration during deployment operations. The `resolve` command rejects
+`envvar()` because it requires runtime system information.
 
 [01]: ../resource/index.md
 [02]: ./export.md
@@ -181,3 +217,4 @@ instances in the configuration.
 [06]: ../../schemas/config/parameter.md
 [07]: ../../schemas/config/functions/parameters.md
 [08]: ../../schemas/config/functions/envvar.md
+[09]: ./resolve.md

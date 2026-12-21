@@ -6,8 +6,55 @@ use crate::configure::context::Context;
 use crate::functions::{FunctionArgKind, Function, FunctionCategory, FunctionMetadata};
 use rust_i18n::t;
 use serde_json::Value;
+use std::{collections::HashMap, env, ffi::OsString, path::PathBuf, sync::Mutex};
 use tracing::debug;
-use which::which;
+use which::{which, which_in, which_in_global};
+
+#[derive(Debug, Eq, Hash, PartialEq)]
+struct SearchContext {
+    path: Option<OsString>,
+    cwd: Option<PathBuf>,
+    home: Option<OsString>,
+}
+
+const MAX_CACHED_LOOKUPS: usize = 128;
+const MAX_CACHED_LOOKUP_BYTES: usize = 16 * 1024;
+
+type LookupEntries = HashMap<(SearchContext, String), Option<String>>;
+
+#[derive(Debug, Default)]
+pub(crate) struct LookupCache(Mutex<LookupEntries>);
+
+impl LookupCache {
+    fn remember(&self, key: (SearchContext, String), result: Option<String>) -> Option<String> {
+        let (search, exe) = &key;
+        let bytes = exe.capacity() + search.path.as_ref().map_or(0, OsString::capacity)
+            + search.cwd.as_ref().map_or(0, PathBuf::capacity) + search.home.as_ref().map_or(0, OsString::capacity)
+            + result.as_ref().map_or(0, String::capacity);
+        if bytes > MAX_CACHED_LOOKUP_BYTES {
+            return result;
+        }
+        let mut entries = self.0.lock().unwrap();
+        if entries.len() >= MAX_CACHED_LOOKUPS {
+            return result;
+        }
+        entries.entry(key).or_insert(result).clone()
+    }
+
+    fn lookup(&self, exe: &str, search: SearchContext) -> Option<String> {
+        let key = (search, exe.to_owned());
+        if let Some(result) = self.0.lock().unwrap().get(&key) {
+            return result.clone();
+        }
+        let (search, _) = &key;
+        let path = search.path.as_deref();
+        let found = match &search.cwd {
+            Some(cwd) => which_in(exe, path, cwd).ok(),
+            None => which_in_global(exe, path).ok().and_then(|mut results| results.next()),
+        };
+        self.remember(key, found.map(|path| path.to_string_lossy().into_owned()))
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct TryWhich {}
@@ -15,6 +62,7 @@ pub struct TryWhich {}
 impl Function for TryWhich {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: true,
             name: "tryWhich".to_string(),
             description: t!("functions.tryWhich.description").to_string(),
             syntax: t!("functions.tryWhich.syntax").to_string(),
@@ -31,28 +79,31 @@ impl Function for TryWhich {
         }
     }
 
-    fn invoke(&self, args: &[Value], _context: &Context) -> Result<Value, DscError> {
+    fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.tryWhich.invoked"));
 
         let exe = args[0].as_str().unwrap();
-        match which(exe) {
-            Ok(found_path) => {
-                let path_str = found_path.to_string_lossy().to_string();
-                Ok(Value::String(path_str))
-            },
-            Err(_) => {
-                // In tryWhich, we return null if not found
-                Ok(Value::Null)
-            }
-        }
+        let result = if let Some(cache) = &context.executable_lookup_cache {
+            cache.lookup(exe, SearchContext {
+                path: env::var_os("PATH"),
+                cwd: env::current_dir().ok(),
+                // `which` expands `~` in PATH entries using the home directory.
+                home: env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
+            })
+        } else {
+            which(exe).ok().map(|path| path.to_string_lossy().into_owned())
+        };
+        Ok(result.map_or(Value::Null, Value::String))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{LookupCache, MAX_CACHED_LOOKUPS, MAX_CACHED_LOOKUP_BYTES, SearchContext};
     use crate::configure::context::Context;
     use crate::parser::Statement;
     use serde_json::Value;
+    use std::{env, fs, path::Path};
 
     #[test]
     fn exe_exists() {
@@ -69,5 +120,52 @@ mod tests {
         let mut parser = Statement::new().unwrap();
         let result = parser.parse_and_execute("[tryWhich('does_not_exist')]", &Context::new()).unwrap();
         assert_eq!(result, Value::Null);
+    }
+
+    #[test]
+    fn caches_hits_and_misses_per_search_path() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let exe = format!("try-which-test{}", env::consts::EXE_SUFFIX);
+        let original = first.path().join(&exe);
+        let moved = second.path().join(&exe);
+        fs::write(&original, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+
+        let cache = LookupCache::default();
+        let lookup = |path: &Path| cache.lookup(&exe, SearchContext {
+            path: Some(env::join_paths([path]).unwrap()),
+            cwd: Some(env::current_dir().unwrap()),
+            home: None,
+        });
+        let expected = Some(original.to_string_lossy().into_owned());
+        assert_eq!(lookup(first.path()), expected);
+        assert_eq!(lookup(second.path()), None);
+
+        fs::rename(&original, &moved).unwrap();
+        assert_eq!(lookup(first.path()), expected);
+        assert_eq!(lookup(second.path()), None);
+    }
+
+    #[test]
+    fn bounds_retention_across_search_contexts() {
+        let cache = LookupCache::default();
+        let key = |path: String, exe: String| (SearchContext { path: Some(path.into()), cwd: None, home: None }, exe);
+        let large = "a".repeat(MAX_CACHED_LOOKUP_BYTES);
+        cache.remember(key(large.clone(), "tool".into()), None);
+        cache.remember(key("bin".into(), large.clone()), None);
+        assert_eq!(cache.remember(key("bin".into(), "tool".into()), Some(large.clone())), Some(large));
+        assert!(cache.0.lock().unwrap().is_empty());
+
+        for i in 0..=MAX_CACHED_LOOKUPS {
+            cache.remember(key(format!("bin{i}"), "tool".into()), None);
+        }
+        let entries = cache.0.lock().unwrap();
+        assert_eq!(entries.len(), MAX_CACHED_LOOKUPS);
+        assert!(!entries.contains_key(&key(format!("bin{MAX_CACHED_LOOKUPS}"), "tool".into())));
     }
 }

@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/actions/supportedOperations.yaml
+
+title: Supported action operation
+description: >-
+  Identifies a DSC operation that can invoke the action.
+markdownDescription: |-
+  Identifies a DSC operation that can invoke the action.
+
+  Each entry in `supportedOperations` names one operation. For example, `["get", "test"]` allows DSC
+  to invoke the action during `get` and `test`, but not during `set`. If the manifest omits
+  `supportedOperations`, DSC assumes only `set`.
+
+# The manifest holds a list, but each SupportedOperation serializes as one camelCase enum value
+# (9f39e338 lib/dsc-lib/src/actions/action_manifest.rs:54-55,61-73).
+type: string
+enum:
+  - get
+  - set
+  - test
+  - export
+markdownEnumDescriptions:
+  - |- # get
+      <!-- force a line break -->
+
+      DSC invokes the action and reports its output as the actual state.
+  - |- # set
+      <!-- force a line break -->
+
+      DSC invokes the action and reports its output as both the before state and the after state.
+      It does not report which properties changed.
+  - |- # test
+      <!-- force a line break -->
+
+      DSC invokes the action and reports its output as both the desired state and the actual state.
+      If the invocation succeeds, DSC reports `inDesiredState: true`; it does not compare the two
+      states.
+  - |- # export
+      <!-- force a line break -->
+
+      DSC invokes the action and returns its output as a single entry in the exported state.

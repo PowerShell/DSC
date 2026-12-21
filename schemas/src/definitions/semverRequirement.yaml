@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/semverRequirement.yaml
+
+$comment: |-
+  This reference preserves the semantic version requirement URI published before DSC v3.3.0.
+  Use definitions/semverReq for new references.
+
+# Forward the v3.2.3 URI to the v3.3.0 identity (lib/dsc-lib/src/types/semantic_version_req.rs:404).
+$ref: /<PREFIX>/<VERSION>/definitions/semverReq.yaml

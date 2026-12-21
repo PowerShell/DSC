@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/executionInformation/duration.json",
+  "$comment": "JSON Schema's `format: duration` uses the grammar in RFC 3339 Appendix A, which allows only\nwhole seconds. DSC reports fractional seconds, so applying that format would reject values\nsuch as `PT0.611216S`. Other values that match the pattern include `P0D`, `PT12S`, and\n`-PT0.000000001S`.\n\nThe expanded pattern below uses named groups and line breaks for readability:\n\n```regex\n^\n(?:\n  (?<zero>P0D)\n  |\n  (?<sign>-)?\n  (?<timePrefix>PT)\n  (?<wholeSeconds>[0-9]+)\n  (?<fraction>\\.[0-9]{1,9})?\n  (?<unit>S)\n)\n$\n```\n\n- `^` and `$` anchor both alternatives to the start and end of the string.\n- `zero` matches `P0D`, the value DSC emits for zero elapsed time.\n- `sign` allows a leading minus sign only in the seconds alternative.\n- `timePrefix` matches the literal `PT` that introduces the time component.\n- `wholeSeconds` requires one or more digits before the fraction or unit, even for values below\n  one second.\n- `fraction` optionally matches a decimal point followed by one to nine digits.\n- `unit` matches the final `S` for seconds.",
+  "title": "Duration",
+  "description": "DSC reports elapsed time in seconds, with up to nine fractional digits. For example, PT0.611216S represents 0.611216 seconds. DSC emits P0D for zero duration and prefixes a negative duration with a minus sign.",
+  "type": "string",
+  "pattern": "^(?:P0D|-?PT[0-9]+(?:\\.[0-9]{1,9})?S)$"
+}

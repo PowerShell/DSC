@@ -324,4 +324,24 @@ resources:
         $LASTEXITCODE | Should -Be 0
         (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
     }
+
+    It 'default progress format does not emit OSC 9;4 when stderr is redirected' {
+        $esc = [char]0x1b
+        $previousWtSession = $env:WT_SESSION
+        $previousTerm = $env:TERM
+        try {
+            $env:WT_SESSION = 'test-session'
+            $env:TERM = 'xterm-256color'
+            $null = dsc resource list 2> $TestDrive/default_progress.txt
+            $LASTEXITCODE | Should -Be 0
+            $err = Get-Content $TestDrive/default_progress.txt -Raw
+            if ($err) {
+                $err | Should -Not -Match ([regex]::Escape("$esc]9;4;"))
+            }
+        }
+        finally {
+            $env:WT_SESSION = $previousWtSession
+            $env:TERM = $previousTerm
+        }
+    }
 }

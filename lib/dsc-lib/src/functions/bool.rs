@@ -14,6 +14,7 @@ pub struct Bool {}
 impl Function for Bool {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "bool".to_string(),
             description: t!("functions.bool.description").to_string(),
             syntax: t!("functions.bool.syntax").to_string(),

@@ -4,6 +4,7 @@
 use crate::args::{SchemaType, OutputFormat};
 use crate::resolve::Include;
 use dsc_lib::configure::config_result::{ConfigurationExportResult, ResourceGetResult, ResourceSetResult};
+use dsc_lib::configure::parameters::import_parameters;
 use dsc_lib::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest;
 use dsc_lib::settings::DscSettingsResolved;
 use dsc_lib::settings::fields::TracingFormatField;
@@ -34,6 +35,7 @@ use dsc_lib::{
         discover::DiscoverResult,
         dscextension::Capability,
         extension_manifest::ExtensionManifest,
+        install::{InstallRequest, InstallResult},
     },
     functions::FunctionDefinition,
     resources::invoke_result::{GetResult, ResolveResult, SetResult, TestResult},
@@ -43,7 +45,7 @@ use dsc_lib::{
         parse_input_to_json,
     },
 };
-use dsc_lib_telemetry::{StderrFormat, basic::{BasicTracingOptions}};
+use dsc_lib_telemetry::{StderrFormat, DscTracingOptions};
 use path_absolutize::Absolutize;
 use rust_i18n::t;
 use schemars::{Schema, schema_for};
@@ -59,7 +61,7 @@ use syntect::{
     parsing::SyntaxSet,
     util::{as_24_bit_terminal_escaped, LinesWithEndings}
 };
-use tracing::{debug, error, info, warn, trace};
+use tracing::{debug, error, info, warn};
 
 pub const EXIT_SUCCESS: u8 = 0;
 pub const EXIT_INVALID_ARGS: u8 = 1;
@@ -190,6 +192,8 @@ pub fn get_schema(schema: SchemaType) -> Schema {
         SchemaType::ExtensionManifest => {
             repo_schema::<ExtensionManifest>()
         },
+        SchemaType::ExtensionInstallRequest => repo_schema::<InstallRequest>(),
+        SchemaType::ExtensionInstallResult => repo_schema::<InstallResult>(),
         SchemaType::FunctionDefinition => {
             repo_schema::<FunctionDefinition>()
         },
@@ -344,7 +348,7 @@ pub fn write_object(json: &str, format: Option<&OutputFormat>, include_separator
 pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
     let tracing_setting = &resolved_settings.tracing;
 
-    let default_guard = dsc_lib_telemetry::basic::BasicTracingOptions::init_default_guard();
+    let default_guard = DscTracingOptions::init_default_guard();
 
     // convert to 'tracing' crate type
     let tracing_level = tracing_setting.level.value.clone().into();
@@ -354,23 +358,35 @@ pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
         TracingFormatField::Plaintext => StderrFormat::Plaintext,
         TracingFormatField::Json => StderrFormat::Json,
     };
+    // For now, always enable OpenTelemetry.
+    let enable_otel = true;
 
     // enable tracing
-    let subscriber = BasicTracingOptions {
+    let subscriber = DscTracingOptions {
         tracing_level,
-        stderr_format
+        stderr_format,
+        enable_otel,
     }.init_subscriber();
 
     drop(default_guard);
     if tracing::subscriber::set_global_default(subscriber).is_err() {
         eprintln!("{}", t!("util.failedToSetTracing"));
     }
-
-    info!("Trace-level is {:?}", tracing_setting.level.value);
 }
 
 pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
-    trace!("Input: {input:?}, File: {file:?}");
+    get_input_impl(input, file, true)
+}
+
+/// Read JSON/YAML input without discovering or invoking import extensions.
+///
+/// # Errors
+/// Returns an exit code for unreadable or invalid input.
+pub fn get_static_input(input: Option<&String>, file: Option<&String>) -> Result<String, ExitCode> {
+    get_input_impl(input, file, false)
+}
+
+fn get_input_impl(input: Option<&String>, file: Option<&String>, allow_extensions: bool) -> Result<String, ExitCode> {
     let value = if let Some(input) = input {
         debug!("{}", t!("util.readingInput"));
 
@@ -405,11 +421,13 @@ pub fn get_input(input: Option<&String>, file: Option<&String>) -> Result<String
             }
         } else {
             // see if an extension should handle this file
-            let mut discovery = Discovery::new();
-            let path_buf = Path::new(path);
-            for extension in discovery.get_extensions(&Capability::Import) {
-                if let Ok(content) = extension.import(path_buf) {
-                    return Ok(content);
+            if allow_extensions {
+                let mut discovery = Discovery::new();
+                let path_buf = Path::new(path);
+                for extension in discovery.get_extensions(&Capability::Import) {
+                    if let Ok(content) = extension.import(path_buf) {
+                        return Ok(content);
+                    }
                 }
             }
             match std::fs::read_to_string(path) {
@@ -533,7 +551,7 @@ pub fn in_desired_state(test_result: &ResourceTestResult) -> bool {
 /// # Errors
 ///
 /// This function will return an error if the input cannot be parsed as valid JSON or YAML
-fn parse_input_to_json_value(input: &str, context: &str) -> Result<serde_json::Value, DscError> {
+pub fn parse_input_to_json_value(input: &str, context: &str) -> Result<serde_json::Value, DscError> {
     match serde_json::from_str(input) {
         Ok(json) => Ok(json),
         Err(_) => {
@@ -564,16 +582,24 @@ fn parse_input_to_json_value(input: &str, context: &str) -> Result<serde_json::V
 fn params_to_map(params: &str, context: &str) -> Result<serde_json::Map<String, serde_json::Value>, DscError> {
     let value = parse_input_to_json_value(params, context)?;
 
-    let Some(map) = value.as_object().cloned() else {
+    let Some(mut map) = value.as_object().cloned() else {
         return Err(DscError::Parser(t!("util.parametersNotObject").to_string()));
     };
 
+    let values = import_parameters(&value)?;
+    map.insert("parameters".to_string(), serde_json::Value::Object(wrap_parameters(values)));
     Ok(map)
 }
 
+pub(crate) fn wrap_parameters(values: std::collections::HashMap<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+    values.into_iter()
+        .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+        .collect()
+}
+
 /// Merge two parameter sets, with inline parameters taking precedence over file parameters.
-/// Top-level keys (like "parameters") are merged recursively, but parameter values themselves
-/// are replaced (not merged) when specified inline.
+/// Each source's input format is detected before merging and values are wrapped to preserve
+/// literal objects. Parameter values are replaced (not merged) when specified inline.
 ///
 /// # Arguments
 ///

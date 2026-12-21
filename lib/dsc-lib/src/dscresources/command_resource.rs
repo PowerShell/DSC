@@ -6,23 +6,69 @@ use dsc_lib_security_context::{SecurityContext, get_security_context};
 use jsonschema::Validator;
 use rust_i18n::t;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::{collections::HashMap, env, path::{Path, PathBuf}, process::Stdio};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, redact, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_with_schemas, schema_error_message, DscResource},
     resource_manifest::{
-        GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
+        AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
 };
 use tracing::{error, warn, info, debug, trace};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command};
 
 pub const EXIT_PROCESS_TERMINATED: i32 = 0x102;
+
+fn use_jsonrpc(resource: &DscResource, executable: &str, context: &Context) -> bool {
+    resource.manifest.as_ref().is_some_and(|manifest| manifest.jsonrpc.is_some())
+        && (executable.is_empty() || (context.reuse_resources && context.reuse_resource))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn invoke_native(
+    resource: &DscResource, operation: &str, input: Option<&str>, context: &Context,
+    returns: Option<&ReturnKind>, schema_kind: Option<&str>, executable: &str,
+    fallback: impl FnOnce() -> Result<(i32, String, String), DscError>,
+) -> Result<(i32, String, String), DscError> {
+    resource.manifest.as_ref().ok_or_else(|| DscError::MissingManifest(resource.type_name.to_string()))?.validate_transport()?;
+    if use_jsonrpc(resource, executable, context) {
+        super::jsonrpc::invoke(resource, operation, input, schema_kind, returns, context)
+    } else {
+        fallback()
+    }
+}
+
+fn resource_environment(context: &Context, env: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
+    if context.reuse_resources && context.config_root.is_none() && context.config_resource_stack.is_empty()
+        && context.execution_type != ExecutionKind::WhatIf { return env; }
+    let mut env = env.unwrap_or_default();
+    if context.execution_type == ExecutionKind::WhatIf {
+        env.insert("DSC_RESOURCE_INSTALL_FORBIDDEN".to_string(), "1".to_string());
+    }
+    if !context.reuse_resources {
+        env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
+    }
+    if let Some(root) = &context.config_root {
+        env.insert("DSC_CONFIG_ROOT".to_string(), root.to_string_lossy().into_owned());
+    }
+    if !context.config_resource_stack.is_empty() {
+        env.insert(super::config_resource::CONFIG_RESOURCE_STACK_ENV.to_string(), serde_json::json!(context.config_resource_stack).to_string());
+    }
+    Some(env)
+}
+
+fn native_input(resource: &DscResource, executable: &str, kind: Option<&InputKind>, input: &str, context: &Context) -> Result<CommandInput, DscError> {
+    if use_jsonrpc(resource, executable, context) {
+        Ok(CommandInput { env: None, stdin: None })
+    } else {
+        get_command_input(kind, input)
+    }
+}
 
 /// Invoke the get operation on a resource
 ///
@@ -49,17 +95,25 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
         None => resource
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
-    let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
+    let filter = if filter.is_empty() && is_single_resource_adapter(resource, context) {
+        let schema: Value = serde_json::from_str(&get_schema(resource, context)?)?;
+        if schema.get("x-dsc-getRequired").and_then(Value::as_array).is_some() { "{}" } else { filter }
+    } else {
+        filter
+    };
+    let args = if use_jsonrpc(resource, &get.executable, context) { None }
+        else { process_get_args(get.args.as_ref(), filter, command_resource, context)? };
     if !filter.is_empty() {
-        verify_json_from_manifest(resource, filter, context)?;
-        command_input = get_command_input(get.input.as_ref(), filter)?;
+        verify_json(resource, filter, context, ValidationKind::GetFilter)?;
+        command_input = native_input(resource, &get.executable, get.input.as_ref(), filter, context)?;
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
-    let (_exit_code, stdout, stderr) = invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
-    if resource.kind == Kind::Resource {
+    let (_exit_code, stdout, stderr) = invoke_native(resource, "get", Some(filter), context, None, None, &get.executable, ||
+        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
+    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.verifyOutputUsing", resource = &resource.type_name, executable = &get.executable));
-        verify_json_from_manifest(resource, &stdout, context)?;
+        verify_json(resource, &stdout, context, ValidationKind::Output)?;
     }
 
     let result: GetResult = if let Ok(group_response) = serde_json::from_str::<Vec<ResourceGetResult>>(&stdout) {
@@ -114,10 +168,12 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             operation_type = "whatif".to_string();
             // Check if set supports native what-if
             let has_native_whatif = manifest.set.as_ref().is_some_and(|set| {
-                let Ok((_, supports_whatif)) = process_set_delete_args(set.args.as_ref(), "", command_resource, context) else {
-                    return false;
-                };
-                supports_whatif
+                if use_jsonrpc(resource, &set.executable, context) {
+                    set.supports_what_if == Some(true)
+                } else {
+                    set.args.as_ref().is_some_and(|args|
+                        args.iter().any(|arg| matches!(arg, SetDeleteArgKind::WhatIf { .. })))
+                }
             });
 
             if has_native_whatif {
@@ -137,34 +193,28 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     validate_security_context(context.target_resource.as_ref(), &set.require_security_context, &command_resource.type_name, &Operation::Set)?;
     verify_json_from_manifest(resource, desired, context)?;
 
-    // if resource doesn't implement a pre-test, we execute test first to see if a set is needed
+    // If the resource doesn't implement a pre-test, execute test first to see if a set is needed.
     if !skip_test && set.pre_test != Some(true) {
         info!("{}", t!("dscresources.commandResource.noPretest", resource = &command_resource.type_name));
         let test_result = invoke_test(resource, desired, context)?;
         if is_synthetic_what_if {
             return Ok(test_result.into());
         }
-        let (in_desired_state, actual_state) = match &test_result {
-            TestResult::Group(group_response) => {
-                let in_desired_state = get_in_desired_state(&test_result);
-                let mut result_array: Vec<Value> = Vec::new();
-                for result in group_response {
-                    result_array.push(serde_json::to_value(result)?);
-                }
-                (in_desired_state, Value::from(result_array))
-            },
-            TestResult::Resource(response) => {
-                (response.in_desired_state, response.actual_state.clone())
+        if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
+            let mut result: SetResult = test_result.into();
+            if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
+                // Adapter tests can return only compliance flags rather than the observed resource properties.
+                let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
+                    return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
+                        operation = "get", resource = resource.type_name).to_string()));
+                };
+                response.before_state = observed.actual_state;
             }
-        };
-
-        if in_desired_state && context.execution_type == ExecutionKind::Actual {
-            let before_state = redact(&serde_json::from_str(desired)?);
-            return Ok(SetResult::Resource(ResourceSetResponse{
-                before_state,
-                after_state: actual_state,
-                changed_properties: None,
-            }));
+            result.preserve_noop_state();
+            if let SetResult::Resource(response) = &mut result {
+                normalize_adapter_before_state(resource, &mut response.before_state);
+            }
+            return Ok(result);
         }
     }
 
@@ -180,40 +230,32 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         None => resource,
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
-    let args = process_get_args(get.args.as_ref(), desired, command_resource, context)?;
-    let command_input = get_command_input(get.input.as_ref(), desired)?;
+    let args = if use_jsonrpc(resource, &get.executable, context) { None }
+        else { process_get_args(get.args.as_ref(), desired, command_resource, context)? };
+    let command_input = native_input(resource, &get.executable, get.input.as_ref(), desired, context)?;
 
     info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let (exit_code, stdout, stderr) = invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (exit_code, stdout, stderr) = invoke_native(resource, "get", Some(desired), context, None, None, &get.executable, ||
+        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
 
-    if resource.kind == Kind::Resource {
+    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.setVerifyGet", resource = &resource.type_name, executable = &get.executable));
-        verify_json_from_manifest(resource, &stdout, context)?;
+        verify_json(resource, &stdout, context, ValidationKind::Output)?;
     }
 
-    let pre_state_value: Value = if exit_code == 0 {
+    let mut pre_state: Value = if exit_code == 0 {
         serde_json::from_str(&stdout)?
     }
     else {
         return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
     };
-    let mut pre_state = if pre_state_value.is_object() {
-        let mut pre_state_map: Map<String, Value> = serde_json::from_value(pre_state_value)?;
-
-        // if the resource is an adapter, then the `get` will return a `result`, but a full `set` expects the before state to be `resources`
-        if resource.kind == Kind::Adapter && pre_state_map.contains_key("result") && !pre_state_map.contains_key("resources") {
-            pre_state_map.insert("resources".to_string(), pre_state_map["result"].clone());
-            pre_state_map.remove("result");
-        }
-        serde_json::to_value(pre_state_map)?
-    } else {
-        pre_state_value
-    };
+    normalize_adapter_before_state(resource, &mut pre_state);
 
     let mut env: Option<HashMap<String, String>> = None;
     let mut input_desired: Option<&str> = None;
-    let (args, _) = process_set_delete_args(set.args.as_ref(), desired, command_resource, context)?;
-    match &set.input {
+    let args = if use_jsonrpc(resource, &set.executable, context) { None }
+        else { process_set_delete_args(set.args.as_ref(), desired, command_resource, context)?.0 };
+    match if use_jsonrpc(resource, &set.executable, context) { None } else { set.input.as_ref() } {
         Some(InputKind::Env) => {
             env = Some(json_to_hashmap(desired)?);
         },
@@ -225,20 +267,28 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         },
     }
 
-    let (exit_code, stdout, stderr) = invoke_command(&set.executable, args, input_desired, resource.directory.as_deref(), env, manifest.exit_codes.as_ref())?;
-
     let return_kind = if context.execution_type == ExecutionKind::WhatIf {
         set.what_if_returns.as_ref().or(set.returns.as_ref())
     } else {
         set.returns.as_ref()
     };
 
+    let native_operation = if context.execution_type == ExecutionKind::WhatIf
+        && std::ptr::eq(set_method, &manifest.what_if) { "whatIf" } else { "set" };
+    let (exit_code, stdout, stderr) = invoke_native(resource, native_operation, Some(desired), context, return_kind, None, &set.executable, ||
+        invoke_command(&set.executable, args, input_desired, resource.directory.as_deref(), resource_environment(context, env), manifest.exit_codes.as_ref()))?;
+
+    if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State)
+        && let Ok(group_set_response) = serde_json::from_str::<Vec<ResourceSetResult>>(&stdout) {
+            return Ok(SetResult::Group(group_set_response));
+    }
+
     match return_kind {
         Some(ReturnKind::State) => {
 
-            if resource.kind == Kind::Resource {
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.setVerifyOutput", operation = operation_type, resource = &command_resource.type_name, executable = &set.executable));
-                verify_json_from_manifest(resource, &stdout, context)?;
+                verify_json(resource, &stdout, context, ValidationKind::Output)?;
             }
 
             let actual_value: Value = match serde_json::from_str(&stdout){
@@ -249,7 +299,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             // for changed_properties, we compare post state to pre state
-            let diff_properties = get_diff( &actual_value, &pre_state);
+            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context));
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse{
                 before_state: pre_state,
@@ -264,8 +314,8 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.setUnexpectedOutput").to_string()));
             };
 
-            if resource.kind == Kind::Resource {
-                verify_json_from_manifest(resource, actual_line, context)?;
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
+                verify_json(resource, actual_line, context, ValidationKind::Output)?;
             }
 
             let actual_value: Value = serde_json::from_str(actual_line)?;
@@ -296,7 +346,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                     response.actual_state
                 }
             };
-            let diff_properties = get_diff( &actual_state, &pre_state);
+            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context));
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
@@ -304,6 +354,65 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 changed_properties: Some(diff_properties),
             }))
         },
+    }
+}
+
+fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Value) {
+    // Full adapters return `result` from get/test, but set callers expect `resources` in beforeState.
+    if resource.kind == Kind::Adapter
+        && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
+            .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Full)
+        && let Some(state) = before_state.as_object_mut()
+        && !state.contains_key("resources")
+        && let Some(resources) = state.remove("result") {
+            state.insert("resources".to_string(), resources);
+    }
+}
+
+fn get_changed_properties(before: &Value, after: &Value, include_removed: bool) -> Vec<String> {
+    let mut changed = get_diff(after, before);
+    if include_removed {
+        for property in get_diff_without_logging(before, after) {
+            if !changed.contains(&property) {
+                changed.push(property);
+            }
+        }
+    }
+    changed
+}
+
+#[test]
+fn set_changes_include_removed_optional_and_nested_properties() {
+    use serde_json::json;
+    let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
+    let after = json!({"name": "test", "nested": {}, "count": 2});
+    assert_eq!(get_changed_properties(&before, &after, true), vec!["count", "optional", "nested"]);
+    assert_eq!(get_changed_properties(&before, &after, false), vec!["count"]);
+    assert!(get_changed_properties(&after, &after, true).is_empty());
+}
+
+#[test]
+fn set_changes_preserve_forward_diff_order_before_removed_properties() {
+    use serde_json::json;
+    let before = json!({"z": 0, "a": 0, "removed": 1});
+    let after = json!({"z": 1, "a": 1});
+    assert_eq!(get_changed_properties(&before, &after, true), vec!["z", "a", "removed"]);
+    assert_eq!(get_changed_properties(&before, &after, false), vec!["z", "a"]);
+}
+
+#[test]
+fn only_full_adapters_normalize_result_wrapper() {
+    use serde_json::json;
+    for (input_kind, expected) in [("single", json!({"result": "observed"})), ("full", json!({"resources": "observed"}))] {
+        let mut adapter = DscResource::new();
+        adapter.kind = Kind::Adapter;
+        adapter.manifest = Some(serde_json::from_value(json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/BeforeState", "version": "1.0.0", "adapter": {"inputKind": input_kind}
+        })).unwrap());
+        let mut state = json!({"result": "observed"});
+        normalize_adapter_before_state(&adapter, &mut state);
+        assert_eq!(state, expected);
     }
 }
 
@@ -335,11 +444,13 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
         None => resource,
     };
     validate_security_context(context.target_resource.as_ref(), &test.require_security_context, &command_resource.type_name, &Operation::Test)?;
-    let args = process_get_args(test.args.as_ref(), expected, command_resource, context)?;
-    let command_input = get_command_input(test.input.as_ref(), expected)?;
+    let args = if use_jsonrpc(resource, &test.executable, context) { None }
+        else { process_get_args(test.args.as_ref(), expected, command_resource, context)? };
+    let command_input = native_input(resource, &test.executable, test.input.as_ref(), expected, context)?;
 
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let (exit_code, stdout, stderr) = invoke_command(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (exit_code, stdout, stderr) = invoke_native(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, ||
+        invoke_command(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
 
     if command_resource.kind == Kind::Importer {
         debug!("{}", t!("dscresources.commandResource.testGroupTestResponse"));
@@ -347,12 +458,17 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
         return Ok(TestResult::Group(group_test_response));
     }
 
+    if command_resource.kind == Kind::Group
+        && let Ok(group_test_response) = serde_json::from_str::<Vec<ResourceTestResult>>(&stdout) {
+            return Ok(TestResult::Group(group_test_response));
+    }
+
     let mut expected_value: Value = serde_json::from_str(expected)?;
     match test.returns {
         Some(ReturnKind::State) => {
             if command_resource.kind == Kind::Resource {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &command_resource.type_name, executable = &test.executable));
-                verify_json_from_manifest(resource, &stdout, context)?;
+                verify_json(resource, &stdout, context, ValidationKind::Output)?;
             }
 
             let actual_value: Value = match serde_json::from_str(&stdout){
@@ -362,7 +478,13 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 }
             };
             let in_desired_state = get_desired_state(&actual_value)?;
-            let diff_properties = get_diff(&expected_value, &actual_value);
+            let schema = if is_single_resource_adapter(resource, context) {
+                get_resource_schema(&command_resource.type_name, &command_resource.version)
+                    .or_else(|| command_resource.schema.clone().map(Value::Object))
+            } else {
+                None
+            };
+            let diff_properties = get_diff_with_schema(&expected_value, &actual_value, schema.as_ref());
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -378,9 +500,9 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.testNoActualState").to_string()));
             };
 
-            if resource.kind == Kind::Resource {
+            if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &resource.type_name, executable = &test.executable));
-                verify_json_from_manifest(resource, actual_value, context)?;
+                verify_json(resource, actual_value, context, ValidationKind::Output)?;
             }
 
             let actual_value: Value = serde_json::from_str(actual_value)?;
@@ -438,6 +560,9 @@ fn get_desired_state(actual: &Value) -> Result<Option<bool>, DscError> {
 }
 
 fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Context) -> Result<TestResult, DscError> {
+    if is_single_resource_adapter(resource, context) {
+        verify_json_from_manifest(resource, expected, context)?;
+    }
     let get_result = invoke_get(resource, expected, context)?;
     let actual_state = match get_result {
         GetResult::Group(results) => {
@@ -453,21 +578,27 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
     };
     let expected_value: Value = serde_json::from_str(expected)?;
     let cached_resource = context.target_resource.as_ref().unwrap_or(resource);
-    let schema: Option<Value> = get_resource_schema(&cached_resource.type_name, &cached_resource.version)
-        .or_else(|| {
-            // Cache miss: parse and use the schema returned by get_schema. This covers cases
-            // where get_schema returns early (e.g. target_resource.schema) without caching.
-            let schema_str = get_schema(resource, context).ok()?;
-            let schema_value: Value = serde_json::from_str(&schema_str).ok()?;
-            // Best-effort cache population for future callers.
-            locked_insert!(
-                RESOURCE_SCHEMAS,
-                cached_resource.type_name.clone(),
-                cached_resource.version.clone(),
-                schema_value.clone()
-            );
-            Some(schema_value)
-        });
+    let schema: Option<Value> = match get_resource_schema(&cached_resource.type_name, &cached_resource.version) {
+        Some(schema) => Some(schema),
+        None => {
+            let schema_str = match get_schema(resource, context) {
+                Ok(schema) => Some(schema),
+                Err(DscError::SchemaNotAvailable(_)) => None,
+                Err(err) if resource.manifest.as_ref().is_some_and(|manifest| manifest.jsonrpc.is_some()) => return Err(err),
+                Err(_) => None,
+            };
+            let schema_value = schema_str.as_deref().map(serde_json::from_str::<Value>).transpose()?;
+            if let Some(schema_value) = &schema_value {
+                locked_insert!(
+                    RESOURCE_SCHEMAS,
+                    cached_resource.type_name.clone(),
+                    cached_resource.version.clone(),
+                    schema_value.clone()
+                );
+            }
+            schema_value
+        },
+    };
     let diff_properties = get_diff_with_schema(&expected_value, &actual_state, schema.as_ref());
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
@@ -502,16 +633,19 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &delete.require_security_context, &command_resource.type_name, &Operation::Delete)?;
-    let (args, supports_whatif) = process_set_delete_args(delete.args.as_ref(), filter, command_resource, context)?;
+    let (args, supports_whatif) = if use_jsonrpc(resource, &delete.executable, context) {
+        (None, delete.supports_what_if == Some(true))
+    } else { process_set_delete_args(delete.args.as_ref(), filter, command_resource, context)? };
     if context.execution_type == ExecutionKind::WhatIf && !supports_whatif {
         // perform a synthetic what-if by calling test and wrapping the TestResult in DeleteResultKind::SyntheticWhatIf
         let test_result = invoke_test(resource, filter, context)?;
         return Ok(DeleteResultKind::SyntheticWhatIf(test_result));
     }
-    let command_input = get_command_input(delete.input.as_ref(), filter)?;
+    let command_input = native_input(resource, &delete.executable, delete.input.as_ref(), filter, context)?;
 
     info!("{}", t!("dscresources.commandResource.invokeDeleteUsing", resource = &command_resource.type_name, executable = &delete.executable));
-    let (_exit_code, stdout, _stderr) = invoke_command(&delete.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (_exit_code, stdout, _stderr) = invoke_native(resource, "delete", Some(filter), context, None, None, &delete.executable, ||
+        invoke_command(&delete.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
     let result = if context.execution_type == ExecutionKind::WhatIf {
         let delete_result: DeleteResult = serde_json::from_str(&stdout)?;
         DeleteResultKind::ResourceWhatIf(delete_result)
@@ -538,7 +672,8 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 ///
 /// Error is returned if the underlying command returns a non-zero exit code.
 pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
-    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name, config = &config));
+    trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name,
+        config = serde_json::from_str::<serde_json::Value>(config).map(|value| redact(&value)) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -548,11 +683,13 @@ pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) 
     };
 
     let target_resource = context.target_resource.as_ref().unwrap_or(resource);
-    let args = process_get_args(validate.args.as_ref(), config, target_resource, context)?;
-    let command_input = get_command_input(validate.input.as_ref(), config)?;
+    let args = if use_jsonrpc(resource, &validate.executable, context) { None }
+        else { process_get_args(validate.args.as_ref(), config, target_resource, context)? };
+    let command_input = native_input(resource, &validate.executable, validate.input.as_ref(), config, context)?;
 
     info!("{}", t!("dscresources.commandResource.invokeValidateUsing", resource = &resource.type_name, executable = &validate.executable));
-    let (_exit_code, stdout, _stderr) = invoke_command(&validate.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (_exit_code, stdout, _stderr) = invoke_native(resource, "validate", Some(config), context, None, None, &validate.executable, ||
+        invoke_command(&validate.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
     let result: ValidateResult = serde_json::from_str(&stdout)?;
     Ok(result)
 }
@@ -590,8 +727,10 @@ pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, D
 
     let (schema, schema_value) = match schema_kind {
         SchemaKind::Command(command) => {
-            let args = process_schema_args(command.args.as_ref(), target_resource)?;
-            let (_exit_code, stdout, _stderr) = invoke_command(&command.executable, args, None, resource.directory.as_deref(), None, manifest.exit_codes.as_ref())?;
+            let (_exit_code, stdout, _stderr) = invoke_native(resource, "schema", None, context, None, Some("resource"), &command.executable, || {
+                let args = process_schema_args(command.args.as_ref(), target_resource)?;
+                invoke_command(&command.executable, args, None, resource.directory.as_deref(), resource_environment(context, None), manifest.exit_codes.as_ref())
+            })?;
             let schema_value: Value = serde_json::from_str(&stdout)?;
             (stdout, schema_value)
         },
@@ -618,8 +757,10 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
 
     let schema = match export.schema_or_filtering {
         Some(ExportSchemaOrFiltering::Schema(ExportSchemaKind::Command(ref command))) => {
-            let args = process_schema_args(command.args.as_ref(), command_resource)?;
-            let (_exit_code, stdout, _stderr) = invoke_command(&command.executable, args, None, resource.directory.as_deref(), None, manifest.exit_codes.as_ref())?;
+            let (_exit_code, stdout, _stderr) = invoke_native(resource, "schema", None, context, None, Some("exportInput"), &command.executable, || {
+                let args = process_schema_args(command.args.as_ref(), command_resource)?;
+                invoke_command(&command.executable, args, None, resource.directory.as_deref(), resource_environment(context, None), manifest.exit_codes.as_ref())
+            })?;
             stdout
         },
         Some(ExportSchemaOrFiltering::Schema(ExportSchemaKind::Embedded(ref schema))) => {
@@ -655,9 +796,103 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let json: Value = serde_json::from_str(input)?;
     if let Err(err) = compiled_schema.validate(&json) {
-        return Err(DscError::Schema(err.to_string()));
+        let target_schema = if matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_))) {
+            match get_schema(resource, context) {
+                Ok(schema) => Some(serde_json::from_str::<Value>(&schema)?),
+                Err(DscError::SchemaNotAvailable(_)) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+        let diagnostic_schemas = std::iter::once(&schema).chain(target_schema.iter());
+        return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
     Ok(())
+}
+
+#[test]
+fn export_filter_errors_keep_target_sensitivity_without_target_constraints() {
+    use serde_json::json;
+    for adapted in [false, true] {
+        let target_schema = json!({
+            "type": "object", "required": ["desiredOnly"],
+            "$defs": {"secret": {"type": "string", "writeOnly": true}},
+            "properties": {"credential": {"$ref": "#/$defs/secret"}}
+        });
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/ExportSensitivity", "version": "1.0.0",
+            "export": {"executable": "export-must-not-run", "schema": {"embedded": {
+                "$defs": {"secret": {"type": "integer"}},
+                "properties": {"credential": {"$ref": "#/$defs/secret"}}
+            }}},
+            "schema": {"embedded": target_schema}
+        });
+        let mut context = Context::new();
+        if adapted {
+            manifest["kind"] = json!("adapter");
+            manifest["adapter"] = json!({"inputKind": "single"});
+            manifest["schema"]["embedded"] = json!({"type": "object"});
+            let mut target = DscResource::new();
+            target.type_name = "Test/ExportSensitivityTarget".parse().unwrap();
+            target.schema = Some(serde_json::from_value(target_schema).unwrap());
+            context.target_resource = Some(target);
+        }
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/ExportSensitivity".parse().unwrap();
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        assert!(verify_with_export_schema(r#"{"credential":42}"#, &resource, &context).is_ok());
+        let error = verify_with_export_schema(r#"{"credential":"export-target-canary"}"#, &resource, &context)
+            .unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("export-target-canary"), "{error}");
+    }
+}
+
+#[test]
+fn explicit_export_filter_does_not_require_resource_schema() {
+    use serde_json::json;
+    let mut resource = DscResource::new();
+    resource.type_name = "Test/ExportFilterOnly".parse().unwrap();
+    resource.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/ExportFilterOnly", "version": "1.0.0",
+        "export": {"executable": "export-must-not-run", "schema": {
+            "embedded": {"properties": {"count": {"type": "integer"}}}
+        }}
+    })).unwrap());
+    assert!(verify_with_export_schema("{}", &resource, &Context::new()).is_ok());
+    let error = verify_with_export_schema(r#"{"count":"invalid-public"}"#, &resource, &Context::new())
+        .unwrap_err().to_string();
+    assert!(error.contains("integer"), "{error}");
+    assert!(error.contains("invalid-public"), "{error}");
+}
+
+#[test]
+fn export_schema_errors_redact_secure_wrappers() {
+    use serde_json::json;
+    for explicit_export_schema in [false, true] {
+        let schema = json!({"properties": {"resources": {"type": "array"}}});
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/ExportDiagnostics", "version": "1.0.0",
+            "export": {"executable": "export-must-not-run"},
+            "schema": {"embedded": schema}
+        });
+        if explicit_export_schema {
+            manifest["export"]["schema"] = json!({"embedded": schema});
+        }
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/ExportDiagnostics".parse().unwrap();
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        for marker in ["secureString", "secureObject"] {
+            let input = json!({"resources": {marker: "export-canary"}}).to_string();
+            let error = verify_with_export_schema(&input, &resource, &Context::new()).unwrap_err().to_string();
+            assert!(error.contains("not compatible"), "{error}");
+            assert!(!error.contains("export-canary"), "{error}");
+        }
+    }
 }
 
 /// Invoke the export operation on a resource
@@ -693,6 +928,9 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                     }
                 },
                 GetResult::Resource(response) => {
+                    if is_single_resource_adapter(resource, context) {
+                        verify_json(resource, &serde_json::to_string(&response.actual_state)?, context, ValidationKind::Export)?;
+                    }
                     instances.push(response.actual_state);
                 }
             }
@@ -717,15 +955,18 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
 
             verify_with_export_schema(input, resource, context)?;
 
-            command_input = get_command_input(export.input.as_ref(), input)?;
+            command_input = native_input(resource, &export.executable, export.input.as_ref(), input, context)?;
         }
 
-        args = process_get_args(export.args.as_ref(), input, command_resource, context)?;
+        args = if use_jsonrpc(resource, &export.executable, context) { None }
+            else { process_get_args(export.args.as_ref(), input, command_resource, context)? };
     } else {
-        args = process_get_args(export.args.as_ref(), "", command_resource, context)?;
+        args = if use_jsonrpc(resource, &export.executable, context) { None }
+            else { process_get_args(export.args.as_ref(), "", command_resource, context)? };
     }
 
-    let (_exit_code, stdout, stderr) = invoke_command(&export.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (_exit_code, stdout, stderr) = invoke_native(resource, "export", input, context, None, None, &export.executable, ||
+        invoke_command(&export.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
     let mut instances: Vec<Value> = Vec::new();
     for line in stdout.lines()
     {
@@ -735,9 +976,9 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                 return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &export.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
             }
         };
-        if resource.kind == Kind::Resource {
+        if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
             debug!("{}", t!("dscresources.commandResource.exportVerifyOutput", resource = &resource.type_name, executable = &export.executable));
-            verify_json_from_manifest(resource, line, context)?;
+            verify_json(resource, line, context, ValidationKind::Export)?;
         }
         instances.push(instance);
     }
@@ -773,11 +1014,13 @@ pub fn invoke_resolve(resource: &DscResource, input: &str, context: &Context) ->
     let mut command_resource = DscResource::new();
     command_resource.type_name = resource.type_name.clone();
     command_resource.path = resource.path.clone();
-    let args = process_get_args(resolve.args.as_ref(), input, &command_resource, context)?;
-    let command_input = get_command_input(resolve.input.as_ref(), input)?;
+    let args = if use_jsonrpc(resource, &resolve.executable, context) { None }
+        else { process_get_args(resolve.args.as_ref(), input, &command_resource, context)? };
+    let command_input = native_input(resource, &resolve.executable, resolve.input.as_ref(), input, context)?;
 
     info!("{}", t!("dscresources.commandResource.invokeResolveUsing", resource = &resource.type_name, executable = &resolve.executable));
-    let (_exit_code, stdout, _stderr) = invoke_command(&resolve.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), command_input.env, manifest.exit_codes.as_ref())?;
+    let (_exit_code, stdout, _stderr) = invoke_native(resource, "resolve", Some(input), context, None, None, &resolve.executable, ||
+        invoke_command(&resolve.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref()))?;
     let result: ResolveResult = serde_json::from_str(&stdout)?;
     Ok(result)
 }
@@ -798,13 +1041,14 @@ pub fn invoke_resolve(resource: &DscResource, input: &str, context: &Context) ->
 ///
 /// Error is returned if the command fails to execute or stdin/stdout/stderr cannot be opened.
 ///
-async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap) -> Result<(i32, String, String), DscError> {
+async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap, redact_diagnostics: bool) -> Result<(i32, String, String), DscError> {
 
     // use somewhat large initial buffer to avoid early string reallocations;
     // the value is based on list result of largest of built-in adapters - WMI adapter ~500KB
     const INITIAL_BUFFER_CAPACITY: usize = 1024*1024;
 
     let mut command = Command::new(executable);
+    command.kill_on_drop(true);
     if input.is_some() {
         command.stdin(Stdio::piped());
     } else {
@@ -821,6 +1065,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     if let Some(env) = env {
         command.envs(env);
     }
+    command.envs(crate::settings::global::inherited_resource_environment()?);
     if executable == "dsc" && env::var("DEBUG_DSC").is_ok() {
         // remove this env var from child process as it will fail reading from keyboard to allow attaching
         command.env_remove("DEBUG_DSC");
@@ -843,7 +1088,9 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     let mut stderr_reader = BufReader::new(stderr).lines();
 
     if let Some(input) = input {
-        trace!("{}", t!("dscresources.commandResource.writingStdin", input = input));
+        if !redact_diagnostics {
+            trace!("{}", t!("dscresources.commandResource.writingStdin"));
+        }
         let Some(mut stdin) = child.stdin.take() else {
             return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));
         };
@@ -857,22 +1104,22 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildId").to_string(), executable.to_string()));
     };
 
-    let child_task = tokio::spawn(async move {
-        child.wait().await
-    });
-
-    let stdout_task = tokio::spawn(async move {
+    let stdout_task = async move {
         let mut stdout_result = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(line)) = stdout_reader.next_line().await {
             stdout_result.push_str(&line);
             stdout_result.push('\n');
         }
         stdout_result
-    });
+    };
 
-    let stderr_task = tokio::spawn(async move {
+    let stderr_task = async move {
         let mut filtered_stderr = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(stderr_line)) = stderr_reader.next_line().await {
+            if redact_diagnostics {
+                warn!("{}", t!("extensions.jsonrpc.secretFailed"));
+                continue;
+            }
             let filtered_stderr_line = log_stderr_line(&child_id, &stderr_line);
             if !filtered_stderr_line.is_empty() {
                 filtered_stderr.push_str(filtered_stderr_line);
@@ -880,11 +1127,10 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
             }
         }
         filtered_stderr
-    });
+    };
 
-    let exit_code = child_task.await.unwrap()?.code();
-    let stdout_result = stdout_task.await.unwrap();
-    let stderr_result = stderr_task.await.unwrap();
+    let (status, stdout_result, stderr_result) = tokio::join!(child.wait(), stdout_task, stderr_task);
+    let exit_code = status?.code();
 
     if let Some(code) = exit_code {
         debug!("{}", t!("dscresources.commandResource.processChildExit", executable = executable, id = child_id, code = code));
@@ -961,21 +1207,49 @@ pub fn verify_executable_is_invokable(executable: &Path) -> Result<(), DscError>
 ///
 #[allow(clippy::implicit_hasher)]
 pub fn invoke_command(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap) -> Result<(i32, String, String), DscError> {
+    invoke_command_with_options(executable, args, input, cwd, env, exit_codes, CommandInvocationOptions::default())
+}
+
+#[derive(Default)]
+pub(crate) struct CommandInvocationOptions {
+    pub deadline: Option<std::time::Instant>,
+    pub redact_diagnostics: bool,
+}
+
+/// Bound and redact secret provider invocations without changing ordinary command diagnostics.
+pub(crate) fn invoke_command_with_options(executable: &str, args: Option<Vec<String>>, input: Option<&str>,
+    cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap,
+    options: CommandInvocationOptions) -> Result<(i32, String, String), DscError>
+{
     let executable = canonicalize_which(executable, cwd)?;
     verify_executable_is_invokable(&PathBuf::from(&executable))?;
 
     let run_async = async {
-        trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable, args = args : {:?}));
+        if !options.redact_diagnostics {
+            trace!("{}", t!("dscresources.commandResource.commandInvoke", executable = executable,
+                args = args.as_ref().map_or(0, Vec::len)));
+        }
         if let Some(cwd) = cwd {
             trace!("{}", t!("dscresources.commandResource.commandCwd", cwd = cwd.display()));
         }
 
-        match run_process_async(&executable, args, input, cwd, env, exit_codes).await {
+        let operation = run_process_async(&executable, args, input, cwd, env, exit_codes, options.redact_diagnostics);
+        let result = if let Some(deadline) = options.deadline {
+            tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), operation).await
+                .map_err(|_| DscError::Operation(t!("extensions.jsonrpc.providerTimeout").to_string()))?
+        } else {
+            operation.await
+        };
+        match result {
             Ok((code, stdout, stderr)) => {
                 Ok((code, stdout, stderr))
             },
             Err(err) => {
-                error!("{}", t!("dscresources.commandResource.runProcessError", executable = executable, error = err));
+                if options.redact_diagnostics {
+                    error!("{}", t!("extensions.jsonrpc.secretFailed"));
+                } else {
+                    error!("{}", t!("dscresources.commandResource.runProcessError", executable = executable, error = err));
+                }
                 Err(err)
             }
         }
@@ -1198,15 +1472,156 @@ fn get_command_input(input_kind: Option<&InputKind>, input: &str) -> Result<Comm
     })
 }
 
-fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
-    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name, json = json));
+pub(super) fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Context) -> Result<(), DscError> {
+    verify_json(resource, json, context, ValidationKind::Input)
+}
+
+#[derive(Clone, Copy)]
+enum ValidationKind {
+    Input,
+    GetFilter,
+    Output,
+    Export,
+}
+
+#[test]
+fn synthetic_adapter_tests_validate_full_input_before_get() {
+    use crate::resources::resource_invoke::ResourceInvoke;
+    use serde_json::json;
+
+    let mut adapter = DscResource::new();
+    adapter.type_name = "Test/SyntheticInputAdapter".parse().unwrap();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/SyntheticInputAdapter", "version": "1.0.0",
+        "adapter": {"inputKind": "single"},
+        "get": {"executable": "synthetic-test-must-not-invoke-get"}
+    })).unwrap());
+    let mut target = DscResource::new();
+    target.type_name = "Test/SyntheticInputTarget".parse().unwrap();
+    target.schema = Some(serde_json::from_value(json!({
+        "type": "object", "required": ["name", "requiredValue"],
+        "properties": {"name": {"type": "string"}, "requiredValue": {"type": "string"}},
+        "x-dsc-getRequired": ["name"]
+    })).unwrap());
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    let input = r#"{"name":"test"}"#;
+    for result in [adapter.test(input, &context), invoke_test(&adapter, input, &context)] {
+        assert!(matches!(result, Err(DscError::Schema(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
+    use serde_json::json;
+
+    let mut adapter = DscResource::new();
+    adapter.type_name = "Test/OutputAdapter".parse().unwrap();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/OutputAdapter", "version": "1.0.0",
+        "adapter": {"inputKind": "single"},
+        "validate": {"executable": "output-test-must-not-invoke-input-validator"}
+    })).unwrap());
+    let mut target = DscResource::new();
+    target.type_name = "Test/OutputTarget".parse().unwrap();
+    target.schema = Some(serde_json::from_value(json!({
+        "type": "object", "required": ["name", "requiredValue"],
+        "properties": {"name": {"type": "string"}, "requiredValue": {"type": "string"}},
+        "x-dsc-outputSchema": {
+            "type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}
+        }
+    })).unwrap());
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    assert!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Output).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":1}"#, &context, ValidationKind::Output), Err(DscError::Schema(_))));
+    assert!(verify_json(&adapter, r#"{"name":"test","requiredValue":"value"}"#, &context, ValidationKind::Export).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Export), Err(DscError::Schema(_))));
+    for kind in [ValidationKind::Input, ValidationKind::GetFilter] {
+        let error = verify_json(&adapter, r#"{"name":"test"}"#, &context, kind).unwrap_err();
+        assert!(error.to_string().contains("output-test-must-not-invoke-input-validator"), "{error}");
+    }
+}
+
+#[test]
+fn output_diagnostics_retain_input_and_output_sensitivity_without_input_constraints() {
+    use serde_json::json;
+    let mut adapter = DscResource::new();
+    adapter.kind = Kind::Adapter;
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/SensitivityAdapter", "version": "1.0.0", "adapter": {"inputKind": "single"}
+    })).unwrap());
+    for input_sensitive in [false, true] {
+        let mut target = DscResource::new();
+        target.schema = Some(serde_json::from_value(json!({
+            "type": "object", "required": ["desiredOnly"],
+            "$defs": {"secret": {"type": "string", "writeOnly": input_sensitive}},
+            "properties": {"credential": {"$ref": "#/$defs/secret"}},
+            "x-dsc-outputSchema": {
+                "$defs": {"secret": {"type": "integer", "writeOnly": !input_sensitive}},
+                "properties": {"credential": {"$ref": "#/$defs/secret"}}
+            }
+        })).unwrap());
+        let mut context = Context::new();
+        context.target_resource = Some(target);
+        assert!(verify_json(&adapter, r#"{"credential":42}"#, &context, ValidationKind::Output).is_ok());
+        let error = verify_json(&adapter, r#"{"credential":"output-canary"}"#, &context, ValidationKind::Output)
+            .unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("output-canary"), "{error}");
+    }
+}
+
+#[test]
+fn ordinary_and_full_adapter_synthetic_tests_do_not_add_input_validation() {
+    use crate::resources::resource_invoke::ResourceInvoke;
+    use serde_json::json;
+
+    for full_adapter in [false, true] {
+        let mut resource = DscResource::new();
+        resource.type_name = "Test/SyntheticCompatibility".parse().unwrap();
+        let mut manifest = json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/SyntheticCompatibility", "version": "1.0.0",
+            "get": {"executable": "compatibility-test-must-invoke-get"},
+            "validate": {"executable": "compatibility-test-must-not-add-validation"}
+        });
+        let mut context = Context::new();
+        if full_adapter {
+            resource.kind = Kind::Adapter;
+            manifest["adapter"] = json!({"inputKind": "full"});
+            context.target_resource = Some(DscResource::new());
+        }
+        resource.manifest = Some(serde_json::from_value(manifest).unwrap());
+        for result in [resource.test("", &context), invoke_test(&resource, "", &context)] {
+            let error = result.unwrap_err();
+            assert!(error.to_string().contains("compatibility-test-must-invoke-get"), "{error}");
+        }
+    }
+}
+
+pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Context) -> bool {
+    context.target_resource.as_ref().is_some_and(|target| target.kind == Kind::Resource)
+        && resource.manifest.as_ref().and_then(|manifest| manifest.adapter.as_ref())
+            .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
+}
+
+fn verify_json(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind) -> Result<(), DscError> {
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
-    // see if resource implements validate
-    if manifest.validate.is_some() {
-        trace!("{}", t!("dscresources.commandResource.validateJson", json = json));
+    // An adapter's input validator does not define the target's returned-state contract.
+    let adapter_output = is_single_resource_adapter(resource, context)
+        && matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    if manifest.validate.is_some() && !adapter_output {
+        trace!("{}", t!("dscresources.commandResource.validateJson",
+            json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
         let result = invoke_validate(resource, json, context)?;
         if result.valid {
             return Ok(());
@@ -1222,7 +1637,23 @@ fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Conte
 
     // otherwise, use schema validation
     let schema = get_schema(resource, context)?;
-    let schema: Value = serde_json::from_str(&schema)?;
+    let mut schema: Value = serde_json::from_str(&schema)?;
+    let mut input_schema = None;
+    if is_single_resource_adapter(resource, context) {
+        match validation_kind {
+            ValidationKind::GetFilter => {
+                if let Some(required) = schema.get("x-dsc-getRequired").and_then(Value::as_array).cloned() {
+                    schema["required"] = Value::Array(required);
+                }
+            },
+            ValidationKind::Output => {
+                if let Some(output_schema) = schema.get("x-dsc-outputSchema").cloned() {
+                    input_schema = Some(std::mem::replace(&mut schema, output_schema));
+                }
+            },
+            ValidationKind::Input | ValidationKind::Export => {},
+        }
+    }
     let compiled_schema = match Validator::new(&schema) {
         Ok(schema) => schema,
         Err(e) => {
@@ -1230,13 +1661,11 @@ fn verify_json_from_manifest(resource: &DscResource, json: &str, context: &Conte
         },
     };
     let json: Value = serde_json::from_str(json)?;
+    let diagnostic_schemas = std::iter::once(&schema).chain(input_schema.iter());
+    trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
+        json = redact_with_schemas(&json, diagnostic_schemas.clone()) : {:?}));
     if let Err(err) = compiled_schema.validate(&json) {
-        let mut error_message = err.to_string();
-        // check if message contains a "secureString" or "secureObject" and redact it
-        if error_message.contains("\"secureString\"") || error_message.contains("\"secureObject\"") {
-            error_message = t!("dscresources.commandResource.redactedSchemaErrorMessage").to_string();
-        }
-        return Err(DscError::Schema(error_message));
+        return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
 
     Ok(())

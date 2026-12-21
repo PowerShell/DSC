@@ -1,0 +1,100 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id:     <HOST>/<PREFIX>/<VERSION>/definitions/commands/jsonRpc.yaml
+
+title: JSON-RPC Command
+description: >-
+  Defines how DSC starts a process for JSON-RPC communication and how long it waits for responses.
+markdownDescription: |-
+  Defines how DSC starts a process for JSON-RPC communication and how long it waits for responses.
+
+  Use this object as the value of `jsonrpc` in a resource or extension manifest. Only
+  `executable` is required. Omit optional properties that you don't need instead of setting
+  them to `null`.
+
+examples:
+  - executable: pwsh
+    args: ['-NoProfile', '-File', './discover.ps1']
+    requestTimeoutMS: 15000
+
+# JsonRpc rejects unknown fields. Only executable is required; the four Option fields are
+# omitted when None (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:528-543).
+type: object
+required: [executable]
+unevaluatedProperties: false
+properties:
+  executable:
+    title: Executable
+    description: >-
+      The name or path of the executable DSC starts.
+    markdownDescription: |-
+      The name or path of the executable DSC starts.
+
+      Specify only the executable here. Pass startup arguments separately in `args`.
+    $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+  args:
+    title: Startup Arguments
+    description: >-
+      The arguments DSC passes to the executable at startup, in order.
+    markdownDescription: |-
+      The arguments DSC passes to the executable at startup, in order.
+
+      Write each argument as a separate string. For example, `["-File", "./discover.ps1"]`
+      passes two arguments. These are process arguments, not parameters of a JSON-RPC request.
+    # Option<Vec<String>> is omitted when None; a supplied value is a list of literal strings
+    # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:534-535).
+    type: array
+    items:
+      title: Startup Argument
+      description: >-
+        A single argument to pass to the executable.
+      markdownDescription: |-
+        A single argument to pass to the executable.
+
+        Keep a path that contains spaces in one string.
+      type: string
+  initializeTimeoutMS:
+    title: Initialization Timeout
+    description: >-
+      How long DSC waits for initialization to complete, in milliseconds.
+    markdownDescription: |-
+      How long DSC waits for initialization to complete, in milliseconds.
+
+      Specify at least one millisecond. Omit this property to leave the timeout unspecified
+      in the manifest.
+    # When supplied, the initialization timeout is a positive u64
+    # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:536-538).
+    type: integer
+    format: uint64
+    minimum: 1
+    maximum: 18446744073709551615
+  requestTimeoutMS:
+    title: Request Timeout
+    description: >-
+      How long DSC waits for a response to an individual request, in milliseconds.
+    markdownDescription: |-
+      How long DSC waits for a response to an individual request, in milliseconds.
+
+      A timeout of `0` adds no request-specific deadline. An existing deadline still applies.
+      Omit this property to leave the timeout unspecified in the manifest.
+    # A supplied request timeout is a u64 and may be zero
+    # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:539-540).
+    type: integer
+    format: uint64
+    minimum: 0
+    maximum: 18446744073709551615
+  shutdownTimeoutMS:
+    title: Shutdown Timeout
+    description: >-
+      How long DSC waits for shutdown to complete, in milliseconds.
+    markdownDescription: |-
+      How long DSC waits for shutdown to complete, in milliseconds.
+
+      Specify at least one millisecond. Omit this property to leave the timeout unspecified
+      in the manifest.
+    # When supplied, the shutdown timeout is a positive u64
+    # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:541-543).
+    type: integer
+    format: uint64
+    minimum: 1
+    maximum: 18446744073709551615

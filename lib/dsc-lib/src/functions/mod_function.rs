@@ -14,6 +14,7 @@ pub struct Mod {}
 impl Function for Mod {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "mod".to_string(),
             description: t!("functions.mod.description").to_string(),
             syntax: t!("functions.mod.syntax").to_string(),

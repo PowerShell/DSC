@@ -1,0 +1,21 @@
+cases:
+  - id: matching-types
+    instance:
+      $schema: &uri https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.json
+      manifest: &manifest {type: Example/Counter, version: 1.0.0, operations: [get]}
+      parameters: {count: {type: int}}
+      resources: []
+      outputs: &outputs {count: {type: int, value: "[parameters('count')]"}}
+  - id: mismatched-shared-type
+    instance:
+      $schema: *uri
+      manifest: *manifest
+      parameters: {count: {type: string}}
+      resources: []
+      outputs: *outputs
+  - id: no-public-output
+    instance:
+      $schema: *uri
+      manifest: *manifest
+      resources: []
+      outputs: {}

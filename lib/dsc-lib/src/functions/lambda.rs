@@ -16,6 +16,7 @@ pub struct LambdaFn {}
 impl Function for LambdaFn {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "lambda".to_string(),
             description: t!("functions.lambda.description").to_string(),
             syntax: t!("functions.lambda.syntax").to_string(),

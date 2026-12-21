@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ResourceDiscoveryMode contract
+# (lib/dsc-lib/src/configure/config_doc.rs:92).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:92).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/directive/resourceDiscovery.yaml
+
+title: Resource discovery timing
+description: >-
+  Specifies when DSC discovers the resources used by the configuration.
+markdownDescription: |-
+  Controls when DSC discovers the resources used by a configuration.
+
+  - `preDeployment` (default): DSC discovers resources before deployment begins.
+  - `duringDeployment`: DSC skips the initial discovery pass and discovers resources as needed.
+
+type: string
+default: preDeployment
+enum:
+  - preDeployment
+  - duringDeployment
+markdownEnumDescriptions:
+  - |- # preDeployment
+      <!-- force a line break -->
+
+      Discover the resources before deployment begins. This is the default when the directive is
+      omitted.
+  - |- # duringDeployment
+      <!-- force a line break -->
+
+      Skip the initial discovery pass and discover resources as they are needed during deployment.

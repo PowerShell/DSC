@@ -3,10 +3,7 @@
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/stdout/validate.json",
   "title": "Validate resource operation stdout",
   "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Validate** operation.",
-  "type": "object",
-  "required": [
-    "valid"
-  ],
+  "$ref": "/PowerShell/DSC/main/schemas/v3/outputs/resource/validate.json",
   "properties": {
     "valid": {
       "title": "Instance validity",
@@ -14,7 +11,7 @@
     },
     "reason": {
       "title": "Reason instance is invalid",
-      "description": "Describes how and why the instance is invalid for the resource."
+      "description": "An optional explanation of the validation outcome."
     }
   }
 }

@@ -8,9 +8,8 @@ name = "dsc-bicep-ext"
 path = "src/main.rs"
 
 [dependencies]
-dsc-lib = { workspace = true }
-
 async-stream = { workspace = true }
+dsc-lib = { workspace = true }
 clap = { workspace = true }
 prost = { workspace = true }
 rust-i18n = { workspace = true }
@@ -24,3 +23,7 @@ tracing-subscriber = { workspace = true }
 
 [build-dependencies]
 tonic-prost-build = { workspace = true }
+winresource = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

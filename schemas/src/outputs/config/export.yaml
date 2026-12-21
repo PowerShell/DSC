@@ -1,0 +1,93 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/config/export.yaml
+
+# The export wrapper has two mandatory fields; publish unset optional fields by omission
+# (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:260-268).
+title: Configuration export result
+description: >-
+  Describes the export result wrapper. Its `result` property, when present, contains the exported configuration
+  document.
+markdownDescription: |-
+  `dsc config export` writes the exported configuration document, not this wrapper. To validate
+  the command's stdout, use the configuration document schema. In DSC 3.2.0, export metadata and
+  execution details are recorded on that document at `result.metadata` and
+  `result.executionInformation`. Evaluated output values belong to the wrapper's `outputs` map
+  and are not printed with the document.
+
+  The published schema accepts omission, not explicit `null`, for unset `metadata` and
+  `executionInformation`. DSC 3.2.0 can serialize those fields as `null`. The same distinction
+  applies to an unset `result`.
+type: object
+required:
+  - messages
+  - hadErrors
+unevaluatedProperties: false
+properties:
+  # These details describe the whole export (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:261).
+  executionInformation:
+    title: Configuration execution information
+    description: >-
+      Execution information for the outer export result.
+    markdownDescription: |-
+      Execution information for the outer export result. In DSC 3.2.0, look in
+      `result.executionInformation` for details about the export operation.
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+  # Use the shared configuration Metadata type (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:262).
+  metadata:
+    title: Configuration metadata
+    description: >-
+      Metadata for the outer export result.
+    markdownDescription: |-
+      Metadata for the outer export result. In DSC 3.2.0, look in `result.metadata` for metadata on
+      the exported configuration document.
+    $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+  # Only this configuration document is printed by config export (v3.2.0 dsc/src/subcommand.rs:218-229).
+  result:
+    title: Exported configuration document
+    description: >-
+      The configuration document containing the exported resource instances.
+    markdownDescription: |-
+      The configuration document DSC assembled from the exported resource instances.
+      `dsc config export` writes this document to stdout.
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml
+  # The wrapper collects resource messages (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:264).
+  messages:
+    title: Resource messages
+    description: >-
+      Structured resource messages recorded for the export operation. An empty array means no
+      messages were recorded.
+    markdownDescription: |-
+      Structured resource messages recorded during this operation. An empty array means no messages
+      were recorded.
+    type: array
+    items:
+      title: Resource message
+      description: >-
+        One message from a resource instance.
+      markdownDescription: |-
+        One message from a resource instance. `name` and `type` identify its source, `level` gives
+        its severity, and `message` contains its text.
+      $ref: /<PREFIX>/<VERSION>/definitions/message.yaml
+  # The error flag is separate from the message list (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:265).
+  hadErrors:
+    title: Operation had errors
+    description: >-
+      Indicates whether the export result records any resource errors.
+    markdownDescription: |-
+      Indicates whether the returned export result records an error. An export can also fail before
+      DSC returns a result object.
+    type: boolean
+  # Evaluated output values remain on the wrapper (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:266-267).
+  outputs:
+    title: Evaluated configuration outputs
+    description: >-
+      Maps each configuration output name to its evaluated value. DSC omits this property when there
+      are no output values.
+    markdownDescription: |-
+      Each key is a configuration output name and each value is its evaluated value, not its
+      declaration. DSC omits `outputs` when it produces no output values. A named output can have
+      the value `null`: `{"outputs":{"answer":null}}` is valid for this field; `{"outputs":null}` is
+      not.
+    type: object
+    unevaluatedProperties: true

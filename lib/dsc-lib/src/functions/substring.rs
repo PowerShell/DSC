@@ -15,6 +15,7 @@ pub struct Substring {}
 impl Function for Substring {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "substring".to_string(),
             description: t!("functions.substring.description").to_string(),
             syntax: t!("functions.substring.syntax").to_string(),

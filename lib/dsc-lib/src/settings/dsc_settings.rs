@@ -1242,6 +1242,10 @@ impl DscSettings {
         };
         let scope = DscSettingsScope::Environment;
 
+        if let Some(value) = env_data.dsc_resource_reuse
+            && resolving.resource_reuse.scope < scope {
+            resolving.resource_reuse = DscSettingsResolvedField::for_environment(value);
+        }
         if let Some(level) = env_data.dsc_trace_level.as_ref()
             && resolving.tracing.level.scope < scope {
                 resolving.tracing.level = DscSettingsResolvedField::for_environment(level.clone());
@@ -1257,6 +1261,8 @@ impl DscSettings {
             if resolving.resource_path.restricted.scope < scope && resolving.resource_path.directories.scope < scope {
                 let directories = restricted_path.clone();
                 resolving.resource_path.directories = DscSettingsResolvedField::for_environment(directories);
+            }
+            if resolving.resource_path.restricted.scope < scope {
                 resolving.resource_path.restricted = DscSettingsResolvedField::for_environment(true);
             }
         } else if let Some(resource_path) = env_data.dsc_resource_path.as_ref()
@@ -1313,6 +1319,8 @@ impl DscSettings {
         // issues.
         macros::define_preference_resolver!(resolving, file_data, source, $);
 
+        resolve_field!(resource_reuse);
+        resolve_field!(resource_timeouts => [initialize_timeout_ms, request_timeout_ms, shutdown_timeout_ms]);
         resolve_field!(tracing => [level, format]);
         resolve_field!(resource_path => [append_env_path, directories, restricted]);
     }
@@ -1365,6 +1373,8 @@ impl DscSettings {
         }
 
         // Resolve remaining fields as normal.
+        resolve_field!(resource_reuse);
+        resolve_field!(resource_timeouts => [initialize_timeout_ms, request_timeout_ms, shutdown_timeout_ms]);
         resolve_field!(tracing => [level, format]);
         resolve_field!(resource_path => [append_env_path, directories, restricted]);
     }

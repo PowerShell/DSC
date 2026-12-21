@@ -1,0 +1,9 @@
+_version = 1
+
+[main]
+about = "Discovers DSC manifests packaged in Appx packages installed for the current user."
+extensions = "Comma separated list of manifest file extensions to discover."
+windowsOnly = "This extension is only supported on Windows."
+comInitFailed = "Failed to initialize COM: %{error}"
+packageManagerFailed = "Failed to create the package manager: %{error}"
+findPackagesFailed = "Failed to enumerate Appx packages: %{error}"

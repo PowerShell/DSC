@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized ResourceVersion contract
+# (lib/dsc-lib/src/types/resource_version.rs:170).
+# v3.2.0: publish the reviewed resourceVersion contract (lib/dsc-lib/src/types/resource_version.rs:170).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
+
+title: Resource version
+description: >-
+  The version of a specific DSC resource release. Use a semantic version unless compatibility
+  requires a date version.
+markdownDescription: |-
+  Specify the version of one release, such as `1.2.3`, rather than a version
+  requirement such as `>=1.2.3`.
+
+  Prefer semantic versions for new releases. DSC also accepts date versions such as `2026-01-15` for
+  compatibility. When comparing the two forms, DSC ranks every semantic version higher than every
+  date version. For example, `0.1.0` ranks higher than `2026-01-15`.
+
+examples:
+  - '1.2.3'
+  - '2026-01-15'
+
+anyOf:
+  - $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
+  - $ref: /<PREFIX>/<VERSION>/definitions/dateVersion.yaml
+    deprecated: true
+    deprecationMessage: >-
+      Use a semantic version such as 1.2.3 for new resource releases.
+      Use a date version only when required for compatibility.

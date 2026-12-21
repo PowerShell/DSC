@@ -1,0 +1,860 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json",
+  "title": "Adapted resource manifest",
+  "description": "Describes a resource that DSC discovers through this manifest and operates through the specified adapter.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "type",
+    "kind",
+    "version",
+    "capabilities",
+    "path",
+    "requireAdapter",
+    "schema"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "$schema": {
+      "title": "Adapted manifest schema",
+      "description": "The published URI of the adapted resource manifest schema this document follows.",
+      "enum": [
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3/bundled/adaptedresource/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.3/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.2/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.1/adaptedresource/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.2.0/adaptedresource/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/resource/adapted/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/vNext/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.json",
+        "https://aka.ms/dsc/schemas/vNext/bundled/resource/adapted/manifest.vscode.json"
+      ],
+      "format": "uri",
+      "type": "string"
+    },
+    "author": {
+      "title": "Author",
+      "description": "The person or organization that developed and maintains the adapted resource.",
+      "type": "string"
+    },
+    "capabilities": {
+      "title": "Resource capabilities",
+      "description": "Resource capabilities define the operations you can invoke for a resource and how the resource behaves when invoked. DSC uses the list declared in the adapted manifest.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceCapabilities.json"
+    },
+    "condition": {
+      "title": "Discovery condition",
+      "description": "DSC skips the resource if this condition evaluates to false.",
+      "type": "string"
+    },
+    "deprecationMessage": {
+      "title": "Deprecation message",
+      "description": "The message DSC displays when the deprecated resource is used.",
+      "type": "string"
+    },
+    "description": {
+      "title": "Resource Description",
+      "description": "A short synopsis of the DSC resource's purpose.",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Resource kind",
+      "description": "Specify `resource`. DSC 3.2.0 registers an adapted resource discovered through this manifest as `resource` regardless of the declared value.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceKind.json"
+    },
+    "path": {
+      "title": "Path",
+      "description": "Indicates the path to the adapted resource on the file system. DSC resolves a relative path from the directory containing this manifest. The resolved path must exist.",
+      "type": "string"
+    },
+    "requireAdapter": {
+      "title": "Required adapter",
+      "description": "Defines the fully qualified type name of the adapter that the adapted resource depends on.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceType.json"
+    },
+    "schema": {
+      "title": "Resource instance schema",
+      "description": "Describes instances of the adapted resource. DSC 3.2.0 preserves this object as supplied; it does not interpret it as a command to retrieve a schema.",
+      "type": "object",
+      "properties": {
+        "embedded": {
+          "title": "Embedded instance schema",
+          "description": "When the schema is nested under `embedded`, this property contains the instance schema itself.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2/resource/manifest.schema.embedded.json"
+        }
+      },
+      "unevaluatedProperties": true
+    },
+    "type": {
+      "title": "Adapted resource type",
+      "description": "The fully qualified type name that identifies the adapted resource in a configuration.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceType.json"
+    },
+    "version": {
+      "title": "Adapted resource version",
+      "description": "The version of the adapted resource, not the version of its adapter or of DSC.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/resourceVersion.json"
+    }
+  },
+  "$defs": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceCapabilities.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceCapabilities.json",
+      "title": "Resource capabilities",
+      "description": "Declare at least one capability and list each capability only once.",
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "title": "Resource capability",
+        "description": "An operation or behavior advertised by the resource.",
+        "type": "string",
+        "enum": [
+          "get",
+          "set",
+          "setHandlesExist",
+          "whatIf",
+          "test",
+          "delete",
+          "export",
+          "resolve"
+        ]
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceKind.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceKind.json",
+      "title": "Resource kind",
+      "description": "Identifies the resource's role in DSC. Its capabilities describe which operations and behaviors it supports.",
+      "type": "string",
+      "enum": [
+        "adapter",
+        "exporter",
+        "group",
+        "importer",
+        "resource"
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceType.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceType.json",
+      "title": "DSC resource fully qualified type name",
+      "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User",
+      "type": "string",
+      "pattern": "^\\w+(\\.\\w+)*\\/\\w+$"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.schema.embedded.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/manifest.schema.embedded.json",
+      "title": "Embedded Instance Schema",
+      "description": "Defines the JSON Schema DSC must use to validate a JSON blob representing an instance of the DSC resource.",
+      "type": "object",
+      "required": [
+        "$schema",
+        "type",
+        "properties"
+      ],
+      "properties": {
+        "$schema": {
+          "title": "DSC resource instance schema dialect",
+          "description": "Defines which dialect of JSON Schema the DSC resource is using to validate instances.",
+          "type": "string",
+          "format": "uri-reference",
+          "enum": [
+            "https://json-schema.org/draft/2020-12/schema",
+            "https://json-schema.org/draft/2019-09/schema",
+            "http://json-schema.org/draft-07/schema#"
+          ]
+        },
+        "type": {
+          "title": "Instance Type",
+          "description": "Defines the JSON type for an instance of the DSC resource. DSC resource instances always have the `object` type.",
+          "const": "object"
+        },
+        "$id": {
+          "title": "DSC resource instance schema ID",
+          "description": "Defines the unique ID for the DSC resource's instance schema. If the instance schema is published to its own public URI, set this keyword to that URI.",
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "properties": {
+          "title": "Instance Properties",
+          "description": "Defines the properties that DSC can retrieve and manage for the resource's instances. This keyword must define at least one property as a key-value pair. The key is the property's name. The value is a subschema that validates the property.",
+          "type": "object",
+          "minProperties": 1,
+          "unevaluatedProperties": {
+            "anyOf": [
+              {
+                "$ref": "https://json-schema.org/draft/2020-12/schema"
+              },
+              {
+                "$ref": "https://json-schema.org/draft/2019-09/schema"
+              },
+              {
+                "$ref": "http://json-schema.org/draft-07/schema#"
+              }
+            ]
+          },
+          "properties": {
+            "_exist": {
+              "title": "Standard Property: _exist",
+              "description": "Indicates that the DSC resource uses the standard `_exist` property to specify whether an instance should exist as a boolean value that defaults to `true`.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/exist.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/exist.json"
+                }
+              ]
+            },
+            "_inDesiredState": {
+              "title": "Standard Property: _inDesiredState",
+              "description": "Indicates that the DSC resource returns this value for it's own `test` method. This read-only property is mandatory when the manifest defines the `test` property. It shouldn't be included if the DSC resource relies on DSC's synthetic testing.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/inDesiredState.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/inDesiredState.json"
+                }
+              ]
+            },
+            "_purge": {
+              "title": "Standard Property: _purge",
+              "description": "Indicates that the DSC resource uses the standard `_purge` property to specify whether the DSC resource should remove all non-specified members when it manages an array of members or values.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/purge.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/purge.json"
+                }
+              ]
+            },
+            "_restartRequired": {
+              "title": "Standard property: _restartRequired",
+              "description": "Declares the restart targets that the resource can report to DSC. Prefer the canonical $ref. DSC 3.2.0 also accepts an inline array declaration, as used by the shipped DISM resources.",
+              "anyOf": [
+                {
+                  "enum": [
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/restartRequired.json"
+                    },
+                    {
+                      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/restartRequired.json"
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "array"
+                    }
+                  }
+                }
+              ]
+            },
+            "_rebootRequested": {
+              "title": "Standard property: _rebootRequested",
+              "description": "Indicates whether a resource instance requires a reboot after a set operation. To use DSC's built-in reboot notification processing, resources must define this property in their manifest.",
+              "enum": [
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.1.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.2.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://aka.ms/dsc/schemas/v3.0.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/resource/properties/rebootRequested.json"
+                },
+                {
+                  "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/resource/properties/rebootRequested.json"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceVersion.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/resourceVersion.json",
+      "title": "Resource version",
+      "description": "The version of a specific DSC resource release. Use a semantic version unless compatibility requires a date version.",
+      "examples": [
+        "1.2.3",
+        "2026-01-15"
+      ],
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/semver.json"
+        },
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/dateVersion.json",
+          "deprecated": true
+        }
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/exist.json",
+      "title": "Instance should exist",
+      "description": "Indicates whether the DSC resource instance should exist.",
+      "type": "boolean",
+      "default": true,
+      "enum": [
+        false,
+        true
+      ]
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/inDesiredState.json",
+      "title": "Instance is in the Desired State",
+      "description": "Indicates whether the instance is in the desired state. This property is only returned by the `test` method.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "readOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/purge.json",
+      "title": "Purge",
+      "description": "Indicates that only the components described in the DSC resource should exist. If other components exist, the DSC resource is out of the desired state. When enforcing desired state, the DSC resource removes unmanaged components.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "writeOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/restartRequired.json",
+      "title": "Restart Required",
+      "description": "Lists the systems, services, or processes that a resource reports need to restart. DSC collects these targets in execution information; the property does not perform a restart. In a resource instance schema, reference this canonical property rather than redefining it.",
+      "examples": [
+        [
+          {
+            "system": "mySystem"
+          },
+          {
+            "service": "sshd"
+          },
+          {
+            "process": {
+              "name": "myProcess",
+              "id": 1234
+            }
+          }
+        ]
+      ],
+      "readOnly": true,
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/definitions/restartRequired.json"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/resource/properties/rebootRequested.json",
+      "title": "Reboot Requested",
+      "description": "Indicates that the set operation requires a reboot before it's fully complete.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "readOnly": true
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/restartRequired.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/restartRequired.json",
+      "title": "Restart target",
+      "description": "Identifies one system, service, or process that a resource reports needs to restart.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "process": {
+          "title": "Process",
+          "description": "Identifies the process by its name and process ID.",
+          "type": "object",
+          "required": [
+            "name",
+            "id"
+          ],
+          "properties": {
+            "name": {
+              "title": "Process name",
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "title": "Process ID",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        },
+        "service": {
+          "title": "Service",
+          "description": "Names the service that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "title": "System",
+          "description": "Identifies the system that needs to restart.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/semver.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/semver.json",
+      "examples": [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "1.0.0+ci.123",
+        "1.0.0-rc.1+ci.123"
+      ],
+      "type": "string",
+      "title": "Semantic version",
+      "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+      "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/dateVersion.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/dateVersion.json",
+      "title": "Date version",
+      "description": "A resource version expressed as a calendar date with an optional prerelease suffix. Prefer semantic versioning unless compatibility requires a date version.",
+      "examples": [
+        "2028-02-29",
+        "2026-02-28-rc"
+      ],
+      "type": "string",
+      "pattern": "^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$"
+    }
+  }
+}

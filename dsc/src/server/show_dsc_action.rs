@@ -65,7 +65,8 @@ impl McpServer {
     pub async fn show_dsc_action(&self, Parameters(ShowActionRequest { r#type }): Parameters<ShowActionRequest>) -> Result<Json<DscAction>, McpError> {
         let result = task::spawn_blocking(move || {
             let mut dsc = DscManager::new();
-            let Some(resource) = dsc.find_resource(&DiscoveryFilter::new(&r#type, None, None)).unwrap_or(None) else {
+            let Some(resource) = dsc.find_resource_metadata(&DiscoveryFilter::new(&r#type, None, None))
+                .map_err(|error| McpError::internal_error(error.to_string(), None))? else {
                 return Err(McpError::invalid_params(t!("server.show_dsc_action.actionNotFound", type_name = r#type), None))
             };
             let Some(action) = resource.as_action() else {

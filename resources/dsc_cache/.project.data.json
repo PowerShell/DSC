@@ -1,0 +1,9 @@
+{
+  "Name": "dsc_cache",
+  "Kind": "Resource",
+  "IsRust": true,
+  "Binaries": ["dsc_cache"],
+  "CopyFiles": {
+    "All": ["cache.dsc.extension.json", "cache_settings.dsc.resource.json"]
+  }
+}

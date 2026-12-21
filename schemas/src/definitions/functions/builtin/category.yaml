@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/functions/builtin/category.yaml
+
+title: Built-in function category
+description: >-
+  A category that describes what a built-in DSC function does. A function can belong to more than
+  one category.
+markdownDescription: |-
+  A category that describes what a built-in DSC function does. A function can belong to more than
+  one category.
+
+  For example, `filter` belongs to both `array` and `lambda` because it uses a lambda
+  expression to select items from an array.
+
+type: string
+# v3.3.0: Serde emits camelCase categories, not the table's display labels such as CIDR
+# (lib/dsc-lib/src/functions/mod.rs:405-431).
+enum:
+  - array
+  - cidr
+  - comparison
+  - date
+  - deployment
+  - lambda
+  - logical
+  - numeric
+  - object
+  - resource
+  - string
+  - system
+markdownEnumDescriptions:
+  - |- # array
+      <!-- force a line break -->
+
+      Works with arrays, for example by selecting or transforming their items.
+  - |- # cidr
+      <!-- force a line break -->
+
+      Works with IP address ranges in CIDR notation, for example by calculating
+      a host address or subnet.
+  - |- # comparison
+      <!-- force a line break -->
+
+      Compares values, for example to determine whether they are equal.
+  - |- # date
+      <!-- force a line break -->
+
+      Works with dates and times, for example by returning the current UTC time.
+  - |- # deployment
+      <!-- force a line break -->
+
+      Accesses configuration data or execution context, such as parameters and variables.
+  - |- # lambda
+      <!-- force a line break -->
+
+      Defines or uses lambda expressions, or accesses their variables.
+  - |- # logical
+      <!-- force a line break -->
+
+      Evaluates logical conditions, for example by combining or negating Boolean values.
+  - |- # numeric
+      <!-- force a line break -->
+
+      Performs calculations on numbers.
+  - |- # object
+      <!-- force a line break -->
+
+      Works with objects and their properties.
+  - |- # resource
+      <!-- force a line break -->
+
+      Identifies or references a DSC resource instance.
+  - |- # string
+      <!-- force a line break -->
+
+      Works with text, for example by combining or splitting strings.
+  - |- # system
+      <!-- force a line break -->
+
+      Accesses the execution environment, for example by reading an environment variable
+      or locating an executable.
