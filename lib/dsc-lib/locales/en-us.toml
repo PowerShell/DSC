@@ -281,6 +281,7 @@ invalidArrayKey = "Unsupported array value for key '%{key}'.  Only string and nu
 invalidKey = "Unsupported value for key '%{key}'.  Only string, bool, number, and array is supported."
 inDesiredStateNotBool = "'_inDesiredState' is not a boolean"
 exportNotSupportedUsingGet = "Export is not supported by resource '%{resource}' using get operation"
+exportRequiresInput = "Resource '%{resource}' doesn't implement the export operation and requires an instance to export. Provide the instance with '--input' or '--file', or define its properties in the configuration document."
 runProcessError = "Failed to run process '%{executable}': %{error}"
 whatIfWarning = "Resource '%{resource}' uses deprecated 'whatIf' operation. See https://github.com/PowerShell/DSC/issues/1361 for migration information."
 securityContextRequired = "Operation '%{operation}' for resource '%{resource}' requires security context '%{context}'"

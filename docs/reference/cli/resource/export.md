@@ -47,8 +47,22 @@ instance to use as a filter for the exported resources. When you do, the specifi
 passed to the resource for use in filtering. The implementation for filtering depends on each
 resource, not DSC itself.
 
-Only specify exportable resources with a resource manifest that defines the [export][01] section in
-the input configuration. If the specified resource type isn't exportable, DSC raises an error.
+When the resource manifest doesn't define the [export][01] section, DSC falls back to invoking the
+**Get** operation for the resource and returns the result as a single exported instance. The
+fallback behaves as follows:
+
+- When you specify an instance with the `--input` or `--file` option, DSC passes that instance to
+  the **Get** operation.
+- When you don't specify an instance and the **Get** operation doesn't require input, DSC invokes
+  the **Get** operation without input. This is the case for resources that manage a single
+  instance, like `Microsoft.Windows/RebootPending`.
+- When you don't specify an instance and the **Get** operation requires input, DSC raises an error
+  without invoking the resource. The error reports that the resource doesn't implement the export
+  operation and requires an instance. DSC considers the input for **Get** as required when the
+  [get][04] section in the manifest sets `input` to `stdin` or `env`, or defines a `jsonInputArg`
+  argument with `mandatory` set to `true`.
+
+If the resource manifest defines neither the `export` nor the `get` section, DSC raises an error.
 
 ## Options
 
@@ -178,3 +192,4 @@ For more information about the formatting of the output data, see the
 [01]: ../../schemas/resource/manifest/export.md
 [02]: https://jsonlines.org/
 [03]: ../../schemas/config/document.md
+[04]: ../../schemas/resource/manifest/get.md
