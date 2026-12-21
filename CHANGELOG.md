@@ -157,6 +157,25 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
+- DSC no longer invokes the **Get** operation as a fallback for the **Export** operation when the
+  fallback can't succeed. When a resource manifest doesn't define the `export` property, the caller
+  doesn't provide an instance, and the `get` command requires input, the `dsc resource export` and
+  `dsc config export` commands now report that the resource doesn't implement export and requires
+  an instance. DSC considers the input as required when `get` sets `input` to `stdin` or `env`, or
+  defines a mandatory `jsonInputArg`. Previously, DSC invoked the resource with an empty string,
+  which surfaced as a JSON parse error from the resource or, for the
+  `Microsoft.DSC.Transitional/PowerShellScript` and
+  `Microsoft.DSC.Transitional/WindowsPowerShellScript` resources, as an empty exported instance.
+  The fallback is unchanged when the caller provides an instance and for resources whose `get`
+  command doesn't require input.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1898][#1898]
+  - PRs: _None_
+
+  </details>
+
 ## [v3.2.2][release-v3.2.2] - 2026-06-16
 
 This section includes a summary of changes for the `3.2.2` release. For the full list of changes
@@ -2059,3 +2078,4 @@ Version `3.0.0` is the first generally available release of DSC.
 [#1755]: https://github.com/PowerShell/DSC/issues/1755
 [#1758]: https://github.com/PowerShell/DSC/issues/1758
 [#1759]: https://github.com/PowerShell/DSC/issues/1759
+[#1898]: https://github.com/PowerShell/DSC/issues/1898
