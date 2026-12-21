@@ -199,9 +199,8 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         let test_result = invoke_test(resource, desired, context)?;
         if is_synthetic_what_if {
             context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
-            return Ok(test_result.into());
         }
-        if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
+        if get_in_desired_state(&test_result) && (context.execution_type == ExecutionKind::Actual || is_synthetic_what_if) {
             let mut result: SetResult = test_result.into();
             if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
                 // Adapter tests can return only compliance flags rather than the observed resource properties.
@@ -216,6 +215,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 normalize_adapter_before_state(resource, &mut response.before_state);
             }
             return Ok(result);
+        }
+        if is_synthetic_what_if {
+            return Ok(test_result.into());
         }
     }
 
