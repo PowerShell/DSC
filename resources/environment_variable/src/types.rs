@@ -77,7 +77,7 @@ pub struct EnvironmentVariableList {
     pub in_desired_state: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EnvironmentVariableFilter {
     pub scope: Option<Scope>,
@@ -87,7 +87,7 @@ pub struct EnvironmentVariableFilter {
     pub exist: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EnvironmentPathVariableFilter {
     pub scope: Option<Scope>,
@@ -140,6 +140,14 @@ impl EnvironmentVariableItem {
         match self {
             Self::Scalar(variable) => variable.validate(operation),
             Self::Path(variable) => variable.validate(operation),
+        }
+    }
+}
+
+impl From<EnvironmentVariableFilterItem> for EnvironmentVariableFilterList {
+    fn from(filter: EnvironmentVariableFilterItem) -> Self {
+        Self {
+            environment_variables: vec![filter],
         }
     }
 }

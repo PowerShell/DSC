@@ -80,3 +80,69 @@ Describe 'Microsoft.Windows/EnvironmentVariableList export operation' -Skip:(!$I
         $items[0].name | Should -BeExactly $pathName
     }
 }
+
+Describe 'Microsoft.Windows/EnvironmentVariable and EnvironmentPathVariable export operation' -Skip:(!$IsWindows) {
+    BeforeAll {
+        $namePrefix = "DSC_Environment_SingleExport_$([guid]::NewGuid().ToString('N'))"
+        $scalarName = "${namePrefix}_Scalar"
+        $pathName = "${namePrefix}_Path"
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $scalarName -Value 'scalar value' -Type String
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'C:\One;C:\Two' -Type String
+    }
+
+    AfterAll {
+        Remove-ItemProperty -Path 'HKCU:\Environment' -Name $scalarName -ErrorAction Ignore
+        Remove-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -ErrorAction Ignore
+    }
+
+    It 'Exports every variable as its own <resourceType> instance without input' -TestCases @(
+        @{ resourceType = 'Microsoft.Windows/EnvironmentVariable'; expected = '"C:\\One;C:\\Two"' }
+        @{ resourceType = 'Microsoft.Windows/EnvironmentPathVariable'; expected = '["C:\\One","C:\\Two"]' }
+    ) {
+        param($resourceType, $expected)
+
+        $out = dsc resource export -r $resourceType 2>$testdrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        $out.resources.type | Select-Object -Unique | Should -BeExactly $resourceType
+        $properties = $out.resources.properties
+
+        $item = $properties | Where-Object -Property name -EQ $pathName
+        $item.scope | Should -BeExactly 'currentUser'
+        $item._exist | Should -BeTrue
+        ($item.value | ConvertTo-Json -Compress) | Should -BeExactly $expected
+        $properties.name | Should -Contain $scalarName
+    }
+
+    It 'Filters <resourceType> instances by a wildcard name' -TestCases @(
+        @{ resourceType = 'Microsoft.Windows/EnvironmentVariable' }
+        @{ resourceType = 'Microsoft.Windows/EnvironmentPathVariable' }
+    ) {
+        param($resourceType)
+
+        $json = @{ scope = 'currentUser'; name = "$($namePrefix.ToLower())*" } |
+            ConvertTo-Json -Compress
+        $out = $json | dsc resource export -r $resourceType -f - 2>$testdrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+
+        $names = $out.resources.properties.name
+        @($names).Count | Should -Be 2
+        $names | Should -Contain $scalarName
+        $names | Should -Contain $pathName
+    }
+
+    It 'Splits path entries with the delimiter from the filter' {
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'one::two' -Type String
+        $json = @{ name = $pathName; delimiter = '::' } | ConvertTo-Json -Compress
+
+        $out = $json |
+            dsc resource export -r 'Microsoft.Windows/EnvironmentPathVariable' -f - 2>$testdrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+
+        @($out.resources).Count | Should -Be 1
+        $item = $out.resources[0].properties
+        ($item.value | ConvertTo-Json -Compress) | Should -BeExactly '["one","two"]'
+        $item.PSObject.Properties.Name | Should -Not -Contain 'delimiter'
+    }
+}

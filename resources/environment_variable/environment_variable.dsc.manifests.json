@@ -9,7 +9,7 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.2.0",
+            "version": "0.3.0",
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -44,6 +44,16 @@
                 ],
                 "return": "state"
             },
+            "export": {
+                "executable": "environment_variable",
+                "args": [
+                    "export",
+                    {
+                        "jsonInputArg": "--input"
+                    }
+                ],
+                "supportsFiltering": true
+            },
             "exitCodes": {
                 "0": "Success",
                 "1": "Invalid arguments",
@@ -75,7 +85,7 @@
                         "name": {
                             "type": "string",
                             "title": "Name",
-                            "description": "The environment variable name.",
+                            "description": "The environment variable name. Export filters support the asterisk wildcard.",
                             "minLength": 1
                         },
                         "value": {
@@ -109,7 +119,7 @@
                 "Environment",
                 "Path"
             ],
-            "version": "0.1.0",
+            "version": "0.2.0",
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -147,6 +157,17 @@
                 ],
                 "return": "state"
             },
+            "export": {
+                "executable": "environment_variable",
+                "args": [
+                    "export",
+                    "--path",
+                    {
+                        "jsonInputArg": "--input"
+                    }
+                ],
+                "supportsFiltering": true
+            },
             "exitCodes": {
                 "0": "Success",
                 "1": "Invalid arguments",
@@ -178,7 +199,7 @@
                         "name": {
                             "type": "string",
                             "title": "Name",
-                            "description": "The environment variable name.",
+                            "description": "The environment variable name. Export filters support the asterisk wildcard.",
                             "minLength": 1
                         },
                         "value": {
