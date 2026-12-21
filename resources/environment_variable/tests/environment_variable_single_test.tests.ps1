@@ -64,10 +64,17 @@ Describe 'Differing properties for missing and unexpected variables' -Skip:(!$Is
         $test.inDesiredState | Should -BeFalse
         $test.differingProperties | Should -BeExactly @('_exist', 'value')
 
-        $whatIf = $json | dsc resource set -r $resourceType -f - --what-if 2>$testdrive/error.log |
-            ConvertFrom-Json
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name       = 'missing'
+                type       = $resourceType
+                properties = @{ name = $testName; value = $value }
+            })
+        } | ConvertTo-Json -Compress -Depth 10
+        $whatIf = $config | dsc config set -f - --what-if 2>$testdrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
-        $whatIf.changedProperties | Should -BeExactly @('_exist', 'value')
+        $whatIf.results[0].result.changedProperties | Should -BeExactly @('_exist', 'value')
         Get-ItemProperty -Path 'HKCU:\Environment' -Name $testName -ErrorAction Ignore |
             Should -BeNullOrEmpty
     }
