@@ -43,7 +43,7 @@ properties:
     $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
   # The loader rejects empty and duplicate operations; the enum admits get, set, test, delete,
   # and export
-  # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:34-41,56-58,89-94).
+  # (lib/dsc-lib/src/dscresources/config_resource.rs:38-47,76-77,115-121).
   operations:
     title: Supported resource operations
     description: >-
