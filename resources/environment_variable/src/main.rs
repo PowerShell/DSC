@@ -168,7 +168,7 @@ fn differing_properties(
     differing
         .iter()
         .flatten()
-        .map(|property| property.name())
+        .flat_map(|property| property.names().iter().copied())
         .collect()
 }
 
@@ -490,7 +490,11 @@ mod tests {
         let differing = [None, Some(DifferingProperty::Value)];
         assert_eq!(differing_properties(&differing, InputKind::Path), vec!["value"]);
         assert_eq!(
-            differing_properties(&[Some(DifferingProperty::Exist)], InputKind::Scalar),
+            differing_properties(&[Some(DifferingProperty::Missing)], InputKind::Scalar),
+            vec!["_exist", "value"]
+        );
+        assert_eq!(
+            differing_properties(&[Some(DifferingProperty::Present)], InputKind::Path),
             vec!["_exist"]
         );
         assert_eq!(

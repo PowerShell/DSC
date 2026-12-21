@@ -60,21 +60,26 @@ pub fn get_variables(
     })
 }
 
-/// The property of a tested environment variable that isn't in the desired state.
+/// How a tested environment variable differs from the desired state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DifferingProperty {
-    /// The variable exists when it shouldn't, or is missing when it should exist.
-    Exist,
+    /// The variable should exist but is missing, so neither `_exist` nor the required
+    /// `value` is in the desired state.
+    Missing,
+    /// The variable exists but shouldn't. The input for a removal doesn't specify a
+    /// value, so only `_exist` differs.
+    Present,
     /// The variable exists as expected, but its value isn't in the desired state.
     Value,
 }
 
 impl DifferingProperty {
-    /// Returns the name of the property in the resource schema.
-    pub fn name(self) -> &'static str {
+    /// Returns the names of the differing properties in the resource schema.
+    pub fn names(self) -> &'static [&'static str] {
         match self {
-            Self::Exist => "_exist",
-            Self::Value => "value",
+            Self::Missing => &["_exist", "value"],
+            Self::Present => &["_exist"],
+            Self::Value => &["value"],
         }
     }
 }
@@ -111,8 +116,10 @@ pub fn test_variables(input: &EnvironmentVariableList) -> Result<TestResult, Env
         let exists = state.exist != Some(false);
         let should_exist = variable.exist().unwrap_or(true);
 
-        differing.push(if exists != should_exist {
-            Some(DifferingProperty::Exist)
+        differing.push(if should_exist && !exists {
+            Some(DifferingProperty::Missing)
+        } else if exists && !should_exist {
+            Some(DifferingProperty::Present)
         } else if exists {
             let current_data = state.value_data.as_ref();
             let current_value = registry_string(variable, current_data)?;
@@ -734,7 +741,7 @@ mod tests {
         variable.exist = Some(false);
         assert_eq!(
             test_variables(&list(remove.clone())).unwrap().differing,
-            vec![Some(DifferingProperty::Exist)]
+            vec![Some(DifferingProperty::Present)]
         );
         let removed = set_variables(&list(remove.clone())).unwrap();
         assert_eq!(removed.environment_variables[0].exist(), Some(false));
@@ -742,6 +749,10 @@ mod tests {
             test_variables(&list(remove)).unwrap().state.in_desired_state,
             Some(true)
         );
+
+        let tested = test_variables(&input).unwrap();
+        assert_eq!(tested.state.in_desired_state, Some(false));
+        assert_eq!(tested.differing, vec![Some(DifferingProperty::Missing)]);
     }
 
     #[test]
