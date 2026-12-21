@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use tracing::{debug, error};
 
 use args::{Args, Command, DefaultShell, Setting};
-use export::invoke_export;
+use export::{invoke_export, invoke_export_instances};
 use get::{get_sshd_settings, invoke_get};
 use parser::SshdConfigParser;
 use repeat_keyword::{RepeatInput, RepeatListInput};
@@ -40,9 +40,20 @@ fn main() -> ExitCode {
     enable_tracing(args.trace_level.as_ref(), &args.trace_format);
 
     let result = match &args.command {
-        Command::Export { input, compare } => {
+        Command::Export { input, compare, setting } => {
             debug!("{}: {:?}", t!("main.export").to_string(), input);
-            invoke_export(input.as_ref(), *compare)
+            match setting {
+                Some(setting) if *setting != Setting::SshdConfig => {
+                    // DSC expects one JSON line per exported instance.
+                    invoke_export_instances(input.as_ref(), setting).and_then(|instances| {
+                        for instance in instances {
+                            println!("{}", serde_json::to_string(&instance)?);
+                        }
+                        Ok(Map::new())
+                    })
+                }
+                _ => invoke_export(input.as_ref(), *compare),
+            }
         }
         Command::Get { input, setting } => invoke_get(input.as_ref(), setting),
         Command::Schema { setting } => {

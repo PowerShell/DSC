@@ -3,7 +3,7 @@
     "type": "Microsoft.OpenSSH.SSHD/Subsystem",
     "author": "Microsoft Corporation",
     "description": "Manage SSH Server Subsystem keyword (single entry)",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "condition": "[not(equals(tryWhich('sshd'), null()))]",
     "get": {
         "executable": "sshdconfig",
@@ -32,6 +32,19 @@
         ],
         "whatIfReturns": "state",
         "handlesExist": true
+    },
+    "export": {
+        "executable": "sshdconfig",
+        "args": [
+            "export",
+            "-s",
+            "sshd-config-repeat",
+            {
+                "jsonInputArg": "--input",
+                "mandatory": false
+            }
+        ],
+        "supportsFiltering": true
     },
     "schema": {
         "embedded": {

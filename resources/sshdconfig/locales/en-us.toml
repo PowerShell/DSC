@@ -26,6 +26,12 @@ persist = "Persist"
 registry = "Registry"
 stringUtf8 = "String UTF-8"
 
+[export]
+invalidSetting = "Invalid setting for exporting instances: %{setting}"
+invalidSubsystemFilter = "the 'subsystem' filter must be an object with a 'name' and an optional 'value', or an array of such objects: %{error}"
+subsystemFilterNameRequired = "the 'name' of a 'subsystem' filter is required and cannot be empty"
+unsupportedFilterProperty = "export doesn't support filtering on property '%{property}'; use 'sshd_config_filepath' and 'subsystem'"
+
 [formatter]
 deserializeFailed = "Failed to deserialize match input: %{error}"
 invalidArrayItem = "Array item '%{item}' for key '%{key}' is not valid"
