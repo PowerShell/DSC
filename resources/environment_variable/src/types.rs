@@ -29,8 +29,11 @@ pub enum SetAction {
     Clobber,
 }
 
+/// The delimiter for path variables when the input doesn't specify one.
+pub const DEFAULT_DELIMITER: &str = ";";
+
 fn default_delimiter() -> String {
-    ";".to_string()
+    DEFAULT_DELIMITER.to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +145,30 @@ impl EnvironmentVariableItem {
             Self::Path(variable) => variable.validate(operation),
         }
     }
+
+    /// Serializes the item as an exported instance.
+    ///
+    /// An exported instance is meant to be applied again, so a path variable keeps a
+    /// delimiter other than [`DEFAULT_DELIMITER`]. Without it, applying the instance
+    /// would join the entries with the default delimiter and change the stored value.
+    /// The get, set, and test output still omit the delimiter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the item can't be serialized.
+    pub fn to_export_value(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let mut value = serde_json::to_value(self)?;
+        if let Self::Path(variable) = self
+            && variable.delimiter != DEFAULT_DELIMITER
+            && let Some(properties) = value.as_object_mut()
+        {
+            properties.insert(
+                "delimiter".to_string(),
+                serde_json::Value::String(variable.delimiter.clone()),
+            );
+        }
+        Ok(value)
+    }
 }
 
 impl From<EnvironmentVariableFilterItem> for EnvironmentVariableFilterList {
@@ -171,6 +198,21 @@ impl From<EnvironmentPathVariable> for EnvironmentVariableList {
 }
 
 impl EnvironmentVariableList {
+    /// Serializes the list as an exported instance, keeping custom path delimiters as
+    /// described for [`EnvironmentVariableItem::to_export_value`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an item can't be serialized.
+    pub fn to_export_value(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let environment_variables = self
+            .environment_variables
+            .iter()
+            .map(EnvironmentVariableItem::to_export_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(serde_json::json!({ "environmentVariables": environment_variables }))
+    }
+
     pub fn validate(&self, operation: Operation) -> Result<(), String> {
         if self.environment_variables.is_empty() {
             return Err(t!("validation.emptyList").to_string());
@@ -374,6 +416,38 @@ mod tests {
             });
             assert!(item.validate(Operation::Set).is_err());
         }
+    }
+
+    #[test]
+    fn export_value_keeps_only_custom_path_delimiters() {
+        let path = |delimiter: &str| {
+            EnvironmentVariableItem::Path(EnvironmentPathVariable {
+                scope: Scope::CurrentUser,
+                name: "Path".to_string(),
+                value: Some(vec!["one".to_string(), "two".to_string()]),
+                delimiter: delimiter.to_string(),
+                set_action: SetAction::Append,
+                exist: Some(true),
+            })
+        };
+
+        let custom = path("::");
+        let exported = custom.to_export_value().unwrap();
+        assert_eq!(exported["delimiter"], "::");
+        assert!(exported.get("setAction").is_none());
+        assert!(serde_json::to_value(&custom).unwrap().get("delimiter").is_none());
+
+        assert!(path(";").to_export_value().unwrap().get("delimiter").is_none());
+        assert!(scalar("Name").to_export_value().unwrap().get("delimiter").is_none());
+
+        let list = EnvironmentVariableList {
+            environment_variables: vec![custom],
+            in_desired_state: None,
+        };
+        assert_eq!(
+            list.to_export_value().unwrap()["environmentVariables"][0]["delimiter"],
+            "::"
+        );
     }
 
     #[test]

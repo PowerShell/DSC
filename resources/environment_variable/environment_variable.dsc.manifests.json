@@ -214,7 +214,7 @@
                         "delimiter": {
                             "type": "string",
                             "title": "Delimiter",
-                            "description": "The string separating entries in the stored environment variable.",
+                            "description": "The string separating entries in the stored environment variable. Get, set, and test don't return it. Export returns it when it isn't the default, so the exported instance keeps the stored value when applied.",
                             "writeOnly": true,
                             "default": ";",
                             "minLength": 1
@@ -413,6 +413,7 @@
                                 "delimiter": {
                                     "type": "string",
                                     "title": "Delimiter",
+                                    "description": "The string separating entries in the stored environment variable. Get, set, and test don't return it. Export returns it when it isn't the default, so the exported instance keeps the stored value when applied.",
                                     "writeOnly": true,
                                     "default": ";",
                                     "minLength": 1

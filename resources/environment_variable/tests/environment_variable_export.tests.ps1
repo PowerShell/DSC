@@ -131,18 +131,41 @@ Describe 'Microsoft.Windows/EnvironmentVariable and EnvironmentPathVariable expo
         $names | Should -Contain $pathName
     }
 
-    It 'Splits path entries with the delimiter from the filter' {
-        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'one::two' -Type String
-        $json = @{ name = $pathName; delimiter = '::' } | ConvertTo-Json -Compress
+    It 'Keeps a custom delimiter so the <resourceType> export can be applied again' -TestCases @(
+        @{
+            resourceType = 'Microsoft.Windows/EnvironmentPathVariable'
+            filter       = { param($name) @{ name = $name; delimiter = '::' } }
+            item         = { param($properties) $properties }
+        }
+        @{
+            resourceType = 'Microsoft.Windows/EnvironmentVariableList'
+            filter       = {
+                param($name)
+                @{ environmentVariables = @(@{ name = $name; value = @(); delimiter = '::' }) }
+            }
+            item         = { param($properties) $properties.environmentVariables[0] }
+        }
+    ) {
+        param($resourceType, $filter, $item)
 
-        $out = $json |
-            dsc resource export -r 'Microsoft.Windows/EnvironmentPathVariable' -f - 2>$testdrive/error.log |
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'one::two' -Type String
+        $json = & $filter $pathName | ConvertTo-Json -Compress -Depth 5
+
+        $out = $json | dsc resource export -r $resourceType -f - 2>$testdrive/error.log |
             ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
 
         @($out.resources).Count | Should -Be 1
-        $item = $out.resources[0].properties
-        ($item.value | ConvertTo-Json -Compress) | Should -BeExactly '["one","two"]'
-        $item.PSObject.Properties.Name | Should -Not -Contain 'delimiter'
+        $properties = $out.resources[0].properties
+        $exported = & $item $properties
+        ($exported.value | ConvertTo-Json -Compress) | Should -BeExactly '["one","two"]'
+        $exported.delimiter | Should -BeExactly '::'
+
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'changed' -Type String
+        $properties | ConvertTo-Json -Compress -Depth 5 |
+            dsc resource set -r $resourceType -f - 2>$testdrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+
+        Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $pathName | Should -BeExactly 'one::two'
     }
 }

@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use types::{
     EnvironmentPathVariable, EnvironmentPathVariableFilter, EnvironmentVariable,
     EnvironmentVariableFilter, EnvironmentVariableFilterItem, EnvironmentVariableFilterList,
-    EnvironmentVariableList, Operation,
+    EnvironmentVariableItem, EnvironmentVariableList, Operation,
 };
 
 rust_i18n::i18n!("locales", fallback = "en-us");
@@ -118,12 +118,25 @@ fn from_json<T: serde::de::DeserializeOwned>(json: Option<&str>) -> Result<Optio
 }
 
 /// Prints exported state: the list resource as one instance, the scalar and path
-/// resources as one instance per line for each exported variable.
+/// resources as one instance per line for each exported variable. Path variables keep a
+/// custom delimiter so the exported instances can be applied again.
 fn print_export(value: &EnvironmentVariableList, kind: InputKind) -> Result<(), ExitCode> {
-    if matches!(kind, InputKind::List) {
-        return print_json(value);
+    let instances = if matches!(kind, InputKind::List) {
+        value.to_export_value().map(|instance| vec![instance])
+    } else {
+        value
+            .environment_variables
+            .iter()
+            .map(EnvironmentVariableItem::to_export_value)
+            .collect()
+    };
+    match instances {
+        Ok(instances) => instances.iter().try_for_each(print_json),
+        Err(error) => {
+            write_error(&t!("main.serializeError", error = error.to_string()));
+            Err(ExitCode::from(EXIT_RESOURCE_ERROR))
+        }
     }
-    value.environment_variables.iter().try_for_each(print_json)
 }
 
 fn serialize_result(
