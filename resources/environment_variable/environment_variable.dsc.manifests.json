@@ -42,7 +42,7 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
             },
             "export": {
                 "executable": "environment_variable",
@@ -155,7 +155,7 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
             },
             "export": {
                 "executable": "environment_variable",
@@ -205,7 +205,7 @@
                         "value": {
                             "type": "array",
                             "title": "Value",
-                            "description": "The environment variable value represented as ordered path entries.",
+                            "description": "The environment variable value represented as ordered path entries. Empty entries in the stored value, such as from a repeated or trailing delimiter, are ignored.",
                             "items": {
                                 "type": "string",
                                 "minLength": 1
@@ -222,7 +222,7 @@
                         "setAction": {
                             "type": "string",
                             "title": "Set action",
-                            "description": "How value entries are combined with the current value.",
+                            "description": "How value entries are combined with the current value. `clobber` writes the entries as given. `prepend` and `append` move the entries to the front or end of the current value and remove repeated entries.",
                             "writeOnly": true,
                             "default": "clobber",
                             "enum": [
@@ -256,7 +256,7 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.2.0",
+            "version": "0.3.0",
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -292,7 +292,7 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
             },
             "export": {
                 "executable": "environment_variable",
@@ -405,6 +405,7 @@
                                 "value": {
                                     "type": "array",
                                     "title": "Value",
+                                    "description": "The environment variable value represented as ordered path entries. Empty entries in the stored value, such as from a repeated or trailing delimiter, are ignored.",
                                     "items": {
                                         "type": "string",
                                         "minLength": 1
@@ -421,6 +422,7 @@
                                 "setAction": {
                                     "type": "string",
                                     "title": "Set action",
+                                    "description": "How value entries are combined with the current value. `clobber` writes the entries as given. `prepend` and `append` move the entries to the front or end of the current value and remove repeated entries.",
                                     "writeOnly": true,
                                     "default": "clobber",
                                     "enum": [

@@ -139,6 +139,48 @@ fn print_export(value: &EnvironmentVariableList, kind: InputKind) -> Result<(), 
     }
 }
 
+/// The result of an operation, which determines how it's printed.
+#[cfg(windows)]
+enum Output {
+    /// The state returned by the get and set operations.
+    State(EnvironmentVariableList),
+    /// The state and differing properties returned by the test operation.
+    Test(environment::TestResult),
+    /// The instances returned by the export operation.
+    Export(EnvironmentVariableList),
+}
+
+/// Lists the properties that aren't in the desired state, in the shape of the resource:
+/// `_exist` or `value` for the scalar and path resources, and `environmentVariables`
+/// for the list resource when any variable isn't in the desired state.
+#[cfg(windows)]
+fn differing_properties(
+    differing: &[Option<environment::DifferingProperty>],
+    kind: InputKind,
+) -> Vec<&'static str> {
+    if matches!(kind, InputKind::List) {
+        return if differing.iter().any(Option::is_some) {
+            vec!["environmentVariables"]
+        } else {
+            Vec::new()
+        };
+    }
+    differing
+        .iter()
+        .flatten()
+        .map(|property| property.name())
+        .collect()
+}
+
+/// Prints the test result for the `stateAndDiff` return kind: the actual state on the
+/// first line and the properties that aren't in the desired state on the second.
+#[cfg(windows)]
+fn print_test(result: environment::TestResult, kind: InputKind) -> Result<(), ExitCode> {
+    let differing = differing_properties(&result.differing, kind);
+    print_result(result.state, kind)?;
+    print_json(&differing)
+}
+
 fn serialize_result(
     mut value: EnvironmentVariableList,
     kind: InputKind,
@@ -199,13 +241,13 @@ fn main() -> ExitCode {
 
     let input = match operation {
         "get" => parse_list(input_json, Operation::Get, kind)
-            .map(|input| environment::get_variables(&input)),
+            .map(|input| environment::get_variables(&input).map(Output::State)),
         "set" => parse_list(input_json, Operation::Set, kind)
-            .map(|input| environment::set_variables(&input)),
+            .map(|input| environment::set_variables(&input).map(Output::State)),
         "test" => parse_list(input_json, Operation::Test, kind)
-            .map(|input| environment::test_variables(&input)),
+            .map(|input| environment::test_variables(&input).map(Output::Test)),
         "export" => parse_export_filters(input_json.as_deref(), kind)
-            .map(|input| environment::export_variables(&input)),
+            .map(|input| environment::export_variables(&input).map(Output::Export)),
         _ => {
             write_error(&t!("main.unknownOperation", operation = operation));
             return ExitCode::from(EXIT_INVALID_ARGS);
@@ -220,11 +262,11 @@ fn main() -> ExitCode {
     };
 
     match result {
-        Ok(value) => {
-            let printed = if operation == "export" {
-                print_export(&value, kind)
-            } else {
-                print_result(value, kind)
+        Ok(output) => {
+            let printed = match output {
+                Output::State(value) => print_result(value, kind),
+                Output::Test(result) => print_test(result, kind),
+                Output::Export(value) => print_export(&value, kind),
             };
             if let Err(code) = printed {
                 return code;
@@ -437,6 +479,25 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn differing_properties_match_resource_shape() {
+        use crate::environment::DifferingProperty;
+        use super::differing_properties;
+
+        let differing = [None, Some(DifferingProperty::Value)];
+        assert_eq!(differing_properties(&differing, InputKind::Path), vec!["value"]);
+        assert_eq!(
+            differing_properties(&[Some(DifferingProperty::Exist)], InputKind::Scalar),
+            vec!["_exist"]
+        );
+        assert_eq!(
+            differing_properties(&differing, InputKind::List),
+            vec!["environmentVariables"]
+        );
+        assert!(differing_properties(&[None, None], InputKind::List).is_empty());
     }
 
     #[test]

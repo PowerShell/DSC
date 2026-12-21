@@ -161,11 +161,61 @@ Describe 'Microsoft.Windows/EnvironmentVariable and EnvironmentPathVariable expo
         ($exported.value | ConvertTo-Json -Compress) | Should -BeExactly '["one","two"]'
         $exported.delimiter | Should -BeExactly '::'
 
+        $test = $properties | ConvertTo-Json -Compress -Depth 5 |
+            dsc resource test -r $resourceType -f - 2>$testdrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        $test.inDesiredState | Should -BeTrue
+        $test.differingProperties | Should -BeNullOrEmpty
+
         Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'changed' -Type String
         $properties | ConvertTo-Json -Compress -Depth 5 |
             dsc resource set -r $resourceType -f - 2>$testdrive/error.log | Out-Null
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
 
         Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $pathName | Should -BeExactly 'one::two'
+    }
+
+    It 'Round-trips repeated and empty path entries through a <resourceType> export' -TestCases @(
+        @{
+            resourceType = 'Microsoft.Windows/EnvironmentPathVariable'
+            filter       = { param($name) @{ name = $name } }
+            item         = { param($properties) $properties }
+        }
+        @{
+            resourceType = 'Microsoft.Windows/EnvironmentVariableList'
+            filter       = {
+                param($name)
+                @{ environmentVariables = @(@{ name = $name; value = @() }) }
+            }
+            item         = { param($properties) $properties.environmentVariables[0] }
+        }
+    ) {
+        param($resourceType, $filter, $item)
+
+        $stored = 'C:\One;c:\one;;C:\Two;'
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value $stored -Type String
+        $json = & $filter $pathName | ConvertTo-Json -Compress -Depth 5
+
+        $out = $json | dsc resource export -r $resourceType -f - 2>$testdrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        $properties = $out.resources[0].properties
+        ((& $item $properties).value | ConvertTo-Json -Compress) |
+            Should -BeExactly '["C:\\One","c:\\one","C:\\Two"]'
+
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{ name = 'exported'; type = $resourceType; properties = $properties })
+        } | ConvertTo-Json -Compress -Depth 10
+        $set = $config | dsc config set -f - 2>$testdrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        $set.results[0].result.changedProperties | Should -BeNullOrEmpty
+        Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $pathName | Should -BeExactly $stored
+
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $pathName -Value 'changed' -Type String
+        $config | dsc config set -f - 2>$testdrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $pathName |
+            Should -BeExactly 'C:\One;c:\one;C:\Two'
     }
 }

@@ -60,10 +60,48 @@ pub fn get_variables(
     })
 }
 
-pub fn test_variables(
-    input: &EnvironmentVariableList,
-) -> Result<EnvironmentVariableList, EnvironmentError> {
-    let mut in_desired_state = true;
+/// The property of a tested environment variable that isn't in the desired state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DifferingProperty {
+    /// The variable exists when it shouldn't, or is missing when it should exist.
+    Exist,
+    /// The variable exists as expected, but its value isn't in the desired state.
+    Value,
+}
+
+impl DifferingProperty {
+    /// Returns the name of the property in the resource schema.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Exist => "_exist",
+            Self::Value => "value",
+        }
+    }
+}
+
+/// The result of the test operation.
+#[derive(Debug)]
+pub struct TestResult {
+    /// The actual state of the tested variables, with `in_desired_state` set.
+    pub state: EnvironmentVariableList,
+    /// The property that isn't in the desired state for each tested variable, in input
+    /// order, or `None` when the variable is in the desired state.
+    pub differing: Vec<Option<DifferingProperty>>,
+}
+
+/// Tests the input variables against their stored values.
+///
+/// The resource reports its own differing properties because the engine compares the
+/// desired and actual state without the resource schema. That comparison would report
+/// the input-only `delimiter` and `setAction` properties, and a path value whose
+/// projected `prepend` or `append` result is already in the desired state.
+///
+/// # Errors
+///
+/// Returns an error when a variable can't be read from the registry or uses an
+/// unsupported registry value type.
+pub fn test_variables(input: &EnvironmentVariableList) -> Result<TestResult, EnvironmentError> {
+    let mut differing = Vec::with_capacity(input.environment_variables.len());
     let mut environment_variables = Vec::with_capacity(input.environment_variables.len());
 
     for variable in &input.environment_variables {
@@ -73,21 +111,25 @@ pub fn test_variables(
         let exists = state.exist != Some(false);
         let should_exist = variable.exist().unwrap_or(true);
 
-        if exists != should_exist {
-            in_desired_state = false;
+        differing.push(if exists != should_exist {
+            Some(DifferingProperty::Exist)
         } else if exists {
             let current_data = state.value_data.as_ref();
             let current_value = registry_string(variable, current_data)?;
-            if !value_in_desired_state(variable, &current_value, current_data) {
-                in_desired_state = false;
-            }
-        }
+            (!value_in_desired_state(variable, &current_value, current_data))
+                .then_some(DifferingProperty::Value)
+        } else {
+            None
+        });
         environment_variables.push(get_variable(variable)?);
     }
 
-    Ok(EnvironmentVariableList {
-        environment_variables,
-        in_desired_state: Some(in_desired_state),
+    Ok(TestResult {
+        state: EnvironmentVariableList {
+            environment_variables,
+            in_desired_state: Some(differing.iter().all(Option::is_none)),
+        },
+        differing,
     })
 }
 
@@ -479,6 +521,12 @@ fn split_path(value: &str, delimiter: &str) -> Vec<String> {
         .collect()
 }
 
+/// Combines the existing path entries with the desired entries for the set action.
+///
+/// `Clobber` returns the desired entries exactly as given, including repeated entries,
+/// so applying an exported value reproduces the stored value. `Prepend` and `Append`
+/// move the desired entries to the front or end, so they remove repeated entries
+/// case-insensitively.
 fn merge_path(existing: &[String], desired: &[String], action: SetAction) -> Vec<String> {
     let mut values = match action {
         SetAction::Prepend => desired.iter().chain(existing).cloned().collect::<Vec<_>>(),
@@ -494,7 +542,7 @@ fn merge_path(existing: &[String], desired: &[String], action: SetAction) -> Vec
                 .cloned()
                 .collect::<Vec<_>>()
         }
-        SetAction::Clobber => desired.to_vec(),
+        SetAction::Clobber => return desired.to_vec(),
     };
 
     let mut seen = HashSet::new();
@@ -524,7 +572,8 @@ fn operation_error(
 #[cfg(test)]
 mod tests {
     use super::{
-        CURRENT_USER_KEY, EnvironmentError, OperationError, export_variables, get_variables,
+        CURRENT_USER_KEY, DifferingProperty, EnvironmentError, OperationError, export_variables,
+        get_variables,
         key_path, matches_wildcard, merge_path, operation_error, path_filter_matches,
         scalar_filter_matches, set_variables, split_path, test_variables, value_in_desired_state,
     };
@@ -670,26 +719,58 @@ mod tests {
             panic!("expected scalar state");
         };
         assert_eq!(get.value.as_deref(), Some("expected"));
-        assert_eq!(test_variables(&input).unwrap().in_desired_state, Some(true));
+        let tested = test_variables(&input).unwrap();
+        assert_eq!(tested.state.in_desired_state, Some(true));
+        assert_eq!(tested.differing, vec![None]);
 
-        assert_eq!(
-            test_variables(&list(scalar(&guard.name, Some("different"))))
-                .unwrap()
-                .in_desired_state,
-            Some(false)
-        );
+        let tested = test_variables(&list(scalar(&guard.name, Some("different")))).unwrap();
+        assert_eq!(tested.state.in_desired_state, Some(false));
+        assert_eq!(tested.differing, vec![Some(DifferingProperty::Value)]);
 
         let mut remove = scalar(&guard.name, None);
         let EnvironmentVariableItem::Scalar(variable) = &mut remove else {
             unreachable!();
         };
         variable.exist = Some(false);
+        assert_eq!(
+            test_variables(&list(remove.clone())).unwrap().differing,
+            vec![Some(DifferingProperty::Exist)]
+        );
         let removed = set_variables(&list(remove.clone())).unwrap();
         assert_eq!(removed.environment_variables[0].exist(), Some(false));
         assert_eq!(
-            test_variables(&list(remove)).unwrap().in_desired_state,
+            test_variables(&list(remove)).unwrap().state.in_desired_state,
             Some(true)
         );
+    }
+
+    #[test]
+    fn clobber_keeps_repeated_entries_so_exported_values_round_trip() {
+        let guard = RegistryValueGuard::new();
+        guard.set(RegistryValueData::String("a;A;b".to_string()));
+        let exported = export_variables(&EnvironmentVariableFilterList {
+            environment_variables: vec![EnvironmentVariableFilterItem::Path(
+                EnvironmentPathVariableFilter {
+                    name: Some(guard.name.clone()),
+                    ..Default::default()
+                },
+            )],
+        })
+        .unwrap();
+
+        let tested = test_variables(&exported).unwrap();
+        assert_eq!(tested.state.in_desired_state, Some(true));
+        assert_eq!(tested.differing, vec![None]);
+
+        set_variables(&exported).unwrap();
+        let stored = RegistryHelper::new(CURRENT_USER_KEY, Some(guard.name.clone()), None)
+            .unwrap()
+            .get()
+            .unwrap();
+        assert!(matches!(
+            stored.value_data,
+            Some(RegistryValueData::String(value)) if value == "a;A;b"
+        ));
     }
 
     #[test]
@@ -708,7 +789,7 @@ mod tests {
             set.value.as_deref(),
             Some([r"%SystemRoot%\Existing".to_string(), r"C:\New".to_string()].as_slice())
         );
-        assert_eq!(test_variables(&input).unwrap().in_desired_state, Some(true));
+        assert_eq!(test_variables(&input).unwrap().state.in_desired_state, Some(true));
 
         let stored = RegistryHelper::new(CURRENT_USER_KEY, Some(guard.name.clone()), None)
             .unwrap()
@@ -826,7 +907,7 @@ mod tests {
                 &[r"C:\One".to_string(), r"c:\one".to_string()],
                 SetAction::Clobber
             ),
-            vec![r"C:\One"]
+            vec![r"C:\One", r"c:\one"]
         );
     }
 }
