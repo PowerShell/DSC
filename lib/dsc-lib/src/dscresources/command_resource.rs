@@ -850,6 +850,70 @@ fn export_filter_errors_keep_target_sensitivity_without_target_constraints() {
     }
 }
 
+#[cfg(test)]
+fn export_fallback_resource(get: Value) -> DscResource {
+    let mut resource = DscResource::new();
+    resource.type_name = "Test/ExportFallback".parse().unwrap();
+    resource.manifest = Some(serde_json::from_value(serde_json::json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/ExportFallback", "version": "1.0.0",
+        "get": get,
+        "schema": {"embedded": {"type": "object"}}
+    })).unwrap());
+    resource
+}
+
+#[test]
+fn export_fallback_reports_missing_instance_when_get_requires_input() {
+    use serde_json::json;
+    let cases = [
+        json!({"executable": "get-must-not-run", "args": ["get", {"jsonInputArg": "--input", "mandatory": true}]}),
+        json!({"executable": "get-must-not-run", "input": "stdin"}),
+        json!({"executable": "get-must-not-run", "input": "env"}),
+        json!({"executable": "get-must-not-run", "args": [{"jsonInputArg": "--input"}], "input": "stdin"}),
+    ];
+    for get in cases {
+        let resource = export_fallback_resource(get.clone());
+        for input in [None, Some("")] {
+            let error = invoke_export(&resource, input, &Context::new()).unwrap_err().to_string();
+            assert!(error.contains("Test/ExportFallback"), "{get}: {error}");
+            assert!(error.contains("doesn't implement the export operation"), "{get}: {error}");
+            assert!(!error.contains("get-must-not-run"), "{get}: {error}");
+        }
+    }
+}
+
+#[test]
+fn export_fallback_invokes_get_when_input_is_optional_or_provided() {
+    use serde_json::json;
+    // The executable doesn't exist, so reaching it proves DSC attempted the fallback.
+    let cases = [
+        (json!({"executable": "dsc-export-fallback-missing"}), None),
+        (json!({"executable": "dsc-export-fallback-missing", "args": ["get", {"jsonInputArg": "--input"}]}), Some("")),
+        (json!({"executable": "dsc-export-fallback-missing", "args": ["get", {"jsonInputArg": "--input", "mandatory": false}]}), None),
+        (json!({"executable": "dsc-export-fallback-missing", "args": ["get", {"jsonInputArg": "--input", "mandatory": true}]}), Some(r#"{"name":"one"}"#)),
+        (json!({"executable": "dsc-export-fallback-missing", "input": "stdin"}), Some(r#"{"name":"one"}"#)),
+    ];
+    for (get, input) in cases {
+        let resource = export_fallback_resource(get.clone());
+        let error = invoke_export(&resource, input, &Context::new()).unwrap_err().to_string();
+        assert!(!error.contains("doesn't implement the export operation"), "{get}: {error}");
+        assert!(error.contains("dsc-export-fallback-missing"), "{get}: {error}");
+    }
+}
+
+#[test]
+fn export_fallback_leaves_adapted_resource_input_to_the_adapter() {
+    use serde_json::json;
+    let resource = export_fallback_resource(json!({"executable": "dsc-export-fallback-missing", "input": "stdin"}));
+    let mut target = DscResource::new();
+    target.type_name = "Test/ExportFallbackTarget".parse().unwrap();
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    let error = invoke_export(&resource, Some(""), &context).unwrap_err().to_string();
+    assert!(!error.contains("doesn't implement the export operation"), "{error}");
+}
+
 #[test]
 fn explicit_export_filter_does_not_require_resource_schema() {
     use serde_json::json;
@@ -917,9 +981,15 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
     };
     let Some(export) = manifest.export.as_ref() else {
         // see if get is supported and use that instead
-        if manifest.get.is_some() {
+        if let Some(get) = manifest.get.as_ref() {
+            let input = input.unwrap_or("");
+            // The fallback can only succeed without input when get doesn't need an instance. An
+            // adapter receives the input for the adapted resource, which the adapter validates.
+            if input.is_empty() && context.target_resource.is_none() && get.requires_input() {
+                return Err(DscError::Operation(t!("dscresources.commandResource.exportRequiresInput", resource = &resource.type_name).to_string()));
+            }
             info!("{}", t!("dscresources.commandResource.exportNotSupportedUsingGet", resource = &resource.type_name));
-            let get_result = invoke_get(resource, input.unwrap_or(""), context)?;
+            let get_result = invoke_get(resource, input, context)?;
             let mut instances: Vec<Value> = Vec::new();
             match get_result {
                 GetResult::Group(group_response) => {
