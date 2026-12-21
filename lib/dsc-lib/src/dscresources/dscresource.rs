@@ -274,6 +274,10 @@ impl DscResource {
         }
 
         let result = configurator.invoke_set(false)?;
+        if !configurator.context.simulated_sets.is_empty() {
+            // The adapter runs in its own configuration, so pass on that it simulated the what-if.
+            context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let SetResult::Resource(ref resource_result) = result.results[0].result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult", operation = "set", resource = self.type_name).to_string()));
         };

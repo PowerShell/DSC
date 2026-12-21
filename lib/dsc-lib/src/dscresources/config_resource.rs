@@ -570,15 +570,18 @@ impl ConfigResource {
         config.context.outputs.clear();
         config.process_parameter_outputs()?;
         let mut desired_state = Self::outputs(&config)?;
-        if !exist {
-            desired_state[EXIST_PROPERTY] = Value::Bool(false);
+        // DSC handles `_exist` itself, so an `_exist` output has no parameter to compare against.
+        let reports_exist = self.handles_exist() && actual_state.get(EXIST_PROPERTY).is_some();
+        if !exist || reports_exist {
+            desired_state[EXIST_PROPERTY] = Value::Bool(exist);
         }
         // The definition describes the present state, so only absence decides for a removed instance.
         let in_desired_state = result.results.iter().all(|child|
             get_in_desired_state(&child.result) || (!exist && is_absent(&child.result)));
         let diff_properties = if exist {
             output_diff(&desired_state, &actual_state).into_iter()
-                .filter(|name| config.context.parameters.contains_key(name)).collect()
+                .filter(|name| config.context.parameters.contains_key(name)
+                    || (reports_exist && name == EXIST_PROPERTY)).collect()
         } else if in_desired_state {
             Vec::new()
         } else {
@@ -678,14 +681,23 @@ fn merge_desired(observed: &mut Map<String, Value>, desired: &Map<String, Value>
 
 /// Collect the what-if messages that the children reported for a simulated set.
 ///
+/// A group returns the messages of its own children on their results, so those are collected too.
 /// Children that share a dependency often report the same message, so repeats are dropped.
 fn what_if_messages(children: &[ResourceSetResult]) -> Vec<Value> {
-    let reported = children.iter()
-        .filter_map(|child| child.metadata.as_ref().and_then(|metadata| metadata.other.get("whatIf")))
-        .flat_map(|reported| match reported {
-            Value::Array(reported) => reported.clone(),
-            reported => vec![reported.clone()],
-        });
+    fn collect(children: &[ResourceSetResult], reported: &mut Vec<Value>) {
+        for child in children {
+            match child.metadata.as_ref().and_then(|metadata| metadata.other.get("whatIf")) {
+                Some(Value::Array(messages)) => reported.extend(messages.iter().cloned()),
+                Some(message) => reported.push(message.clone()),
+                None => {},
+            }
+            if let SetResult::Group(group) = &child.result {
+                collect(group, reported);
+            }
+        }
+    }
+    let mut reported = Vec::new();
+    collect(children, &mut reported);
     unique_messages(reported)
 }
 
@@ -1155,6 +1167,28 @@ mod tests {
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({}));
         assert_eq!(output_diff(&json!({"removed": 1}), &json!({"added": 1})), vec!["added", "removed"]);
+    }
+
+    #[test]
+    fn config_resource_what_if_messages_include_group_children() {
+        let child = |name: &str, messages: Option<Value>, result: SetResult| ResourceSetResult {
+            execution_information: None,
+            metadata: messages.map(|messages| crate::configure::config_doc::Metadata {
+                microsoft: None, other: Map::from_iter([("whatIf".to_string(), messages)]),
+            }),
+            name: name.to_string(),
+            resource_type: "Test/Child".parse().unwrap(),
+            result,
+        };
+        let leaf = || SetResult::Resource(ResourceSetResponse {
+            before_state: json!({}), after_state: json!({}), changed_properties: None,
+        });
+        let group = SetResult::Group(vec![
+            child("inner", Some(json!(["inner", "shared"])), leaf()),
+            child("nested", None, SetResult::Group(vec![child("deep", Some(json!("deep")), leaf())])),
+        ]);
+        let children = [child("outer", Some(json!(["shared"])), leaf()), child("group", None, group)];
+        assert_eq!(what_if_messages(&children), vec![json!("shared"), json!("inner"), json!("deep")]);
     }
 
     #[test]

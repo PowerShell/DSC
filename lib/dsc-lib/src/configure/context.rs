@@ -84,6 +84,9 @@ pub struct Context {
     pub security_context: SecurityContextKind,
     /// The resource IDs of the instances whose what-if set DSC simulated from a test.
     pub(crate) simulated_sets: HashSet<String>,
+    /// Set by the transport or adapter that ran a set when it simulated the what-if from a test.
+    /// The flag is shared with clones of the context, so an adapter can report it to its caller.
+    pub(crate) synthetic_what_if: Arc<std::sync::atomic::AtomicBool>,
     pub start_datetime: OffsetDateTime,
     pub state_changed: HashMap<String, bool>,
     pub stdout: Option<String>,
@@ -165,6 +168,7 @@ impl Context {
                 SecurityContext::User => SecurityContextKind::Restricted,
             },
             simulated_sets: HashSet::new(),
+            synthetic_what_if: Arc::default(),
             start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,

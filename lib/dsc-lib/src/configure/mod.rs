@@ -32,6 +32,7 @@ use rust_i18n::t;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use time::{OffsetDateTime, macros::format_description};
 use tracing::{debug, info, trace, warn};
 
@@ -881,13 +882,12 @@ impl Configurator {
             let end_datetime;
             let mut set_result;
             let mut delete_what_if_metadata: Option<DeleteResult> = None;
-            // Whether a what-if of this instance is simulated from its test. An adapted resource
-            // counts as simulated, because its adapter decides how the set is previewed.
+            // Whether a what-if of this instance is simulated from its test. The transport or the
+            // adapter that runs the set reports it, because the capabilities don't say which one ran.
             let simulated;
             if exist || dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) || dsc_resource.kind() == ResourceKind::Action {
                 debug!("{}", t!("configure.mod.handlesExist"));
-                simulated = !(dsc_resource.has_resource_capability(&ResourceCapability::SetWhatIf)
-                    && dsc_resource.as_dsc_resource().is_some_and(|resource| resource.require_adapter.is_none()));
+                self.context.synthetic_what_if.store(false, Ordering::Relaxed);
                 set_result = match dsc_resource.set(&desired, skip_test, &self.context) {
                     Ok(result) => result,
                     Err(e) => {
@@ -896,6 +896,7 @@ impl Configurator {
                         return Err(e);
                     },
                 };
+                simulated = self.context.synthetic_what_if.swap(false, Ordering::Relaxed);
                 end_datetime = local_now();
             } else if dsc_resource.has_resource_capability(&ResourceCapability::Delete) {
                 debug!("{}", t!("configure.mod.implementsDelete"));

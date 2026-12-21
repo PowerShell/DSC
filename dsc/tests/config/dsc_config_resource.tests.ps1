@@ -632,6 +632,9 @@ if (Test-Path -LiteralPath $path) {
             $present = dsc resource test -r Test/ConfigResource -i '{}' 2> $errorFile | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $present.inDesiredState | Should -BeFalse
+            $present.desiredState._exist | Should -BeTrue
+            $present.actualState._exist | Should -BeFalse
+            $present.differingProperties | Should -Contain '_exist'
         }
 
         It 'removes the instance when a configuration sets _exist to false' {
