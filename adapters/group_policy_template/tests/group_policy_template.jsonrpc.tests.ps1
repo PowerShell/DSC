@@ -92,17 +92,30 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
             $previousReuse = $env:DSC_RESOURCE_REUSE
             $previousResourcePath = $env:DSC_RESOURCE_PATH
             $env:DSC_RESOURCE_REUSE = 'true'
-            $resourceDirectory = Join-Path $TestDrive 'resources'
-            New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
-            $manifestPath = Join-Path $PSScriptRoot '../group_policy_template.dsc.resource.json'
-            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-            foreach ($operation in 'get', 'set') {
-                $manifest[$operation].Remove('executable')
-                $manifest[$operation].Remove('args')
+
+            # The exe-home manifest is always discovered, so the copies use a higher version that DSC
+            # selects over it, and drop the executable operations so only JSON-RPC can serve them.
+            function New-JsonRpcOnlyManifest {
+                param([string]$Name, [string]$JsonRpcExecutable = 'group_policy_template')
+
+                $directory = Join-Path $TestDrive $Name
+                New-Item -Path $directory -ItemType Directory | Out-Null
+                $manifestPath = Join-Path $PSScriptRoot '../group_policy_template.dsc.resource.json'
+                $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+                $manifest.version = '99.0.0'
+                $manifest.jsonrpc.executable = $JsonRpcExecutable
+                foreach ($operation in 'get', 'set') {
+                    $manifest[$operation].Remove('executable')
+                    $manifest[$operation].Remove('args')
+                }
+                $manifest | ConvertTo-Json -Depth 20 |
+                    Set-Content -LiteralPath (Join-Path $directory 'group_policy_template.dsc.resource.json')
+                $directory
             }
-            $manifest | ConvertTo-Json -Depth 20 |
-                Set-Content -LiteralPath (Join-Path $resourceDirectory 'group_policy_template.dsc.resource.json')
-            $env:DSC_RESOURCE_PATH = $resourceDirectory
+
+            $jsonRpcDirectory = New-JsonRpcOnlyManifest -Name 'jsonrpc'
+            $missingDirectory = New-JsonRpcOnlyManifest -Name 'missing' -JsonRpcExecutable 'group_policy_template_missing'
+            $json = @{ ModuleLogging = @{ state = 'NotConfigured' } } | ConvertTo-Json -Compress
         }
 
         AfterAll {
@@ -111,7 +124,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
         }
 
         It 'gets and tests an adapted resource over JSON-RPC' {
-            $json = @{ ModuleLogging = @{ state = 'NotConfigured' } } | ConvertTo-Json -Compress
+            $env:DSC_RESOURCE_PATH = $jsonRpcDirectory
 
             $get = dsc resource get -r $resourceType -i $json 2>$TestDrive/error.log | ConvertFrom-Json -Depth 20
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
@@ -120,6 +133,14 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
 
             $null = dsc resource test -r $resourceType -i $json 2>$TestDrive/error.log
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
+        }
+
+        It 'uses the JSON-RPC-only adapter instead of the executable fallback' {
+            # A missing JSON-RPC server must fail; success would mean another adapter manifest served the request.
+            $env:DSC_RESOURCE_PATH = $missingDirectory
+
+            $null = dsc resource get -r $resourceType -i $json 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Not -Be 0
         }
     }
 }
