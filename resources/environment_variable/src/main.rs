@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod jsonrpc;
 mod types;
 
 #[cfg(windows)]
@@ -20,6 +21,7 @@ const EXIT_SUCCESS: u8 = 0;
 const EXIT_INVALID_ARGS: u8 = 1;
 const EXIT_INVALID_INPUT: u8 = 2;
 const EXIT_RESOURCE_ERROR: u8 = 3;
+#[cfg_attr(not(windows), allow(dead_code))]
 const EXIT_ELEVATION_REQUIRED: u8 = 4;
 
 #[derive(Clone, Copy)]
@@ -117,11 +119,15 @@ fn from_json<T: serde::de::DeserializeOwned>(json: Option<&str>) -> Result<Optio
     .transpose()
 }
 
-/// Prints exported state: the list resource as one instance, the scalar and path
-/// resources as one instance per line for each exported variable. Path variables keep a
+/// Converts exported state to instances: the list resource as one instance, the scalar
+/// and path resources as one instance for each exported variable. Path variables keep a
 /// custom delimiter so the exported instances can be applied again.
-fn print_export(value: &EnvironmentVariableList, kind: InputKind) -> Result<(), ExitCode> {
-    let instances = if matches!(kind, InputKind::List) {
+#[cfg_attr(not(windows), allow(dead_code))]
+fn export_instances(
+    value: &EnvironmentVariableList,
+    kind: InputKind,
+) -> Result<Vec<serde_json::Value>, String> {
+    if matches!(kind, InputKind::List) {
         value.to_export_value().map(|instance| vec![instance])
     } else {
         value
@@ -129,14 +135,8 @@ fn print_export(value: &EnvironmentVariableList, kind: InputKind) -> Result<(), 
             .iter()
             .map(EnvironmentVariableItem::to_export_value)
             .collect()
-    };
-    match instances {
-        Ok(instances) => instances.iter().try_for_each(print_json),
-        Err(error) => {
-            write_error(&t!("main.serializeError", error = error.to_string()));
-            Err(ExitCode::from(EXIT_RESOURCE_ERROR))
-        }
     }
+    .map_err(|error| t!("main.serializeError", error = error.to_string()).to_string())
 }
 
 /// The result of an operation, which determines how it's printed.
@@ -148,6 +148,20 @@ enum Output {
     Test(environment::TestResult),
     /// The instances returned by the export operation.
     Export(EnvironmentVariableList),
+}
+
+/// The serialized result of an operation, shared by the command line and JSON-RPC.
+#[cfg_attr(not(windows), allow(dead_code))]
+enum OperationOutput {
+    /// The state returned by the get and set operations.
+    State(serde_json::Value),
+    /// The actual state and the properties that aren't in the desired state.
+    Test {
+        actual_state: serde_json::Value,
+        diff: Vec<&'static str>,
+    },
+    /// The instances returned by the export operation.
+    Export(Vec<serde_json::Value>),
 }
 
 /// Lists the properties that aren't in the desired state, in the shape of the resource:
@@ -172,15 +186,7 @@ fn differing_properties(
         .collect()
 }
 
-/// Prints the test result for the `stateAndDiff` return kind: the actual state on the
-/// first line and the properties that aren't in the desired state on the second.
-#[cfg(windows)]
-fn print_test(result: environment::TestResult, kind: InputKind) -> Result<(), ExitCode> {
-    let differing = differing_properties(&result.differing, kind);
-    print_result(result.state, kind)?;
-    print_json(&differing)
-}
-
+#[cfg_attr(not(windows), allow(dead_code))]
 fn serialize_result(
     mut value: EnvironmentVariableList,
     kind: InputKind,
@@ -202,23 +208,88 @@ fn serialize_result(
     Ok(output)
 }
 
-fn print_result(value: EnvironmentVariableList, kind: InputKind) -> Result<(), ExitCode> {
-    match serialize_result(value, kind) {
-        Ok(output) => print_json(&output),
-        Err(error) => {
-            write_error(&error);
-            Err(ExitCode::from(EXIT_RESOURCE_ERROR))
+/// Runs an operation for the resource selected by `kind`, returning the error message
+/// and exit code on failure.
+#[cfg(windows)]
+fn run(
+    operation: &str,
+    kind: InputKind,
+    input_json: Option<String>,
+) -> Result<OperationOutput, (String, u8)> {
+    let result = match operation {
+        "get" => environment::get_variables(&parse_list(input_json, Operation::Get, kind)?)
+            .map(Output::State),
+        "set" => environment::set_variables(&parse_list(input_json, Operation::Set, kind)?)
+            .map(Output::State),
+        "test" => environment::test_variables(&parse_list(input_json, Operation::Test, kind)?)
+            .map(Output::Test),
+        "export" => {
+            environment::export_variables(&parse_export_filters(input_json.as_deref(), kind)?)
+                .map(Output::Export)
         }
+        _ => {
+            return Err((
+                t!("main.unknownOperation", operation = operation).to_string(),
+                EXIT_INVALID_ARGS,
+            ));
+        }
+    }
+    .map_err(|error| {
+        let exit_code = if error.is_elevation_required() {
+            EXIT_ELEVATION_REQUIRED
+        } else {
+            EXIT_RESOURCE_ERROR
+        };
+        (error.to_string(), exit_code)
+    })?;
+
+    match result {
+        Output::State(value) => serialize_result(value, kind).map(OperationOutput::State),
+        Output::Test(result) => {
+            let diff = differing_properties(&result.differing, kind);
+            serialize_result(result.state, kind)
+                .map(|actual_state| OperationOutput::Test { actual_state, diff })
+        }
+        Output::Export(value) => export_instances(&value, kind).map(OperationOutput::Export),
+    }
+    .map_err(|error| (error, EXIT_RESOURCE_ERROR))
+}
+
+/// Validates the input like the Windows implementation, then reports that the resources
+/// are only supported on Windows.
+#[cfg(not(windows))]
+fn run(
+    operation: &str,
+    kind: InputKind,
+    input_json: Option<String>,
+) -> Result<OperationOutput, (String, u8)> {
+    match operation {
+        "get" => parse_list(input_json, Operation::Get, kind).map(drop),
+        "set" => parse_list(input_json, Operation::Set, kind).map(drop),
+        "test" => parse_list(input_json, Operation::Test, kind).map(drop),
+        "export" => parse_export_filters(input_json.as_deref(), kind).map(drop),
+        _ => Err((
+            t!("main.unknownOperation", operation = operation).to_string(),
+            EXIT_INVALID_ARGS,
+        )),
+    }?;
+    Err((t!("main.windowsOnly").to_string(), EXIT_RESOURCE_ERROR))
+}
+
+/// Prints an operation result. The test result uses the `stateAndDiff` return kind: the
+/// actual state on the first line and the differing properties on the second. Exported
+/// instances are printed one per line.
+fn print_output(output: OperationOutput) -> Result<(), ExitCode> {
+    match output {
+        OperationOutput::State(value) => print_json(&value),
+        OperationOutput::Test { actual_state, diff } => {
+            print_json(&actual_state)?;
+            print_json(&diff)
+        }
+        OperationOutput::Export(instances) => instances.iter().try_for_each(print_json),
     }
 }
 
-#[cfg(not(windows))]
-fn main() -> ExitCode {
-    write_error(&t!("main.windowsOnly"));
-    ExitCode::from(EXIT_RESOURCE_ERROR)
-}
-
-#[cfg(windows)]
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
@@ -227,6 +298,16 @@ fn main() -> ExitCode {
     }
 
     let operation = args[1].as_str();
+    if operation == "jsonrpc" {
+        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            Ok(()) => ExitCode::from(EXIT_SUCCESS),
+            Err(error) => {
+                write_error(&error.to_string());
+                ExitCode::from(EXIT_RESOURCE_ERROR)
+            }
+        };
+    }
+
     let input_json = match parse_input_arg(&args) {
         Ok(input) => input,
         Err(code) => return code,
@@ -239,47 +320,14 @@ fn main() -> ExitCode {
         InputKind::Scalar
     };
 
-    let input = match operation {
-        "get" => parse_list(input_json, Operation::Get, kind)
-            .map(|input| environment::get_variables(&input).map(Output::State)),
-        "set" => parse_list(input_json, Operation::Set, kind)
-            .map(|input| environment::set_variables(&input).map(Output::State)),
-        "test" => parse_list(input_json, Operation::Test, kind)
-            .map(|input| environment::test_variables(&input).map(Output::Test)),
-        "export" => parse_export_filters(input_json.as_deref(), kind)
-            .map(|input| environment::export_variables(&input).map(Output::Export)),
-        _ => {
-            write_error(&t!("main.unknownOperation", operation = operation));
-            return ExitCode::from(EXIT_INVALID_ARGS);
-        }
-    };
-    let result = match input {
-        Ok(result) => result,
+    match run(operation, kind, input_json) {
+        Ok(output) => match print_output(output) {
+            Ok(()) => ExitCode::from(EXIT_SUCCESS),
+            Err(code) => code,
+        },
         Err((error, exit_code)) => {
             write_error(&error);
-            return ExitCode::from(exit_code);
-        }
-    };
-
-    match result {
-        Ok(output) => {
-            let printed = match output {
-                Output::State(value) => print_result(value, kind),
-                Output::Test(result) => print_test(result, kind),
-                Output::Export(value) => print_export(&value, kind),
-            };
-            if let Err(code) = printed {
-                return code;
-            }
-            ExitCode::from(EXIT_SUCCESS)
-        }
-        Err(error) => {
-            write_error(&error.to_string());
-            ExitCode::from(if error.is_elevation_required() {
-                EXIT_ELEVATION_REQUIRED
-            } else {
-                EXIT_RESOURCE_ERROR
-            })
+            ExitCode::from(exit_code)
         }
     }
 }
