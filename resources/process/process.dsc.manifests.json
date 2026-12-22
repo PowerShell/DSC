@@ -7,6 +7,10 @@
             "author": "Microsoft",
             "tags": ["Windows", "Linux", "macOS", "Process"],
             "version": "0.1.0",
+            "jsonrpc": {
+                "executable": "process",
+                "args": ["jsonrpc"]
+            },
             "get": {
                 "executable": "process",
                 "args": ["get", { "jsonInputArg": "--input", "mandatory": true }]

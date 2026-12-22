@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-usage = "Usage: process <get|export|terminate> --input <json>. Only export permits omitted input."
-unknownOperation = "Unknown operation '%{operation}'. Expected get, export, or terminate."
+usage = "Usage: process <get|export|terminate> --input <json>, or process jsonrpc. Only export permits omitted input."
+unknownOperation = "Unknown operation '%{operation}'. Expected get, export, terminate, or jsonrpc."
 serializationFailed = "Failed to serialize process information: %{error}"
 
 [input]
@@ -21,3 +21,14 @@ ambiguous = "More than one process matches. Specify pid for get, or use export t
 [terminate]
 unsafeTarget = "Cannot terminate process 0 or the process executing this action."
 failed = "Failed to terminate processes with these PIDs: %{pids}. Check permissions and whether they are still running. Other matching processes may already have been terminated."
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."
