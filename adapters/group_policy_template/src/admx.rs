@@ -478,31 +478,27 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             "title": t!("schema.stateTitle"),
             "enum": ["Enabled", "Disabled", "NotConfigured"]
         });
-        let mut property = if policy.elements.is_empty() {
-            json!({
-                "type": "string",
-                "title": policy.display_name,
-                "enum": ["enabled", "disabled", "notConfigured"]
-            })
+        let is_simple = policy.elements.is_empty();
+        let mut property = Map::new();
+        property.insert("type".to_string(), json!(if is_simple { "string" } else { "object" }));
+        property.insert("title".to_string(), json!(policy.display_name));
+        // A policy without help text has no description. A null `description` isn't valid JSON
+        // Schema and would make DSC reject the whole resource schema.
+        if let Some(description) = &policy.description {
+            property.insert("description".to_string(), json!(description));
+        }
+        if is_simple {
+            property.insert("enum".to_string(), json!(["enabled", "disabled", "notConfigured"]));
         } else {
             let mut element_properties = Map::new();
             element_properties.insert("state".to_string(), state_schema);
             for element in &policy.elements {
                 element_properties.insert(element.id.clone(), element_schema(element));
             }
-            json!({
-                "type": "object",
-                "title": policy.display_name,
-                "additionalProperties": false,
-                "properties": element_properties
-            })
-        };
-        // A policy without help text has no description. A null `description` isn't valid JSON
-        // Schema and would make DSC reject the whole resource schema.
-        if let Some(description) = &policy.description {
-            property["description"] = json!(description);
+            property.insert("additionalProperties".to_string(), json!(false));
+            property.insert("properties".to_string(), Value::Object(element_properties));
         }
-        properties.insert(policy.name.clone(), property);
+        properties.insert(policy.name.clone(), Value::Object(property));
     }
 
     // An adapted resource listing carries the JSON Schema itself. Only a resource manifest wraps
