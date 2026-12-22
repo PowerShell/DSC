@@ -157,17 +157,24 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
-- DSC no longer invokes the **Get** operation as a fallback for the **Export** operation when the
-  fallback can't succeed. When a resource manifest doesn't define the `export` property, the caller
-  doesn't provide an instance, and the `get` command requires input, the `dsc resource export` and
-  `dsc config export` commands now report that the resource doesn't implement export and requires
-  an instance. DSC considers the input as required when `get` sets `input` to `stdin` or `env`, or
-  defines a mandatory `jsonInputArg`. Previously, DSC invoked the resource with an empty string,
-  which surfaced as a JSON parse error from the resource or, for the
-  `Microsoft.DSC.Transitional/PowerShellScript` and
-  `Microsoft.DSC.Transitional/WindowsPowerShellScript` resources, as an empty exported instance.
-  The fallback is unchanged when the caller provides an instance and for resources whose `get`
-  command doesn't require input.
+- **Breaking change for resource authors:** DSC no longer invokes the **Get** operation as a
+  fallback for the **Export** operation when the `get` command requires input and the caller doesn't
+  provide an instance. When a resource manifest doesn't define the `export` property, the
+  `dsc resource export`, `dsc config export`, and `dsc resource get --all` commands and the `export`
+  operation for the `invoke_dsc_resource` MCP tool now report that the resource doesn't implement
+  export and requires an instance. DSC considers the input as required when `get` sets `input` to
+  `stdin` or `env`, or defines a mandatory `jsonInputArg`. These settings don't apply when DSC
+  invokes the resource over JSON-RPC.
+
+  Commands that accept an empty value for a mandatory `jsonInputArg` could previously export without
+  an instance. To preserve that behavior, remove `mandatory` from the argument or set it to `false`,
+  and update the command to handle the omitted argument.
+
+  Previously, DSC invoked the resource with an empty string, which surfaced as a JSON parse error
+  from the resource or, for the `Microsoft.DSC.Transitional/PowerShellScript` and
+  `Microsoft.DSC.Transitional/WindowsPowerShellScript` resources, as an empty exported instance. The
+  fallback is unchanged when the caller provides an instance and for resources whose `get` command
+  doesn't require input.
 
   <details><summary>Related work items</summary>
 

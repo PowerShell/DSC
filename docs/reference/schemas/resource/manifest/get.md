@@ -51,7 +51,8 @@ command doesn't require input. DSC considers the input as required when `input` 
 `env`, or when the JSON input argument is defined as mandatory. In that case, DSC raises an error
 that tells the user to provide an instance for the export instead of invoking the command. If your
 resource can return its current state without input, don't define `input` and don't define the
-JSON input argument as mandatory.
+JSON input argument as mandatory. These settings don't apply when DSC invokes the resource over
+JSON-RPC.
 
 ## Examples
 

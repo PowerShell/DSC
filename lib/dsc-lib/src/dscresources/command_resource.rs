@@ -905,6 +905,23 @@ fn export_fallback_leaves_adapted_resource_input_to_the_adapter() {
 }
 
 #[test]
+fn export_fallback_only_requires_instance_for_the_executable_transport() {
+    use serde_json::json;
+    let mut resource = export_fallback_resource(json!({"executable": "get-must-not-run", "input": "env"}));
+    resource.manifest.as_mut().unwrap().jsonrpc = Some(serde_json::from_value(json!({"executable": "rpc-host"})).unwrap());
+
+    let mut context = Context::new();
+    context.reuse_resources = true;
+    context.reuse_resource = true;
+    assert!(!export_fallback_requires_instance(&resource, &context));
+
+    context.reuse_resource = false;
+    assert!(export_fallback_requires_instance(&resource, &context));
+    let error = invoke_export(&resource, None, &context).unwrap_err().to_string();
+    assert!(error.contains("doesn't implement the export operation"), "{error}");
+}
+
+#[test]
 fn explicit_export_filter_does_not_require_resource_schema() {
     use serde_json::json;
     let mut resource = DscResource::new();
@@ -949,6 +966,31 @@ fn export_schema_errors_redact_secure_wrappers() {
     }
 }
 
+/// Indicates whether exporting a resource falls back to a get operation that needs an instance
+///
+/// The arguments and input kind for get only apply to the executable, so the fallback doesn't need
+/// an instance when DSC invokes get over JSON-RPC. An adapter receives the input for the adapted
+/// resource and validates it, so the fallback never needs an instance for an adapted resource.
+///
+/// # Arguments
+///
+/// * `resource` - The resource to export
+/// * `context` - The context for the operation, which determines the transport for get
+///
+/// # Returns
+///
+/// `true` when the resource doesn't implement export and DSC can't invoke get without an instance.
+pub(crate) fn export_fallback_requires_instance(resource: &DscResource, context: &Context) -> bool {
+    if resource.require_adapter.is_some() || context.target_resource.is_some() {
+        return false;
+    }
+
+    resource.manifest.as_ref()
+        .filter(|manifest| manifest.export.is_none())
+        .and_then(|manifest| manifest.get.as_ref())
+        .is_some_and(|get| get.requires_input() && !use_jsonrpc(resource, &get.executable, context))
+}
+
 /// Invoke the export operation on a resource
 ///
 /// # Arguments
@@ -971,11 +1013,9 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
     };
     let Some(export) = manifest.export.as_ref() else {
         // see if get is supported and use that instead
-        if let Some(get) = manifest.get.as_ref() {
+        if manifest.get.is_some() {
             let input = input.unwrap_or("");
-            // The fallback can only succeed without input when get doesn't need an instance. An
-            // adapter receives the input for the adapted resource, which the adapter validates.
-            if input.is_empty() && context.target_resource.is_none() && get.requires_input() {
+            if input.is_empty() && export_fallback_requires_instance(resource, context) {
                 return Err(DscError::Operation(t!("dscresources.commandResource.exportRequiresInput", resource = &resource.type_name).to_string()));
             }
             info!("{}", t!("dscresources.commandResource.exportNotSupportedUsingGet", resource = &resource.type_name));

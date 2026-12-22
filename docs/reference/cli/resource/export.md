@@ -60,7 +60,8 @@ fallback behaves as follows:
   without invoking the resource. The error reports that the resource doesn't implement the export
   operation and requires an instance. DSC considers the input for **Get** as required when the
   [get][04] section in the manifest sets `input` to `stdin` or `env`, or defines a `jsonInputArg`
-  argument with `mandatory` set to `true`.
+  argument with `mandatory` set to `true`. These settings don't apply when DSC invokes the resource
+  over JSON-RPC.
 
 If the resource manifest defines neither the `export` nor the `get` section, DSC raises an error.
 
