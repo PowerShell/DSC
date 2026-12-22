@@ -10,6 +10,13 @@
     "type": "Microsoft.Windows/UpdateList",
     "author": "Microsoft Corporation",
     "version": "0.1.1",
+    "jsonrpc": {
+        "executable": "wu_dsc",
+        "args": [
+            "jsonrpc"
+        ],
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "wu_dsc",
         "args": [

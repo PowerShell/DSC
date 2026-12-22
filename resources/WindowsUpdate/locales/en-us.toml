@@ -2,7 +2,7 @@ _version = 1
 
 [main]
 missingOperation = "Missing operation argument"
-usage = "Usage: wu_dsc <get|set|export>"
+usage = "Usage: wu_dsc <get|set|export|jsonrpc>"
 windowsUpdateOnlySupported = "Windows Update resource is only supported on Windows"
 unknownOperation = "Unknown operation '%{operation}'"
 errorReadingInput = "Error reading input: %{err}"
@@ -43,3 +43,14 @@ criteriaIsInstalled = "is_installed %{value}"
 criteriaKbArticleIds = "kb_article_ids %{value}"
 criteriaUpdateType = "update_type %{value}"
 criteriaMsrcSeverity = "msrc_severity %{value}"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."

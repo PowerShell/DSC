@@ -54,6 +54,10 @@ wildcards and case-insensitive matching.
 The **Set** operation downloads and installs matching updates that aren't already installed. It
 requires an elevated process context. The operation can report a pending restart after installation.
 
+DSC invokes the resource over a reusable JSON-RPC process by default for the **Get**, **Set**
+(including what-if), and **Export** operations. When resource reuse is disabled, DSC uses the
+existing `wu_dsc get`, `wu_dsc set`, and `wu_dsc export` commands instead.
+
 > [!NOTE]
 > This resource is installed with DSC itself on Windows systems.
 >

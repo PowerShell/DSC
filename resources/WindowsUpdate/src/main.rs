@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod jsonrpc;
 #[cfg(windows)]
 mod windows_update;
 
@@ -22,6 +23,13 @@ fn main() -> ExitCode {
     let operation = args[1].as_str();
 
     match operation {
+        "jsonrpc" => {
+            if let Err(e) = jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()) {
+                eprintln!("Error: {}", e);
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
         "export" => {
             // Read optional input from stdin (only if stdin is not a terminal/TTY)
             let mut buffer = String::new();

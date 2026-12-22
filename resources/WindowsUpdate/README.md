@@ -95,6 +95,8 @@ The resource returns an UpdateList object containing an array of updates:
 
 - **Language**: Rust
 - **Executable**: `wu_dsc`
+- **Protocol**: DSC JSON-RPC (`wu_dsc jsonrpc`) for get, set (including what-if), and export, with
+  the `wu_dsc get|set|export` commands retained as fallbacks when resource reuse is disabled
 - **COM APIs Used**: Windows Update Agent (WUA) COM interfaces
   - `IUpdateSession`
   - `IUpdateSearcher`
