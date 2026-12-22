@@ -11,6 +11,13 @@
                 "Audit"
             ],
             "version": "0.1.0",
+            "jsonrpc": {
+                "executable": "windows_audit_policy",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "windows_audit_policy",
                 "args": [
@@ -24,6 +31,7 @@
                 "requireSecurityContext": "elevated"
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "windows_audit_policy",
                 "args": [
                     "set",
@@ -127,6 +135,13 @@
                 "Audit"
             ],
             "version": "0.1.0",
+            "jsonrpc": {
+                "executable": "windows_audit_policy",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "windows_audit_policy",
                 "args": [
@@ -140,6 +155,7 @@
                 "requireSecurityContext": "elevated"
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "windows_audit_policy",
                 "args": [
                     "set",
@@ -264,6 +280,13 @@
                 "Audit"
             ],
             "version": "0.1.0",
+            "jsonrpc": {
+                "executable": "windows_audit_policy",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "windows_audit_policy",
                 "args": [
@@ -276,6 +299,7 @@
                 ]
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "windows_audit_policy",
                 "args": [
                     "set",

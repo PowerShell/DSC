@@ -43,6 +43,11 @@ instance of the resource represents one audit subcategory, such as `Logon` or
 `Credential Validation`, and controls whether successful and failed events in that subcategory
 are written to the Security event log.
 
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
+
 The resource can:
 
 - Retrieve the current success and failure auditing of a subcategory.

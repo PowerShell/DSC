@@ -41,6 +41,11 @@ these options as values under the `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` re
 is also where the corresponding **Security Options** of the Local Security Policy console and
 `secedit` security templates store them.
 
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
+
 | Option                  | Security Options policy                                                     | Registry value type |
 |:------------------------|:----------------------------------------------------------------------------|:--------------------|
 | `CrashOnAuditFail`      | Audit: Shut down system immediately if unable to log security audits        | `REG_DWORD`         |

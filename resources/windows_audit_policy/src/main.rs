@@ -6,6 +6,9 @@ mod subcategories;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod types;
 
+#[cfg_attr(not(windows), allow(dead_code))]
+mod jsonrpc;
+
 #[cfg(windows)]
 mod audit;
 #[cfg(windows)]
@@ -45,6 +48,19 @@ fn main() -> ExitCode {
     }
 
     let operation = args[1].as_str();
+    if operation == "jsonrpc" {
+        if let Some(argument) = args.get(2) {
+            write_error(&t!("main.unknownArgument", argument = argument));
+            return ExitCode::from(EXIT_INVALID_ARGS);
+        }
+        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            Ok(()) => ExitCode::from(EXIT_SUCCESS),
+            Err(error) => {
+                write_error(&error.to_string());
+                ExitCode::from(EXIT_AUDIT_ERROR)
+            }
+        };
+    }
     if !matches!(operation, "get" | "set" | "export") {
         write_error(&t!("main.unknownOperation", operation = operation));
         return ExitCode::from(EXIT_INVALID_ARGS);
