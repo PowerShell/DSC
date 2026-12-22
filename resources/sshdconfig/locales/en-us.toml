@@ -6,6 +6,7 @@ exportCompare = "compare exported sshd_config setting to provided input"
 exportInput = "input to export from sshd_config"
 setInput = "input to set in sshd_config"
 setWhatIf = "validate and return the expected state without applying changes"
+jsonrpcAbout = "Serve resource operations over JSON-RPC."
 
 [canonical_properties]
 inputMustBeBoolean = "value of '%{input}' must be true or false"
@@ -43,6 +44,17 @@ invalidSetting = "Invalid setting: %{setting}"
 matchParsingError = "Error parsing match keyword: %{error}"
 traceInput = "Get input:"
 windowsOnly = "Microsoft.OpenSSH.SSHD/Windows is only applicable to Windows"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."
 
 [main]
 export = "Export command: %{input}"

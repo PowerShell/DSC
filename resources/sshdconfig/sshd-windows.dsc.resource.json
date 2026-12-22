@@ -8,6 +8,12 @@
     ],
     "condition": "[not(equals(tryWhich('sshd'), null()))]",
     "version": "0.1.0",
+    "jsonrpc": {
+        "executable": "sshdconfig",
+        "args": [
+            "jsonrpc"
+        ]
+    },
     "get": {
         "executable": "sshdconfig",
         "args": [
@@ -17,6 +23,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "sshdconfig",
         "args": [
             "set",

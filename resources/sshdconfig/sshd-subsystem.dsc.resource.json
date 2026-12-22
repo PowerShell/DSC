@@ -5,6 +5,12 @@
     "description": "Manage SSH Server Subsystem keyword (single entry)",
     "version": "0.2.0",
     "condition": "[not(equals(tryWhich('sshd'), null()))]",
+    "jsonrpc": {
+        "executable": "sshdconfig",
+        "args": [
+            "jsonrpc"
+        ]
+    },
     "get": {
         "executable": "sshdconfig",
         "args": [
@@ -17,6 +23,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "sshdconfig",
         "args": [
             "set",
