@@ -6,7 +6,9 @@
     "description": "Echo resource for testing and debugging purposes",
     "jsonrpc": {
         "executable": "dscecho",
-        "args": ["jsonrpc"]
+        "args": ["jsonrpc"],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
     },
     "get": {
         "executable": "dscecho",

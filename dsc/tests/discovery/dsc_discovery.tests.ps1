@@ -232,6 +232,7 @@ Describe 'tests for resource discovery' {
         }
         Copy-Item -Path "$($dscTest.Source)" -Destination "$testdrive\$target"
         $manifest = Get-Content -Raw -Path "$(Split-Path -Path $dscTest.Source -Parent)\echo.dsc.resource.json" | ConvertFrom-Json
+        $manifest.PSObject.Properties.Remove('jsonrpc')
         $manifest.type = 'Test/MyEcho'
         $manifest.get.executable = $target
         $manifest.set = $null
@@ -316,7 +317,11 @@ Describe 'tests for resource discovery' {
         param($mode)
 
         $guid = (New-Guid).Guid.Replace('-', '')
-        $manifestPath = Join-Path (Split-Path (Get-Command dscecho -ErrorAction Stop).Source -Parent) echo.dsc.resource.json
+        $sourceManifestPath = Join-Path (Split-Path (Get-Command dscecho -ErrorAction Stop).Source -Parent) echo.dsc.resource.json
+        $manifest = Get-Content -Raw -Path $sourceManifestPath | ConvertFrom-Json -AsHashtable
+        $manifest.Remove('jsonrpc')
+        $manifestPath = Join-Path $testdrive 'echo.dsc.resource.json'
+        Set-Content -Path $manifestPath -Value ($manifest | ConvertTo-Json -Depth 10)
 
         $config_yaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/manifest.json
