@@ -181,12 +181,11 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         foreach ($manifest in $manifests) {
             # A unique version keeps DSC from selecting the manifests installed with the executable.
             $manifest.version = '99.0.0'
-            if ($Reuse -eq 'true') {
-                # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
-                foreach ($operation in 'get', 'set', 'test', 'export') {
-                    $manifest[$operation].Remove('executable')
-                    $manifest[$operation].Remove('args')
-                }
+            # JSON-RPC-only manifests prove these tests can't use the executable fallbacks. Without
+            # reuse, DSC starts and shuts down a JSON-RPC process for each invocation.
+            foreach ($operation in 'get', 'set', 'test', 'export') {
+                $manifest[$operation].Remove('executable')
+                $manifest[$operation].Remove('args')
             }
         }
         @{ resources = $manifests } | ConvertTo-Json -Depth 20 |
