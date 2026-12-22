@@ -4,6 +4,15 @@
     "type": "Microsoft.DSC.Transitional/RunCommandOnSet",
     "author": "Microsoft Corporation",
     "version": "0.1.0",
+    "jsonrpc": {
+        "executable": "runcommandonset",
+        "args": [
+          "--trace-format",
+          "json",
+          "jsonrpc"
+        ],
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "runcommandonset",
         "args": [

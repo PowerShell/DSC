@@ -45,6 +45,11 @@ The `Microsoft.DSC.Transitional/RunCommandOnSet` resource enables you to run a s
 during the DSC **Set** operation. This is useful for commands that need to run as part of your configuration,
 but haven't fully transitioned to a DSC resource.
 
+DSC invokes the resource over a reusable JSON-RPC process for the **Get** and **Set** operations
+by default. When resource reuse is disabled, DSC uses the existing executable commands instead.
+You can also continue to invoke the `runcommandonset get` and `runcommandonset set` commands
+directly.
+
 The resource allows you to:
 
 - Specify an executable to run

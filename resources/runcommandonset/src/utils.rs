@@ -118,12 +118,14 @@ pub fn enable_tracing(trace_level: &TraceLevel, trace_format: &TraceFormat) {
 ///
 /// # Errors
 ///
-/// Returns an exit code if the command fails to execute or stdin/stdout/stderr cannot be opened.
-pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i32, String, String), u8> {
+/// Returns an error message if the command fails to execute or stdin/stdout/stderr cannot be opened.
+pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i32, String, String), String> {
     // originally implemented in dsc_lib/src/dscresources/command_resource.rs
     trace!("Invoking command {} with args {:?}", executable, args);
     let mut command = Command::new(executable);
 
+    // Never let the child inherit stdin; in JSON-RPC mode it carries the protocol stream.
+    command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     if let Some(args) = args {
@@ -133,42 +135,36 @@ pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i3
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            error!("{} '{executable}': {e}", t!("utils.failedToExecute"));
-            return Err(EXIT_DSC_ERROR);
+            return Err(format!("{} '{executable}': {e}", t!("utils.failedToExecute")));
         }
     };
 
     let Some(mut child_stdout) = child.stdout.take() else {
-        error!("{} {executable}", t!("utils.failedOpenStdout"));
-        return Err(EXIT_DSC_ERROR);
+        return Err(format!("{} {executable}", t!("utils.failedOpenStdout")));
     };
     let mut stdout_buf = Vec::new();
     match child_stdout.read_to_end(&mut stdout_buf) {
         Ok(_) => (),
         Err(e) => {
-            error!("{} '{executable}': {e}", t!("utils.failedReadStdout"));
-            return Err(EXIT_DSC_ERROR);
+            return Err(format!("{} '{executable}': {e}", t!("utils.failedReadStdout")));
         }
     }
 
     let Some(mut child_stderr) = child.stderr.take() else {
-        error!("{} {executable}", t!("utils.failedOpenStderr"));
-        return Err(EXIT_DSC_ERROR);
+        return Err(format!("{} {executable}", t!("utils.failedOpenStderr")));
     };
     let mut stderr_buf = Vec::new();
     match child_stderr.read_to_end(&mut stderr_buf) {
         Ok(_) => (),
         Err(e) => {
-            error!("{} '{executable}': {e}", t!("utils.failedReadStderr"));
-            return Err(EXIT_DSC_ERROR);
+            return Err(format!("{} '{executable}': {e}", t!("utils.failedReadStderr")));
         }
     }
 
     let exit_status = match child.wait() {
         Ok(exit_status) => exit_status,
         Err(e) => {
-            error!("{} '{executable}': {e}", t!("utils.failedWait"));
-            return Err(EXIT_DSC_ERROR);
+            return Err(format!("{} '{executable}': {e}", t!("utils.failedWait")));
         }
     };
 
@@ -176,4 +172,21 @@ pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i3
     let stdout = String::from_utf8_lossy(&stdout_buf).to_string();
     let stderr = String::from_utf8_lossy(&stderr_buf).to_string();
     Ok((exit_code, stdout, stderr))
+}
+
+/// Run the command and record its exit code.
+///
+/// # Arguments
+///
+/// * `command` - The command to run; its exit code is updated with the result
+///
+/// # Errors
+///
+/// Returns an error message if the command fails to execute.
+pub fn run_command(command: &mut runcommand::RunCommand) -> Result<(), String> {
+    let (exit_code, stdout, stderr) = invoke_command(command.executable.as_ref(), command.arguments.clone())?;
+    trace!("Stdout: {stdout}");
+    trace!("Stderr: {stderr}");
+    command.exit_code = exit_code;
+    Ok(())
 }
