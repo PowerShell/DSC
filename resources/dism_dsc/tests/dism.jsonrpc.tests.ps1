@@ -160,15 +160,36 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
 ) {
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
+        $previousResourcePath = $env:DSC_RESOURCE_PATH
         $env:DSC_RESOURCE_REUSE = $Reuse
+        $resourceDirectory = Join-Path $TestDrive 'resources'
+        New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
+        # The installed manifests are always discovered, so pin a unique version to target these copies.
+        $testVersion = '99.0.0'
+        foreach ($name in 'optionalfeature', 'featureondemand', 'windows_feature') {
+            $manifestPath = Join-Path $PSScriptRoot "..\$name.dsc.resource.json"
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.version = $testVersion
+            if ($Reuse -eq 'true') {
+                # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
+                foreach ($operation in 'get', 'set', 'export') {
+                    $manifest[$operation].Remove('executable')
+                    $manifest[$operation].Remove('args')
+                }
+            }
+            $manifest | ConvertTo-Json -Depth 30 |
+                Set-Content -LiteralPath (Join-Path $resourceDirectory "$name.dsc.resource.json")
+        }
+        $env:DSC_RESOURCE_PATH = $resourceDirectory
     }
 
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
+        $env:DSC_RESOURCE_PATH = $previousResourcePath
     }
 
     It 'supports get, export, and set what-if for WindowsFeatureList' -Skip:(!$isElevated) {
-        $export = dsc resource export -r Microsoft.Windows/WindowsFeatureList 2>$TestDrive\error.log |
+        $export = dsc resource export -r Microsoft.Windows/WindowsFeatureList -v "=$testVersion" 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $features = $export.resources[0].properties.features
@@ -176,7 +197,7 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
         $feature = $features[0]
 
         $inputJson = @{ features = @(@{ featureName = $feature.featureName }) } | ConvertTo-Json -Depth 5 -Compress
-        $get = dsc resource get -r Microsoft.Windows/WindowsFeatureList -i $inputJson 2>$TestDrive\error.log |
+        $get = dsc resource get -r Microsoft.Windows/WindowsFeatureList -v "=$testVersion" -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.features[0].featureName | Should -BeExactly $feature.featureName
@@ -185,13 +206,13 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
         $desired = if ($feature.state -eq 'Installed') { 'NotPresent' } else { 'Installed' }
         $setJson = @{ features = @(@{ featureName = $feature.featureName; state = $desired }) } |
             ConvertTo-Json -Depth 5 -Compress
-        $preview = dsc resource set --what-if -r Microsoft.Windows/WindowsFeatureList -i $setJson 2>$TestDrive\error.log |
+        $preview = dsc resource set --what-if -r Microsoft.Windows/WindowsFeatureList -v "=$testVersion" -i $setJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $preview.afterState.features[0].state | Should -BeExactly $desired
         $preview.afterState.features[0]._metadata.whatIf | Should -Not -BeNullOrEmpty
 
-        $after = dsc resource get -r Microsoft.Windows/WindowsFeatureList -i $inputJson 2>$TestDrive\error.log |
+        $after = dsc resource get -r Microsoft.Windows/WindowsFeatureList -v "=$testVersion" -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $after.actualState.features[0].state | Should -BeExactly $feature.state
@@ -203,7 +224,7 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
         $featureName = $export.features[0].featureName
 
         $inputJson = @{ features = @(@{ featureName = $featureName }) } | ConvertTo-Json -Depth 5 -Compress
-        $get = dsc resource get -r Microsoft.Windows/OptionalFeatureList -i $inputJson 2>$TestDrive\error.log |
+        $get = dsc resource get -r Microsoft.Windows/OptionalFeatureList -v "=$testVersion" -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.features[0].featureName | Should -BeExactly $featureName
