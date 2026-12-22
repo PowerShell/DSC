@@ -88,11 +88,14 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '../osinfo.dsc.resource.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+        # The exe-home manifest is always discovered, so pin a unique version to select this copy.
+        $manifest.version = '99.0.0'
         if ($Reuse -eq 'true') {
             # A JSON-RPC-only manifest proves these tests can't use the executable fallbacks.
             foreach ($operation in 'get', 'test', 'export') {
                 $manifest[$operation].Remove('executable')
                 $manifest[$operation].Remove('args')
+                $manifest[$operation].Remove('input')
             }
         }
         $manifest | ConvertTo-Json -Depth 20 |
@@ -107,16 +110,16 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
     }
 
     It 'supports get, test, and export' {
-        $get = dsc resource get -r Microsoft/OSInfo 2>$TestDrive/error.log | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft/OSInfo -v '=99.0.0' 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
         $get.actualState.family | Should -BeExactly $expected.family
 
         $json = @{ family = $expected.family } | ConvertTo-Json -Compress
-        $test = dsc resource test -r Microsoft/OSInfo -i $json 2>$TestDrive/error.log | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft/OSInfo -v '=99.0.0' -i $json 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $export = dsc resource export -r Microsoft/OSInfo 2>$TestDrive/error.log | ConvertFrom-Json
+        $export = dsc resource export -r Microsoft/OSInfo -v '=99.0.0' 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
         $export.resources | Should -HaveCount 1
         $export.resources[0].properties.family | Should -BeExactly $expected.family
@@ -126,8 +129,8 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
-                @{ name = 'family'; type = 'Microsoft/OSInfo'; properties = @{ family = $expected.family } }
-                @{ name = 'version'; type = 'Microsoft/OSInfo'; properties = @{ version = '0.0.0-nonexistent' } }
+                @{ name = 'family'; type = 'Microsoft/OSInfo'; requireVersion = '=99.0.0'; properties = @{ family = $expected.family } }
+                @{ name = 'version'; type = 'Microsoft/OSInfo'; requireVersion = '=99.0.0'; properties = @{ version = '0.0.0-nonexistent' } }
             )
         } | ConvertTo-Json -Depth 10
         $result = dsc config test -i $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 30
