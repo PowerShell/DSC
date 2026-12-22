@@ -156,6 +156,11 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\windows_security_policy.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
+        # A unique version keeps the installed manifest next to dsc from being selected instead.
+        $version = '99.0.0'
+        foreach ($manifest in $manifests) {
+            $manifest.version = $version
+        }
         if ($Reuse -eq 'true') {
             foreach ($manifest in $manifests) {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
@@ -178,7 +183,7 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
     Context 'With elevation' -Skip:(!$isAdmin) {
         BeforeAll {
             $json = @{ right = $testRight } | ConvertTo-Json -Compress
-            $out = dsc resource get -r $resourceType -i $json 2>$TestDrive\error.log
+            $out = dsc resource get -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             $script:originalState = ($out | ConvertFrom-Json).actualState
         }
@@ -186,37 +191,37 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
         AfterAll {
             if ($script:originalState) {
                 $json = @{ right = $testRight; identity = @($script:originalState.identity) } | ConvertTo-Json -Compress
-                $null = dsc resource set -r $resourceType -i $json 2>$TestDrive\error.log
+                $null = dsc resource set -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log
             }
         }
 
         It 'supports set, test, get, and export' {
             $json = @{ right = $testRight; identity = @($guests) } | ConvertTo-Json -Compress
-            $set = dsc resource set -r $resourceType -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+            $set = dsc resource set -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             @($set.afterState.identity) | Should -Be @($guests)
 
-            $test = dsc resource test -r $resourceType -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+            $test = dsc resource test -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             $test.inDesiredState | Should -BeTrue
 
             $mismatch = @{ right = $testRight; identity = @($anonymous) } | ConvertTo-Json -Compress
-            $test = dsc resource test -r $resourceType -i $mismatch 2>$TestDrive\error.log | ConvertFrom-Json
+            $test = dsc resource test -r $resourceType -v "=$version" -i $mismatch 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             $test.inDesiredState | Should -BeFalse
             @($test.differingProperties) | Should -Be @('identity')
 
-            $get = dsc resource get -r $resourceType -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+            $get = dsc resource get -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             @($get.actualState.identity) | Should -Be @($guests)
 
-            $export = dsc resource export -r $resourceType 2>$TestDrive\error.log | ConvertFrom-Json
+            $export = dsc resource export -r $resourceType -v "=$version" 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             ($export.resources.properties | Where-Object right -EQ $testRight).identity | Should -Be @($guests)
         }
 
         It 'supports configuration what-if and multiple instances' {
-            $null = dsc resource set -r $resourceType -i (@{ right = $testRight; identity = @($guests) } | ConvertTo-Json -Compress) 2>$TestDrive\error.log
+            $null = dsc resource set -r $resourceType -v "=$version" -i (@{ right = $testRight; identity = @($guests) } | ConvertTo-Json -Compress) 2>$TestDrive\error.log
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             $configuration = @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
@@ -224,11 +229,13 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
                     @{
                         name = 'add'
                         type = $resourceType
+                        requireVersion = "=$version"
                         properties = @{ right = $testRight; identity = @($anonymous); setAction = 'add' }
                     }
                     @{
                         name = 'read'
                         type = $resourceType
+                        requireVersion = "=$version"
                         properties = @{ right = 'SeDenyServiceLogonRight'; identity = @(); setAction = 'add' }
                     }
                 )
@@ -240,7 +247,7 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
             $preview.results | Should -HaveCount 2
             @($preview.results[0].result.afterState.identity | Sort-Object) | Should -Be @($guests, $anonymous | Sort-Object)
 
-            $get = dsc resource get -r $resourceType -i (@{ right = $testRight } | ConvertTo-Json -Compress) 2>$TestDrive\error.log | ConvertFrom-Json
+            $get = dsc resource get -r $resourceType -v "=$version" -i (@{ right = $testRight } | ConvertTo-Json -Compress) 2>$TestDrive\error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             @($get.actualState.identity) | Should -Be @($guests)
         }
