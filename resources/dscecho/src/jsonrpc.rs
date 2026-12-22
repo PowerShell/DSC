@@ -107,6 +107,15 @@ pub fn serve(input: impl BufRead, output: &mut impl Write) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    fn serve_requests(input: &str) -> (std::io::Result<()>, Vec<Value>) {
+        let mut output = Vec::new();
+        let result = serve(input.as_bytes(), &mut output);
+        let messages = std::str::from_utf8(&output).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        (result, messages)
+    }
+
     #[test]
     fn serves_multiple_requests_with_matching_ids_and_redacts_export_state() {
         let input = [
@@ -122,15 +131,65 @@ mod tests {
             json!({"jsonrpc":"2.0","id":4,"method":"shutdown"}),
             json!({"jsonrpc":"2.0","method":"exit"}),
         ].map(|request| request.to_string()).join("\n");
-        let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output).unwrap();
-        let messages: Vec<Value> = std::str::from_utf8(&output).unwrap().lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        let (result, messages) = serve_requests(&input);
+        result.unwrap();
         assert_eq!(messages, [
             json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}),
             json!({"jsonrpc":"2.0","id":2,"result":[{"output":"<secureValue>"}]}),
             json!({"jsonrpc":"2.0","id":3,"result":{"output":"next"}}),
             json!({"jsonrpc":"2.0","id":4,"result":null}),
         ]);
+    }
+
+    #[test]
+    fn returns_errors_for_invalid_requests_and_lifecycle_transitions() {
+        let input = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersions":[2]}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersions":[1]}}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersions":[1]}}"#,
+            r#"{"jsonrpc":"2.0","id":5,"method":"dsc_invoke","params":{}}"#,
+            r#"{"jsonrpc":"2.0","id":6,"method":"dsc_invoke","params":{"operation":"get","resourceType":"Test/Unsupported","properties":{"output":"x"}}}"#,
+            r#"{"jsonrpc":"2.0","id":7,"method":"dsc_invoke","params":{"operation":"invalid","resourceType":"Microsoft.DSC.Debug/Echo","properties":{"output":"x"}}}"#,
+            r#"{"jsonrpc":"2.0","id":8,"method":"unknown"}"#,
+            "not-json",
+            r#"{"jsonrpc":"2.0","id":true,"method":"unknown"}"#,
+            r#"{"jsonrpc":"2.0","id":11,"method":"shutdown"}"#,
+            r#"{"jsonrpc":"2.0","id":12,"method":"dsc_invoke","params":{"operation":"get","resourceType":"Microsoft.DSC.Debug/Echo","properties":{"output":"x"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"exit"}"#,
+        ].join("\n");
+        let (result, messages) = serve_requests(&input);
+
+        result.unwrap();
+        assert_eq!(messages.len(), 12);
+        assert_eq!(messages[0]["error"]["code"], -32602);
+        assert_eq!(messages[1]["error"]["code"], -32602);
+        assert_eq!(messages[2]["result"]["protocolVersion"], 1);
+        assert_eq!(messages[3]["error"]["code"], -32600);
+        assert_eq!(messages[4]["error"]["code"], -32602);
+        assert_eq!(messages[5]["error"]["code"], -32602);
+        assert_eq!(messages[6]["error"]["code"], -32602);
+        assert_eq!(messages[7]["error"]["code"], -32601);
+        assert_eq!(messages[8]["id"], Value::Null);
+        assert_eq!(messages[8]["error"]["code"], -32700);
+        assert_eq!(messages[9]["id"], Value::Null);
+        assert_eq!(messages[9]["error"]["code"], -32600);
+        assert_eq!(messages[10]["result"], Value::Null);
+        assert_eq!(messages[11]["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn serves_echo_schema_requests() {
+        let input = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersions":[1]}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"schema","resourceType":"Microsoft.DSC.Debug/Echo"}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"shutdown"}"#,
+            r#"{"jsonrpc":"2.0","method":"exit"}"#,
+        ].join("\n");
+        let (result, messages) = serve_requests(&input);
+
+        result.unwrap();
+        assert!(messages[1]["result"]["properties"]["output"].is_object());
+        assert!(messages[1]["result"]["required"].as_array().unwrap().contains(&json!("output")));
     }
 }
