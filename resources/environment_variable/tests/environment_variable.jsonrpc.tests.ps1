@@ -109,7 +109,7 @@ Describe 'Environment variable JSON-RPC operations' -Skip:(!$IsWindows) {
         ))
 
         $responses | Where-Object error | Should -BeNullOrEmpty
-        ($responses[0].result.value | ConvertTo-Json -Compress) | Should -BeExactly '["one","two"]'
+        (ConvertTo-Json -InputObject $responses[0].result.value -Compress) | Should -BeExactly '["one","two"]'
         Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $pathName | Should -BeExactly 'one::two'
         $responses[1].result.actualState._inDesiredState | Should -BeTrue
         $responses[1].result.diff | Should -BeNullOrEmpty
@@ -141,7 +141,7 @@ Describe 'Environment variable JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[0].result | Should -HaveCount 1
         $responses[0].result[0].value | Should -BeExactly 'exported'
         ($responses[1].result | Where-Object name -EQ $testName).value | Should -BeExactly 'exported'
-        ($responses[2].result[0].value | ConvertTo-Json -Compress) | Should -BeExactly '["exported"]'
+        (ConvertTo-Json -InputObject $responses[2].result[0].value -Compress) | Should -BeExactly '["exported"]'
         $responses[3].result | Should -HaveCount 1
         $responses[3].result[0].environmentVariables[0].value | Should -BeExactly 'exported'
     }
