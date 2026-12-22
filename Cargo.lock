@@ -1112,6 +1112,8 @@ name = "dsc-resource-osinfo"
 version = "1.0.0"
 dependencies = [
  "dsc-lib-osinfo",
+ "rust-i18n",
+ "serde",
  "serde_json",
  "winresource",
 ]

@@ -10,6 +10,13 @@
     "type": "Microsoft/OSInfo",
     "author": "Microsoft Corporation",
     "version": "0.1.0",
+    "jsonrpc": {
+        "executable": "osinfo",
+        "args": [
+            "jsonrpc"
+        ],
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "osinfo"
     },
