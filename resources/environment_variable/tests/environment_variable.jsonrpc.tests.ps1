@@ -178,8 +178,10 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\environment_variable.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
-        if ($Reuse -eq 'true') {
-            foreach ($manifest in $manifests) {
+        foreach ($manifest in $manifests) {
+            # A unique version keeps DSC from selecting the manifests installed with the executable.
+            $manifest.version = '99.0.0'
+            if ($Reuse -eq 'true') {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
                 foreach ($operation in 'get', 'set', 'test', 'export') {
                     $manifest[$operation].Remove('executable')
@@ -207,23 +209,23 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
     }
 
     It 'supports set, test, get, and export' {
-        $set = dsc resource set -r Microsoft.Windows/EnvironmentVariable -i $json 2>$TestDrive\error.log |
+        $set = dsc resource set -r Microsoft.Windows/EnvironmentVariable -v '=99.0.0' -i $json 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $set.afterState.value | Should -BeExactly 'desired'
 
-        $test = dsc resource test -r Microsoft.Windows/EnvironmentVariable -i $json 2>$TestDrive\error.log |
+        $test = dsc resource test -r Microsoft.Windows/EnvironmentVariable -v '=99.0.0' -i $json 2>$TestDrive\error.log |
             ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $get = dsc resource get -r Microsoft.Windows/EnvironmentVariable -i $json 2>$TestDrive\error.log |
+        $get = dsc resource get -r Microsoft.Windows/EnvironmentVariable -v '=99.0.0' -i $json 2>$TestDrive\error.log |
             ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.value | Should -BeExactly 'desired'
 
         $filter = @{ name = $testName } | ConvertTo-Json -Compress
-        $export = dsc resource export -r Microsoft.Windows/EnvironmentVariable -i $filter 2>$TestDrive\error.log |
+        $export = dsc resource export -r Microsoft.Windows/EnvironmentVariable -v '=99.0.0' -i $filter 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $export.resources | Should -HaveCount 1
@@ -237,11 +239,13 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
                 @{
                     name = 'scalar'
                     type = 'Microsoft.Windows/EnvironmentVariable'
+                    requireVersion = '=99.0.0'
                     properties = @{ name = $testName; value = 'desired' }
                 }
                 @{
                     name = 'list'
                     type = 'Microsoft.Windows/EnvironmentVariableList'
+                    requireVersion = '=99.0.0'
                     properties = @{ environmentVariables = @(@{ name = $testName; value = 'desired' }) }
                 }
             )
