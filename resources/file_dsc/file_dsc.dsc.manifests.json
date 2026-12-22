@@ -12,6 +12,12 @@
         "windows"
       ],
       "version": "0.1.0",
+      "jsonrpc": {
+        "executable": "file_dsc",
+        "args": [
+          "jsonrpc"
+        ]
+      },
       "get": {
         "executable": "file_dsc",
         "args": [
@@ -111,6 +117,12 @@
         "windows"
       ],
       "version": "0.1.0",
+      "jsonrpc": {
+        "executable": "file_dsc",
+        "args": [
+          "jsonrpc"
+        ]
+      },
       "get": {
         "executable": "file_dsc",
         "args": [
@@ -136,6 +148,7 @@
           }
         ],
         "implementsPretest": false,
+        "supportsWhatIf": true,
         "return": "state",
         "whatIfReturns": "state"
       },

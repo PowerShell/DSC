@@ -4,6 +4,7 @@
 #[cfg(windows)]
 mod acl;
 mod file;
+mod jsonrpc;
 mod types;
 
 use crate::file::{get, set, test};
@@ -29,6 +30,13 @@ fn main() -> ExitCode {
 
     if operation == "acl" {
         return handle_acl(&args[1..]);
+    }
+
+    if operation == "jsonrpc" {
+        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            Ok(()) => ExitCode::from(EXIT_SUCCESS),
+            Err(error) => fail(EXIT_RESOURCE_ERROR, &error.to_string()),
+        };
     }
 
     let input = match parse_input_arg(&args[1..]) {
