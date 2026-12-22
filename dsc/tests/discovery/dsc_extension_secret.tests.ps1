@@ -282,4 +282,184 @@ Describe 'Tests for the secret() function and extensions' {
       $out.results.Count | Should -Be 1
       $out.results[0].result.actualState.Output.Hello | Should -BeExactly 'World'
     }
+
+    Context 'Secret references in parameter input' {
+        BeforeAll {
+            $referenceConfig = @'
+                $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+                parameters:
+                  region:
+                    type: string
+                    defaultValue: local
+                  adminPassword:
+                    type: secureString
+                  settings:
+                    type: secureObject
+                    defaultValue: {}
+                resources:
+                - name: Region
+                  type: Microsoft.DSC.Debug/Echo
+                  properties:
+                    output: "[parameters('region')]"
+                - name: Password
+                  type: Microsoft.DSC.Debug/Echo
+                  properties:
+                    output: "[parameters('adminPassword')]"
+                    showSecrets: true
+                - name: Settings
+                  type: Microsoft.DSC.Debug/Echo
+                  properties:
+                    output: "[parameters('settings')]"
+                    showSecrets: true
+'@
+        }
+
+        It 'Resolves a reference from <source>' -TestCases @(
+            @{ source = 'a parameters file'; fromFile = $true }
+            @{ source = 'inline parameters'; fromFile = $false }
+        ) {
+            param($fromFile)
+
+            $parameters = @'
+                parameters:
+                  region:
+                    value: westeurope
+                  adminPassword:
+                    reference:
+                      secretName: MySecret
+                  settings:
+                    reference:
+                      secretName: SecretObject
+                      vault: Vault2
+'@
+            if ($fromFile) {
+                Set-Content -Path "$TestDrive/reference.parameters.yaml" -Value $parameters
+                $out = dsc config --parameters-file "$TestDrive/reference.parameters.yaml" get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            } else {
+                $out = dsc config --parameters $parameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            }
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+            $out.results[0].result.actualState.output | Should -BeExactly 'westeurope'
+            $out.results[1].result.actualState.output | Should -BeExactly 'Hello'
+            $out.results[2].result.actualState.output.Hello | Should -BeExactly 'World'
+        }
+
+        It 'Redacts a referenced secret like any other secure parameter' {
+            $config = @'
+                $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+                parameters:
+                  adminPassword:
+                    type: secureString
+                resources:
+                - name: Password
+                  type: Microsoft.DSC.Debug/Echo
+                  properties:
+                    output: "[parameters('adminPassword')]"
+'@
+            $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+            $out = dsc -l trace config --parameters $parameters get -i $config 2> $TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+            ($out | ConvertFrom-Json).results[0].result.actualState.output | Should -BeExactly '<secureValue>'
+            $out | Should -Not -Match 'Hello'
+            (Get-Content -Raw -Path $TestDrive/error.log) | Should -Not -Match 'Hello'
+        }
+
+        It 'Uses the vault to disambiguate' {
+            $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"DuplicateSecret","vault":"Vault1"}}}}'
+            $out = dsc config --parameters $parameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+            $out.results[1].result.actualState.output | Should -BeExactly 'World'
+        }
+
+        It 'Does not retrieve a reference that inline parameters override' {
+            $fileParameters = @'
+                parameters:
+                  adminPassword:
+                    reference:
+                      secretName: NonExistentSecret
+'@
+            Set-Content -Path "$TestDrive/override.parameters.yaml" -Value $fileParameters
+            $inlineParameters = '{"parameters":{"adminPassword":"local-test"}}'
+            $out = dsc -l debug config --parameters-file "$TestDrive/override.parameters.yaml" --parameters $inlineParameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            $errorLog = Get-Content -Raw -Path $TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because $errorLog
+            $out.results[1].result.actualState.output | Should -BeExactly 'local-test'
+            $errorLog | Should -Not -Match "Retrieving secret 'NonExistentSecret'"
+        }
+
+        It 'Lets an inline reference override a literal from the parameters file' {
+            $fileParameters = '{"parameters":{"region":"westeurope","adminPassword":"local-test"}}'
+            Set-Content -Path "$TestDrive/literal.parameters.json" -Value $fileParameters
+            $inlineParameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+            $out = dsc config --parameters-file "$TestDrive/literal.parameters.json" --parameters $inlineParameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+            $out.results[0].result.actualState.output | Should -BeExactly 'westeurope'
+            $out.results[1].result.actualState.output | Should -BeExactly 'Hello'
+        }
+
+        It 'Keeps a reference from the parameters file when --parameter sets another parameter' {
+            $fileParameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+            Set-Content -Path "$TestDrive/cli.parameters.json" -Value $fileParameters
+            $out = dsc config --parameters-file "$TestDrive/cli.parameters.json" --parameter region northeurope get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+            $out.results[0].result.actualState.output | Should -BeExactly 'northeurope'
+            $out.results[1].result.actualState.output | Should -BeExactly 'Hello'
+        }
+
+        It 'Fails when <reason>' -TestCases @(
+            @{
+                reason = 'the secret does not exist'
+                parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"NonExistentSecret"}}}}'
+                expectedError = "Secret 'NonExistentSecret' not found"
+            }
+            @{
+                reason = 'the secret is ambiguous'
+                parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"DuplicateSecret"}}}}'
+                expectedError = "Multiple secrets with the same name 'DuplicateSecret'"
+            }
+            @{
+                reason = 'the parameter is not secure'
+                parameters = '{"parameters":{"region":{"reference":{"secretName":"MySecret"}},"adminPassword":{"value":"local-test"}}}'
+                expectedError = "Parameter 'region' is of type 'string' and can't reference a secret"
+            }
+            @{
+                reason = 'the secret is an object for a secureString parameter'
+                parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"SecretObject","vault":"Vault2"}}}}'
+                expectedError = "The secret that parameter 'adminPassword' references doesn't match the parameter type 'secureString'"
+            }
+            @{
+                reason = 'the secret is a string for a secureObject parameter'
+                parameters = '{"parameters":{"adminPassword":{"value":"local-test"},"settings":{"reference":{"secretName":"MySecret"}}}}'
+                expectedError = "The secret that parameter 'settings' references doesn't match the parameter type 'secureObject'"
+            }
+            @{
+                reason = 'the reference sits next to a bare value'
+                parameters = '{"parameters":{"region":"westeurope","adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+                expectedError = "define every parameter in the same input as an object with a 'value' or a 'reference' property"
+            }
+            @{
+                reason = 'the parameter defines both a value and a reference'
+                parameters = '{"parameters":{"adminPassword":{"value":"local-test","reference":{"secretName":"MySecret"}}}}'
+                expectedError = "Parameter 'adminPassword' defines both 'value' and 'reference'"
+            }
+            @{
+                reason = 'the reference has an unknown property'
+                parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret","secretVersion":"2"}}}}'
+                expectedError = "Parameter 'adminPassword' has an invalid secret reference"
+            }
+        ) {
+            param($parameters, $expectedError)
+
+            dsc config --parameters $parameters get -i $referenceConfig 2> $TestDrive/error.log
+            $LASTEXITCODE | Should -Not -Be 0
+            (Get-Content -Raw -Path $TestDrive/error.log) | Should -Match ([regex]::Escape($expectedError))
+        }
+
+        It 'Fails for config resolve, which cannot retrieve secrets' {
+            $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+            dsc config --parameters $parameters resolve -i $referenceConfig 2> $TestDrive/error.log
+            $LASTEXITCODE | Should -Not -Be 0
+            (Get-Content -Raw -Path $TestDrive/error.log) | Should -Match "Parameter 'adminPassword' references a secret, which requires runtime information"
+        }
+    }
 }

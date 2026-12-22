@@ -3,10 +3,11 @@
 
 use crate::configure::config_doc::{ExecutionInformation, ResourceDirective};
 use crate::configure::context::{Context, ProcessMode};
-use crate::configure::parameters::{SecureObject, SecureString, import_parameters};
+use crate::configure::parameters::{ParameterInput, SecretReference, SecureObject, SecureString, import_parameters};
 use crate::configure::{config_doc::{ExecutionKind, IntOrExpression, Metadata, Parameter, Resource, ResourceDiscoveryMode, RestartRequired, ValueOrCopy}};
 use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
+use crate::extensions::secret::resolve_secret;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
@@ -1476,10 +1477,16 @@ impl Configurator {
 
         // process input parameters first
         if let Some(parameters_input) = parameters_input {
-            let input_parameters: HashMap<String, Value> = import_parameters(parameters_input)?;
-            for (name, value) in input_parameters {
+            let input_parameters: HashMap<String, ParameterInput> = import_parameters(parameters_input)?;
+            for (name, input) in input_parameters {
                 if let Some(constraint) = parameters.get(&name) {
                     debug!("{}", t!("configure.mod.validatingParameter", name = name));
+                    let value = match input {
+                        ParameterInput::Value(value) => value,
+                        ParameterInput::Reference(reference) => {
+                            self.resolve_secret_reference(&name, &reference, &constraint.parameter_type)?
+                        },
+                    };
                     check_length(&name, &value, constraint)?;
                     check_allowed_values(&name, &value, constraint)?;
                     check_number_limits(&name, &value, constraint)?;
@@ -1493,6 +1500,8 @@ impl Configurator {
                                     secure_string: string_value.to_string(),
                                 };
                                 serde_json::to_value(secure_string)?
+                            } else if value.get("reference").is_some() {
+                                return Err(DscError::Validation(t!("configure.mod.secretReferenceInSimpleInput", name = name).to_string()));
                             } else {
                                 return Err(DscError::Validation(t!("configure.mod.secureStringMustBeString", name = name).to_string()));
                             }
@@ -1609,6 +1618,43 @@ impl Configurator {
         }
 
         Ok(())
+    }
+
+    /// Retrieve the secret that a parameter input references.
+    ///
+    /// The lookup shares the code path of the `secret()` function, so the same extensions answer
+    /// it and the same conflict rules apply. The returned value is the plaintext secret, which
+    /// the caller validates and wraps like a literal input for the parameter.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the parameter, used in error messages.
+    /// * `reference` - The secret to retrieve.
+    /// * `parameter_type` - The declared type of the parameter.
+    ///
+    /// # Errors
+    ///
+    /// This function returns an error when the parameter isn't a `secureString` or `secureObject`,
+    /// when DSC is resolving the configuration statically, when no extension returns the secret,
+    /// or when the secret doesn't match the declared type of the parameter.
+    fn resolve_secret_reference(&self, name: &str, reference: &SecretReference, parameter_type: &DataType) -> Result<Value, DscError> {
+        let secure_property = match parameter_type {
+            DataType::SecureString => "secureString",
+            DataType::SecureObject => "secureObject",
+            _ => {
+                return Err(DscError::Validation(t!("configure.mod.secretReferenceRequiresSecureType", name = name, datatype = parameter_type.to_string()).to_string()));
+            },
+        };
+        if self.context.process_mode.is_static_resolution() {
+            return Err(DscError::Validation(t!("configure.mod.secretReferenceDuringResolve", name = name).to_string()));
+        }
+
+        debug!("{}", t!("configure.mod.resolvingSecretReference", name = name));
+        let secret = resolve_secret(&self.context.extensions, &reference.secret_name, reference.vault.as_deref(), &self.context, None, false)?;
+        match secret.get(secure_property) {
+            Some(value) => Ok(value.clone()),
+            None => Err(DscError::Validation(t!("configure.mod.secretReferenceTypeMismatch", name = name, datatype = parameter_type.to_string()).to_string())),
+        }
     }
 
     fn set_variables(&mut self, config: &Configuration) -> Result<(), DscError> {
@@ -1961,6 +2007,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test_case::test_case("string"; "string parameter")]
+    #[test_case::test_case("int"; "int parameter")]
+    #[test_case::test_case("bool"; "bool parameter")]
+    #[test_case::test_case("array"; "array parameter")]
+    #[test_case::test_case("object"; "object parameter")]
+    fn secret_reference_requires_secure_parameter(datatype: &str) {
+        let configuration = json!({
+            "$schema": Configuration::default_schema_id_uri(),
+            "parameters": {"token": {"type": datatype}},
+            "resources": [],
+        });
+        let mut configurator = Configurator::new(&configuration.to_string(), ProgressFormat::None).unwrap();
+        let input = json!({"parameters": {"token": {"reference": {"secretName": "one"}}}});
+        let error = configurator.set_context(Some(&input)).unwrap_err().to_string();
+        assert!(error.contains(&format!("Parameter 'token' is of type '{datatype}' and can't reference a secret")), "{error}");
+    }
+
+    #[test]
+    fn secret_reference_in_simple_input_explains_the_format() {
+        let configuration = json!({
+            "$schema": Configuration::default_schema_id_uri(),
+            "parameters": {"region": {"type": "string"}, "token": {"type": "secureString"}},
+            "resources": [],
+        });
+        let mut configurator = Configurator::new(&configuration.to_string(), ProgressFormat::None).unwrap();
+        let input = json!({"parameters": {"region": "westeurope", "token": {"reference": {"secretName": "one"}}}});
+        let error = configurator.set_context(Some(&input)).unwrap_err().to_string();
+        assert!(error.contains("with a 'value' or a 'reference' property"), "{error}");
     }
 
     #[test]

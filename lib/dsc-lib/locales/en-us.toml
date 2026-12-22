@@ -164,11 +164,19 @@ prefixUserPath = "Prefixing user PATH '%{value}' to system PATH '%{system_path}'
 systemPathNotFound = "System PATH not found, using user PATH '%{value}' as PATH"
 resourceType = "resource_type %{resource_type}"
 validatingParameter = "Validating parameter '%{name}'"
+resolvingSecretReference = "Retrieving the secret that parameter '%{name}' references"
+secretReferenceRequiresSecureType = "Parameter '%{name}' is of type '%{datatype}' and can't reference a secret, only 'secureString' and 'secureObject' parameters can"
+secretReferenceDuringResolve = "Parameter '%{name}' references a secret, which requires runtime information and cannot be used during configuration resolution"
+secretReferenceTypeMismatch = "The secret that parameter '%{name}' references doesn't match the parameter type '%{datatype}'"
+secretReferenceInSimpleInput = "Secure string parameter '%{name}' must be a string. To reference a secret, define every parameter in the same input as an object with a 'value' or a 'reference' property"
 
 [configure.parameters]
 importingParametersFromComplexInput = "Importing parameters from complex input"
 importingParametersFromInput = "Importing parameters from simple input"
 invalidParamsFormat = "Invalid parameters format: %{error}"
+valueAndReference = "Parameter '%{name}' defines both 'value' and 'reference', define only one of them"
+invalidSecretReference = "Parameter '%{name}' has an invalid secret reference: %{error}"
+emptySecretName = "Parameter '%{name}' has a secret reference with an empty 'secretName'"
 
 [discovery.commandDiscovery]
 appendingEnvPath = "Appending PATH to resourcePath"
