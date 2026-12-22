@@ -200,6 +200,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         info!("{}", t!("dscresources.commandResource.noPretest", resource = &command_resource.type_name));
         let test_result = invoke_test(resource, desired, context)?;
         if is_synthetic_what_if {
+            context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
             return Ok(test_result.into());
         }
         if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {

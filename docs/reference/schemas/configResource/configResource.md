@@ -1,6 +1,6 @@
 ---
 description: Author reusable DSC resources as parameterized configuration documents.
-ms.date: 12/10/2026
+ms.date: 12/15/2026
 ms.topic: reference
 title: DSC configuration resource schema reference
 ---
@@ -37,15 +37,21 @@ the resource-only requirement for matching types on shared parameter/output name
 |---|---|---|
 | `type` | Yes | Fully qualified resource type name. |
 | `version` | Yes | Resource version used for discovery and version requirements. |
-| `operations` | Yes | Nonempty, unique list drawn from `get`, `set`, and `test`. |
+| `operations` | Yes | Nonempty, unique list drawn from `get`, `set`, `test`, `delete`, and `export`. |
 | `description` | No | Description displayed by resource discovery. |
 | `author` | No | Resource author. |
 | `tags` | No | Tags using the normal resource tag syntax. |
 
 Operations are declared, not inferred from child resources. DSC doesn't synthesize an undeclared
 configuration-resource operation. Children must support the operations that the configuration
-resource actually invokes. The first implementation doesn't support export, delete, resolve, invoke,
-or what-if for configuration resources. These requests fail before the resource invokes its children.
+resource actually invokes. A request for an undeclared operation fails before the resource invokes
+its children, and the error names the operation.
+
+What-if isn't an operation. It's available for every configuration resource that declares `set`
+or `delete`, and DSC reports the `setWhatIf` and `deleteWhatIf` capabilities for them.
+
+Configuration resources don't support the resolve operation, which belongs to importer resources.
+They also have no invoke operation, which belongs to actions.
 
 Don't declare `schema` in the manifest. DSC infers the resource's JSON Schema from `parameters` and
 `outputs`. Parameter-only names become write-only properties (`writeOnly: true`); non-secure
@@ -134,6 +140,66 @@ invokes them.
 Outputs are projections, not extra deployments. Before-state and desired-state projection doesn't
 rerun child mutations. Outputs using operation context, such as `stateChanged()`, retain that context
 for both projections.
+
+### What-if
+
+When you invoke **Set** with what-if, DSC runs the children in what-if mode and changes nothing.
+Each child uses its own what-if support, or the synthetic what-if that DSC derives from its test.
+
+- `beforeState` and `afterState` are the outputs evaluated against the children's state before and
+  after the simulated set. `changedProperties` lists the outputs that would change.
+- A child with its own what-if support returns the state that it expects, and DSC uses that state
+  as it is for the after-state projection.
+- A synthetic what-if returns only the desired properties of a child. For the after-state
+  projection, DSC merges them into the observed state of the child, including nested objects, so
+  that outputs reading the properties that the child only observes still evaluate. An observed
+  `_exist` is projected as `true`, because the child would exist. When the child is already in
+  the desired state, DSC uses its observed state.
+- DSC doesn't install a child resource during what-if. The what-if fails when a child isn't
+  available yet.
+- The what-if messages of the children are returned once each in `_metadata.whatIf`, which is how
+  resources with their own what-if support return them.
+
+A child that doesn't support what-if, such as a `Microsoft.DSC/Group` instance, fails the what-if
+for the configuration resource.
+
+### Removing an instance
+
+A configuration resource supports `_exist` in one of two ways. A definition can't use both.
+
+- Declare a boolean `_exist` parameter. DSC then reports the `setHandlesExist` capability and passes
+  `_exist` to **Set** like any other parameter. The definition decides which children receive it.
+  Declare an `_exist` output as well to return it.
+- Declare the `delete` operation. DSC then accepts `_exist` as a property without a parameter and
+  handles it for the whole definition, as described below.
+
+With `delete` declared and `_exist` set to `false`:
+
+- **Delete** removes the children in reverse invocation order, so a child is removed before the
+  resources it depends on. DSC first gets every child in invocation order, which resolves
+  references between them, and checks that each one supports delete or handles `_exist`. If a child
+  doesn't, the operation fails before anything is removed. Groups can't be removed this way.
+- A configuration that sets `_exist: false` on the instance invokes **Get**, **Delete**, and **Get**
+  again, and reports the difference between the two states.
+- **Test** and **Get** ask every child for `_exist: false`. The instance is compliant when every
+  child is in the desired state or reports `_exist: false`; the other properties of a child describe
+  its present state and aren't compared. `desiredState` includes `_exist: false`, and
+  `differingProperties` lists only `_exist` when a child still exists.
+- **Delete** with what-if removes nothing and returns the messages of the children in
+  `_metadata.whatIf`. For a child without its own what-if support, DSC adds a message that names the
+  child when it would be removed. A child that is already gone gets no message. In a configuration,
+  the instance reports `stateChanged` as `true` when a child would be removed, while `beforeState`
+  and `afterState` are the same because nothing was removed.
+
+Outputs still have to evaluate after the children are removed. Read child properties with functions
+such as `tryGet()` and `coalesce()` when a removed child doesn't return them.
+
+### Export
+
+**Export** returns one instance: the state that **Get** returns for the input, or for the parameter
+defaults when there's no input. A configuration resource can't enumerate the instances that exist on
+a system. The exported instance leaves out read-only outputs, because they aren't accepted as input,
+so you can use the exported instance as input again. Write-only parameters aren't exported either.
 
 Use tracing to diagnose nested resources. `configResource` spans identify type, version, source,
 and operation; normal result objects don't include child result trees. Child failures propagate as failures.
