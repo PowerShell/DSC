@@ -41,6 +41,11 @@ Optional features using the DISM API. Optional features are components built int
 be enabled or disabled without downloading additional content. Examples include Hyper-V,
 Windows Subsystem for Linux, and Internet Information Services (IIS).
 
+DSC invokes the resource over a reusable JSON-RPC process by default, so multiple instances share a
+single DISM session. When resource reuse is disabled, DSC uses the existing executable commands
+instead. You can also continue to invoke the
+`dism_dsc <get|set|export> optional-feature` commands directly.
+
 The resource can:
 
 - Retrieve the current state of one or more optional features by name.

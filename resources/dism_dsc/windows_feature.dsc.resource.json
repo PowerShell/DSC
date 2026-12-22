@@ -9,6 +9,12 @@
     "type": "Microsoft.Windows/WindowsFeatureList",
     "author": "Microsoft Corporation",
     "version": "0.1.1",
+    "jsonrpc": {
+        "executable": "dism_dsc",
+        "args": [
+            "jsonrpc"
+        ]
+    },
     "get": {
         "executable": "dism_dsc",
         "args": [
@@ -21,6 +27,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "dism_dsc",
         "args": [
             "set",

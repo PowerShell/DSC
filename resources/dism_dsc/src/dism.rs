@@ -655,6 +655,22 @@ impl DismSessionHandle {
     }
 }
 
+/// Lazily opens a single DISM session and reuses it for the life of the process.
+///
+/// DISM cannot be initialized again after shutdown in the same process, so a
+/// long-running JSON-RPC server must share one session across requests.
+#[derive(Default)]
+pub struct DismSession(Option<DismSessionHandle>);
+
+impl DismSession {
+    pub fn get(&mut self) -> Result<&DismSessionHandle, String> {
+        match &mut self.0 {
+            Some(session) => Ok(session),
+            slot @ None => Ok(slot.insert(DismSessionHandle::open()?)),
+        }
+    }
+}
+
 impl Drop for DismSessionHandle {
     fn drop(&mut self) {
         unsafe {

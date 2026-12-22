@@ -43,6 +43,11 @@ Windows Update or a local source before use. Examples include language packs, ac
 the OpenSSH client and server, and developer tools like the RSAT (Remote Server Administration
 Tools) suite.
 
+DSC invokes the resource over a reusable JSON-RPC process by default, so multiple instances share a
+single DISM session. When resource reuse is disabled, DSC uses the existing executable commands
+instead. You can also continue to invoke the
+`dism_dsc <get|set|export> feature-on-demand` commands directly.
+
 The resource can:
 
 - Retrieve the current state of one or more capabilities by identity.

@@ -1,0 +1,211 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+BeforeDiscovery {
+    $isElevated = if ($IsWindows) {
+        ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+    } else {
+        $false
+    }
+}
+
+Describe 'DISM JSON-RPC operations' -Skip:(!$IsWindows) {
+    BeforeAll {
+        function Invoke-DismRpc {
+            param([hashtable[]]$Operation)
+
+            $requests = @(
+                @{
+                    jsonrpc = '2.0'
+                    id = 0
+                    method = 'initialize'
+                    params = @{ protocolVersions = @(1) }
+                }
+                for ($index = 0; $index -lt $Operation.Count; $index++) {
+                    $parameters = @{ executionType = 'actual' }
+                    foreach ($key in $Operation[$index].Keys) {
+                        $parameters[$key] = $Operation[$index][$key]
+                    }
+                    @{
+                        jsonrpc = '2.0'
+                        id = $index + 1
+                        method = 'dsc_invoke'
+                        params = $parameters
+                    }
+                }
+                @{ jsonrpc = '2.0'; id = $Operation.Count + 1; method = 'shutdown' }
+                @{ jsonrpc = '2.0'; method = 'exit' }
+            )
+            $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
+                dism_dsc jsonrpc 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            $responses | Should -HaveCount ($Operation.Count + 2)
+            for ($index = 0; $index -lt $responses.Count; $index++) {
+                $responses[$index].jsonrpc | Should -BeExactly '2.0'
+                $responses[$index].id | Should -Be $index
+            }
+            $responses[0].result.protocolVersion | Should -Be 1
+            $responses[-1].PSObject.Properties.Name | Should -Contain 'result'
+            $responses[-1].result | Should -BeNullOrEmpty
+            $responses | Select-Object -Skip 1 -First $Operation.Count
+        }
+    }
+
+    It 'reuses one DISM session for multiple requests in one process' -Skip:(!$isElevated) {
+        $export = dism_dsc export windows-feature | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $featureName = $export.features[0].featureName
+
+        $responses = @(Invoke-DismRpc -Operation @(
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ featureName = $featureName }) }
+            }
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/OptionalFeatureList'
+                properties = @{ features = @(@{ featureName = $featureName }) }
+            }
+            @{
+                operation = 'export'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ featureName = $featureName }) }
+            }
+            @{ operation = 'export'; resourceType = 'Microsoft.Windows/OptionalFeatureList' }
+        ))
+
+        $responses | Where-Object error | Should -BeNullOrEmpty
+        $responses[0].result.features[0].featureName | Should -BeExactly $featureName
+        $responses[0].result.features[0].displayName | Should -Not -BeNullOrEmpty
+        $responses[1].result.features[0].featureName | Should -BeExactly $featureName
+        $responses[2].result | Should -HaveCount 1
+        $responses[2].result[0].features.featureName | Should -Contain $featureName
+        $responses[3].result | Should -HaveCount 1
+        $responses[3].result[0].features | Should -Not -BeNullOrEmpty
+    }
+
+    It 'previews WindowsFeatureList set without changing state' -Skip:(!$isElevated) {
+        $export = dism_dsc export windows-feature | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $feature = $export.features | Where-Object state -EQ 'NotPresent' | Select-Object -First 1
+        if (-not $feature) {
+            Set-ItResult -Skipped -Because 'No disabled feature is available to preview'
+            return
+        }
+
+        $responses = @(Invoke-DismRpc -Operation @(
+            @{
+                operation = 'set'
+                executionType = 'whatIf'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ featureName = $feature.featureName; state = 'Installed' }) }
+            }
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ featureName = $feature.featureName }) }
+            }
+        ))
+
+        $responses | Where-Object error | Should -BeNullOrEmpty
+        $responses[0].result.features[0].state | Should -BeExactly 'Installed'
+        $responses[0].result.features[0]._metadata.whatIf[0] |
+            Should -Match "Would enable feature '$($feature.featureName)'"
+        $responses[1].result.features[0].state | Should -BeExactly 'NotPresent'
+    }
+
+    It 'rejects invalid invocations and continues serving requests' {
+        $responses = @(Invoke-DismRpc -Operation @(
+            @{
+                operation = 'test'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ featureName = 'Name' }) }
+            }
+            @{
+                operation = 'set'
+                executionType = 'whatIf'
+                resourceType = 'Microsoft.Windows/OptionalFeatureList'
+                properties = @{ features = @(@{ featureName = 'Name'; state = 'Installed' }) }
+            }
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/FeatureOnDemandList'
+                properties = @{ capabilities = @() }
+            }
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/WindowsFeatureList'
+                properties = @{ features = @(@{ unknown = $true }) }
+            }
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/Registry'
+                properties = @{ keyPath = 'HKCU' }
+            }
+        ))
+
+        foreach ($response in $responses) {
+            $response.PSObject.Properties.Name | Should -Not -Contain 'result'
+            $response.error.code | Should -Be -32602
+            $response.error.message | Should -Not -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows) -ForEach @(
+    @{ Reuse = 'true' }
+    @{ Reuse = 'false' }
+) {
+    BeforeAll {
+        $previousReuse = $env:DSC_RESOURCE_REUSE
+        $env:DSC_RESOURCE_REUSE = $Reuse
+    }
+
+    AfterAll {
+        $env:DSC_RESOURCE_REUSE = $previousReuse
+    }
+
+    It 'supports get, export, and set what-if for WindowsFeatureList' -Skip:(!$isElevated) {
+        $export = dsc resource export -r Microsoft.Windows/WindowsFeatureList 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $features = $export.resources[0].properties.features
+        $features | Should -Not -BeNullOrEmpty
+        $feature = $features[0]
+
+        $inputJson = @{ features = @(@{ featureName = $feature.featureName }) } | ConvertTo-Json -Depth 5 -Compress
+        $get = dsc resource get -r Microsoft.Windows/WindowsFeatureList -i $inputJson 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $get.actualState.features[0].featureName | Should -BeExactly $feature.featureName
+        $get.actualState.features[0].state | Should -BeExactly $feature.state
+
+        $desired = if ($feature.state -eq 'Installed') { 'NotPresent' } else { 'Installed' }
+        $setJson = @{ features = @(@{ featureName = $feature.featureName; state = $desired }) } |
+            ConvertTo-Json -Depth 5 -Compress
+        $preview = dsc resource set --what-if -r Microsoft.Windows/WindowsFeatureList -i $setJson 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $preview.afterState.features[0].state | Should -BeExactly $desired
+        $preview.afterState.features[0]._metadata.whatIf | Should -Not -BeNullOrEmpty
+
+        $after = dsc resource get -r Microsoft.Windows/WindowsFeatureList -i $inputJson 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $after.actualState.features[0].state | Should -BeExactly $feature.state
+    }
+
+    It 'supports get for OptionalFeatureList' -Skip:(!$isElevated) {
+        $export = dism_dsc export optional-feature | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $featureName = $export.features[0].featureName
+
+        $inputJson = @{ features = @(@{ featureName = $featureName }) } | ConvertTo-Json -Depth 5 -Compress
+        $get = dsc resource get -r Microsoft.Windows/OptionalFeatureList -i $inputJson 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $get.actualState.features[0].featureName | Should -BeExactly $featureName
+    }
+}

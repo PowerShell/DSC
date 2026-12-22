@@ -5,6 +5,8 @@
 pub(crate) mod dism;
 #[cfg(windows)]
 mod feature_on_demand;
+#[cfg(any(windows, test))]
+mod jsonrpc;
 #[cfg(windows)]
 mod optional_feature;
 #[cfg(windows)]
@@ -14,6 +16,9 @@ mod windows_feature;
 
 use rust_i18n::t;
 use std::process::ExitCode;
+
+#[cfg(windows)]
+use dism::DismSession;
 
 rust_i18n::i18n!("locales", fallback = "en-us");
 
@@ -46,6 +51,21 @@ fn main() -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
 
+    if args.len() == 2 && args[1] == "jsonrpc" {
+        let mut invoker = jsonrpc::Invoker::default();
+        return match jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params| invoker.invoke(params),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     if args.len() < 3 {
         eprintln!("Error: {}", t!("main.missingArguments"));
         eprintln!("{}", t!("main.usage"));
@@ -55,20 +75,21 @@ fn main() -> ExitCode {
     let operation = args[1].as_str();
     let resource_type = args[2].as_str();
     let input = get_input(&args);
+    let mut session = DismSession::default();
 
     match (operation, resource_type) {
-        ("get", "optional-feature") => dispatch(input, optional_feature::handle_get),
-        ("set", "optional-feature") => dispatch(input, optional_feature::handle_set),
-        ("export", "optional-feature") => dispatch(input, optional_feature::handle_export),
-        ("get", "feature-on-demand") => dispatch(input, feature_on_demand::handle_get),
-        ("set", "feature-on-demand") => dispatch(input, feature_on_demand::handle_set),
-        ("export", "feature-on-demand") => dispatch(input, feature_on_demand::handle_export),
-        ("get", "windows-feature") => dispatch(input, windows_feature::handle_get),
+        ("get", "optional-feature") => dispatch(input, |input| optional_feature::handle_get(&mut session, input)),
+        ("set", "optional-feature") => dispatch(input, |input| optional_feature::handle_set(&mut session, input)),
+        ("export", "optional-feature") => dispatch(input, |input| optional_feature::handle_export(&mut session, input)),
+        ("get", "feature-on-demand") => dispatch(input, |input| feature_on_demand::handle_get(&mut session, input)),
+        ("set", "feature-on-demand") => dispatch(input, |input| feature_on_demand::handle_set(&mut session, input)),
+        ("export", "feature-on-demand") => dispatch(input, |input| feature_on_demand::handle_export(&mut session, input)),
+        ("get", "windows-feature") => dispatch(input, |input| windows_feature::handle_get(&mut session, input)),
         ("set", "windows-feature") => {
             let what_if = args.iter().any(|arg| arg == "-w" || arg == "--what-if");
-            dispatch(input, |input| windows_feature::handle_set(input, what_if))
+            dispatch(input, |input| windows_feature::handle_set(&mut session, input, what_if))
         }
-        ("export", "windows-feature") => dispatch(input, windows_feature::handle_export),
+        ("export", "windows-feature") => dispatch(input, |input| windows_feature::handle_export(&mut session, input)),
         ("get" | "set" | "export", _) => {
             eprintln!(
                 "{}",
