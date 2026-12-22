@@ -1,6 +1,6 @@
 ---
 description: Microsoft.DSC.Debug/Echo resource reference documentation
-ms.date:     06/22/2025
+ms.date:     12/22/2026
 ms.topic:    reference
 title:       Microsoft.DSC.Debug/Echo
 ---
@@ -14,10 +14,9 @@ A debug resource for testing and troubleshooting Microsoft DSC (Desired State Co
 ## Metadata
 
 ```yaml
-Version    : 1.0.0
+Version    : 1.1.0
 Kind       : resource
-Tags       : [Windows, MacOS, Linux]
-Author     : Microsoft
+Author     : Microsoft Corporation
 ```
 
 ## Instance definition syntax
@@ -41,6 +40,10 @@ data passed to it. This resource is particularly useful for:
 - Verifying that DSC is processing configurations as expected.
 - Understanding how DSC transforms and handles configuration data.
 
+DSC can reuse an Echo process across resource instances in a configuration through JSON-RPC.
+If resource reuse is disabled, DSC invokes the Echo executable separately for each operation.
+Echo doesn't change system state with either transport.
+
 > [!NOTE]
 > This resource is installed with DSC itself on any systems.
 >
@@ -55,6 +58,7 @@ The resource has the following capabilities:
 - `set` - You can use the resource to enforce the desired state for an instance.
 - `test` - You can use the resource to check if the actual state matches the desired state
   for an instance.
+- `export` - You can use the resource to return the echoed instance for the specified input.
 
 For more information about resource capabilities, see
 [DSC resource capabilities][01].

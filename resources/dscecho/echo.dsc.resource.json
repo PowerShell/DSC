@@ -2,8 +2,12 @@
     "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
     "type": "Microsoft.DSC.Debug/Echo",
     "author": "Microsoft Corporation",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Echo resource for testing and debugging purposes",
+    "jsonrpc": {
+        "executable": "dscecho",
+        "args": ["jsonrpc"]
+    },
     "get": {
         "executable": "dscecho",
         "args": [
@@ -14,6 +18,7 @@
         ]
     },
     "set": {
+        "return": "state",
         "executable": "dscecho",
         "args": [
             {
@@ -23,6 +28,7 @@
         ]
     },
     "test": {
+        "return": "state",
         "executable": "dscecho",
         "args": [
             {
