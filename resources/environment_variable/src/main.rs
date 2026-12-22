@@ -9,8 +9,9 @@ mod environment;
 use rust_i18n::t;
 use std::process::ExitCode;
 use types::{
-    EnvironmentPathVariable, EnvironmentVariable, EnvironmentVariableFilterList,
-    EnvironmentVariableList, Operation,
+    EnvironmentPathVariable, EnvironmentPathVariableFilter, EnvironmentVariable,
+    EnvironmentVariableFilter, EnvironmentVariableFilterItem, EnvironmentVariableFilterList,
+    EnvironmentVariableItem, EnvironmentVariableList, Operation,
 };
 
 rust_i18n::i18n!("locales", fallback = "en-us");
@@ -74,22 +75,110 @@ fn parse_list(
     Ok(input)
 }
 
+/// Parses the optional export filter for the resource selected by `kind`.
+///
+/// The list resource takes a list of filters. The scalar and path resources take a
+/// single filter shaped like their own instances, so every exported instance has that
+/// shape. Without input, the list resource exports every variable as a scalar item and
+/// the single resources export every variable in their own shape.
 fn parse_export_filters(
-    input_json: Option<String>,
+    input_json: Option<&str>,
+    kind: InputKind,
 ) -> Result<EnvironmentVariableFilterList, (String, u8)> {
-    let Some(json) = input_json else {
-        return Ok(EnvironmentVariableFilterList::default());
-    };
-    let input = serde_json::from_str::<EnvironmentVariableFilterList>(&json).map_err(|error| {
-        (
-            t!("main.invalidJson", error = error.to_string()).to_string(),
-            EXIT_INVALID_INPUT,
+    let input = match kind {
+        InputKind::List => {
+            from_json::<EnvironmentVariableFilterList>(input_json)?.unwrap_or_default()
+        }
+        InputKind::Scalar => EnvironmentVariableFilterItem::Scalar(
+            from_json::<EnvironmentVariableFilter>(input_json)?.unwrap_or_default(),
         )
-    })?;
+        .into(),
+        InputKind::Path => EnvironmentVariableFilterItem::Path(
+            from_json::<EnvironmentPathVariableFilter>(input_json)?.unwrap_or_default(),
+        )
+        .into(),
+    };
     input
         .validate()
         .map_err(|error| (error, EXIT_INVALID_INPUT))?;
     Ok(input)
+}
+
+/// Deserializes optional JSON input, mapping parse failures to the invalid input exit code.
+fn from_json<T: serde::de::DeserializeOwned>(json: Option<&str>) -> Result<Option<T>, (String, u8)> {
+    json.map(|json| {
+        serde_json::from_str::<T>(json).map_err(|error| {
+            (
+                t!("main.invalidJson", error = error.to_string()).to_string(),
+                EXIT_INVALID_INPUT,
+            )
+        })
+    })
+    .transpose()
+}
+
+/// Prints exported state: the list resource as one instance, the scalar and path
+/// resources as one instance per line for each exported variable. Path variables keep a
+/// custom delimiter so the exported instances can be applied again.
+fn print_export(value: &EnvironmentVariableList, kind: InputKind) -> Result<(), ExitCode> {
+    let instances = if matches!(kind, InputKind::List) {
+        value.to_export_value().map(|instance| vec![instance])
+    } else {
+        value
+            .environment_variables
+            .iter()
+            .map(EnvironmentVariableItem::to_export_value)
+            .collect()
+    };
+    match instances {
+        Ok(instances) => instances.iter().try_for_each(print_json),
+        Err(error) => {
+            write_error(&t!("main.serializeError", error = error.to_string()));
+            Err(ExitCode::from(EXIT_RESOURCE_ERROR))
+        }
+    }
+}
+
+/// The result of an operation, which determines how it's printed.
+#[cfg(windows)]
+enum Output {
+    /// The state returned by the get and set operations.
+    State(EnvironmentVariableList),
+    /// The state and differing properties returned by the test operation.
+    Test(environment::TestResult),
+    /// The instances returned by the export operation.
+    Export(EnvironmentVariableList),
+}
+
+/// Lists the properties that aren't in the desired state, in the shape of the resource:
+/// `_exist` or `value` for the scalar and path resources, and `environmentVariables`
+/// for the list resource when any variable isn't in the desired state.
+#[cfg(windows)]
+fn differing_properties(
+    differing: &[Option<environment::DifferingProperty>],
+    kind: InputKind,
+) -> Vec<&'static str> {
+    if matches!(kind, InputKind::List) {
+        return if differing.iter().any(Option::is_some) {
+            vec!["environmentVariables"]
+        } else {
+            Vec::new()
+        };
+    }
+    differing
+        .iter()
+        .flatten()
+        .flat_map(|property| property.names().iter().copied())
+        .collect()
+}
+
+/// Prints the test result for the `stateAndDiff` return kind: the actual state on the
+/// first line and the properties that aren't in the desired state on the second.
+#[cfg(windows)]
+fn print_test(result: environment::TestResult, kind: InputKind) -> Result<(), ExitCode> {
+    let differing = differing_properties(&result.differing, kind);
+    print_result(result.state, kind)?;
+    print_json(&differing)
 }
 
 fn serialize_result(
@@ -152,14 +241,13 @@ fn main() -> ExitCode {
 
     let input = match operation {
         "get" => parse_list(input_json, Operation::Get, kind)
-            .map(|input| environment::get_variables(&input)),
+            .map(|input| environment::get_variables(&input).map(Output::State)),
         "set" => parse_list(input_json, Operation::Set, kind)
-            .map(|input| environment::set_variables(&input)),
+            .map(|input| environment::set_variables(&input).map(Output::State)),
         "test" => parse_list(input_json, Operation::Test, kind)
-            .map(|input| environment::test_variables(&input)),
-        "export" if matches!(kind, InputKind::List) => {
-            parse_export_filters(input_json).map(|input| environment::export_variables(&input))
-        }
+            .map(|input| environment::test_variables(&input).map(Output::Test)),
+        "export" => parse_export_filters(input_json.as_deref(), kind)
+            .map(|input| environment::export_variables(&input).map(Output::Export)),
         _ => {
             write_error(&t!("main.unknownOperation", operation = operation));
             return ExitCode::from(EXIT_INVALID_ARGS);
@@ -174,8 +262,13 @@ fn main() -> ExitCode {
     };
 
     match result {
-        Ok(value) => {
-            if let Err(code) = print_result(value, kind) {
+        Ok(output) => {
+            let printed = match output {
+                Output::State(value) => print_result(value, kind),
+                Output::Test(result) => print_test(result, kind),
+                Output::Export(value) => print_export(&value, kind),
+            };
+            if let Err(code) = printed {
                 return code;
             }
             ExitCode::from(EXIT_SUCCESS)
@@ -209,7 +302,7 @@ fn parse_input_arg(args: &[String]) -> Result<Option<String>, ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::{InputKind, parse_export_filters, parse_input_arg, parse_list, serialize_result};
-    use crate::types::{EnvironmentVariableItem, Operation};
+    use crate::types::{EnvironmentVariableFilterItem, EnvironmentVariableItem, Operation};
 
     #[test]
     fn parses_each_input_kind() {
@@ -280,27 +373,70 @@ mod tests {
     #[test]
     fn parses_and_validates_export_filters() {
         assert!(
-            parse_export_filters(None)
+            parse_export_filters(None, InputKind::List)
                 .unwrap()
                 .environment_variables
                 .is_empty()
         );
         assert_eq!(
-            parse_export_filters(Some("{invalid".to_string()))
+            parse_export_filters(Some("{invalid"), InputKind::List)
                 .unwrap_err()
                 .1,
             super::EXIT_INVALID_INPUT
         );
         assert!(
-            parse_export_filters(Some(
-                r#"{"environmentVariables":[{"name":"*Path","value":[]}]}"#.to_string()
-            ))
+            parse_export_filters(
+                Some(r#"{"environmentVariables":[{"name":"*Path","value":[]}]}"#),
+                InputKind::List
+            )
             .is_ok()
         );
         assert_eq!(
-            parse_export_filters(Some(
-                r#"{"environmentVariables":[{"name":"Path","delimiter":""}]}"#.to_string()
-            ))
+            parse_export_filters(
+                Some(r#"{"environmentVariables":[{"name":"Path","delimiter":""}]}"#),
+                InputKind::List
+            )
+            .unwrap_err()
+            .1,
+            super::EXIT_INVALID_INPUT
+        );
+    }
+
+    #[test]
+    fn single_resource_export_filters_match_resource_shape() {
+        let scalar = parse_export_filters(None, InputKind::Scalar).unwrap();
+        assert!(matches!(
+            scalar.environment_variables.as_slice(),
+            [EnvironmentVariableFilterItem::Scalar(filter)] if filter.name.is_none()
+        ));
+
+        let path = parse_export_filters(None, InputKind::Path).unwrap();
+        assert!(matches!(
+            path.environment_variables.as_slice(),
+            [EnvironmentVariableFilterItem::Path(filter)] if filter.name.is_none()
+        ));
+
+        let path = parse_export_filters(Some(r#"{"name":"*Path"}"#), InputKind::Path)
+            .unwrap();
+        assert!(matches!(
+            path.environment_variables.as_slice(),
+            [EnvironmentVariableFilterItem::Path(filter)] if filter.name.as_deref() == Some("*Path")
+        ));
+
+        assert_eq!(
+            parse_export_filters(
+                Some(r#"{"name":"Path","delimiter":";"}"#),
+                InputKind::Scalar
+            )
+            .unwrap_err()
+            .1,
+            super::EXIT_INVALID_INPUT
+        );
+        assert_eq!(
+            parse_export_filters(
+                Some(r#"{"name":"Path","delimiter":""}"#),
+                InputKind::Path
+            )
             .unwrap_err()
             .1,
             super::EXIT_INVALID_INPUT
@@ -343,6 +479,29 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn differing_properties_match_resource_shape() {
+        use crate::environment::DifferingProperty;
+        use super::differing_properties;
+
+        let differing = [None, Some(DifferingProperty::Value)];
+        assert_eq!(differing_properties(&differing, InputKind::Path), vec!["value"]);
+        assert_eq!(
+            differing_properties(&[Some(DifferingProperty::Missing)], InputKind::Scalar),
+            vec!["_exist", "value"]
+        );
+        assert_eq!(
+            differing_properties(&[Some(DifferingProperty::Present)], InputKind::Path),
+            vec!["_exist"]
+        );
+        assert_eq!(
+            differing_properties(&differing, InputKind::List),
+            vec!["environmentVariables"]
+        );
+        assert!(differing_properties(&[None, None], InputKind::List).is_empty());
     }
 
     #[test]
