@@ -18,7 +18,7 @@ use crate::parser::Statement;
 use crate::progress::{Failure, ProgressBar, ProgressFormat};
 use crate::schemas::dsc_repo::DscRepoSchema;
 use crate::resources::{
-    invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ExportResult, ResourceSetResponse},
+    invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ExportResult, ResourceSetResponse, get_in_desired_state},
     resource_invoke::ResourceInvoke,
 };
 use crate::types::{FullyQualifiedTypeName, SemanticVersion};
@@ -32,6 +32,7 @@ use rust_i18n::t;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use time::{OffsetDateTime, macros::format_description};
 use tracing::{debug, info, trace, warn};
 
@@ -123,6 +124,20 @@ macro_rules! find_resource_or_error {
             ));
         };
     };
+}
+
+/// A resource instance that `Configurator::invoke_delete` has checked and is going to remove.
+struct PendingRemoval {
+    /// The instance as declared in the configuration.
+    resource: Resource,
+    /// The evaluated name of the instance.
+    name: String,
+    /// The discovered resource that removes the instance.
+    invoker: Box<dyn ResourceInvoke>,
+    /// The evaluated properties, with `_exist` set to `false`.
+    properties: Map<String, Value>,
+    /// Whether the instance existed before the removal.
+    existed: bool,
 }
 
 /// Add the results of an export operation to a configuration.
@@ -867,8 +882,12 @@ impl Configurator {
             let end_datetime;
             let mut set_result;
             let mut delete_what_if_metadata: Option<DeleteResult> = None;
+            // Whether a what-if of this instance is simulated from its test. The transport or the
+            // adapter that runs the set reports it, because the capabilities don't say which one ran.
+            let simulated;
             if exist || dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) || dsc_resource.kind() == ResourceKind::Action {
                 debug!("{}", t!("configure.mod.handlesExist"));
+                self.context.synthetic_what_if.store(false, Ordering::Relaxed);
                 set_result = match dsc_resource.set(&desired, skip_test, &self.context) {
                     Ok(result) => result,
                     Err(e) => {
@@ -877,6 +896,7 @@ impl Configurator {
                         return Err(e);
                     },
                 };
+                simulated = self.context.synthetic_what_if.swap(false, Ordering::Relaxed);
                 end_datetime = local_now();
             } else if dsc_resource.has_resource_capability(&ResourceCapability::Delete) {
                 debug!("{}", t!("configure.mod.implementsDelete"));
@@ -899,6 +919,7 @@ impl Configurator {
                     },
                 };
 
+                simulated = matches!(delete_result, DeleteResultKind::SyntheticWhatIf(_));
                 match delete_result {
                     DeleteResultKind::SyntheticWhatIf(test_result) => {
                         end_datetime = local_now();
@@ -945,6 +966,10 @@ impl Configurator {
                 }
             } else {
                 return Err(DscError::NotImplemented(t!("configure.mod.deleteNotSupported", resource = resource.resource_type).to_string()));
+            }
+
+            if simulated && self.context.execution_type == ExecutionKind::WhatIf {
+                self.context.simulated_sets.insert(resource_id(&resource.resource_type, &evaluated_name));
             }
 
             // Process metadata - only add whatIf if we have ResourceWhatIf variant
@@ -1198,6 +1223,117 @@ impl Configurator {
         Ok(result)
     }
 
+    /// Remove every resource instance in the configuration, in reverse invocation order.
+    ///
+    /// A configuration resource that declares the `delete` operation uses this to tear down its
+    /// children. The first pass walks the resources in invocation order. It checks that each
+    /// resource can be removed, evaluates its properties, and retrieves its state so that later
+    /// resources can reference it. Nothing is removed until every resource has passed that check.
+    /// The second pass removes the resources in reverse order, so dependents go before the
+    /// resources they depend on.
+    ///
+    /// # Returns
+    ///
+    /// The what-if messages for the removed resources, which are empty for an actual execution, and
+    /// whether any resource was, or in what-if would be, removed.
+    ///
+    /// # Errors
+    ///
+    /// This function will return an error if a resource can't be removed or the underlying
+    /// resource fails.
+    pub(crate) fn invoke_delete(&mut self) -> Result<(Vec<Value>, bool), DscError> {
+        let result = self.invoke_delete_inner();
+        self.context.resource_progress = None;
+        self.context.complete_resource_operation(result)
+    }
+
+    fn invoke_delete_inner(&mut self) -> Result<(Vec<Value>, bool), DscError> {
+        self.context.operation = Some(Operation::Delete);
+        let resources = get_resource_invocation_order(&self.config, &mut self.statement_parser, &mut self.context)?;
+        let discovery = &mut self.discovery.clone();
+        let mut removals: Vec<PendingRemoval> = Vec::new();
+        for resource in resources {
+            let evaluated_name = self.evaluate_resource_name(&resource.name)?;
+            self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
+            if self.skip_resource(&resource)? {
+                continue;
+            }
+            let directive_security_context = resource.directives.as_ref().and_then(|d| d.security_context.as_ref());
+            check_security_context(resource.metadata.as_ref(), directive_security_context)?;
+            let adapter = get_require_adapter_from_directive(&resource.directives);
+            find_resource_or_error!(dsc_resource, discovery, resource, adapter);
+            if !dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist)
+                && !dsc_resource.has_resource_capability(&ResourceCapability::Delete) {
+                return Err(DscError::NotImplemented(t!("configure.mod.deleteNotSupported", resource = resource.resource_type).to_string()));
+            }
+            let mut properties = self.get_properties(&resource, &*dsc_resource)?.unwrap_or_default();
+            properties.insert("_exist".to_string(), Value::Bool(false));
+            let filter = add_metadata(&*dsc_resource, Some(properties.clone()), resource.metadata.clone(), &self.context)?;
+            let GetResult::Resource(current) = dsc_resource.get(&filter, &self.context)? else {
+                return Err(DscError::NotSupported(t!("configure.mod.groupNotSupportedForDelete").to_string()));
+            };
+            take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new());
+            let existed = current.actual_state.get("_exist") != Some(&Value::Bool(false));
+            self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), current.actual_state);
+            removals.push(PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed });
+        }
+
+        let what_if = self.context.execution_type == ExecutionKind::WhatIf;
+        let mut messages = Vec::new();
+        let mut changed = false;
+        for PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed } in removals.into_iter().rev() {
+            debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
+            self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
+            self.context.properties = Some(properties.clone());
+            let desired = add_metadata(&*dsc_resource, Some(properties), resource.metadata.clone(), &self.context)?;
+            let (reported, would_remove) = if dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
+                debug!("{}", t!("configure.mod.handlesExist"));
+                let mut result = dsc_resource.set(&desired, false, &self.context)?;
+                // A nested configuration resource knows whether its own children changed, which its
+                // state doesn't always show.
+                let changed = take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
+                    .unwrap_or_else(|| result.is_changed());
+                // A simulated set compares every desired property, so it also reports a change for
+                // an instance that is already gone.
+                let would_remove = changed && (existed || !what_if);
+                let reported = match &mut result {
+                    SetResult::Resource(response) => {
+                        // The restart requirements and what-if messages arrive with the state.
+                        let mut metadata = Metadata { microsoft: None, other: Map::new() };
+                        get_metadata_from_result(Some(&mut self.context), &mut response.after_state, &mut metadata, &mut ExecutionInformation::new())?;
+                        metadata.other.remove("whatIf")
+                    },
+                    SetResult::Group(_) => None,
+                };
+                (reported, would_remove)
+            } else {
+                debug!("{}", t!("configure.mod.implementsDelete"));
+                let (reported, would_remove) = match dsc_resource.delete(&desired, &self.context)? {
+                    DeleteResultKind::ResourceWhatIf(result) => (result.metadata.and_then(|metadata| metadata.what_if), existed),
+                    // The simulated delete has the same blind spot as the simulated set above.
+                    DeleteResultKind::SyntheticWhatIf(result) => (None, existed && !get_in_desired_state(&result)),
+                    DeleteResultKind::ResourceActual => (None, existed),
+                };
+                // A nested configuration resource applies the same guard to its own children.
+                (reported, take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new())
+                    .unwrap_or(would_remove))
+            };
+            changed |= would_remove;
+            if !what_if {
+                continue;
+            }
+            match reported {
+                Some(Value::Array(reported)) => messages.extend(reported),
+                Some(reported) => messages.push(reported),
+                // The resource only simulated the removal through a test, so describe it here.
+                None if would_remove => messages.push(Value::String(
+                    t!("configure.mod.whatIfRemoveResource", name = evaluated_name, resource_type = resource.resource_type).to_string())),
+                None => {},
+            }
+        }
+        Ok((messages, changed))
+    }
+
     fn skip_resource(&mut self, resource: &Resource) -> Result<bool, DscError> {
         if let Some(condition) = &resource.condition {
             let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
@@ -1215,15 +1351,45 @@ impl Configurator {
     ///
     /// This function will return an error if the output processing fails.
     pub fn process_output(&mut self) -> Result<(), DscError> {
-        self.process_output_filtered(false)
+        self.process_output_filtered(false, false)
     }
 
+    /// Process the outputs that share their name with a parameter, even during what-if execution.
+    ///
+    /// A configuration resource reads its desired state from them when it tests an instance, and
+    /// a test can run while a what-if is in progress.
+    ///
+    /// # Errors
+    ///
+    /// This function will return an error if the output processing fails.
     pub(crate) fn process_parameter_outputs(&mut self) -> Result<(), DscError> {
-        self.process_output_filtered(true)
+        self.process_output_filtered(true, true)
     }
 
-    fn process_output_filtered(&mut self, parameters_only: bool) -> Result<(), DscError> {
-        if self.config.outputs.is_none() || self.context.execution_type == ExecutionKind::WhatIf {
+    /// Process the outputs even during what-if execution.
+    ///
+    /// A configuration resource reports its outputs as its state, so it needs them projected from
+    /// the simulated state of its children. An ordinary configuration skips outputs in what-if.
+    ///
+    /// # Errors
+    ///
+    /// This function will return an error if the output processing fails.
+    pub(crate) fn project_outputs(&mut self) -> Result<(), DscError> {
+        self.process_output_filtered(false, true)
+    }
+
+    /// Evaluate the configuration outputs into the context.
+    ///
+    /// # Arguments
+    ///
+    /// * `parameters_only` - Only evaluate outputs that share their name with a parameter.
+    /// * `include_what_if` - Evaluate outputs even when the execution type is what-if.
+    ///
+    /// # Errors
+    ///
+    /// This function will return an error if an output expression fails or returns the wrong type.
+    fn process_output_filtered(&mut self, parameters_only: bool, include_what_if: bool) -> Result<(), DscError> {
+        if self.config.outputs.is_none() || (!include_what_if && self.context.execution_type == ExecutionKind::WhatIf) {
             return Ok(());
         }
         if let Some(outputs) = &self.config.outputs {
