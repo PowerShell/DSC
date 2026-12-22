@@ -90,10 +90,22 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         $actual._exist | Should -BeFalse
     }
 
-    It 'Rejects missing keys rather than getting an arbitrary instance' {
-        '{}' | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match 'key property'
+    It 'Rejects missing keys through the selected transport (reuse: <Reuse>)' -ForEach @(
+        @{ Reuse = 'true'; Diagnostic = 'JSON-RPC resource error: .+ \(-32602\)' }
+        @{ Reuse = 'false'; Diagnostic = '\[exit code 2\]' }
+    ) {
+        $priorReuse = $env:DSC_RESOURCE_REUSE
+        try {
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            '{}' | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+        finally {
+            $env:DSC_RESOURCE_REUSE = $priorReuse
+        }
+        $errorLog = Get-Content -Raw $TestDrive/error.log
+        $errorLog | Should -Match $Diagnostic
+        $errorLog | Should -Match 'key property'
     }
 
     It 'Reports the LocalSystem requirement for a device class' {
