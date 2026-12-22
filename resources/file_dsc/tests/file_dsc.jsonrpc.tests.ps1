@@ -175,6 +175,22 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
         $errorLog = Join-Path $TestDrive 'error.log'
     }
 
+    It 'resolves the pinned test manifest' {
+        $resources = @(dsc resource list Microsoft.Filesystem.File/Content -o json 2>$errorLog |
+            ConvertFrom-Json -Depth 30 | Where-Object version -EQ '99.0.0')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        $resources | Should -HaveCount 1
+        $resources[0].directory | Should -BeExactly $resourceDirectory
+        $resources[0].manifest.jsonrpc.executable | Should -BeExactly 'file_dsc'
+        foreach ($operation in 'get', 'set', 'test') {
+            if ($Reuse -eq 'true') {
+                $resources[0].manifest.$operation.executable | Should -BeNullOrEmpty
+            } else {
+                $resources[0].manifest.$operation.executable | Should -BeExactly 'file_dsc'
+            }
+        }
+    }
+
     It 'supports standalone set, test, and get' {
         $json = @{ path = $filePath; content = 'desired' } | ConvertTo-Json -Compress
 
