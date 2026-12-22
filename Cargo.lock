@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "dsc-resource-echo"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "clap",
  "rust-i18n",

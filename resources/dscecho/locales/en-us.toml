@@ -1,4 +1,22 @@
 _version = 1
 
+[args]
+about = "Debugging helper resource that echoes the input."
+inputHelp = "The input to the echo command as JSON. If no input is provided the JSON schema for the input is returned."
+jsonrpcAbout = "Run the DSC JSON-RPC server over standard input and output."
+
 [main]
 invalidJson = "Error JSON does not match schema"
+jsonrpcFailed = "Echo JSON-RPC server failed"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request"
+invalidParams = "Invalid JSON-RPC parameters"
+invalidProperties = "Echo properties must be an object matching the resource schema."
+unsupportedVersion = "Unsupported DSC JSON-RPC protocol version"
+unsupportedResource = "Unsupported Echo JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported Echo JSON-RPC operation: %{operation}"
+invalidLifecycle = "JSON-RPC method is not allowed in the current lifecycle state"
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+unexpectedExit = "JSON-RPC exit notification received before shutdown"
+unexpectedEnd = "JSON-RPC input ended before shutdown and exit"
