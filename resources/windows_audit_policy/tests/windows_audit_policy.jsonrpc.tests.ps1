@@ -165,25 +165,72 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
     }
 
     Context 'DSC engine integration' {
+        BeforeAll {
+            $previousReuse = $env:DSC_RESOURCE_REUSE
+            $previousResourcePath = $env:DSC_RESOURCE_PATH
+            $env:DSC_RESOURCE_REUSE = 'true'
+            $resourceDirectory = Join-Path $TestDrive 'resources'
+            New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
+            $manifestPath = Join-Path $PSScriptRoot '..\windows_audit_policy.dsc.manifests.json'
+            $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
+            foreach ($manifest in $manifests) {
+                # The shipped manifest in the DSC executable directory is always discovered, so these
+                # uniquely versioned, JSON-RPC-only copies prove the executable fallbacks can't be used.
+                $manifest.version = '99.0.0'
+                foreach ($operation in 'get', 'set', 'export') {
+                    $manifest[$operation].Remove('executable')
+                    $manifest[$operation].Remove('args')
+                }
+            }
+            @{ resources = $manifests } | ConvertTo-Json -Depth 30 |
+                Set-Content -LiteralPath (Join-Path $resourceDirectory 'windows_audit_policy.dsc.manifests.json')
+            $env:DSC_RESOURCE_PATH = $resourceDirectory
+
+            function Invoke-Dsc {
+                param([string[]]$Arguments)
+                $out = dsc resource @Arguments -v '=99.0.0' 2>$TestDrive\error.log
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+                $out | ConvertFrom-Json -Depth 30
+            }
+        }
+
+        AfterAll {
+            $env:DSC_RESOURCE_REUSE = $previousReuse
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+        }
+
+        It 'Discovers the JSON-RPC-only manifests' {
+            $resources = dsc resource list 'Microsoft.Windows/AuditPolicy*' 2>$null | ConvertFrom-Json
+            $resources | Where-Object version -EQ '99.0.0' | Should -HaveCount 3
+        }
+
         It 'Gets and exports options through dsc' {
-            $out = dsc resource get -r Microsoft.Windows/AuditPolicyOption -i '{"name":"CrashOnAuditFail"}' 2>$TestDrive\error.log
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
-            ($out | ConvertFrom-Json).actualState.name | Should -BeExactly 'CrashOnAuditFail'
-            $out = dsc resource export -r Microsoft.Windows/AuditPolicyOption 2>$TestDrive\error.log
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
-            ($out | ConvertFrom-Json).resources.properties.name | Should -HaveCount 4
+            $get = Invoke-Dsc -Arguments @('get', '-r', 'Microsoft.Windows/AuditPolicyOption', '-i', '{"name":"CrashOnAuditFail"}')
+            $get.actualState.name | Should -BeExactly 'CrashOnAuditFail'
+            $get.actualState.enabled | Should -BeOfType [bool]
+            $export = Invoke-Dsc -Arguments @('export', '-r', 'Microsoft.Windows/AuditPolicyOption')
+            $export.resources.properties.name | Should -HaveCount 4
         }
 
         It 'Uses native what-if over JSON-RPC for dsc resource set' -Skip:(!$isAdmin) {
-            $current = (dsc resource get -r Microsoft.Windows/AuditPolicy -i (@{ subcategory = $logonGuid } | ConvertTo-Json -Compress) | ConvertFrom-Json).actualState
+            $inputJson = @{ subcategory = $logonGuid } | ConvertTo-Json -Compress
+            $current = (Invoke-Dsc -Arguments @('get', '-r', 'Microsoft.Windows/AuditPolicy', '-i', $inputJson)).actualState
             $desired = @{ subcategory = $logonGuid; success = -not $current.success } | ConvertTo-Json -Compress
-            $out = dsc resource set -r Microsoft.Windows/AuditPolicy -i $desired --what-if 2>$TestDrive\error.log
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
-            $result = $out | ConvertFrom-Json
+            $result = Invoke-Dsc -Arguments @('set', '-r', 'Microsoft.Windows/AuditPolicy', '-i', $desired, '--what-if')
             $result.afterState.success | Should -Be (-not $current.success)
+            $result.afterState._metadata.whatIf | Should -Not -BeNullOrEmpty
             $result.changedProperties | Should -Contain 'success'
-            (dsc resource get -r Microsoft.Windows/AuditPolicy -i (@{ subcategory = $logonGuid } | ConvertTo-Json -Compress) | ConvertFrom-Json).actualState.success |
+            (Invoke-Dsc -Arguments @('get', '-r', 'Microsoft.Windows/AuditPolicy', '-i', $inputJson)).actualState.success |
                 Should -Be $current.success
+        }
+
+        It 'Gets and exports a subcategory list through dsc' -Skip:(!$isAdmin) {
+            $inputJson = @{ policies = @(@{ subcategory = $logonGuid }) } | ConvertTo-Json -Compress -Depth 5
+            $get = Invoke-Dsc -Arguments @('get', '-r', 'Microsoft.Windows/AuditPolicyList', '-i', $inputJson)
+            $get.actualState.policies[0].guid | Should -BeExactly $logonGuid
+            $export = Invoke-Dsc -Arguments @('export', '-r', 'Microsoft.Windows/AuditPolicyList')
+            $export.resources | Should -HaveCount 1
+            $export.resources[0].properties.policies.guid | Should -Contain $logonGuid
         }
     }
 }
