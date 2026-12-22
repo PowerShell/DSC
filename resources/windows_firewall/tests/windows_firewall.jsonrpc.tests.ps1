@@ -136,6 +136,9 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\windows_firewall.dsc.resource.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+        # A unique version keeps DSC from selecting the manifest installed beside the executable.
+        $manifest.version = '99.0.0'
+        $requireVersion = '=99.0.0'
         if ($Reuse -eq 'true') {
             # A JSON-RPC-only manifest proves these tests can't use the executable fallbacks.
             foreach ($operation in 'get', 'set', 'export') {
@@ -158,11 +161,11 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
 
     It 'supports standalone get and export' {
         $inputJson = @{ rules = @(@{ name = 'DSC-Missing-FirewallRule' }) } | ConvertTo-Json -Depth 5 -Compress
-        $get = dsc resource get -r $resourceType -i $inputJson 2>$TestDrive\error.log | ConvertFrom-Json -Depth 20
+        $get = dsc resource get -r $resourceType --version $requireVersion -i $inputJson 2>$TestDrive\error.log | ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.rules[0]._exist | Should -BeFalse
 
-        $export = dsc resource export -r $resourceType 2>$TestDrive\error.log | ConvertFrom-Json -Depth 20
+        $export = dsc resource export -r $resourceType --version $requireVersion 2>$TestDrive\error.log | ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $export.resources | Should -HaveCount 1
         $export.resources[0].properties.rules | Should -Not -BeNullOrEmpty
@@ -174,7 +177,7 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
         }
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
-            resources = @(@{ name = 'firewall'; type = $resourceType; properties = $properties })
+            resources = @(@{ name = 'firewall'; type = $resourceType; requireVersion = $requireVersion; properties = $properties })
         } | ConvertTo-Json -Depth 20 -Compress
 
         $preview = dsc config set --what-if -i $configuration 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
