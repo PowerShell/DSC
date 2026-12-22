@@ -86,10 +86,14 @@ Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
 
     It 'Supports DSC operations with resource reuse <Reuse>' -ForEach $transportCases {
         $env:DSC_RESOURCE_REUSE = $Reuse
+        $version = '0.1.0'
         if ($Reuse -eq 'true') {
-            # A JSON-RPC-only manifest proves this case can't use the executable fallbacks.
+            # A uniquely versioned JSON-RPC-only manifest proves this case can't use the executable fallbacks
+            # from the manifest installed beside dsc.
+            $version = '99.0.0'
             $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../cache_settings.dsc.resource.json') -Raw |
                 ConvertFrom-Json -AsHashtable
+            $manifest.version = $version
             foreach ($operation in 'get', 'set', 'test') {
                 $manifest[$operation].Remove('executable')
                 $manifest[$operation].Remove('args')
@@ -98,24 +102,25 @@ Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
             $manifest | ConvertTo-Json -Depth 10 |
                 Set-Content -LiteralPath (Join-Path $fixture 'cache_settings.dsc.resource.json')
         }
+        $resourceArgs = @('-r', 'Microsoft.DSC.Cache/Settings', '-v', "=$version")
 
         $inputJson = '{"removeAfterDaysLastUsed":5,"maxCacheSizeMB":15}'
-        $set = $inputJson | dsc resource set -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $set = $inputJson | dsc resource set @resourceArgs -f - 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $set.afterState.removeAfterDaysLastUsed | Should -Be 5
         $set.afterState.maxCacheSizeMB | Should -Be 15
 
-        $test = '{"maxCacheSizeMB":16}' | dsc resource test -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log |
+        $test = '{"maxCacheSizeMB":16}' | dsc resource test @resourceArgs -f - 2>$TestDrive/error.log |
             ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $test.inDesiredState | Should -BeFalse
         $test.differingProperties | Should -Be @('maxCacheSizeMB')
 
-        $get = '{}' | dsc resource get -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $get = '{}' | dsc resource get @resourceArgs -f - 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $get.actualState.maxCacheSizeMB | Should -Be 15
 
-        $schema = dsc resource schema -r Microsoft.DSC.Cache/Settings 2>$TestDrive/error.log | ConvertFrom-Json
+        $schema = dsc resource schema @resourceArgs 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $schema.properties.PSObject.Properties.Name | Should -Contain 'maxCacheSizeMB'
     }
