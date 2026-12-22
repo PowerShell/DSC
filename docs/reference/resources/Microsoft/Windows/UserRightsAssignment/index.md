@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/UserRightsAssignment resource reference documentation
-ms.date:     10/19/2026
+ms.date:     12/22/2026
 ms.topic:    reference
 title:       Microsoft.Windows/UserRightsAssignment
 ---
@@ -56,6 +56,11 @@ The resource reads and writes the policy through the Local Security Authority (L
 rights APIs, not through `secedit`, so it needs no template files and works on any system
 language. Accounts are compared by security identifier (SID), so `Administrators`,
 `BUILTIN\Administrators` and `S-1-5-32-544` all refer to the same holder.
+
+DSC invokes the resource over a reusable JSON-RPC process by default, so a configuration with
+several instances of the resource starts a single `windows_security_policy jsonrpc` process. When
+resource reuse is disabled, DSC uses the existing executable commands instead. You can also
+continue to invoke the `windows_security_policy` commands directly.
 
 Windows defines the following user rights:
 
@@ -351,7 +356,9 @@ bundled under `$defs` in the manifest.
 
 ## Exit codes
 
-The resource returns the following exit codes from operations:
+The resource returns the following exit codes from operations invoked through the executable
+commands. Over JSON-RPC, the resource reports operation failures as JSON-RPC errors with the same
+messages, and the process exit code only reflects whether the protocol session ended normally.
 
 - [0](#exit-code-0) - Success
 - [1](#exit-code-1) - Invalid arguments

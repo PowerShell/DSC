@@ -11,6 +11,13 @@
                 "UserRights"
             ],
             "version": "0.1.0",
+            "jsonrpc": {
+                "executable": "windows_security_policy",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "windows_security_policy",
                 "args": [
@@ -24,6 +31,7 @@
                 "requireSecurityContext": "elevated"
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "windows_security_policy",
                 "args": [
                     "set",
