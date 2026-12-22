@@ -402,6 +402,87 @@ if ($Operation -eq 'set') {
             $result.afterState.id | Should -BeExactly 'generated'
             $result.changedProperties | Should -BeNullOrEmpty
         }
+
+        It 'reuses get state without duplicate adapter get when adapter test has no return for <Mode>' -ForEach @(
+            @{ Mode = 'actual'; WhatIf = $false }
+            @{ Mode = 'what-if'; WhatIf = $true }
+        ) {
+            $scriptPath = Join-Path $TestDrive 'no-return-test-adapter.ps1'
+            @'
+param([string]$Operation)
+$ErrorActionPreference = 'Stop'
+$props = $input | Out-String | ConvertFrom-Json
+if ($props.logPath) {
+    Add-Content -LiteralPath $props.logPath -Value $Operation
+}
+if ($Operation -eq 'set') {
+    throw 'compliant adapter set should be skipped'
+}
+if ($Operation -eq 'test') {
+    exit 0
+}
+@{ value = 'current'; id = 'generated'; logPath = $props.logPath } | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type      = 'Test/NoReturnTestAdapter'
+                version   = '1.0.0'
+                kind      = 'adapter'
+                adapter   = @{ inputKind = 'single' }
+                get       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'get'); input = 'stdin' }
+                test      = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'test'); input = 'stdin' }
+                set       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'set'); input = 'stdin'; return = 'state'; implementsPretest = $false }
+                schema    = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'no-return-test-adapter.dsc.resource.json')
+            @{
+                '$schema'      = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+                type           = 'Test/NoReturnTestAdapted'
+                version        = '1.0.0'
+                kind           = 'resource'
+                requireAdapter = 'Test/NoReturnTestAdapter'
+                capabilities   = @('get', 'set', 'test')
+                content        = @{}
+                schema         = @{
+                    type       = 'object'
+                    properties = @{
+                        value   = @{ type = 'string' }
+                        id      = @{ type = 'string'; readOnly = $true }
+                        logPath = @{ type = 'string' }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'no-return-test-adapted.dsc.adaptedresource.json')
+
+            $logPath = Join-Path $TestDrive "no-return-adapter-$Mode.log"
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'adapted'
+                        type       = 'Test/NoReturnTestAdapted'
+                        properties = @{ value = 'current'; logPath = $logPath }
+                    }
+                )
+            }
+            $errorPath = Join-Path $TestDrive "no-return-adapter-$Mode-err.log"
+            $dscArgs = @('config', 'set')
+            if ($WhatIf) {
+                $dscArgs += '--what-if'
+            }
+            $dscArgs += @('-i', ($configuration | ConvertTo-Json -Depth 10))
+            $out = & dsc @dscArgs 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            $calls = @(Get-Content -LiteralPath $logPath)
+            $calls | Should -Be @('test', 'get')
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.afterState.value | Should -BeExactly 'current'
+            $result.afterState.id | Should -BeExactly 'generated'
+            $result.changedProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Adapted resource manifests' {

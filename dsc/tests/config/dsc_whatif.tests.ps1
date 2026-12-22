@@ -330,8 +330,10 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $calls | Should -Not -Contain 'set'
             $out.results[0].result.beforeState.value | Should -BeExactly 'observed'
             $out.results[0].result.beforeState.extra | Should -BeExactly 'from-system'
+            $out.results[0].result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
             $out.results[0].result.afterState.value | Should -BeExactly 'observed'
             $out.results[0].result.afterState.extra | Should -BeExactly 'from-system'
+            $out.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
             $out.results[0].result.changedProperties | Should -BeNullOrEmpty
         }
 

@@ -202,8 +202,11 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         }
         if get_in_desired_state(&test_result) && (context.execution_type == ExecutionKind::Actual || is_synthetic_what_if) {
             let mut result: SetResult = test_result.into();
-            if resource.kind == Kind::Adapter && manifest.test.is_some() && let SetResult::Resource(response) = &mut result {
-                // Adapter tests can return only compliance flags rather than the observed resource properties.
+            let adapter_needs_get = resource.kind == Kind::Adapter
+                && !is_single_resource_adapter(resource, context)
+                && manifest.test.as_ref().and_then(|test| test.returns.as_ref()).is_some();
+            if adapter_needs_get && let SetResult::Resource(response) = &mut result {
+                // Full/sequence adapter tests can return only compliance flags rather than the observed resource properties.
                 let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
                     return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
                         operation = "get", resource = resource.type_name).to_string()));

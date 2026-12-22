@@ -529,11 +529,12 @@ class Probe {
       $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
       $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
       $calls = @(Get-Content -LiteralPath $logPath)
-      $calls | Should -Contain 'Test'
-      $calls | Should -Not -Contain 'Set'
+      $calls | Should -Be @('Test', 'Get')
       $out.outputs.changed | Should -BeFalse
       $out.results[0].result.beforeState.desiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.afterState.desiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.changedProperties | Should -BeNullOrEmpty
     }
 
@@ -609,10 +610,11 @@ class Probe {
       $out = dsc config set --what-if -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
       $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
       $calls = @(Get-Content -LiteralPath $logPath)
-      $calls | Should -Contain 'Test'
-      $calls | Should -Not -Contain 'Set'
+      $calls | Should -Be @('Test', 'Get')
       $out.results[0].result.beforeState.desiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.afterState.desiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.changedProperties | Should -BeNullOrEmpty
     }
   }

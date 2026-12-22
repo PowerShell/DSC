@@ -91,6 +91,9 @@ impl SetResult {
     pub(crate) fn preserve_noop_state(&mut self) {
         match self {
             Self::Resource(result) => {
+                if let Some(before) = result.before_state.as_object_mut() {
+                    before.remove("_inDesiredState");
+                }
                 result.after_state.clone_from(&result.before_state);
                 result.before_state = redact(&result.before_state);
                 result.changed_properties = None;
@@ -264,4 +267,29 @@ pub enum DeleteResultKind {
     ResourceWhatIf(DeleteResult),
     /// Actual delete from resource has no output
     ResourceActual
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn preserve_noop_state_strips_in_desired_state_marker() {
+        let mut result: SetResult = TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({ "value": "desired" }),
+            actual_state: json!({ "value": "observed", "extra": "kept", "_inDesiredState": true }),
+            in_desired_state: true,
+            diff_properties: vec!["value".to_string()],
+        }).into();
+
+        result.preserve_noop_state();
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "value": "observed", "extra": "kept" }));
+        assert_eq!(response.after_state, json!({ "value": "observed", "extra": "kept" }));
+        assert_eq!(response.changed_properties, None);
+    }
 }
