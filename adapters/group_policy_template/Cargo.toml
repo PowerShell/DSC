@@ -18,6 +18,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+# Validates state against the listed schema the same way DSC does
+jsonschema = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 dsc-lib-registry = { workspace = true }
 windows = { workspace = true }

@@ -48,6 +48,45 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
         }
     }
 
+    It 'Publishes the JSON Schema of an adapted resource without a wrapper' {
+        $resources = @(dsc resource list $resourceType --adapter $adapterType | ConvertFrom-Json)
+        if ($resources.Count -eq 0) {
+            Set-ItResult -Skipped -Because 'AddRemovePrograms.admx is not installed.'
+            return
+        }
+
+        $out = dsc resource schema -r $resourceType 2>$TestDrive/error.log
+
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema = $out | ConvertFrom-Json
+        $schema.psobject.Properties.Name | Should -Not -Contain 'embedded'
+        $schema.type | Should -BeExactly 'object'
+        $schema.additionalProperties | Should -BeFalse
+        $schema.properties.scope.enum | Should -Be 'allUsers', 'currentUser'
+        $schema.properties.NoAddPage.enum | Should -Be 'enabled', 'disabled', 'notConfigured'
+    }
+
+    It 'Rejects desired state with <reason>' -TestCases @(
+        @{ reason = 'an invalid policy state'; json = '{"NoAddPage":"bogus"}'; expectedError = '"bogus" is not one of' }
+        @{ reason = 'an unknown policy'; json = '{"UnknownPolicy":"enabled"}'; expectedError = "'UnknownPolicy' was unexpected" }
+        @{ reason = 'an invalid scope'; json = '{"scope":"everyone"}'; expectedError = '"everyone" is not one of' }
+    ) {
+        param($json, $expectedError)
+
+        $resources = @(dsc resource list $resourceType --adapter $adapterType | ConvertFrom-Json)
+        if ($resources.Count -eq 0) {
+            Set-ItResult -Skipped -Because 'AddRemovePrograms.admx is not installed.'
+            return
+        }
+
+        $json | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log | Out-Null
+
+        $LASTEXITCODE | Should -Be 2
+        $errorLog = Get-Content -Raw $TestDrive/error.log
+        $errorLog | Should -Match 'ERROR Schema: ' -Because $errorLog
+        $errorLog | Should -Match ([regex]::Escape($expectedError)) -Because $errorLog
+    }
+
     It 'Gets all current user values without input' {
         $resources = @(dsc resource list 'GPO.WindowsComponents/PowerShell' --adapter $adapterType | ConvertFrom-Json)
         if ($resources.Count -eq 0) {

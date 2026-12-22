@@ -1617,6 +1617,7 @@ name = "group_policy_template"
 version = "0.1.0"
 dependencies = [
  "dsc-lib-registry",
+ "jsonschema",
  "roxmltree",
  "rust-i18n",
  "serde",
