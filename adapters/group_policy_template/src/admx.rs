@@ -478,11 +478,10 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             "title": t!("schema.stateTitle"),
             "enum": ["Enabled", "Disabled", "NotConfigured"]
         });
-        let property = if policy.elements.is_empty() {
+        let mut property = if policy.elements.is_empty() {
             json!({
                 "type": "string",
                 "title": policy.display_name,
-                "description": policy.description,
                 "enum": ["enabled", "disabled", "notConfigured"]
             })
         } else {
@@ -494,24 +493,28 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             json!({
                 "type": "object",
                 "title": policy.display_name,
-                "description": policy.description,
                 "additionalProperties": false,
                 "properties": element_properties
             })
         };
+        // A policy without help text has no description. A null `description` isn't valid JSON
+        // Schema and would make DSC reject the whole resource schema.
+        if let Some(description) = &policy.description {
+            property["description"] = json!(description);
+        }
         properties.insert(policy.name.clone(), property);
     }
 
-    let embedded = json!({
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": resource.display_name,
-        "description": resource.description,
-        "type": "object",
-        "additionalProperties": false,
-        "properties": properties
-    });
-    let mut schema = Map::new();
-    schema.insert("embedded".to_string(), embedded);
+    // An adapted resource listing carries the JSON Schema itself. Only a resource manifest wraps
+    // the schema in an `embedded` property, and DSC would validate against that wrapper as is.
+    let schema = Map::from_iter([
+        ("$schema".to_string(), json!("http://json-schema.org/draft-07/schema#")),
+        ("title".to_string(), json!(resource.display_name)),
+        ("description".to_string(), json!(resource.description)),
+        ("type".to_string(), json!("object")),
+        ("additionalProperties".to_string(), json!(false)),
+        ("properties".to_string(), Value::Object(properties)),
+    ]);
 
     ListedResource {
         type_name: resource.type_name.clone(),
@@ -997,21 +1000,30 @@ mod tests {
         assert_eq!(listed.type_name, resource.type_name);
         assert_eq!(listed.require_adapter, super::ADAPTER_TYPE);
         assert_eq!(listed.capabilities, ["get", "set"]);
+        assert!(!listed.schema.contains_key("embedded"));
+        assert_eq!(listed.schema["type"], "object");
+        assert_eq!(listed.schema["additionalProperties"], false);
         assert_eq!(
-            listed.schema["embedded"]["properties"]["scope"]["default"],
+            listed.schema["properties"]["ComplexPolicy"]["description"],
+            "Localized policy help"
+        );
+        // SimplePolicy has no help text, so its schema must not define a null description.
+        assert!(listed.schema["properties"]["SimplePolicy"].get("description").is_none());
+        assert_eq!(
+            listed.schema["properties"]["scope"]["default"],
             "currentUser"
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["NumberValue"]["minimum"],
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["NumberValue"]["minimum"],
             1
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"]
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"]
                 [1]["title"],
             "Second choice"
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["ListValue"],
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["ListValue"],
             json!({
                 "type": "array",
                 "title": "ListValue",
@@ -1020,9 +1032,53 @@ mod tests {
             })
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["SimplePolicy"]["enum"],
+            listed.schema["properties"]["SimplePolicy"]["enum"],
             json!(["enabled", "disabled", "notConfigured"])
         );
+    }
+
+    #[test]
+    fn listed_schema_validates_policy_state() {
+        let fixture = Fixture::new(ADMX, ADML);
+        let resources = parse_template(&fixture.admx, "fr-FR").unwrap();
+        let listed = create_listed_resource(&resources[0], &fixture.admx);
+        // DSC compiles the listed schema as is to validate desired and returned state.
+        let validator = jsonschema::Validator::new(&serde_json::Value::Object(listed.schema)).unwrap();
+
+        for valid in [
+            json!({"scope": "currentUser"}),
+            json!({"scope": "allUsers", "SimplePolicy": "notConfigured"}),
+            json!({"ComplexPolicy": {"state": "NotConfigured"}}),
+            json!({"ComplexPolicy": {
+                "state": "Enabled",
+                "NumberValue": 10,
+                "EnumValue": "two",
+                "ListValue": ["one", "two"],
+                "MultiValue": ["one", "one"],
+                "TextValue": "text"
+            }}),
+        ] {
+            assert!(validator.is_valid(&valid), "{valid}");
+        }
+
+        for invalid in [
+            json!({"scope": "everyone"}),
+            json!({"UnknownPolicy": "enabled"}),
+            json!({"SimplePolicy": "Enabled"}),
+            json!({"SimplePolicy": {"state": "Enabled"}}),
+            json!({"ComplexPolicy": "enabled"}),
+            json!({"ComplexPolicy": {"state": "enabled"}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "NumberValue": 0}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "NumberValue": 11}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "NumberValue": "5"}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "EnumValue": 2}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "ListValue": ["one", "one"]}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "MultiValue": [1]}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "TextValue": 1}}),
+            json!({"ComplexPolicy": {"state": "Enabled", "UnknownElement": true}}),
+        ] {
+            assert!(!validator.is_valid(&invalid), "{invalid}");
+        }
     }
 
     #[test]
@@ -1048,6 +1104,11 @@ mod tests {
         assert_eq!(
             resource["requireAdapter"],
             "Microsoft.Adapter/GroupPolicyTemplate"
+        );
+        assert!(resource["schema"].get("embedded").is_none());
+        assert_eq!(
+            resource["schema"]["properties"]["scope"]["enum"],
+            json!(["allUsers", "currentUser"])
         );
     }
 
