@@ -9,6 +9,7 @@ use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
+    command_resource::export_fallback_requires_instance,
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
     config_resource::ConfigResource,
     resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
@@ -1180,7 +1181,15 @@ impl Configurator {
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
             let properties = self.get_properties(resource, &*dsc_resource)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
-            let input = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
+            // Metadata doesn't identify an instance, so don't let it stand in for omitted properties
+            // when the export falls back to a get operation that needs an instance.
+            let missing_instance = properties.is_none() && dsc_resource.as_dsc_resource()
+                .is_some_and(|resource| export_fallback_requires_instance(resource, &self.context));
+            let input = if missing_instance {
+                String::new()
+            } else {
+                add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?
+            };
             let export_result = match add_resource_export_results_to_configuration(
                 &*dsc_resource,
                 &mut conf,

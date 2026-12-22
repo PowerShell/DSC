@@ -333,7 +333,8 @@ pub struct GetMethod {
 }
 
 impl GetMethod {
-    /// Indicates whether the Get method can only be invoked with an instance as input.
+    /// Indicates whether the executable for the Get method can only be invoked with an instance as
+    /// input. The method's arguments and input kind don't apply when DSC uses JSON-RPC.
     ///
     /// DSC uses this to decide whether it can fall back to the Get method for a resource that
     /// doesn't implement the export operation when the caller doesn't provide any input.
@@ -349,7 +350,7 @@ impl GetMethod {
     ///
     /// `false` when the method doesn't take input or only declares an optional `jsonInputArg`.
     #[must_use]
-    pub fn requires_input(&self) -> bool {
+    pub(crate) fn requires_input(&self) -> bool {
         self.input.is_some()
             || self.args.as_ref().is_some_and(|args| {
                 args.iter().any(|arg| matches!(arg, GetArgKind::Json { mandatory: Some(true), .. }))

@@ -402,6 +402,20 @@ Describe 'JSON-RPC resource lifecycle' {
         $result.actualState.transport | Should -BeExactly 'jsonrpc'
     }
 
+    It 'only requires an instance for the export fallback when using the executable' {
+        $result = dsc resource export -r Test/JsonRpcFallback 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TestDrive/error.log)
+        $result.resources | Should -HaveCount 1
+        $result.resources[0].properties.transport | Should -BeExactly 'jsonrpc'
+
+        $env:DSC_RESOURCE_REUSE = 'false'
+        $result = dsc resource export -r Test/JsonRpcFallback 2>$TestDrive/error.log
+        $errorLog = Get-Content -Raw -Path $TestDrive/error.log
+        $LASTEXITCODE | Should -Be 2 -Because $errorLog
+        $result | Should -BeNullOrEmpty
+        $errorLog | Should -BeLike "*Resource 'Test/JsonRpcFallback' doesn't implement the export operation and requires an instance to export*"
+    }
+
     It 'preserves before state, native set, and stateAndDiff semantics' {
         $configuration = New-RpcConfiguration -Properties @{ value = 5 }
         $result = dsc config set -i ($configuration | ConvertTo-Json -Depth 20) | ConvertFrom-Json

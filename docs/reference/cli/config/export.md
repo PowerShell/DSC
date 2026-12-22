@@ -60,10 +60,11 @@ When the manifest for a resource in the input configuration doesn't define the [
 section, DSC falls back to invoking the **Get** operation for that instance and adds the result to
 the exported configuration as a single instance. If the instance doesn't define any properties and
 the **Get** operation for the resource requires input, DSC raises an error without invoking the
-resource. The error reports that the resource doesn't implement the export operation and requires
-an instance. DSC considers the input for **Get** as required when the [get][04] section in the
-manifest sets `input` to `stdin` or `env`, or defines a `jsonInputArg` argument with `mandatory`
-set to `true`.
+resource, even if the instance defines metadata. The error reports that the resource doesn't
+implement the export operation and requires an instance. DSC considers the input for **Get** as
+required when the [get][04] section in the manifest sets `input` to `stdin` or `env`, or defines a
+`jsonInputArg` argument with `mandatory` set to `true`. These settings don't apply when DSC invokes
+the resource over JSON-RPC.
 
 If the configuration document includes any resource instance where the resource manifest defines
 neither the `export` nor the `get` section, DSC raises an error.
