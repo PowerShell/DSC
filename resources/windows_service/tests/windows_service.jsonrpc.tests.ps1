@@ -136,6 +136,10 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\windows_service.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
+        foreach ($manifest in $manifests) {
+            # A unique version keeps the built-in manifest from satisfying these requests.
+            $manifest.version = '99.0.0'
+        }
         if ($Reuse -eq 'true') {
             foreach ($manifest in $manifests) {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
@@ -158,17 +162,17 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
     It 'supports get, synthetic test, and export' {
         $json = @{ name = $testServiceName } | ConvertTo-Json -Compress
 
-        $get = dsc resource get -r Microsoft.Windows/Service -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft.Windows/Service -v '=99.0.0' -i $json 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.name | Should -BeExactly $testServiceName
         $get.actualState._exist | Should -BeTrue
 
         $desired = @{ name = $testServiceName; startType = $get.actualState.startType } | ConvertTo-Json -Compress
-        $test = dsc resource test -r Microsoft.Windows/Service -i $desired 2>$TestDrive\error.log | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft.Windows/Service -v '=99.0.0' -i $desired 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $export = dsc resource export -r Microsoft.Windows/Service 2>$TestDrive\error.log | ConvertFrom-Json
+        $export = dsc resource export -r Microsoft.Windows/Service -v '=99.0.0' 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $export.resources.properties.name | Should -Contain $testServiceName
     }
@@ -182,6 +186,7 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
                 @{
                     name = 'spooler'
                     type = 'Microsoft.Windows/Service'
+                    requireVersion = '=99.0.0'
                     properties = @{ name = $testServiceName; startType = $desiredStartType }
                 }
             )
