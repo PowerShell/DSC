@@ -83,40 +83,79 @@ Describe 'Echo JSON-RPC transport' {
         $responses[4].result[0].output | Should -BeExactly 'after error'
     }
 
-    It 'preserves DSC operation results with resource reuse set to <Reuse>' -ForEach @(
-        @{ Reuse = 'true' }
-        @{ Reuse = 'false' }
-    ) {
-        $previousReuse = $env:DSC_RESOURCE_REUSE
-        try {
-            $env:DSC_RESOURCE_REUSE = $Reuse
-            $inputJson = '{"output":"echo value"}'
-            $errorPath = Join-Path $TestDrive 'error.log'
+    Context 'DSC operations' {
+        BeforeAll {
+            # Copy the manifest without executable operations so only the JSON-RPC path can succeed.
+            $rpcDirectory = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'rpc-only')).FullName
+            $manifestPath = Join-Path $PSScriptRoot '..' 'echo.dsc.resource.json'
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.version = '99.0.0'
+            $manifest.jsonrpc.executable = (Get-Command dscecho -CommandType Application -ErrorAction Stop).Source
+            foreach ($operation in 'get', 'set', 'test', 'export') {
+                $manifest[$operation] = @{}
+            }
+            $manifest.schema = @{ command = @{} }
+            $manifest | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $rpcDirectory 'echo-rpc.dsc.resource.json')
 
-            $schema = dsc resource schema -r $resourceType 2>$errorPath | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            $schema.required | Should -Contain 'output'
+            function Invoke-EchoOperation {
+                param(
+                    [string]$Operation,
+                    [string]$Version
+                )
 
-            $get = dsc resource get -r $resourceType -i $inputJson 2>$errorPath | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            $get.actualState.output | Should -BeExactly 'echo value'
+                $arguments = @('resource', $Operation, '-r', $resourceType, '-v', $Version)
+                if ($Operation -ne 'schema') {
+                    $arguments += @('-i', '{"output":"echo value"}')
+                }
+                $errorPath = Join-Path $TestDrive 'error.log'
+                $output = dsc @arguments 2>$errorPath
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
+                $output | ConvertFrom-Json
+            }
 
-            $test = dsc resource test -r $resourceType -i $inputJson 2>$errorPath | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            $test.inDesiredState | Should -BeTrue
-            $test.actualState.output | Should -BeExactly 'echo value'
+            function Assert-EchoOperation {
+                param([string]$Version)
 
-            $set = dsc resource set -r $resourceType -i $inputJson 2>$errorPath | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            $set.beforeState.output | Should -BeExactly 'echo value'
-            $set.afterState.output | Should -BeExactly 'echo value'
+                (Invoke-EchoOperation -Operation schema -Version $Version).required | Should -Contain 'output'
+                (Invoke-EchoOperation -Operation get -Version $Version).actualState.output | Should -BeExactly 'echo value'
 
-            $export = dsc resource export -r $resourceType -i $inputJson 2>$errorPath | ConvertFrom-Json
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            $export.resources | Should -HaveCount 1
-            $export.resources[0].properties.output | Should -BeExactly 'echo value'
-        } finally {
+                $test = Invoke-EchoOperation -Operation test -Version $Version
+                $test.inDesiredState | Should -BeTrue
+                $test.actualState.output | Should -BeExactly 'echo value'
+
+                $set = Invoke-EchoOperation -Operation set -Version $Version
+                $set.beforeState.output | Should -BeExactly 'echo value'
+                $set.afterState.output | Should -BeExactly 'echo value'
+
+                $export = Invoke-EchoOperation -Operation export -Version $Version
+                $export.resources | Should -HaveCount 1
+                $export.resources[0].properties.output | Should -BeExactly 'echo value'
+            }
+        }
+
+        BeforeEach {
+            $previousReuse = $env:DSC_RESOURCE_REUSE
+            $previousResourcePath = $env:DSC_RESOURCE_PATH
+        }
+
+        AfterEach {
             $env:DSC_RESOURCE_REUSE = $previousReuse
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+        }
+
+        It 'invokes every operation through JSON-RPC with resource reuse set to <Reuse>' -ForEach @(
+            @{ Reuse = 'true' }
+            @{ Reuse = 'false' }
+        ) {
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            $env:DSC_RESOURCE_PATH = (@($rpcDirectory, $previousResourcePath) | Where-Object { $_ }) -join [IO.Path]::PathSeparator
+            Assert-EchoOperation -Version '=99.0.0'
+        }
+
+        It 'keeps the executable fallback for every operation when resource reuse is disabled' {
+            $env:DSC_RESOURCE_REUSE = 'false'
+            Assert-EchoOperation -Version '=1.1.0'
         }
     }
 }
