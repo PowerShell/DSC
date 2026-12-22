@@ -22,7 +22,7 @@ Describe 'PowerShell adapter embedded schemas' {
 @{
     RootModule = 'TestSchemaResource.psm1'
     ModuleVersion = '1.0.0'
-    DscResourcesToExport = @('TestSchemaResource', 'TestNullableResource')
+    DscResourcesToExport = @('TestSchemaResource', 'TestNullableResource', 'TestValidationResource')
 }
 
 '@ | Set-Content -Path (Join-Path $modulePath 'TestSchemaResource.psd1')
@@ -210,6 +210,88 @@ class TestNullableResource {
     [void] Set() {}
     [bool] Test() { return $true }
 }
+
+[DscResource()]
+class TestValidationResource {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [ValidateRange(1, 10)]
+    [int] $Level
+
+    [DscProperty()]
+    [System.Management.Automation.ValidateRangeAttribute(0, [int]::MaxValue)]
+    [int] $Retries
+
+    [DscProperty()]
+    [ValidateRange(1, 10)]
+    [double] $Weight
+
+    [DscProperty()]
+    [ValidateRange(0.25, 0.75)]
+    [double] $Ratio
+
+    [DscProperty()]
+    [ValidateRange(1, 100)]
+    [int[]] $Ports
+
+    [DscProperty()]
+    [AllowNull()]
+    [ValidateRange(0, 10)]
+    [int] $Spare
+
+    [DscProperty()]
+    [AllowNull()]
+    [ValidateRange(1, 10)]
+    [int] $Minimum
+
+    [DscProperty()]
+    [byte] $Octet
+
+    [DscProperty()]
+    [uint64] $Capacity
+
+    [DscProperty()]
+    [char] $Drive
+
+    [DscProperty()]
+    [ValidateLength(2, 4)]
+    [string] $Code
+
+    [DscProperty()]
+    [ValidateCount(1, 2)]
+    [ValidateLength(1, 8)]
+    [string[]] $Tags
+
+    [DscProperty()]
+    [ValidatePattern('^[a-z][a-z0-9-]{1,14}$')]
+    [string] $HostName
+
+    [DscProperty()]
+    [ValidatePattern('^\d{3}-\d{4}$', Options = 'None')]
+    [string] $Phone
+
+    [DscProperty()]
+    [ValidatePattern('^.{2}$')]
+    [string] $Pair
+
+    [DscProperty()]
+    [ValidatePattern('\bword\b')]
+    [string] $Sentence
+
+    [TestValidationResource] Get() { return $this }
+    [void] Set() {}
+    [bool] Test() { return $true }
+
+    static [TestValidationResource[]] Export() {
+        # Every other property keeps its default, which is zero for the numbers.
+        $instance = [TestValidationResource]::new()
+        $instance.Name = 'export'
+        $instance.Retries = 3
+        return @($instance)
+    }
+}
 '@ | Set-Content -Path (Join-Path $modulePath 'TestSchemaResource.psm1')
 
         $resources = & $scriptPath -Operation List -ResourceType Single | ConvertFrom-Json
@@ -217,8 +299,10 @@ class TestNullableResource {
         $schema = $resource.schema | ConvertTo-Json -Depth 100 -Compress
         $nullableResource = $resources | Where-Object -Property type -EQ 'TestSchemaResource/TestNullableResource'
         $nullableSchema = $nullableResource.schema | ConvertTo-Json -Depth 100 -Compress
+        $validationResource = $resources | Where-Object -Property type -EQ 'TestSchemaResource/TestValidationResource'
+        $validationSchema = $validationResource.schema | ConvertTo-Json -Depth 100 -Compress
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
-        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-LcmResource', 'Test-LcmProperty', 'ConvertTo-ResourceState', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
+        foreach ($functionName in @('ConvertTo-CanonicalPropertyName', 'Test-PropertyAllowsNull', 'Test-LcmResource', 'Test-LcmProperty', 'ConvertTo-ResourceState', 'ConvertTo-SchemaPattern', 'Test-NullSatisfiesValidation', 'Add-ValidationKeyword', 'ConvertTo-PropertySchema', 'ConvertTo-ResourceSchema')) {
             $functionAst = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
             . ([scriptblock]::Create($functionAst.Extent.Text))
         }
@@ -611,7 +695,8 @@ else { '{"credential":"fallback-diagnostic-canary"}' }
         $windowsAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath 'psDscAdapter/win_psDscAdapter.psm1'), [ref]$null, [ref]$null)
         $propertyClass = $windowsAst.Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'DscResourcePropertyInfo' }, $true)
         $reader = $windowsAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'GetClassBasedProperties' }, $true)
-        $readProperties = [scriptblock]::Create('param($Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $reader.Extent.Text + "`n" + 'GetClassBasedProperties -filePath $Path -className TestSchemaResource')
+        $validationReader = $windowsAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PropertyValidation' }, $true)
+        $readProperties = [scriptblock]::Create('param($Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $validationReader.Extent.Text + "`n" + $reader.Extent.Text + "`n" + 'GetClassBasedProperties -filePath $Path -className TestSchemaResource')
         $windowsProperties = & $readProperties (Join-Path $modulePath 'TestSchemaResource.psd1')
         ($windowsProperties | Where-Object Name -EQ Name).IsMandatory | Should -BeTrue
         ($windowsProperties | Where-Object Name -EQ Name).IsKey | Should -BeTrue
@@ -647,7 +732,8 @@ class Dynamic {
         $moduleAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath "psDscAdapter/$AdapterModule"), [ref]$null, [ref]$null)
         $propertyClass = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'DscResourcePropertyInfo' }, $true)
         $reader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $ReaderName }, $true)
-        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $reader.Extent.Text + @'
+        $validationReader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PropertyValidation' }, $true)
+        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $validationReader.Extent.Text + "`n" + $reader.Extent.Text + @'
 
 if ($ReaderName -eq 'Add-AstMember') {
     $typeAst = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null).
@@ -697,7 +783,8 @@ class Override : OverrideBase {
         $moduleAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath "psDscAdapter/$AdapterModule"), [ref]$null, [ref]$null)
         $propertyClass = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'DscResourcePropertyInfo' }, $true)
         $reader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $ReaderName }, $true)
-        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $reader.Extent.Text + @'
+        $validationReader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PropertyValidation' }, $true)
+        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $validationReader.Extent.Text + "`n" + $reader.Extent.Text + @'
 
 if ($ReaderName -eq 'Add-AstMember') {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
@@ -825,8 +912,301 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         Test-Json -Json $Json -Schema $schema -ErrorAction Ignore | Should -BeFalse
     }
 
+    It 'Maps validation attributes and integer type bounds to schema keywords' {
+        $properties = $validationResource.schema.properties
+        $properties.level.minimum | Should -Be 1
+        $properties.level.maximum | Should -Be 10
+        $properties.retries.minimum | Should -Be 0
+        $properties.retries.maximum | Should -Be ([int]::MaxValue)
+        # PowerShell rounds a double to the type of integer bounds before it compares them.
+        $properties.weight.minimum | Should -Be 0.5
+        $properties.weight.maximum | Should -Be 10.5
+        $properties.ratio.minimum | Should -Be 0.25
+        $properties.ratio.maximum | Should -Be 0.75
+        $properties.ports.items.minimum | Should -Be 1
+        $properties.ports.items.maximum | Should -Be 100
+        $properties.octet.minimum | Should -Be 0
+        $properties.octet.maximum | Should -Be 255
+        $validationSchema | Should -Match '"maximum":18446744073709551615[,}]'
+        $properties.drive.minLength | Should -Be 1
+        $properties.drive.maxLength | Should -Be 1
+        $properties.code.maxLength | Should -Be 4
+        $properties.code.anyOf[0].minLength | Should -Be 2
+        $properties.tags.minItems | Should -Be 1
+        $properties.tags.maxItems | Should -Be 2
+        $properties.tags.items.minLength | Should -Be 1
+        $properties.tags.items.maxLength | Should -Be 8
+        $properties.hostName.pattern | Should -BeExactly '(?i:^[a-z\u0130][a-z0-9\-\u0130]{1,14}(?:\n?$))'
+        $properties.phone.pattern | Should -BeExactly '^\p{Nd}{3}-\p{Nd}{4}(?:\n?$)'
+        $properties.pair.pattern | Should -BeExactly '(?i:^[^\n]{2}(?:\n?$))|[^\x00-\uFFFF]'
+        $properties.sentence.PSObject.Properties.Name | Should -Not -Contain 'pattern'
+        # Returned state keeps the type only.
+        $output = $validationResource.schema.'x-dsc-outputSchema'.properties
+        $output.level.PSObject.Properties.Name | Should -Be @('type')
+        $output.code.PSObject.Properties.Name | Should -Be @('type')
+    }
+
+    It 'Accepts values that PowerShell accepts for <Property>' -ForEach @(
+        @{ Property = 'level'; Values = @('1', '10') }
+        @{ Property = 'retries'; Values = @('0', '2147483647') }
+        @{ Property = 'weight'; Values = @('0.6', '10.4', '5') }
+        @{ Property = 'ratio'; Values = @('0.25', '0.75') }
+        @{ Property = 'ports'; Values = @('[]', '[1,100]') }
+        @{ Property = 'spare'; Values = @('null', '0', '10') }
+        @{ Property = 'minimum'; Values = @('1') }
+        @{ Property = 'octet'; Values = @('0', '255') }
+        @{ Property = 'capacity'; Values = @('0', '18446744073709551615') }
+        @{ Property = 'drive'; Values = @('"C"') }
+        @{ Property = 'code'; Values = @('"ab"', '"abcd"') }
+        @{ Property = 'tags'; Values = @('["a"]', '["a","abcdefgh"]') }
+        @{ Property = 'hostName'; Values = @('"web-01"', '"WEB-01"', '"web-01\n"') }
+        @{ Property = 'phone'; Values = @('"555-1234"', '"\u0665\u0665\u0665-1234"') }
+        @{ Property = 'pair'; Values = @('"ab"', '"a\r"') }
+        @{ Property = 'sentence'; Values = @('"a word"', '"anything"') }
+    ) {
+        foreach ($value in $Values) {
+            Test-Json -Json "{`"name`":`"test`",`"$Property`":$value}" -Schema $validationSchema -ErrorAction Stop | Should -BeTrue -Because $value
+        }
+    }
+
+    It 'Rejects values that PowerShell rejects for <Property>' -ForEach @(
+        @{ Property = 'level'; Values = @('0', '11') }
+        @{ Property = 'retries'; Values = @('-1', '2147483648') }
+        @{ Property = 'weight'; Values = @('0.4', '10.6') }
+        @{ Property = 'ratio'; Values = @('0.2', '0.76') }
+        @{ Property = 'ports'; Values = @('[0]', '[1,101]', 'null') }
+        @{ Property = 'spare'; Values = @('-1', '11') }
+        @{ Property = 'minimum'; Values = @('null', '0') }
+        @{ Property = 'octet'; Values = @('-1', '256') }
+        @{ Property = 'capacity'; Values = @('-1') }
+        @{ Property = 'drive'; Values = @('""', '"CD"') }
+        @{ Property = 'code'; Values = @('"a"', '"abcde"') }
+        @{ Property = 'tags'; Values = @('[]', '["a","b","c"]', '[""]', '["abcdefghi"]') }
+        @{ Property = 'hostName'; Values = @('"1web"', '"w"', '"web_01"') }
+        @{ Property = 'phone'; Values = @('"5551234"', '"555-12345"') }
+        @{ Property = 'pair'; Values = @('"a"', '"abc"', '"a\n"') }
+    ) {
+        foreach ($value in $Values) {
+            Test-Json -Json "{`"name`":`"test`",`"$Property`":$value}" -Schema $validationSchema -ErrorAction Ignore | Should -BeFalse -Because $value
+        }
+    }
+
+    It 'Maps a <Kind> range to <Expected>' -ForEach @(
+        @{ Kind = 'Positive'; Type = 'int'; Expected = '{"minimum":1,"maximum":2147483647}' }
+        @{ Kind = 'NonNegative'; Type = 'long'; Expected = '{"minimum":0,"maximum":9223372036854775807}' }
+        @{ Kind = 'Negative'; Type = 'sbyte'; Expected = '{"minimum":-128,"maximum":-1}' }
+        @{ Kind = 'NonPositive'; Type = 'short'; Expected = '{"minimum":-32768,"maximum":0}' }
+        @{ Kind = 'Positive'; Type = 'double'; Expected = '{"exclusiveMinimum":0}' }
+        @{ Kind = 'NonPositive'; Type = 'double'; Expected = '{"maximum":0}' }
+    ) {
+        $validation = @(@{ Kind = 'Range'; Arguments = @($Kind); ArgumentTypes = @('String') })
+        $rangeSchema = ConvertTo-PropertySchema -PropertyType $Type -Validation $validation
+        $expectedSchema = $Expected | ConvertFrom-Json
+        foreach ($keyword in $expectedSchema.PSObject.Properties) {
+            $rangeSchema[$keyword.Name] | Should -Be $keyword.Value
+        }
+        @($rangeSchema.Keys | Where-Object { $_ -ne 'type' }) | Should -HaveCount @($expectedSchema.PSObject.Properties).Count
+    }
+
+    It 'Leaves <Case> to PowerShell' -ForEach @(
+        @{ Case = 'a range on a single'; Type = 'single'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
+        @{ Case = 'a range on a decimal'; Type = 'decimal'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
+        @{ Case = 'a decimal range on a double'; Type = 'double'; Validation = @{ Kind = 'Range'; Arguments = @('0.1', '0.9'); ArgumentTypes = @('Decimal', 'Decimal') } }
+        @{ Case = 'a range on a string'; Type = 'string'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
+        @{ Case = 'a string range'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('a', 'z'); ArgumentTypes = @('String', 'String') }; Keywords = @('maximum', 'minimum', 'type') }
+        @{ Case = 'a length on an integer'; Type = 'int'; Validation = @{ Kind = 'Length'; Arguments = @('1', '2'); ArgumentTypes = @('Int32', 'Int32') }; Keywords = @('maximum', 'minimum', 'type') }
+        @{ Case = 'a pattern on an integer'; Type = 'int'; Validation = @{ Kind = 'Pattern'; Arguments = @('^\d+$'); ArgumentTypes = @('String') }; Keywords = @('maximum', 'minimum', 'type') }
+        @{ Case = 'a count on a scalar'; Type = 'string'; Validation = @{ Kind = 'Count'; Arguments = @('1', '2'); ArgumentTypes = @('Int32', 'Int32') } }
+    ) {
+        $unmapped = ConvertTo-PropertySchema -PropertyType $Type -Validation @($Validation)
+        $expectedKeywords = if ($Keywords) { $Keywords } else { @('type') }
+        @($unmapped.Keys | Sort-Object) | Should -Be $expectedKeywords
+    }
+
+    It 'Keeps integer bounds exact when the range uses <Case>' -ForEach @(
+        @{ Case = 'fractional bounds'; Type = 'int'; Arguments = @('1.5', '2.5'); Types = @('Double', 'Double'); Minimum = 2; Maximum = 2 }
+        @{ Case = 'bounds wider than the type'; Type = 'byte'; Arguments = @('-5', '1000'); Types = @('Int32', 'Int32'); Minimum = 0; Maximum = 255 }
+        @{ Case = 'mixed integer types'; Type = 'long'; Arguments = @('1', '4294967296'); Types = @('Int32', 'Int64'); Minimum = 1; Maximum = 4294967296 }
+        @{ Case = 'a double beyond 2^53'; Type = 'long'; Arguments = @('0', '1E+17'); Types = @('Double', 'Double'); Minimum = 0; Maximum = [long]::MaxValue }
+        @{ Case = 'an empty range'; Type = 'byte'; Arguments = @('300', '400'); Types = @('Int32', 'Int32'); Minimum = 255; Maximum = 255 }
+    ) {
+        $validation = @(@{ Kind = 'Range'; Arguments = $Arguments; ArgumentTypes = $Types })
+        $rangeSchema = ConvertTo-PropertySchema -PropertyType $Type -Validation $validation
+        $rangeSchema.minimum | Should -Be $Minimum
+        $rangeSchema.maximum | Should -Be $Maximum
+    }
+
+    It 'Allows null with validation attributes only when PowerShell does for <Case>' -ForEach @(
+        @{ Case = 'a range that holds zero'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('0', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $true }
+        @{ Case = 'a range without zero'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('1', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $false }
+        @{ Case = 'a positive range'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('Positive'); ArgumentTypes = @('String') }; AllowsNull = $false }
+        @{ Case = 'a nonnegative range'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('NonNegative'); ArgumentTypes = @('String') }; AllowsNull = $true }
+        @{ Case = 'a nullable integer'; Type = 'Nullable[int]'; Validation = @{ Kind = 'Range'; Arguments = @('0', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $false }
+        @{ Case = 'a length that allows an empty string'; Type = 'string'; Validation = @{ Kind = 'Length'; Arguments = @('0', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $true }
+        @{ Case = 'a length that requires a character'; Type = 'string'; Validation = @{ Kind = 'Length'; Arguments = @('1', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $false }
+        @{ Case = 'a pattern that matches an empty string'; Type = 'string'; Validation = @{ Kind = 'Pattern'; Arguments = @('^a*$'); ArgumentTypes = @('String') }; AllowsNull = $true }
+        @{ Case = 'a pattern that requires a character'; Type = 'string'; Validation = @{ Kind = 'Pattern'; Arguments = @('^a+$'); ArgumentTypes = @('String') }; AllowsNull = $false }
+        @{ Case = 'an array with a count'; Type = 'string[]'; Validation = @{ Kind = 'Count'; Arguments = @('0', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $false }
+        @{ Case = 'an array with an element range'; Type = 'int[]'; Validation = @{ Kind = 'Range'; Arguments = @('0', '5'); ArgumentTypes = @('Int32', 'Int32') }; AllowsNull = $false }
+    ) {
+        $nullSchema = ConvertTo-PropertySchema -PropertyType $Type -AllowNull $true -Validation @($Validation) | ConvertTo-Json -Depth 100
+        Test-Json -Json 'null' -Schema $nullSchema -ErrorAction Ignore | Should -Be $AllowsNull
+    }
+
+    It 'Translates the pattern <Pattern> with options <Options>' -ForEach @(
+        @{ Pattern = '^abc$'; Options = 'None'; Expected = '^abc(?:\n?$)' }
+        @{ Pattern = '^abc$'; Options = ''; Expected = '(?i:^abc(?:\n?$))' }
+        @{ Pattern = '^abc$'; Options = 'IgnoreCase, CultureInvariant'; Expected = '(?i:^abc(?:\n?$))' }
+        @{ Pattern = '^i\d$'; Options = ''; Expected = '(?i:^[i\u0130]\p{Nd}(?:\n?$))' }
+        @{ Pattern = '^[a-z]+$'; Options = ''; Expected = '(?i:^[a-z\u0130]+(?:\n?$))' }
+        @{ Pattern = '^[^i]$'; Options = ''; Expected = '(?i:^[^i](?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^\w+@\w+\.\w+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}]+@[\p{L}\p{Mn}\p{Nd}\p{Pc}]+\.[\p{L}\p{Mn}\p{Nd}\p{Pc}]+(?:\n?$)' }
+        @{ Pattern = '^\s*\S+$'; Options = 'None'; Expected = '(?:^[\x09-\x0D\x85\p{Z}]*[^\x09-\x0D\x85\p{Z}]+(?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^[\w.-]+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}.\-]+(?:\n?$)' }
+        @{ Pattern = '^\p{Lu}\P{Lu}$'; Options = 'None'; Expected = '(?:^\p{Lu}\P{Lu}(?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^\p{Lu}+$'; Options = ''; Expected = '(?i:^[\p{Lu}\p{Ll}\p{Lt}]+(?:\n?$))' }
+        @{ Pattern = '^(?<major>\d+)\.(?<minor>\d+)$'; Options = 'None'; Expected = '^(?:\p{Nd}+)\.(?:\p{Nd}+)(?:\n?$)' }
+        @{ Pattern = '^(?=.*[A-Z])(?!.*\s).{8,}$'; Options = 'None'; Expected = '(?:^(?=[^\n]*[A-Z])(?![^\n]*[\x09-\x0D\x85\p{Z}])[^\n]{8,}(?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '\Aa\tb\e\cA\x41\u00E9\z'; Options = 'None'; Expected = '^a\x09b\x1B\x01A\xE9$' }
+        @{ Pattern = '^a\Z'; Options = 'None'; Expected = '^a(?:\n?$)' }
+        @{ Pattern = '^[\s\S]*x$'; Options = 'None'; Expected = '(?:^[\s\S]*x(?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^a{,3}{b}]$'; Options = 'None'; Expected = '^a\{,3\}\{b\}\](?:\n?$)' }
+        @{ Pattern = '^[a&&b~~c[\]^-]+$'; Options = 'None'; Expected = '^[a\x26\x26b\x7E\x7Ec\[\]\^\-]+(?:\n?$)' }
+        @{ Pattern = '^a{2,3}?b*?c+?d??$'; Options = 'None'; Expected = '^a{2,3}?b*?c+?d??(?:\n?$)' }
+        @{ Pattern = '^\u03C5$'; Options = ''; Expected = '(?i:^[\u03C5\u03D2](?:\n?$))' }
+    ) {
+        $translated = ConvertTo-SchemaPattern -Pattern $Pattern -Options $Options
+        $translated | Should -BeExactly $Expected
+    }
+
+    It 'Leaves the pattern <Pattern> to PowerShell because of <Reason>' -ForEach @(
+        @{ Pattern = '^(a)\1$'; Options = ''; Reason = 'a backreference' }
+        @{ Pattern = '^\k<name>(?<name>a)$'; Options = ''; Reason = 'a named backreference' }
+        @{ Pattern = '\bword\b'; Options = ''; Reason = 'a word boundary' }
+        @{ Pattern = '(?<=a)b'; Options = ''; Reason = 'a lookbehind' }
+        @{ Pattern = '^(?i)abc$'; Options = 'None'; Reason = 'an inline option' }
+        @{ Pattern = '^(?>a+)b$'; Options = ''; Reason = 'an atomic group' }
+        @{ Pattern = '^(?#comment)a$'; Options = ''; Reason = 'a comment group' }
+        @{ Pattern = '^[a-z-[aeiou]]+$'; Options = ''; Reason = 'class subtraction' }
+        @{ Pattern = '^[]a]+$'; Options = ''; Reason = 'a class that starts with a bracket' }
+        @{ Pattern = '^[^\W\d]+$'; Options = ''; Reason = 'a negated set in a class' }
+        @{ Pattern = '^\p{IsGreek}+$'; Options = ''; Reason = 'a Unicode block' }
+        @{ Pattern = '^\p{Cs}$'; Options = ''; Reason = 'the surrogate category' }
+        @{ Pattern = '^\101$'; Options = ''; Reason = 'an octal escape' }
+        @{ Pattern = '^\uD83D\uDE00$'; Options = ''; Reason = 'a surrogate escape' }
+        @{ Pattern = "^$([char]::ConvertFromUtf32(0x1F600))`$"; Options = ''; Reason = 'a character outside the Basic Multilingual Plane' }
+        @{ Pattern = '^a$'; Options = 'Multiline'; Reason = 'the Multiline option' }
+        @{ Pattern = '^a.b$'; Options = 'Singleline'; Reason = 'the Singleline option' }
+        @{ Pattern = '^a b$'; Options = 'IgnorePatternWhitespace'; Reason = 'the IgnorePatternWhitespace option' }
+        @{ Pattern = '^\d+$'; Options = 'ECMAScript'; Reason = 'the ECMAScript option' }
+        @{ Pattern = '^\w{0,254}$'; Options = ''; Reason = 'a repetition too large for the validator' }
+        @{ Pattern = '^(?:[a-z]{100}){200}$'; Options = ''; Reason = 'a nested repetition too large for the validator' }
+        @{ Pattern = '^a{100000}$'; Options = ''; Reason = 'a repetition count with too many digits' }
+        @{ Pattern = '^(a$'; Options = ''; Reason = 'an invalid pattern' }
+        @{ Pattern = '^a$'; Options = 'NoSuchOption'; Reason = 'invalid options' }
+    ) {
+        ConvertTo-SchemaPattern -Pattern $Pattern -Options $Options | Should -BeNullOrEmpty
+    }
+
+    It 'Leaves a case-insensitive pattern to PowerShell in a culture that pairs I with a dotless i' {
+        $previousCulture = [cultureinfo]::CurrentCulture
+        try {
+            [cultureinfo]::CurrentCulture = [cultureinfo]::GetCultureInfo('tr-TR')
+            ConvertTo-SchemaPattern -Pattern '^abc$' -Options '' | Should -BeNullOrEmpty
+            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'None' | Should -BeExactly '^abc(?:\n?$)'
+            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'IgnoreCase, CultureInvariant' | Should -BeExactly '(?i:^abc(?:\n?$))'
+        } finally {
+            [cultureinfo]::CurrentCulture = $previousCulture
+        }
+    }
+
+    It 'Omits only unset numbers that fail their range from exported state' {
+        $range = @(@{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') })
+        $properties = @(
+            [pscustomobject]@{ Name = 'Level'; PropertyType = 'int'; Validation = $range }
+            [pscustomobject]@{ Name = 'Weight'; PropertyType = '[double]'; Validation = $range }
+            [pscustomobject]@{ Name = 'Required'; PropertyType = 'int'; IsMandatory = $true; Validation = $range }
+            [pscustomobject]@{ Name = 'Spare'; PropertyType = 'int'; Validation = @(@{ Kind = 'Range'; Arguments = @('0', '10'); ArgumentTypes = @('Int32', 'Int32') }) }
+            [pscustomobject]@{ Name = 'Plain'; PropertyType = 'int' }
+        )
+        $state = @{ Level = 0; Weight = [double]0; Required = 0; Spare = 0; Plain = 0 }
+        $exported = ConvertTo-ResourceState -State $state -Properties $properties -ForExport
+        @($exported.Keys | Sort-Object) | Should -Be @('plain', 'required', 'spare')
+        # Observed state from get and test keeps the value that the resource reports.
+        (ConvertTo-ResourceState -State $state -Properties $properties).Keys | Should -HaveCount 5
+        (ConvertTo-ResourceState -State @{ Level = 5; Weight = 2.5 } -Properties $properties -ForExport).Keys | Should -HaveCount 2
+    }
+
+    It 'Reads validation attributes through the <AdapterModule> AST reader' -ForEach @(
+        @{ AdapterModule = 'psDscAdapter.psm1'; ReaderName = 'Add-AstMember' }
+        @{ AdapterModule = 'win_psDscAdapter.psm1'; ReaderName = 'GetClassBasedProperties' }
+    ) {
+        $validatedPath = Join-Path $TestDrive 'Validated.psm1'
+        @'
+class Validated {
+    [DscProperty(Key)] [string] $Name
+    [DscProperty()] [ValidateRange(-5, 5)] [int] $Short
+    [DscProperty()] [System.Management.Automation.ValidateRange(0, [int]::MaxValue)] [int] $Qualified
+    [DscProperty()] [System.Management.Automation.ValidateRangeAttribute(0.5, 1.5)] [double] $Suffixed
+    [DscProperty()] [ValidateRange([System.Management.Automation.ValidateRangeKind]::Positive)] [int] $Kind
+    [DscProperty()] [ValidateLength(1, 8)] [ValidateCount(1, 2)] [string[]] $Tags
+    [DscProperty()] [ValidatePattern('^a$', Options = [System.Text.RegularExpressions.RegexOptions]::None)] [string] $Exact
+    [DscProperty()] [ValidatePattern('^a$', Options = 'IgnoreCase, CultureInvariant')] [string] $Invariant
+    [DscProperty()] [ValidateLength(1, $env:DSC_DYNAMIC_LENGTH)] [string] $Dynamic
+    [DscProperty()] [ValidateRange(0, [int]::Parse('5'))] [int] $Invoked
+}
+'@ | Set-Content $validatedPath
+        $moduleAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $adapterPath "psDscAdapter/$AdapterModule"), [ref]$null, [ref]$null)
+        $propertyClass = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'DscResourcePropertyInfo' }, $true)
+        $reader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $ReaderName }, $true)
+        $validationReader = $moduleAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PropertyValidation' }, $true)
+        $readMetadata = [scriptblock]::Create('param($ReaderName, $Path)' + "`n" + $propertyClass.Extent.Text + "`n" + $validationReader.Extent.Text + "`n" + $reader.Extent.Text + @'
+
+if ($ReaderName -eq 'Add-AstMember') {
+    $typeAst = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null).
+        Find({ param($node) $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.Name -eq 'Validated' }, $true)
+    $properties = [System.Collections.Generic.List[DscResourcePropertyInfo]]::new()
+    Add-AstMember -TypeDefinitionsByName @{ Validated = $typeAst } -TypeAst $typeAst -Properties $properties
+    return $properties
+}
+GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className Validated
+'@)
+        Mock Import-Module { [pscustomobject]@{ Path = $validatedPath } }
+        $output = @(& $readMetadata $ReaderName $validatedPath 3>&1)
+        $warnings = @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] -and $_.Message -like 'Cannot resolve *' })
+        $properties = @($output | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+        $warnings | Should -HaveCount 2
+        $warnings[0].Message | Should -Match 'Cannot resolve ValidateLength.*Validated.Dynamic'
+        $warnings[1].Message | Should -Match 'Cannot resolve ValidateRange.*Validated.Invoked'
+        foreach ($name in 'Dynamic', 'Invoked') {
+            ($properties | Where-Object Name -EQ $name).Validation | Should -BeNullOrEmpty
+        }
+
+        # The metadata must survive the JSON cache of the adapter.
+        $cached = $properties | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+        $validatedSchema = ConvertTo-ResourceSchema -ResourceInfo @{ Properties = $cached } -Type 'Test/Validated'
+        $validatedSchema.properties.short.minimum | Should -Be -5
+        $validatedSchema.properties.short.maximum | Should -Be 5
+        $validatedSchema.properties.qualified.minimum | Should -Be 0
+        $validatedSchema.properties.qualified.maximum | Should -Be ([int]::MaxValue)
+        $validatedSchema.properties.suffixed.minimum | Should -Be 0.5
+        $validatedSchema.properties.suffixed.maximum | Should -Be 1.5
+        $validatedSchema.properties.kind.minimum | Should -Be 1
+        $validatedSchema.properties.tags.minItems | Should -Be 1
+        $validatedSchema.properties.tags.maxItems | Should -Be 2
+        $validatedSchema.properties.tags.items.maxLength | Should -Be 8
+        $validatedSchema.properties.exact.pattern | Should -BeExactly '^a(?:\n?$)'
+        $validatedSchema.properties.invariant.pattern | Should -BeExactly '(?i:^a(?:\n?$))'
+        $validatedSchema.properties.dynamic.Keys | Should -Be @('type')
+    }
+
     It 'Returns the same schema when listing cached resources' {
         $cachedResources = & $scriptPath -Operation List -ResourceType Single | ConvertFrom-Json
+        $cachedValidation = $cachedResources | Where-Object -Property type -EQ 'TestSchemaResource/TestValidationResource'
+        $cachedValidation.schema.properties.level.maximum | Should -Be 10
+        $cachedValidation.schema.properties.tags.maxItems | Should -Be 2
+        $cachedValidation.schema.properties.code.anyOf[0].minLength | Should -Be 2
+        $cachedValidation.schema.properties.hostName.pattern | Should -BeExactly $validationResource.schema.properties.hostName.pattern
         $cached = $cachedResources | Where-Object -Property type -EQ 'TestSchemaResource/TestSchemaResource'
         Test-Json -Json '{"name":"test","requiredValue":"value","count":"bad"}' -Schema ($cached.schema | ConvertTo-Json -Depth 100) -ErrorAction Ignore |
             Should -BeFalse
@@ -1080,6 +1460,41 @@ class Schema_ObservedResource : OMI_BaseResource
         $diagnostic = ($out -join "`n") + (Get-Content -Raw (Join-Path $TestDrive 'config-sensitive-error.log'))
         $diagnostic | Should -Match 'redacted'
         $diagnostic | Should -Not -Match 'config-diagnostic-canary'
+    }
+
+    It 'Rejects <Reason> through the DSC CLI before invoking the resource' -ForEach @(
+        @{ Reason = 'a value outside a range'; Json = '{"name":"test","level":11}'; ErrorText = '11 is greater than the maximum of 10' }
+        @{ Reason = 'a value outside the type bounds'; Json = '{"name":"test","octet":256}'; ErrorText = '256 is greater than the maximum of 255' }
+        @{ Reason = 'a string that is too long'; Json = '{"name":"test","code":"abcde"}'; ErrorText = 'longer than 4 characters' }
+        @{ Reason = 'an array with too many items'; Json = '{"name":"test","tags":["a","b","c"]}'; ErrorText = 'more than 2 items' }
+        @{ Reason = 'a string that does not match a pattern'; Json = '{"name":"test","hostName":"1web"}'; ErrorText = 'does not match' }
+    ) {
+        $null = dsc resource get -r 'TestSchemaResource/TestValidationResource' -i $Json 2> (Join-Path $TestDrive 'validation-error.log')
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'validation-error.log')
+        $diagnostic | Should -Match "ERROR Schema: .*$ErrorText" -Because $diagnostic
+        $diagnostic | Should -Not -Match 'Script failed with terminating error'
+    }
+
+    It 'Accepts valid input with validation attributes through the DSC CLI' {
+        $json = '{"name":"test","level":10,"weight":10.4,"ports":[1,100],"octet":255,"drive":"C","code":"ab","tags":["a","b"],"hostName":"WEB-01","phone":"555-1234","pair":"ab"}'
+        $out = dsc resource get -r 'TestSchemaResource/TestValidationResource' -i $json 2> (Join-Path $TestDrive 'validation-valid.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'validation-valid.log'))
+        $state = ($out | ConvertFrom-Json).actualState
+        $state.level | Should -Be 10
+        $state.hostName | Should -BeExactly 'WEB-01'
+    }
+
+    It 'Exports instances whose unset numbers fail their range' {
+        $out = dsc resource export -r 'TestSchemaResource/TestValidationResource' 2> (Join-Path $TestDrive 'validation-export.log')
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw (Join-Path $TestDrive 'validation-export.log'))
+        $exported = ($out | ConvertFrom-Json).resources[0].properties
+        $exported.name | Should -BeExactly 'export'
+        $exported.retries | Should -Be 3
+        $exported.spare | Should -Be 0
+        foreach ($unset in 'level', 'weight', 'ratio', 'minimum') {
+            $exported.PSObject.Properties.Name | Should -Not -Contain $unset
+        }
     }
 
     It 'Rejects invalid resource input through the DSC CLI' {

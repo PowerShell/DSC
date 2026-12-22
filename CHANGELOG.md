@@ -130,6 +130,43 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   Related PR: [#1775](https://github.com/PowerShell/DSC/pull/1775)
 
+- The `Microsoft.Adapter/PowerShell` and `Microsoft.Adapter/WindowsPowerShell` adapters now include
+  type bounds and PowerShell validation attributes in the schemas they generate for class-based
+  resources. DSC rejects invalid input before it invokes the resource and reports a one-line schema
+  error where it previously returned the PowerShell exception. The schemas map:
+
+  - Integer types, from `byte` to `uint64`, to the `minimum` and `maximum` of the type, and `char`
+    to a string of one character.
+  - `ValidateRange` on integer and `double` properties to `minimum` and `maximum`, including the
+    `Positive`, `NonNegative`, `Negative`, and `NonPositive` range kinds.
+  - `ValidateLength` to `minLength` and `maxLength`.
+  - `ValidateCount` to `minItems` and `maxItems`.
+  - `ValidatePattern` to `pattern`. The adapter translates the .NET regular expression to the
+    syntax that DSC matches, so both accept the same strings.
+
+  The adapters recognize the short, namespace-qualified, and `Attribute`-suffixed attribute names.
+  On an array property, `ValidateRange`, `ValidateLength`, and `ValidatePattern` apply to each
+  item. The keywords apply to desired state only.
+
+  A schema keyword never rejects a value that PowerShell accepts. When JSON Schema can't express a
+  constraint exactly, the schema is more lenient or leaves the constraint out, and PowerShell
+  validates the value when DSC invokes the resource. This applies to ranges on `single`, `decimal`,
+  and string properties, to patterns that use constructs without an equivalent, such as
+  backreferences and lookbehind, and to `guid`, `datetime`, and `uri` properties, which don't get a
+  `format`. MOF-based resources get the integer type bounds only. The adapter reference pages list
+  every mapping and exception.
+
+  `dsc resource export` now omits an optional numeric property that is still `0` when its
+  `ValidateRange` excludes `0`. The resource never set that property, and the exported instance
+  would otherwise fail validation against the schema.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1811][#1811]
+  - PRs: _None_
+
+  </details>
+
 - **Breaking change for adapter authors:** DSC now validates get/set/test/export state for all
   single-input adapters against the adapted target's schema, not just for PowerShell adapters.
   Previously these outputs could bypass validation. Ensure returned instances match their
@@ -2059,3 +2096,4 @@ Version `3.0.0` is the first generally available release of DSC.
 [#1755]: https://github.com/PowerShell/DSC/issues/1755
 [#1758]: https://github.com/PowerShell/DSC/issues/1758
 [#1759]: https://github.com/PowerShell/DSC/issues/1759
+[#1811]: https://github.com/PowerShell/DSC/issues/1811

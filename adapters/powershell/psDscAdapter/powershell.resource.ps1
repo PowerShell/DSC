@@ -180,7 +180,8 @@ $ps = [PowerShell]::Create().AddScript({
                 $State,
                 $Properties,
                 [bool]$ExcludeLcmProperties,
-                $KeyValues
+                $KeyValues,
+                [switch]$ForExport
             )
 
             $canonicalState = @{}
@@ -207,6 +208,13 @@ $ps = [PowerShell]::Create().AddScript({
                 if ($null -eq $value -and -not $property.IsMandatory -and -not (Test-PropertyAllowsNull -Property $property)) {
                     continue
                 }
+                if ($ForExport -and $property.Validation -and -not $property.IsMandatory -and
+                    $value -is [System.ValueType] -and $value -is [System.IConvertible] -and
+                    $value -isnot [bool] -and $value -isnot [char] -and $value -isnot [datetime] -and $value -isnot [System.Enum] -and
+                    $value -eq 0 -and
+                    -not (Test-NullSatisfiesValidation -TypeName ($property.PropertyType -replace '^\[(.*)\]$', '$1') -Validation $property.Validation)) {
+                    continue
+                }
                 if ($value -is [array]) {
                     $value = @($value | ForEach-Object {
                         if ($_ -is [System.Enum]) { $_.ToString() } else { ,$_ }
@@ -220,6 +228,661 @@ $ps = [PowerShell]::Create().AddScript({
             return $canonicalState
         }
 
+        function ConvertTo-SchemaPattern {
+            <#
+            .SYNOPSIS
+                Translates the regular expression of a ValidatePattern attribute to a JSON Schema pattern.
+
+            .DESCRIPTION
+                PowerShell matches the pattern with .NET, on UTF-16 code units, and ignores case by
+                default. DSC matches a schema pattern with ECMAScript rules, on Unicode code points. This
+                function rewrites the constructs that differ so the schema never rejects a string that
+                PowerShell accepts:
+
+                - `\d`, `\w`, `\s` and `.` become explicit classes with the .NET character sets.
+                - `$` and `\Z` also match before a final newline, as in .NET.
+                - A case-insensitive pattern also matches the few characters that .NET treats as
+                  case variants and a case fold doesn't, such as U+0130 for `i`.
+                - When an element can match half of a surrogate pair, strings with characters outside
+                  the Basic Multilingual Plane pass the schema and are left to PowerShell.
+
+                The function returns nothing when the pattern uses a construct it can't translate, such
+                as a backreference, a lookbehind, `\b`, an inline option or RegexOptions that change
+                the meaning of the pattern. PowerShell still validates the value.
+
+            .PARAMETER Pattern
+                The regular expression from the ValidatePattern attribute.
+
+            .PARAMETER Options
+                The RegexOptions from the attribute. PowerShell uses IgnoreCase when the attribute
+                doesn't define any.
+            #>
+            [CmdletBinding()]
+            [OutputType([string])]
+            param(
+                [string]$Pattern,
+                [string]$Options
+            )
+
+            # Resources often share a pattern, so each one is translated once. The key is case
+            # sensitive: `\d` and `\D` are different patterns.
+            if ($null -eq $script:schemaPatterns) {
+                $script:schemaPatterns = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+            }
+            $cacheKey = $Options + [char]0 + [cultureinfo]::CurrentCulture.Name + [char]0 + $Pattern
+            if ($script:schemaPatterns.ContainsKey($cacheKey)) {
+                return $script:schemaPatterns[$cacheKey]
+            }
+            $script:schemaPatterns[$cacheKey] = $null
+
+            $regexOptions = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+            try {
+                if ($Options) {
+                    $regexOptions = [System.Text.RegularExpressions.RegexOptions]$Options
+                }
+                $null = [regex]::new($Pattern, $regexOptions)
+            } catch {
+                return
+            }
+            # IgnoreCase (1), ExplicitCapture (4), Compiled (8), CultureInvariant (512) and
+            # NonBacktracking (1024) don't change which strings match the supported constructs.
+            if (([int]$regexOptions -band (-bnot 1549)) -ne 0) {
+                return
+            }
+            $ignoreCase = ([int]$regexOptions -band 1) -ne 0
+            if ($ignoreCase -and ([int]$regexOptions -band 512) -eq 0 -and
+                [cultureinfo]::CurrentCulture.TwoLetterISOLanguageName -in @('tr', 'az')) {
+                return
+            }
+
+            $length = $Pattern.Length
+            $formatCharacter = {
+                param([int]$Code, [bool]$InClass)
+
+                if (($Code -ge 48 -and $Code -le 57) -or ($Code -ge 65 -and $Code -le 90) -or ($Code -ge 97 -and $Code -le 122)) {
+                    return [string][char]$Code
+                }
+                if ($Code -gt 255) {
+                    return '\u{0:X4}' -f $Code
+                }
+                $character = [string][char]$Code
+                # In a class, `&&` and `~~` are operators for the Rust regex engine that DSC uses.
+                if ($Code -lt 32 -or $Code -gt 126 -or ($InClass -and '&~'.Contains($character))) {
+                    return '\x{0:X2}' -f $Code
+                }
+                $special = if ($InClass) { '\]^[-' } else { '\^$.|?*+()[]{}' }
+                if ($special.Contains($character)) {
+                    return '\' + $character
+                }
+                return $character
+            }
+            $readEscape = {
+                param([int]$Position, [bool]$InClass)
+
+                if ($Position -ge $length) {
+                    return
+                }
+                $escaped = [string]$Pattern[$Position]
+                $next = $Position + 1
+                $set = $null
+                switch -CaseSensitive ($escaped) {
+                    't' { return @{ Next = $next; Code = 9 } }
+                    'n' { return @{ Next = $next; Code = 10 } }
+                    'v' { return @{ Next = $next; Code = 11 } }
+                    'f' { return @{ Next = $next; Code = 12 } }
+                    'r' { return @{ Next = $next; Code = 13 } }
+                    'e' { return @{ Next = $next; Code = 27 } }
+                    'a' { return @{ Next = $next; Code = 7 } }
+                    'b' { if ($InClass) { return @{ Next = $next; Code = 8 } } else { return } }
+                    '0' {
+                        # A digit after `\0` makes it an octal escape.
+                        if ($next -lt $length -and [char]::IsDigit($Pattern[$next])) { return }
+                        return @{ Next = $next; Code = 0 }
+                    }
+                    'A' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '^' } } }
+                    'z' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '$' } } }
+                    'Z' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '(?:\n?$)' } } }
+                    'd' { $set = @{ Items = '\p{Nd}'; Negated = $false; Cost = 10 } }
+                    'D' { $set = @{ Items = '\p{Nd}'; Negated = $true; Cost = 400 } }
+                    'w' { $set = @{ Items = '\p{L}\p{Mn}\p{Nd}\p{Pc}'; Negated = $false; Cost = 200 } }
+                    'W' { $set = @{ Items = '\p{L}\p{Mn}\p{Nd}\p{Pc}'; Negated = $true; Cost = 400 } }
+                    's' { $set = @{ Items = '\x09-\x0D\x85\p{Z}'; Negated = $false; Cost = 200 } }
+                    'S' { $set = @{ Items = '\x09-\x0D\x85\p{Z}'; Negated = $true; Cost = 400 } }
+                }
+                if ($set) {
+                    $set.Next = $next
+                    return $set
+                }
+                $rest = $Pattern.Substring($next)
+                if ($escaped -ceq 'x' -and $rest -match '^[0-9A-Fa-f]{2}') {
+                    return @{ Next = $next + 2; Code = [Convert]::ToInt32($Matches[0], 16) }
+                }
+                if ($escaped -ceq 'u' -and $rest -match '^[0-9A-Fa-f]{4}') {
+                    $code = [Convert]::ToInt32($Matches[0], 16)
+                    if ($code -ge 0xD800 -and $code -le 0xDFFF) { return }
+                    return @{ Next = $next + 4; Code = $code }
+                }
+                if ($escaped -ceq 'c' -and $rest -match '^[A-Za-z]') {
+                    return @{ Next = $next + 1; Code = ([int][char]$Matches[0].ToUpperInvariant()) -band 31 }
+                }
+                # Only general categories that hold no surrogates, so .NET and DSC agree on them.
+                if ($escaped -in @('p', 'P') -and $rest -cmatch '^\{(L[ultmo]?|M[nce]?|N[dlo]?|P[cdseifo]?|S[mcko]?|Z[slp]?)\}') {
+                    $category = $Matches[1]
+                    $next += $Matches[0].Length
+                    $items = '\p{' + $category + '}'
+                    $negated = $escaped -ceq 'P'
+                    if ($ignoreCase -and -not $negated -and $category -in @('Lu', 'Ll', 'Lt')) {
+                        # .NET ignores the case of a cased letter category, which a case fold doesn't.
+                        $items = '\p{Lu}\p{Ll}\p{Lt}'
+                    }
+                    $cost = if ($negated) { 400 } elseif ($category -ceq 'Nd') { 10 } else { 200 }
+                    return @{ Next = $next; Items = $items; Negated = $negated; Cost = $cost }
+                }
+                $code = [int][char]$escaped
+                if ($code -lt 128 -and -not [char]::IsLetterOrDigit($escaped, 0)) {
+                    return @{ Next = $next; Code = $code }
+                }
+            }
+            # .NET treats the three characters in each group as case variants of each other. The case
+            # fold that DSC uses only pairs the first two, so a case-insensitive pattern that names
+            # one side also names the other.
+            $caseGroups = @(
+                @(0x69, 0x49, 0x130), @(0x3C5, 0x3A5, 0x3D2), @(0x3CD, 0x38E, 0x3D3), @(0x3CB, 0x3AB, 0x3D4)
+            )
+            $formatLiteral = {
+                param([int]$Code)
+
+                foreach ($group in $caseGroups) {
+                    if ($ignoreCase -and $group -contains $Code) {
+                        $other = if ($Code -eq $group[2]) { $group[0] } else { $group[2] }
+                        return '[' + (& $formatCharacter $Code $true) + (& $formatCharacter $other $true) + ']'
+                    }
+                }
+                return & $formatCharacter $Code $false
+            }
+
+            $text = [System.Text.StringBuilder]::new()
+            $groupCosts = [System.Collections.Generic.Stack[int]]::new()
+            $cost = 0
+            $atomCost = 0
+            $canQuantify = $false
+            $isWide = $false
+            $index = 0
+            while ($index -lt $length) {
+                $current = $Pattern[$index]
+                $character = [string]$current
+                $atom = $null
+                if ([char]::IsSurrogate($current)) {
+                    return
+                }
+                $code = [int]$current
+                if ((($code -ge 97 -and $code -le 122) -or ($code -ge 65 -and $code -le 90) -or ($code -ge 48 -and $code -le 57)) -and
+                    -not ($ignoreCase -and ($code -eq 73 -or $code -eq 105))) {
+                    [void]$text.Append($current)
+                    $atomCost = 1
+                    $cost++
+                    $canQuantify = $true
+                    $index++
+                    continue
+                }
+                if ($character -eq '\') {
+                    $escape = & $readEscape ($index + 1) $false
+                    if ($null -eq $escape) {
+                        return
+                    }
+                    $index = $escape.Next
+                    if ($escape.Anchor) {
+                        [void]$text.Append($escape.Anchor)
+                        $canQuantify = $false
+                        continue
+                    }
+                    if ($escape.ContainsKey('Items')) {
+                        $isSingleCategory = $escape.Items -match '^\\p\{\w+\}$'
+                        $atom = if ($isSingleCategory -and $escape.Negated) {
+                            '\P' + $escape.Items.Substring(2)
+                        } elseif ($isSingleCategory) {
+                            $escape.Items
+                        } elseif ($escape.Negated) {
+                            '[^' + $escape.Items + ']'
+                        } else {
+                            '[' + $escape.Items + ']'
+                        }
+                        $atomCost = $escape.Cost
+                        $isWide = $isWide -or $escape.Negated
+                    } else {
+                        $atom = & $formatLiteral $escape.Code
+                        $atomCost = 1
+                    }
+                } elseif ($character -eq '.') {
+                    $atom = '[^\n]'
+                    $atomCost = 4
+                    $isWide = $true
+                    $index++
+                } elseif ($character -eq '^') {
+                    [void]$text.Append('^')
+                    $canQuantify = $false
+                    $index++
+                    continue
+                } elseif ($character -eq '$') {
+                    [void]$text.Append('(?:\n?$)')
+                    $canQuantify = $false
+                    $index++
+                    continue
+                } elseif ($character -eq '|') {
+                    [void]$text.Append('|')
+                    $canQuantify = $false
+                    $index++
+                    continue
+                } elseif ($character -eq '(') {
+                    $rest = $Pattern.Substring($index)
+                    if ($rest -match "^\(\?(?:[:=!]|<\w+>|'\w+')") {
+                        # A group name plays no part without backreferences.
+                        $prefix = if ($Matches[0].Length -eq 3) { $Matches[0] } else { '(?:' }
+                        [void]$text.Append($prefix)
+                        $index += $Matches[0].Length
+                    } elseif ($rest.StartsWith('(?')) {
+                        return
+                    } else {
+                        [void]$text.Append('(')
+                        $index++
+                    }
+                    $groupCosts.Push($cost)
+                    $cost = 0
+                    $canQuantify = $false
+                    continue
+                } elseif ($character -eq ')') {
+                    if ($groupCosts.Count -eq 0) {
+                        return
+                    }
+                    [void]$text.Append(')')
+                    $atomCost = $cost
+                    $cost += $groupCosts.Pop()
+                    $canQuantify = $true
+                    $index++
+                    continue
+                } elseif ($character -in @('*', '+', '?') -or ($character -eq '{' -and $Pattern.Substring($index) -match '^\{(\d+)(?:,(\d*))?\}')) {
+                    if (-not $canQuantify) {
+                        return
+                    }
+                    $quantifier = $character
+                    if ($character -eq '{') {
+                        $quantifier = $Matches[0]
+                        if ($Matches[1].Length -gt 5 -or ([string]$Matches[2]).Length -gt 5) {
+                            return
+                        }
+                        $repeat = [Math]::Max([int]$Matches[1], [int]('0' + $Matches[2]))
+                        if ($repeat -gt 1) {
+                            # The atom is compiled once for each repetition.
+                            $cost += $atomCost * ($repeat - 1)
+                        }
+                    }
+                    $index += $quantifier.Length
+                    if ($index -lt $length -and $Pattern[$index] -eq '?') {
+                        $quantifier += '?'
+                        $index++
+                    }
+                    [void]$text.Append($quantifier)
+                    $canQuantify = $false
+                    continue
+                } elseif ($character -eq '[') {
+                    $rest = $Pattern.Substring($index)
+                    if ($rest -cmatch '^\[(?:\\s\\S|\\S\\s|\\d\\D|\\D\\d|\\w\\W|\\W\\w)\]') {
+                        # The common way to write "any character, including a newline".
+                        $atom = '[\s\S]'
+                        $atomCost = 4
+                        $isWide = $true
+                        $index += $Matches[0].Length
+                    } else {
+                        $position = $index + 1
+                        $negated = $position -lt $length -and $Pattern[$position] -eq '^'
+                        if ($negated) {
+                            $position++
+                        }
+                        # .NET reads a leading `]` as a literal, ECMAScript as the end of the class.
+                        if ($position -ge $length -or $Pattern[$position] -eq ']') {
+                            return
+                        }
+                        $items = [System.Text.StringBuilder]::new()
+                        $ranges = [System.Collections.Generic.List[int[]]]::new()
+                        $hasCategory = $false
+                        $spansSurrogates = $false
+                        $closed = $false
+                        while ($position -lt $length) {
+                            $member = $Pattern[$position]
+                            if ($member -eq ']') {
+                                $closed = $true
+                                $position++
+                                break
+                            }
+                            # Reads one end of a range, or a set such as `\d`.
+                            $ends = @()
+                            while ($ends.Count -lt 2) {
+                                $member = $Pattern[$position]
+                                if ([char]::IsSurrogate($member)) {
+                                    return
+                                }
+                                if ($member -eq '\') {
+                                    $escape = & $readEscape ($position + 1) $true
+                                    if ($null -eq $escape -or ($escape.ContainsKey('Items') -and ($escape.Negated -or $ends.Count -gt 0))) {
+                                        return
+                                    }
+                                    $position = $escape.Next
+                                    if ($escape.ContainsKey('Items')) {
+                                        [void]$items.Append($escape.Items)
+                                        $hasCategory = $true
+                                        break
+                                    }
+                                    $ends += $escape.Code
+                                } else {
+                                    $ends += [int]$member
+                                    $position++
+                                }
+                                # A hyphen makes a range unless it is the last character of the class.
+                                if ($ends.Count -eq 2 -or $position + 1 -ge $length -or $Pattern[$position] -ne '-' -or $Pattern[$position + 1] -eq ']') {
+                                    break
+                                }
+                                # `[a-z-[aeiou]]` subtracts a class, which only .NET supports.
+                                if ($Pattern[$position + 1] -eq '[') {
+                                    return
+                                }
+                                $position++
+                            }
+                            if ($ends.Count -eq 0) {
+                                continue
+                            }
+                            $low = $ends[0]
+                            $high = $ends[-1]
+                            if ($low -eq 45 -and $ends.Count -eq 1 -and $position -lt $length -and $Pattern[$position] -eq '[') {
+                                return
+                            }
+                            $spansSurrogates = $spansSurrogates -or ($low -le 0xDFFF -and $high -ge 0xD800)
+                            $ranges.Add(@($low, $high))
+                            [void]$items.Append((& $formatCharacter $low $true))
+                            if ($ends.Count -eq 2) {
+                                [void]$items.Append('-').Append((& $formatCharacter $high $true))
+                            }
+                        }
+                        if (-not $closed) {
+                            return
+                        }
+                        foreach ($group in $caseGroups) {
+                            if (-not $ignoreCase -or $negated) {
+                                break
+                            }
+                            $covered = @($group | Where-Object { $code = $_; $ranges | Where-Object { $code -ge $_[0] -and $code -le $_[1] } })
+                            $hasPair = $covered -contains $group[0] -or $covered -contains $group[1]
+                            if ($hasPair -and $covered -notcontains $group[2]) {
+                                [void]$items.Append((& $formatCharacter $group[2] $true))
+                            } elseif (-not $hasPair -and $covered -contains $group[2]) {
+                                [void]$items.Append((& $formatCharacter $group[0] $true))
+                            }
+                        }
+                        $atom = $(if ($negated) { '[^' } else { '[' }) + $items.ToString() + ']'
+                        $atomCost = if ($hasCategory -and $negated) { 400 } elseif ($hasCategory) { 200 } elseif ($negated -or $spansSurrogates) { 4 } else { 1 }
+                        $isWide = $isWide -or $negated -or $spansSurrogates
+                        $index = $position
+                    }
+                } else {
+                    $atom = & $formatLiteral ([int]$current)
+                    $atomCost = 1
+                    $index++
+                }
+                [void]$text.Append($atom)
+                $cost += $atomCost
+                $canQuantify = $true
+            }
+            # The regex engine that DSC uses rejects a pattern that compiles to a large program, and
+            # DSC then rejects the whole resource schema. The costs are estimates with a wide margin.
+            if ($groupCosts.Count -gt 0 -or $cost -gt 10000) {
+                return
+            }
+
+            $translated = $text.ToString()
+            if ($ignoreCase) {
+                $translated = '(?i:' + $translated + ')'
+            }
+            if ($isWide) {
+                # .NET can match the two halves of a surrogate pair with separate elements, which a
+                # code point engine can't follow, so any string with such a character passes.
+                if (-not $ignoreCase) {
+                    $translated = '(?:' + $translated + ')'
+                }
+                $translated += '|[^\x00-\uFFFF]'
+            }
+            try {
+                $null = [regex]::new($translated)
+            } catch {
+                return
+            }
+            $script:schemaPatterns[$cacheKey] = $translated
+            return $translated
+        }
+
+        function Test-NullSatisfiesValidation {
+            <#
+            .SYNOPSIS
+                Tests whether PowerShell accepts null for a scalar property with validation attributes.
+
+            .DESCRIPTION
+                PowerShell converts null to the default value of the property type before it validates
+                it, so null is only valid when zero or the empty string satisfies every attribute.
+
+            .PARAMETER TypeName
+                The name of the property type, without brackets and without a Nullable wrapper.
+
+            .PARAMETER Validation
+                The validation attributes of the property.
+            #>
+            [CmdletBinding()]
+            [OutputType([bool])]
+            param(
+                [string]$TypeName,
+                $Validation
+            )
+
+            $name = ($TypeName -replace '^System\.', '').ToLowerInvariant()
+            $isNumeric = $name -match '^(s?byte|u?short|u?int|u?long|u?int(16|32|64)|float|single|double|decimal)$'
+            foreach ($item in $Validation) {
+                $arguments = @($item.Arguments)
+                if ($item.Kind -eq 'Range' -and $isNumeric) {
+                    if ($arguments.Count -eq 1 -and $arguments[0] -in @('Positive', 'Negative')) {
+                        return $false
+                    }
+                    $minimum = [decimal]0
+                    $maximum = [decimal]0
+                    if ($arguments.Count -eq 2 -and
+                        [decimal]::TryParse($arguments[0], [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$minimum) -and
+                        [decimal]::TryParse($arguments[1], [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$maximum) -and
+                        ($minimum -gt 0 -or $maximum -lt 0)) {
+                        return $false
+                    }
+                } elseif ($item.Kind -eq 'Length' -and $name -eq 'string') {
+                    if ($arguments.Count -eq 2 -and ($arguments[0] -as [int]) -gt 0) {
+                        return $false
+                    }
+                } elseif ($item.Kind -eq 'Pattern' -and $name -eq 'string' -and $arguments.Count -eq 1) {
+                    try {
+                        $regexOptions = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+                        if ($item.Options) {
+                            $regexOptions = [System.Text.RegularExpressions.RegexOptions]$item.Options
+                        }
+                        if (-not [regex]::IsMatch('', $arguments[0], $regexOptions)) {
+                            return $false
+                        }
+                    } catch {
+                        # PowerShell reports an invalid pattern when it loads the resource.
+                        continue
+                    }
+                }
+            }
+            return $true
+        }
+
+        function Add-ValidationKeyword {
+            <#
+            .SYNOPSIS
+                Adds the JSON Schema keywords for the type bounds and validation attributes of a
+                scalar property to its desired-state schema.
+
+            .DESCRIPTION
+                The keywords never reject a value that PowerShell accepts. A constraint that JSON
+                Schema can't express exactly is widened or left out, and PowerShell validates it when
+                DSC invokes the resource:
+
+                - An integer type gets the bounds of its storage type, narrowed by ValidateRange.
+                - A double gets the ValidateRange bounds. PowerShell rounds the value to an integer
+                  before it compares it with integer bounds, so those are widened by a half.
+                - Single and decimal get no bounds, because PowerShell rounds the value to the
+                  property type before it validates it.
+                - A string gets ValidateLength and ValidatePattern. PowerShell counts UTF-16 code
+                  units and JSON Schema counts code points, so the minimum length isn't applied to a
+                  string with characters outside the Basic Multilingual Plane.
+
+            .PARAMETER Schema
+                The schema of the property. The function adds the keywords to it.
+
+            .PARAMETER TypeName
+                The name of the property type, without brackets and without a Nullable wrapper.
+
+            .PARAMETER Validation
+                The validation attributes of the property.
+
+            .PARAMETER HasValues
+                The property has a list of valid values, which already limits its length.
+            #>
+            [CmdletBinding()]
+            param(
+                [hashtable]$Schema,
+                [string]$TypeName,
+                $Validation,
+                [bool]$HasValues
+            )
+
+            if ($null -eq $script:integerTypeBounds) {
+                $script:integerTypeBounds = @{
+                    byte = @(0, 255); sbyte = @(-128, 127)
+                    short = @(-32768, 32767); int16 = @(-32768, 32767)
+                    ushort = @(0, 65535); uint16 = @(0, 65535)
+                    int = @(-2147483648, 2147483647); int32 = @(-2147483648, 2147483647)
+                    uint = @(0, 4294967295); uint32 = @(0, 4294967295)
+                    long = @([long]::MinValue, [long]::MaxValue); int64 = @([long]::MinValue, [long]::MaxValue)
+                    ulong = @(0, [uint64]::MaxValue); uint64 = @(0, [uint64]::MaxValue)
+                }
+            }
+            $integerBounds = $script:integerTypeBounds
+            $name = ($TypeName -replace '^System\.', '').ToLowerInvariant()
+            if (-not $Validation -and $integerBounds.ContainsKey($name)) {
+                # The common case: an integer without validation attributes.
+                $Schema.minimum = $integerBounds[$name][0]
+                $Schema.maximum = $integerBounds[$name][1]
+                return
+            }
+            $invariant = [cultureinfo]::InvariantCulture
+            $float = [Globalization.NumberStyles]::Float
+
+            $rangeKind = $null
+            $range = @()
+            $rangeIsFloatingPoint = $false
+            $length = @()
+            $pattern = $null
+            foreach ($item in $Validation) {
+                $arguments = @($item.Arguments)
+                $types = @($item.ArgumentTypes)
+                if ($item.Kind -eq 'Range' -and $arguments.Count -eq 1) {
+                    $rangeKind = @('Positive', 'NonNegative', 'Negative', 'NonPositive') | Where-Object { $_ -eq $arguments[0] }
+                } elseif ($item.Kind -eq 'Range' -and $arguments.Count -eq 2 -and
+                    @($types | Where-Object { $_ -notmatch '^(S?Byte|U?Int(16|32|64)|BigInteger|Double|Decimal)$' }).Count -eq 0) {
+                    # PowerShell compares the value with decimal bounds as a decimal, which rounds a
+                    # double, so only an integer property can use them.
+                    if ($types -notcontains 'Decimal' -or $integerBounds.ContainsKey($name)) {
+                        $range = $arguments
+                        $rangeIsFloatingPoint = $types -contains 'Double'
+                    }
+                } elseif ($item.Kind -eq 'Length' -and $arguments.Count -eq 2 -and
+                    $null -ne ($arguments[0] -as [int]) -and $null -ne ($arguments[1] -as [int])) {
+                    $length = @([int]$arguments[0], [int]$arguments[1])
+                } elseif ($item.Kind -eq 'Pattern' -and $arguments.Count -eq 1) {
+                    $pattern = $item
+                }
+            }
+
+            if ($integerBounds.ContainsKey($name)) {
+                [decimal]$typeMinimum = $integerBounds[$name][0]
+                [decimal]$typeMaximum = $integerBounds[$name][1]
+                $minimum = $typeMinimum
+                $maximum = $typeMaximum
+                for ($index = 0; $index -lt $range.Count; $index++) {
+                    $bound = [decimal]0
+                    # A bound outside the decimal range is outside every integer type, and a double
+                    # can't hold every 64-bit integer, so PowerShell rounds values near large bounds.
+                    if (-not [decimal]::TryParse($range[$index], $float, $invariant, [ref]$bound) -or
+                        ($rangeIsFloatingPoint -and [Math]::Abs($bound) -gt 9007199254740992)) {
+                        continue
+                    }
+                    if ($index -eq 0) {
+                        $minimum = [Math]::Max($minimum, [Math]::Ceiling($bound))
+                    } else {
+                        $maximum = [Math]::Min($maximum, [Math]::Floor($bound))
+                    }
+                }
+                switch ($rangeKind) {
+                    'Positive' { $minimum = [Math]::Max($minimum, [decimal]1) }
+                    'NonNegative' { $minimum = [Math]::Max($minimum, [decimal]0) }
+                    'Negative' { $maximum = [Math]::Min($maximum, [decimal]-1) }
+                    'NonPositive' { $maximum = [Math]::Min($maximum, [decimal]0) }
+                }
+                # Integer types keep the bounds exact in JSON, where a decimal gets a fraction.
+                $minimum = [Math]::Min($minimum, $typeMaximum)
+                $maximum = [Math]::Max($maximum, $typeMinimum)
+                $Schema.minimum = if ($minimum -gt [long]::MaxValue) { [uint64]$minimum } else { [long]$minimum }
+                $Schema.maximum = if ($maximum -gt [long]::MaxValue) { [uint64]$maximum } else { [long]$maximum }
+            } elseif ($name -eq 'double') {
+                switch ($rangeKind) {
+                    'Positive' { $Schema.exclusiveMinimum = 0 }
+                    'NonNegative' { $Schema.minimum = 0 }
+                    'Negative' { $Schema.exclusiveMaximum = 0 }
+                    'NonPositive' { $Schema.maximum = 0 }
+                }
+                for ($index = 0; $index -lt $range.Count; $index++) {
+                    $bound = [double]0
+                    if (-not [double]::TryParse($range[$index], $float, $invariant, [ref]$bound)) {
+                        continue
+                    }
+                    if (-not $rangeIsFloatingPoint) {
+                        # PowerShell rounds the value to the type of the integer bounds first, so a
+                        # value within a half of a bound can still be valid.
+                        if ([Math]::Abs($bound) -ge 4503599627370496) {
+                            continue
+                        }
+                        $bound += if ($index -eq 0) { -0.5 } else { 0.5 }
+                    }
+                    if ($index -eq 0) {
+                        $Schema.minimum = $bound
+                    } else {
+                        $Schema.maximum = $bound
+                    }
+                }
+            } elseif ($name -eq 'char') {
+                $Schema.minLength = 1
+                $Schema.maxLength = 1
+            } elseif ($name -eq 'string') {
+                if ($length.Count -eq 2) {
+                    $Schema.maxLength = $length[1]
+                    if ($length[0] -eq 1) {
+                        $Schema.minLength = 1
+                    } elseif ($length[0] -gt 1 -and -not $HasValues) {
+                        $Schema.anyOf = @(@{ minLength = $length[0] }, @{ pattern = '[^\x00-\uFFFF]' })
+                    }
+                }
+                if ($pattern) {
+                    $schemaPattern = ConvertTo-SchemaPattern -Pattern $pattern.Arguments[0] -Options $pattern.Options
+                    if ($schemaPattern) {
+                        $Schema.pattern = $schemaPattern
+                    }
+                }
+            }
+        }
+
         function ConvertTo-PropertySchema {
             [CmdletBinding()]
             param(
@@ -230,7 +893,8 @@ $ps = [PowerShell]::Create().AddScript({
                 [bool]$IsEnum,
                 [switch]$ForOutput,
                 [bool]$IgnoreCase = $true,
-                [bool]$HasValidateSet = $true
+                [bool]$HasValidateSet = $true,
+                $Validation
             )
 
             # Windows PowerShell metadata can wrap type names in brackets.
@@ -259,12 +923,28 @@ $ps = [PowerShell]::Create().AddScript({
                     }
                 }
             }
+            if ($AllowNull -and -not $ForOutput -and $Validation) {
+                # PowerShell rejects null for an array or a nullable value with a validation attribute.
+                # For other types it validates the value that null converts to.
+                $AllowNull = -not ($typeName.EndsWith('[]') -or $typeName -match '^(?:System\.)?Nullable\[') -and
+                    (Test-NullSatisfiesValidation -TypeName $typeName -Validation $Validation)
+            }
             if ($typeName.EndsWith('[]')) {
                 $elementType = $typeName.Substring(0, $typeName.Length - 2)
-                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -HasValidateSet $HasValidateSet -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
+                # ValidateCount applies to the array. The other attributes apply to each element.
+                $itemValidation = @($Validation | Where-Object { $_ -and $_.Kind -ne 'Count' })
+                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -HasValidateSet $HasValidateSet -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$') -Validation $itemValidation
                 $arraySchema = @{
                     type = if ($AllowNull) { @('array', 'null') } else { 'array' }
                     items = $itemSchema
+                }
+                foreach ($item in $Validation) {
+                    $count = @($item.Arguments)
+                    if (-not $ForOutput -and $item.Kind -eq 'Count' -and $count.Count -eq 2 -and
+                        $null -ne ($count[0] -as [int]) -and $null -ne ($count[1] -as [int])) {
+                        $arraySchema.minItems = [int]$count[0]
+                        $arraySchema.maxItems = [int]$count[1]
+                    }
                 }
                 if ($itemSchema.writeOnly) { $arraySchema.writeOnly = $true }
                 return $arraySchema
@@ -311,6 +991,12 @@ $ps = [PowerShell]::Create().AddScript({
 
             if ($AllowNull -and $schema.ContainsKey('type')) {
                 $schema.type = @($schema.type) + 'null'
+            }
+
+            # Returned state keeps the type only: a resource can report a value that it wouldn't accept
+            # as desired state. Most properties have nothing to add, so they skip the call.
+            if (-not $ForOutput -and ($Validation -or $typeName -match '^(?:System\.)?(?:s?byte|u?short|u?int|u?long|u?int(?:16|32|64)|char)$')) {
+                Add-ValidationKeyword -Schema $schema -TypeName $typeName -Validation $Validation -HasValues ($Values.Count -gt 0)
             }
 
             if (-not $ForOutput -and $Values.Count -gt 0) {
@@ -377,7 +1063,7 @@ $ps = [PowerShell]::Create().AddScript({
                     $propertyName = ConvertTo-CanonicalPropertyName -Name $prop.Name
                     $allowNull = Test-PropertyAllowsNull -Property $prop
                     $isKey = $prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)
-                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase) -HasValidateSet ([bool]$prop.HasValidateSet)
+                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase) -HasValidateSet ([bool]$prop.HasValidateSet) -Validation $prop.Validation
                     $outputProperties[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -AllowNull (-not $isKey) -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -ForOutput
                     if ($prop.IsReadOnly) {
                         $propertySchemas[$propertyName].readOnly = $true
@@ -551,7 +1237,7 @@ $ps = [PowerShell]::Create().AddScript({
 
                     if ($Operation -eq 'Export') {
                         foreach ($instance in $actualState) {
-                            ConvertTo-ResourceState -State $instance -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties
+                            ConvertTo-ResourceState -State $instance -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -ForExport
                         }
                         exit 0
                     }
