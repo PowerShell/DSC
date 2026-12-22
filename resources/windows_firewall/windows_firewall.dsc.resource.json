@@ -8,6 +8,12 @@
         "Firewall"
     ],
     "version": "0.3.0",
+    "jsonrpc": {
+        "executable": "windows_firewall",
+        "args": [
+            "jsonrpc"
+        ]
+    },
     "get": {
         "executable": "windows_firewall",
         "args": [
@@ -19,6 +25,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "windows_firewall",
         "args": [
             "set",

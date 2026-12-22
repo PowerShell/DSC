@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-missingOperation = "Missing operation. Usage: windows_firewall get --input <json> | set --input <json> | export [--input <json>]"
-unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, or export"
+missingOperation = "Missing operation. Usage: windows_firewall get --input <json> | set --input <json> | export [--input <json>] | jsonrpc"
+unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, export, or jsonrpc"
 missingInput = "Missing --input argument"
 missingInputValue = "Missing value for --input argument"
 invalidJson = "Invalid JSON input: %{error}"
@@ -36,3 +36,15 @@ whatIfCreateRule = "Would create firewall rule '%{name}'"
 whatIfRemoveRule = "Would remove firewall rule '%{name}'"
 whatIfDisableUnspecifiedRule = "Would disable unspecified firewall rule '%{name}'"
 whatIfRemoveUnspecifiedRule = "Would remove unspecified firewall rule '%{name}'"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+exportFilteringNotSupported = "The export operation doesn't support filtering input."
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."

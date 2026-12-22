@@ -61,6 +61,11 @@ The resource can:
   `_exist: false`.
 - Export all registered firewall rules, with optional AND/OR filtering by rule properties.
 
+DSC invokes the resource over a reusable JSON-RPC process by default for the `get`, `set`,
+what-if, and `export` operations. When resource reuse is disabled, DSC uses the existing
+executable commands instead. You can also continue to invoke the `windows_firewall get`, `set`,
+and `export` commands directly.
+
 > [!NOTE]
 > This resource is installed with DSC itself on Windows systems.
 >

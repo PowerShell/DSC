@@ -5,6 +5,8 @@ mod types;
 
 #[cfg(windows)]
 mod firewall;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod jsonrpc;
 
 use rust_i18n::t;
 use std::process::ExitCode;
@@ -68,6 +70,14 @@ fn main() -> ExitCode {
     }
 
     let operation = args[1].as_str();
+    if operation == "jsonrpc" {
+        if let Err(error) = jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            write_error(&error.to_string());
+            return ExitCode::from(EXIT_FIREWALL_ERROR);
+        }
+        return ExitCode::from(EXIT_SUCCESS);
+    }
+
     let input_json = match parse_input_arg(&args) {
         Ok(input) => input,
         Err(code) => return code,
