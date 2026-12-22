@@ -136,11 +136,15 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\windowsupdate.dsc.resource.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+        # The installed manifest is always discovered, so pin a unique version to select this copy.
+        $version = '99.0.0'
+        $manifest.version = $version
         if ($Reuse -eq 'true') {
             # A JSON-RPC-only manifest proves these tests can't use the executable fallbacks.
             foreach ($operation in 'get', 'set', 'export') {
                 $manifest[$operation].Remove('executable')
                 $manifest[$operation].Remove('args')
+                $manifest[$operation].Remove('input')
             }
         }
         $manifest | ConvertTo-Json -Depth 30 |
@@ -148,7 +152,7 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
         $env:DSC_RESOURCE_PATH = $resourceDirectory
 
         $installed = '{"updates":[{"isInstalled":true}]}' |
-            dsc resource export -r $resourceType -f - 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+            dsc resource export -r $resourceType -v "=$version" -f - 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
         $installedUpdate = @($installed.resources[0].properties.updates)[0]
     }
 
@@ -158,7 +162,7 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
     }
 
     It 'supports export, get, and synthetic test' {
-        $export = dsc resource export -r $resourceType 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+        $export = dsc resource export -r $resourceType -v "=$version" 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $export.resources | Should -HaveCount 1
         $update = @($export.resources[0].properties.updates)[0]
@@ -168,11 +172,11 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
         }
 
         $json = @{ updates = @(@{ id = $update.id }) } | ConvertTo-Json -Depth 10 -Compress
-        $get = dsc resource get -r $resourceType -i $json 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+        $get = dsc resource get -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.updates[0].id | Should -BeExactly $update.id
 
-        $test = dsc resource test -r $resourceType -i $json 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+        $test = dsc resource test -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
     }
@@ -189,6 +193,7 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
                 @{
                     name = 'update'
                     type = $resourceType
+                    requireVersion = "=$version"
                     properties = @{ updates = @(@{ id = $installedUpdate.id }) }
                 }
             )
@@ -199,5 +204,19 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
         $preview.hadErrors | Should -BeFalse
         $preview.results[0].result.afterState.updates[0].id | Should -BeExactly $installedUpdate.id
         $preview.results[0].result.afterState.updates[0].isInstalled | Should -BeTrue
+    }
+
+    It 'supports resource set what-if for an installed update' -Skip:(!$isAdmin) {
+        if ($null -eq $installedUpdate) {
+            Set-ItResult -Skipped -Because 'no installed updates are available'
+            return
+        }
+
+        $json = @{ updates = @(@{ id = $installedUpdate.id }) } | ConvertTo-Json -Depth 10 -Compress
+        $preview = dsc resource set --what-if -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $preview.afterState.updates[0].id | Should -BeExactly $installedUpdate.id
+        $preview.afterState.updates[0].isInstalled | Should -BeTrue
     }
 }

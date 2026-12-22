@@ -25,6 +25,7 @@
         "input": "stdin"
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "wu_dsc",
         "args": [
             "set",
