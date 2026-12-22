@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows.Adapter/ConfigurationServiceProvider resource adapter reference documentation
-ms.date:     10/25/2026
+ms.date:     12/22/2026
 ms.topic:    reference
 title:       Microsoft.Windows.Adapter/ConfigurationServiceProvider
 ---
@@ -14,7 +14,7 @@ Adapts installed Windows Configuration Service Provider (CSP) bridge classes int
 ## Metadata
 
 ```yaml
-Version           : 0.1.0
+Version           : 0.2.0
 Kind              : adapter
 Tags              : [Windows, CSP, MDM, WMI]
 Executable        : csp
@@ -100,9 +100,12 @@ translate CSP URI paths into WMI class names. It does not apply XML/HTML encodin
 string payloads must follow the selected CSP's documented format. Provider errors are propagated.
 Operations are not transactional across resources.
 
-DSC passes operation input to the adapter over standard input, avoiding the Windows command-line
-length limit for large CSP XML and string payloads. The adapter's `--input -` option reads JSON
-from standard input; direct JSON arguments remain supported. Export without input uses no filters.
+DSC uses JSON-RPC for **Get**, **Set**, **Test**, and **Export** when resource process reuse is
+enabled. When reuse is disabled, DSC uses the original executable commands. Discovery always uses
+the `list` command. Both transports accept operation input over standard input, avoiding the Windows
+command-line length limit for large CSP XML and string payloads. The executable's `--input -`
+option reads JSON from standard input; direct JSON arguments remain supported. Export without input
+uses no filters.
 
 The `wmi` crate converts an empty array to native `null` when writing. The adapter explicitly
 rejects empty-array writes instead of silently changing their meaning. A JSON `null` is a WMI
@@ -241,7 +244,8 @@ allows partial key filters. Schemas describe WMI data types, not every CSP-speci
 
 ## Exit codes
 
-The adapter writes a JSON error object to stderr for every unsuccessful operation.
+Executable commands write a JSON error object to stderr on failure. JSON-RPC reports operation
+errors in the response without ending the session.
 
 - [0](#exit-code-0) - Success.
 - [1](#exit-code-1) - Invalid command-line arguments.

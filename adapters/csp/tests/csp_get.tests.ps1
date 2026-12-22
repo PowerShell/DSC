@@ -39,7 +39,10 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         '{"AllowEAPCertSSO":2147483648}' | Test-Json -Schema $schema -ErrorAction Ignore | Should -BeFalse
     }
 
-    It 'Gets the same current-user instance as the native bridge' {
+    It 'Gets the same current-user instance as the native bridge (reuse: <Reuse>)' -ForEach @(
+        @{ Reuse = 'true' }
+        @{ Reuse = 'false' }
+    ) {
         if ($isSystem) {
             Set-ItResult -Skipped -Because 'This test requires the current user rather than LocalSystem.'
             return
@@ -47,8 +50,15 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         $native = @(Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' `
             -ClassName 'MDM_Policy_User_Config01_Authentication02' `
             -Filter "ParentID='./Vendor/MSFT/Policy/Config' and InstanceID='Authentication'" -ErrorAction Stop)
-        $out = $inputJson | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $priorReuse = $env:DSC_RESOURCE_REUSE
+        try {
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            $out = $inputJson | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        }
+        finally {
+            $env:DSC_RESOURCE_REUSE = $priorReuse
+        }
         $actual = ($out | ConvertFrom-Json).actualState
         $actual.ParentID | Should -BeExactly './Vendor/MSFT/Policy/Config'
         $actual.InstanceID | Should -BeExactly 'Authentication'

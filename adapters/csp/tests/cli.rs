@@ -3,6 +3,9 @@
 
 use std::process::Command;
 
+#[cfg(windows)]
+use serde_json::{Value, json};
+
 use test_case::test_case;
 
 #[cfg(windows)]
@@ -16,7 +19,7 @@ fn help_lists_all_operations() {
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
-    for operation in ["list", "get", "set", "test", "export"] {
+    for operation in ["list", "get", "set", "test", "export", "jsonrpc"] {
         assert!(help.contains(operation), "{help}");
     }
 }
@@ -109,4 +112,82 @@ fn manifest_sends_operation_payloads_over_stdin(operation: &str) {
             "-"
         ])
     );
+}
+
+#[cfg(windows)]
+fn invoke_jsonrpc(input: &str) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+
+    let manifest: Value = serde_json::from_str(include_str!("../csp.dsc.resource.json")).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_csp"))
+        .args(
+            manifest["jsonrpc"]["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|arg| arg.as_str().unwrap()),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
+    let params = json!({
+        "resourceType": "Microsoft.Windows.CSP/MDM_Policy_Config01_Wifi02",
+        "operation": "set",
+        "executionType": "whatIf",
+        "properties": {"ParentID": "./Vendor/MSFT/Policy/Config", "InstanceID": "WiFi"}
+    });
+    let mut input = String::from("{\n");
+    for request in [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "dsc_invoke", "params": params}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersions": [2]}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersions": [1]}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "dsc_invoke", "params": params}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "dsc_invoke", "params": {
+            "executionType": "actual", "operation": "get", "resourceType": params["resourceType"]
+        }}),
+        json!({"jsonrpc": "2.0", "id": 6, "method": "shutdown"}),
+        json!({"jsonrpc": "2.0", "method": "exit"}),
+    ] {
+        input.push_str(&request.to_string());
+        input.push('\n');
+    }
+    let output = invoke_jsonrpc(&input);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let responses: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(responses.len(), 7);
+    assert_eq!(responses[0]["id"], Value::Null);
+    assert_eq!(responses[0]["error"]["code"], -32700);
+    for (id, response) in (1..=6).zip(&responses[1..]) {
+        assert_eq!(response["jsonrpc"], "2.0");
+        assert_eq!(response["id"], id);
+    }
+    assert_eq!(responses[1]["error"]["code"], -32600);
+    assert_eq!(responses[2]["error"]["code"], -32602);
+    assert_eq!(responses[3]["result"], json!({"protocolVersion": 1}));
+    assert_eq!(responses[4]["error"]["code"], -32602);
+    assert_eq!(
+        responses[4]["error"]["message"],
+        "The CSP adapter does not support native what-if operations."
+    );
+    assert_eq!(responses[5]["error"]["code"], -32602);
+    assert_eq!(responses[6]["result"], Value::Null);
 }
