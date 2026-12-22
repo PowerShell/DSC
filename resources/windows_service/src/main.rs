@@ -3,6 +3,9 @@
 
 mod types;
 
+#[cfg(any(windows, test))]
+mod jsonrpc;
+
 #[cfg(windows)]
 mod service;
 
@@ -71,6 +74,13 @@ fn main() -> ExitCode {
     }
 
     let operation = args[1].as_str();
+    if operation == "jsonrpc" {
+        if let Err(err) = jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            write_error(&err.to_string());
+            return ExitCode::from(EXIT_SERVICE_ERROR);
+        }
+        return ExitCode::from(EXIT_SUCCESS);
+    }
     let input_json = match parse_input_arg(&args) {
         Ok(input) => input,
         Err(code) => return code,

@@ -9,6 +9,13 @@
                 "Windows"
             ],
             "version": "0.1.1",
+            "jsonrpc": {
+                "executable": "windows_service",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "windows_service",
                 "args": [
@@ -20,6 +27,7 @@
                 ]
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "windows_service",
                 "args": [
                     "set",
