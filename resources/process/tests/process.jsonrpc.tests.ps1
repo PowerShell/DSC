@@ -93,6 +93,8 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $manifestPath = Join-Path $PSScriptRoot '..\process.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
         foreach ($manifest in $manifests) {
+            # A unique version keeps DSC from selecting the manifest installed beside dsc.
+            $manifest.version = '99.0.0'
             if ($Reuse -eq 'true') {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
                 foreach ($operation in 'get', 'export') {
@@ -113,15 +115,15 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
 
     It 'supports get, synthetic test, and filtered export' {
         $json = @{ pid = $PID } | ConvertTo-Json -Compress
-        $get = dsc resource get -r Microsoft.System/Process -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft.System/Process -v '=99.0.0' -i $json 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.pid | Should -Be $PID
 
-        $test = dsc resource test -r Microsoft.System/Process -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft.System/Process -v '=99.0.0' -i $json 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $export = dsc resource export -r Microsoft.System/Process -i $json 2>$TestDrive\error.log |
+        $export = dsc resource export -r Microsoft.System/Process -v '=99.0.0' -i $json 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $export.resources | Should -HaveCount 1
@@ -132,8 +134,8 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
-                @{ name = 'first'; type = 'Microsoft.System/Process'; properties = @{ pid = $PID } }
-                @{ name = 'second'; type = 'Microsoft.System/Process'; properties = @{ pid = $PID } }
+                @{ name = 'first'; type = 'Microsoft.System/Process'; requireVersion = '=99.0.0'; properties = @{ pid = $PID } }
+                @{ name = 'second'; type = 'Microsoft.System/Process'; requireVersion = '=99.0.0'; properties = @{ pid = $PID } }
             )
         } | ConvertTo-Json -Depth 20 -Compress
 
@@ -146,7 +148,7 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
 
     It 'reports resource errors' {
         '{"name":"dsc-no-such-process-cf04a8a2"}' |
-            dsc resource get -r Microsoft.System/Process -f - 2>$TestDrive\error.log
+            dsc resource get -r Microsoft.System/Process -v '=99.0.0' -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
         Get-Content -Raw $TestDrive\error.log | Should -Match 'No matching process'
     }
