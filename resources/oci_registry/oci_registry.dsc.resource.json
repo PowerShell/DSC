@@ -5,11 +5,16 @@
   "author": "Microsoft Corporation",
   "tags": ["OCI"],
   "description": "Manage OCI registry discovery preferences and machine policy.",
+  "jsonrpc": {
+    "executable": "oci_registry",
+    "args": ["jsonrpc"]
+  },
   "get": {
     "executable": "oci_registry",
     "args": ["get", {"jsonInputArg": "--input", "mandatory": false}]
   },
   "set": {
+    "supportsWhatIf": true,
     "executable": "oci_registry",
     "args": ["set", {"jsonInputArg": "--input", "mandatory": true}, {"whatIfArg": "--what-if"}],
     "implementsPretest": true,

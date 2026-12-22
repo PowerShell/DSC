@@ -3,6 +3,7 @@
 
 mod oci;
 mod install;
+mod jsonrpc;
 mod rpc;
 mod settings;
 
@@ -31,6 +32,8 @@ struct Args {
 enum Operation {
     Discover,
     Install,
+    #[command(name = "jsonrpc", about = t!("main.jsonrpc").to_string())]
+    JsonRpc,
     Schema,
     Get {
         #[arg(long, help = t!("main.input").to_string())]
@@ -78,6 +81,7 @@ async fn main() -> ExitCode {
     };
     let result = match args.operation {
         Operation::Discover | Operation::Install => rpc::serve(&mut io::stdin().lock(), &mut io::stdout().lock()).await,
+        Operation::JsonRpc => jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()),
         Operation::Schema => print_json(&schemars::schema_for!(settings::RegistryList)),
         operation => {
             let export = matches!(&operation, Operation::Export { .. });
@@ -98,26 +102,8 @@ async fn main() -> ExitCode {
                         return ExitCode::from(EXIT_INVALID_INPUT);
                     }
                 };
-            if let Some(registries) = &input.registries
-                && let Err(error) = (settings::Settings {
-                    registries: registries.clone(),
-                })
-                .entries()
-            {
+            if let Err(error) = settings::validate_input(&input, set) {
                 write_error(&t!("main.invalidInput", error = error));
-                return ExitCode::from(EXIT_INVALID_INPUT);
-            }
-            if (input.policy && input.scope != settings::Scope::AllUsers)
-                || (set && input.registries.is_none())
-            {
-                write_error(&t!(
-                    "main.invalidInput",
-                    error = if input.policy {
-                        t!("settings.scope")
-                    } else {
-                        t!("settings.required")
-                    }
-                ));
                 return ExitCode::from(EXIT_INVALID_INPUT);
             }
             if what_if {
