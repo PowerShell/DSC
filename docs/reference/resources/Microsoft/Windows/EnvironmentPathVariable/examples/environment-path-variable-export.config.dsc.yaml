@@ -1,0 +1,21 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config export --file environment-path-variable-export.config.dsc.yaml
+# Export is implemented by Microsoft.Windows/EnvironmentVariableList. An array value or a
+# delimiter in a filter entry requests path representation.
+resources:
+  - name: Export path variables
+    type: Microsoft.Windows/EnvironmentVariableList
+    properties:
+      environmentVariables:
+        - scope: currentUser
+          name: DSCExamplePath
+          value: []
+          delimiter: ';'
+        - scope: currentUser
+          name: DSCExamplePathCustom
+          value: []
+          delimiter: '::'
+        - scope: allUsers
+          name: Path
+          value: []
+          delimiter: ';'
