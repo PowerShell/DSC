@@ -9,6 +9,13 @@
         "Windows",
         "GroupPolicy"
     ],
+    "jsonrpc": {
+        "executable": "group_policy_template",
+        "args": [
+            "jsonrpc"
+        ],
+        "shutdownTimeoutMS": 5000
+    },
     "adapter": {
         "list": {
             "executable": "group_policy_template",
