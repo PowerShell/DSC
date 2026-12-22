@@ -57,6 +57,9 @@ pub const REPEATABLE_KEYWORDS: [&str; 12] = [
     "subsystem"
 ];
 
+/// The keyword that defines the subsystems of the SSH server.
+pub const SUBSYSTEM_KEYWORD: &str = "subsystem";
+
 // keywords that require structured name-value format (e.g., subsystem has a name and a command value).
 pub const STRUCTURED_KEYWORDS: [&str; 1] = [
     "subsystem"

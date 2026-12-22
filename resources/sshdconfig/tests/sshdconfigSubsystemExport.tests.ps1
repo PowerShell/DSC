@@ -208,6 +208,124 @@ resources:
         }
     }
 
+    Context 'Entries from included files' {
+        BeforeAll {
+            $includedPath = Join-Path $TestDir 'included.conf'
+            Set-Content -Path $includedPath -Value @"
+Subsystem included /usr/bin/included -a
+Subsystem shared /usr/bin/shared
+"@
+            # sshd only treats an Include path as absolute when it starts with a forward slash
+            $includePattern = $includedPath.Replace('\', '/')
+            if ($IsWindows) {
+                $includePattern = "/$includePattern"
+            }
+
+            $script:IncludeOnlyPath = Join-Path $TestDir 'sshd_config_include_only'
+            Set-Content -Path $script:IncludeOnlyPath -Value @"
+Include "$includePattern"
+PasswordAuthentication yes
+"@
+            # The value with whitespace and the duplicate name must not hide the included entries
+            $script:IncludeMixedPath = Join-Path $TestDir 'sshd_config_include_mixed'
+            Set-Content -Path $script:IncludeMixedPath -Value @"
+Include "$includePattern"
+Subsystem powershell $script:PowerShellSubsystem
+Subsystem shared /usr/bin/ignored -b
+"@
+        }
+
+        It 'Exports subsystems that are only defined in an included file' {
+            $filter = @{ sshd_config_filepath = $script:IncludeOnlyPath }
+
+            $out = Export-SshdResource -Resource 'Microsoft.OpenSSH.SSHD/Subsystem' -Filter $filter
+            $out.resources.properties.subsystem.name | Should -Be @('included', 'shared')
+
+            $list = Export-SshdResource -Resource 'Microsoft.OpenSSH.SSHD/SubsystemList' -Filter $filter
+            $list.resources.Count | Should -Be 1
+            $list.resources[0].properties.subsystem.name | Should -Be @('included', 'shared')
+        }
+
+        It 'Exports the effective entries when the main file also defines subsystems' {
+            $out = Export-SshdResource -Resource 'Microsoft.OpenSSH.SSHD/Subsystem' -Filter @{
+                sshd_config_filepath = $script:IncludeMixedPath
+            }
+
+            $out.resources.properties.subsystem.name | Should -Be @('included', 'shared', 'powershell')
+            # sshd uses the first definition of a subsystem
+            $out.resources[1].properties.subsystem.value | Should -BeExactly '/usr/bin/shared'
+            $out.resources[2].properties.subsystem.value | Should -BeExactly $script:PowerShellSubsystem
+        }
+
+        It 'Exports <type> instances that are in the desired state when tested' -TestCases @(
+            @{ type = 'Microsoft.OpenSSH.SSHD/Subsystem'; count = 3 }
+            @{ type = 'Microsoft.OpenSSH.SSHD/SubsystemList'; count = 1 }
+        ) {
+            param($type, $count)
+
+            $out = Export-SshdResource -Resource $type -Filter @{ sshd_config_filepath = $script:IncludeMixedPath }
+            $out.resources.Count | Should -Be $count
+            foreach ($instance in $out.resources) {
+                $json = $instance.properties | ConvertTo-Json -Depth 5 -Compress
+                $test = $json | dsc resource test -r $type -f - 2>"$TestDrive/error.log" | ConvertFrom-Json -Depth 10
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path "$TestDrive/error.log")
+                $test.inDesiredState | Should -BeTrue -Because $json
+            }
+        }
+    }
+
+    Context 'Without input on Windows' -Skip:(!$IsWindows) {
+        BeforeAll {
+            # sshd and the resources resolve the default sshd_config from ProgramData, so redirect it
+            # to avoid depending on the sshd_config of the machine.
+            $script:OriginalProgramData = $env:ProgramData
+            $programData = Join-Path $TestDrive 'mock_programdata'
+            $sshDirectory = New-Item -Path (Join-Path $programData 'ssh') -ItemType Directory -Force
+
+            # The redirected directory doesn't contain the default host keys that `sshd -T` requires
+            $hostKeyPath = Join-Path $sshDirectory 'test_host_key'
+            $sshKeygen = Join-Path (Split-Path -Path (Get-Command sshd -CommandType Application)[0].Source) 'ssh-keygen.exe'
+            & $sshKeygen -q -t ed25519 -N '' -f $hostKeyPath
+            $LASTEXITCODE | Should -Be 0
+
+            Set-Content -Path (Join-Path $sshDirectory 'sshd_config') -Value @(
+                "HostKey `"$hostKeyPath`""
+                Get-Content -Path $script:ConfigPath
+            )
+            $env:ProgramData = $programData
+        }
+
+        AfterAll {
+            $env:ProgramData = $script:OriginalProgramData
+        }
+
+        It 'Exports one Subsystem instance per entry in the default file' {
+            $out = dsc resource export -r Microsoft.OpenSSH.SSHD/Subsystem 2>"$TestDrive/error.log" | ConvertFrom-Json -Depth 10
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path "$TestDrive/error.log")
+
+            $out.resources.Count | Should -Be 3
+            $out.resources.type | Sort-Object -Unique | Should -BeExactly 'Microsoft.OpenSSH.SSHD/Subsystem'
+            $out.resources.properties.subsystem.name | Should -Be @('sftp', 'powershell', 'shell2')
+            $out.resources[1].properties.subsystem.value | Should -BeExactly $script:PowerShellSubsystem
+            foreach ($instance in $out.resources) {
+                $instance.properties._exist | Should -BeTrue
+                $instance.properties.psobject.properties.name | Sort-Object | Should -Be @('_exist', 'subsystem')
+            }
+        }
+
+        It 'Exports a single SubsystemList instance with every entry in the default file' {
+            $out = dsc resource export -r Microsoft.OpenSSH.SSHD/SubsystemList 2>"$TestDrive/error.log" | ConvertFrom-Json -Depth 10
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path "$TestDrive/error.log")
+
+            $out.resources.Count | Should -Be 1
+            $out.resources[0].type | Should -BeExactly 'Microsoft.OpenSSH.SSHD/SubsystemList'
+            $properties = $out.resources[0].properties
+            $properties.subsystem.name | Should -Be @('sftp', 'powershell', 'shell2')
+            $properties.subsystem[1].value | Should -BeExactly $script:PowerShellSubsystem
+            $properties.psobject.properties.name | Should -Be 'subsystem'
+        }
+    }
+
     Context 'sshdconfig command' {
         It 'Rejects a filter property other than the file path and subsystem' {
             $json = @{ sshd_config_filepath = $script:ConfigPath; port = 22 } | ConvertTo-Json -Compress

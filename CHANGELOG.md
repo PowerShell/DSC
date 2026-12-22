@@ -172,6 +172,22 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
+### Fixed
+
+- Fixed the `Microsoft.OpenSSH.SSHD/Subsystem`, `Microsoft.OpenSSH.SSHD/SubsystemList`, and
+  `Microsoft.OpenSSH.SSHD/sshd_config` resources to return the subsystems that are defined in files
+  included by `sshd_config`. Previously, the resources omitted those entries when `sshd_config`
+  didn't define a subsystem itself, or defined one with a space in its value. When a subsystem is
+  defined more than once, the resources now return the first definition, which is the one that
+  `sshd` uses.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1898][#1898]
+  - PRs: _None_
+
+  </details>
+
 ## [v3.2.2][release-v3.2.2] - 2026-06-16
 
 This section includes a summary of changes for the `3.2.2` release. For the full list of changes

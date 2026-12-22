@@ -17,6 +17,7 @@ use crate::canonical_properties::CanonicalProperty;
 use crate::error::SshdConfigError;
 use crate::inputs::{CommandInfo, SSHD_CONFIG_FILEPATH};
 use crate::parser::parse_text_to_map;
+use crate::repeat_keyword::SUBSYSTEM_KEYWORD;
 use crate::util::{
     build_command_info,
     extract_sshd_defaults,
@@ -155,8 +156,10 @@ pub fn get_sshd_settings(cmd_info: &CommandInfo, is_get: bool) -> Result<Map<Str
             }
         }
     } else {
-        // only need to return keys that are explicitly set in the config file
-        result.retain(|key, _| explicit_settings.contains_key(key));
+        // only need to return keys that are explicitly set in the config file. sshd doesn't define
+        // any subsystem by default, so the subsystems it reports are always explicitly set, either
+        // in the config file or in a file it includes.
+        result.retain(|key, _| key == SUBSYSTEM_KEYWORD || explicit_settings.contains_key(key));
     }
 
     if !cmd_info.input.is_empty() {
@@ -180,8 +183,40 @@ pub fn get_sshd_settings(cmd_info: &CommandInfo, is_get: bool) -> Result<Map<Str
 
 fn prefer_explicit_values_with_spaces(result: &mut Map<String, Value>, explicit_settings: &Map<String, Value>) {
     for (keyword, value) in explicit_settings {
-        if contains_whitespace(value) {
-            result.insert(keyword.clone(), value.clone());
+        if !contains_whitespace(value) {
+            continue;
+        }
+        if keyword == SUBSYSTEM_KEYWORD
+            && let (Some(Value::Array(effective)), Value::Array(explicit)) = (result.get_mut(keyword), value) {
+                restore_explicit_subsystem_casing(effective, explicit);
+                continue;
+            }
+        result.insert(keyword.clone(), value.clone());
+    }
+}
+
+/// Restore the casing that the config file uses for the values of the effective subsystems.
+///
+/// The effective subsystems can include entries from included files, so they can't be replaced with
+/// the entries from the config file as a whole. When a subsystem is defined more than once, sshd
+/// uses the first definition. An entry from the config file is therefore only used when it's the
+/// same as the effective entry, ignoring the case of the value.
+///
+/// # Arguments
+///
+/// * `effective` - The subsystem entries reported by `sshd -T`.
+/// * `explicit` - The subsystem entries parsed from the config file.
+fn restore_explicit_subsystem_casing(effective: &mut [Value], explicit: &[Value]) {
+    for entry in effective {
+        let matching = explicit.iter().find(|candidate| {
+            candidate["name"] == entry["name"]
+                && matches!(
+                    (candidate["value"].as_str(), entry["value"].as_str()),
+                    (Some(candidate), Some(value)) if candidate.eq_ignore_ascii_case(value)
+                )
+        });
+        if let Some(matching) = matching {
+            *entry = matching.clone();
         }
     }
 }
@@ -248,6 +283,35 @@ mod tests {
         assert_eq!(
             result.get("subsystem").unwrap(),
             &json!([{"name": "sftp", "value": "C:/Program Files/OpenSSH/sftp-server.exe"}])
+        );
+    }
+
+    #[test]
+    fn keeps_included_subsystems_when_file_value_has_spaces() {
+        // The first two entries are from an included file. The config file defines "shared" again,
+        // but sshd uses the first definition.
+        let mut result = Map::new();
+        result.insert("subsystem".to_string(), json!([
+            {"name": "included", "value": "/usr/bin/included -a"},
+            {"name": "shared", "value": "/usr/bin/shared"},
+            {"name": "powershell", "value": "c:/program files/powershell/7/pwsh.exe -sshs"}
+        ]));
+
+        let mut explicit_settings = Map::new();
+        explicit_settings.insert("subsystem".to_string(), json!([
+            {"name": "powershell", "value": "C:/Program Files/PowerShell/7/pwsh.exe -sshs"},
+            {"name": "shared", "value": "/usr/bin/ignored -b"}
+        ]));
+
+        prefer_explicit_values_with_spaces(&mut result, &explicit_settings);
+
+        assert_eq!(
+            result.get("subsystem").unwrap(),
+            &json!([
+                {"name": "included", "value": "/usr/bin/included -a"},
+                {"name": "shared", "value": "/usr/bin/shared"},
+                {"name": "powershell", "value": "C:/Program Files/PowerShell/7/pwsh.exe -sshs"}
+            ])
         );
     }
 

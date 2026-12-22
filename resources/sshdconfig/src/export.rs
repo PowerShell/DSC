@@ -11,10 +11,7 @@ use crate::canonical_properties::{CanonicalProperty, CanonicalProperties};
 use crate::error::SshdConfigError;
 use crate::get_sshd_settings;
 use crate::inputs::SSHD_CONFIG_FILEPATH;
-use crate::repeat_keyword::{find_name_value_entry_index, NameValueEntry};
-
-/// The keyword that the `Subsystem` and `SubsystemList` resources export.
-const SUBSYSTEM_KEYWORD: &str = "subsystem";
+use crate::repeat_keyword::{find_name_value_entry_index, NameValueEntry, SUBSYSTEM_KEYWORD};
 
 /// How the entries of a repeatable keyword are grouped into exported instances.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +56,7 @@ pub fn invoke_export_instances(input: Option<&String>, setting: &Setting) -> Res
     let mut cmd_info = build_command_info(input, false)?;
     let filters = extract_subsystem_filters(&mut cmd_info.input)?;
 
-    // Only retrieve the subsystem keyword from the explicit settings in the file.
+    // Only retrieve the subsystem keyword, without the settings inherited from the defaults.
     cmd_info.input = Map::new();
     cmd_info.input.insert(SUBSYSTEM_KEYWORD.to_string(), Value::Null);
     let settings = get_sshd_settings(&cmd_info, false)?;
