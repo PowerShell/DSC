@@ -1,0 +1,122 @@
+# Copyright (c) Microsoft Corporation.
+# Licensed under the MIT License.
+
+BeforeDiscovery {
+    $transportCases = @(
+        @{ Reuse = 'true' }
+        @{ Reuse = 'false' }
+    )
+}
+
+Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
+    BeforeAll {
+        $originalAppData = $env:APPDATA
+        $originalHome = $env:HOME
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $originalReuse = $env:DSC_RESOURCE_REUSE
+
+        function Invoke-CacheSettingsRpc {
+            param([hashtable[]]$Operation)
+
+            $requests = @(
+                @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } }
+                for ($index = 0; $index -lt $Operation.Count; $index++) {
+                    $parameters = @{
+                        resourceType = 'Microsoft.DSC.Cache/Settings'
+                        executionType = 'actual'
+                    }
+                    foreach ($key in $Operation[$index].Keys) {
+                        $parameters[$key] = $Operation[$index][$key]
+                    }
+                    @{ jsonrpc = '2.0'; id = $index + 1; method = 'dsc_invoke'; params = $parameters }
+                }
+                @{ jsonrpc = '2.0'; id = $Operation.Count + 1; method = 'shutdown' }
+                @{ jsonrpc = '2.0'; method = 'exit' }
+            )
+            $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 10 -Compress } |
+                dsc_cache jsonrpc 2>$TestDrive/error.log | ConvertFrom-Json -Depth 20
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
+            $responses | Should -HaveCount ($Operation.Count + 2)
+            for ($index = 0; $index -lt $responses.Count; $index++) {
+                $responses[$index].id | Should -Be $index
+            }
+            $responses[0].result.protocolVersion | Should -Be 1
+            $responses | Select-Object -Skip 1 -First $Operation.Count
+        }
+    }
+
+    BeforeEach {
+        $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $fixture | Out-Null
+        $env:APPDATA = $fixture
+        $env:HOME = $fixture
+        $env:DSC_RESOURCE_PATH = $fixture
+        $env:DSC_RESTRICTED_PATH = $null
+    }
+
+    AfterEach {
+        $env:APPDATA = $originalAppData
+        $env:HOME = $originalHome
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+        $env:DSC_RESOURCE_REUSE = $originalReuse
+    }
+
+    It 'Serves get, set, and test operations in one process' {
+        $responses = @(Invoke-CacheSettingsRpc -Operation @(
+            @{ operation = 'get' }
+            @{ operation = 'set'; properties = @{ removeAfterDaysLastUsed = 7; maxCacheSizeMB = 20 } }
+            @{ operation = 'test'; properties = @{ maxCacheSizeMB = 20 } }
+            @{ operation = 'test'; properties = @{ removeAfterDaysLastUsed = 8 } }
+            @{ operation = 'set'; properties = @{ removeAfterDaysLastUsed = -1 } }
+            @{ operation = 'get'; properties = @{} }
+        ))
+
+        $responses[0].result.removeAfterDaysLastUsed | Should -Be 30
+        $responses[0].result.maxCacheSizeMB | Should -Be 50
+        $responses[1].result.removeAfterDaysLastUsed | Should -Be 7
+        $responses[1].result.maxCacheSizeMB | Should -Be 20
+        $responses[2].result.actualState.maxCacheSizeMB | Should -Be 20
+        $responses[2].result.diff | Should -HaveCount 0
+        $responses[3].result.diff | Should -Be @('removeAfterDaysLastUsed')
+        $responses[4].error.code | Should -Be -32602
+        $responses[5].result.removeAfterDaysLastUsed | Should -Be 7
+    }
+
+    It 'Supports DSC operations with resource reuse <Reuse>' -ForEach $transportCases {
+        $env:DSC_RESOURCE_REUSE = $Reuse
+        if ($Reuse -eq 'true') {
+            # A JSON-RPC-only manifest proves this case can't use the executable fallbacks.
+            $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../cache_settings.dsc.resource.json') -Raw |
+                ConvertFrom-Json -AsHashtable
+            foreach ($operation in 'get', 'set', 'test') {
+                $manifest[$operation].Remove('executable')
+                $manifest[$operation].Remove('args')
+            }
+            $manifest.schema.command = @{}
+            $manifest | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $fixture 'cache_settings.dsc.resource.json')
+        }
+
+        $inputJson = '{"removeAfterDaysLastUsed":5,"maxCacheSizeMB":15}'
+        $set = $inputJson | dsc resource set -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $set.afterState.removeAfterDaysLastUsed | Should -Be 5
+        $set.afterState.maxCacheSizeMB | Should -Be 15
+
+        $test = '{"maxCacheSizeMB":16}' | dsc resource test -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log |
+            ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $test.inDesiredState | Should -BeFalse
+        $test.differingProperties | Should -Be @('maxCacheSizeMB')
+
+        $get = '{}' | dsc resource get -r Microsoft.DSC.Cache/Settings -f - 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $get.actualState.maxCacheSizeMB | Should -Be 15
+
+        $schema = dsc resource schema -r Microsoft.DSC.Cache/Settings 2>$TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $schema.properties.PSObject.Properties.Name | Should -Contain 'maxCacheSizeMB'
+    }
+}

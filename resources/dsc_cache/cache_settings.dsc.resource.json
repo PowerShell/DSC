@@ -4,6 +4,11 @@
   "version": "0.1.0",
   "description": "Manage per-user DSC cache age and size cleanup limits.",
   "author": "Microsoft Corporation",
+  "jsonrpc": {
+    "executable": "dsc_cache",
+    "args": ["jsonrpc"],
+    "shutdownTimeoutMS": 5000
+  },
   "get": {
     "executable": "dsc_cache",
     "args": ["get", {"jsonInputArg": "--input", "mandatory": false}]

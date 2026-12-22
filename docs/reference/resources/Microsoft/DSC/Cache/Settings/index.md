@@ -47,6 +47,9 @@ Cleanup is performed by the discovery extension, not by **Set**. New values appl
 discovery operations. Normal DSC resource discovery can clean the cache using the current settings
 before a settings resource operation runs.
 
+DSC invokes the resource over a reusable JSON-RPC process by default. When resource reuse is
+disabled, DSC uses the existing `dsc_cache get`, `set`, `test`, and `schema` commands instead.
+
 > [!NOTE]
 > This resource is installed with DSC itself on all platforms.
 >

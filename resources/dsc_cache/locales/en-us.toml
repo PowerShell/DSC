@@ -3,4 +3,16 @@ _version = 1
 [main]
 about = "Discover cached DSC resources and manage cache cleanup settings."
 input = "The JSON settings input."
+jsonrpc = "Serve resource operations over JSON-RPC."
 invalidInput = "Invalid cache settings input: %{error}"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."
