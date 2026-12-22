@@ -145,6 +145,10 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..' 'file_dsc.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
+        foreach ($manifest in $manifests) {
+            # A unique version keeps DSC from resolving the manifest installed beside dsc.
+            $manifest.version = '99.0.0'
+        }
         if ($Reuse -eq 'true') {
             foreach ($manifest in $manifests) {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
@@ -174,15 +178,15 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
     It 'supports standalone set, test, and get' {
         $json = @{ path = $filePath; content = 'desired' } | ConvertTo-Json -Compress
 
-        $set = dsc resource set -r Microsoft.Filesystem.File/Content -i $json 2>$errorLog | ConvertFrom-Json
+        $set = dsc resource set -r Microsoft.Filesystem.File/Content -v '=99.0.0' -i $json 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $set.afterState.content | Should -BeExactly 'desired'
 
-        $test = dsc resource test -r Microsoft.Filesystem.File/Content -i $json 2>$errorLog | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft.Filesystem.File/Content -v '=99.0.0' -i $json 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $get = dsc resource get -r Microsoft.Filesystem.File/Content -i $json 2>$errorLog | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft.Filesystem.File/Content -v '=99.0.0' -i $json 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $get.actualState.content | Should -BeExactly 'desired'
     }
@@ -192,8 +196,8 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
-                @{ name = 'first'; type = 'Microsoft.Filesystem.File/Content'; properties = @{ path = $filePath; content = 'one' } }
-                @{ name = 'second'; type = 'Microsoft.Filesystem.File/Content'; properties = @{ path = $otherPath; content = 'two' } }
+                @{ name = 'first'; type = 'Microsoft.Filesystem.File/Content'; requireVersion = '=99.0.0'; properties = @{ path = $filePath; content = 'one' } }
+                @{ name = 'second'; type = 'Microsoft.Filesystem.File/Content'; requireVersion = '=99.0.0'; properties = @{ path = $otherPath; content = 'two' } }
             )
         } | ConvertTo-Json -Depth 20 -Compress
 
