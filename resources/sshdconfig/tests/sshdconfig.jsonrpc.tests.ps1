@@ -171,6 +171,8 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         foreach ($manifestPath in Get-ChildItem -Path (Join-Path $PSScriptRoot '..') -Filter '*.dsc.resource.json') {
             $manifest = Get-Content -LiteralPath $manifestPath.FullName -Raw | ConvertFrom-Json -AsHashtable
+            # A unique version prevents discovery from selecting the manifests installed beside dsc.
+            $manifest.version = '99.0.0'
             if ($Reuse -eq 'true') {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
                 foreach ($operation in 'get', 'set', 'export') {
@@ -191,6 +193,7 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
         $hostKey = Join-Path $TestDrive 'hostkey'
         ssh-keygen -q -t ed25519 -N '' -f $hostKey 2>&1 | Out-Null
         $errorLog = Join-Path $TestDrive 'error.log'
+        $version = '=99.0.0'
     }
 
     BeforeEach {
@@ -212,23 +215,23 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
     }
 
     It 'supports set, synthetic test, and get for Subsystem' {
-        $set = dsc resource set -r Microsoft.OpenSSH.SSHD/Subsystem -i $json 2>$errorLog | ConvertFrom-Json -Depth 20
+        $set = dsc resource set -r Microsoft.OpenSSH.SSHD/Subsystem -v $version -i $json 2>$errorLog | ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $set.beforeState._exist | Should -BeFalse
         $set.afterState._exist | Should -BeTrue
 
-        $test = dsc resource test -r Microsoft.OpenSSH.SSHD/Subsystem -i $json 2>$errorLog | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft.OpenSSH.SSHD/Subsystem -v $version -i $json 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $get = dsc resource get -r Microsoft.OpenSSH.SSHD/Subsystem -i $json 2>$errorLog | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft.OpenSSH.SSHD/Subsystem -v $version -i $json 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $get.actualState._exist | Should -BeTrue
     }
 
     It 'supports export for sshd_config' {
         $inputJson = @{ sshd_config_filepath = $configPath } | ConvertTo-Json -Compress
-        $export = dsc resource export -r Microsoft.OpenSSH.SSHD/sshd_config -i $inputJson 2>$errorLog |
+        $export = dsc resource export -r Microsoft.OpenSSH.SSHD/sshd_config -v $version -i $inputJson 2>$errorLog |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $export.resources | Should -HaveCount 1
