@@ -171,6 +171,7 @@ fn print_instance(
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy)]
 enum InstanceOperation {
     Get,
     Set,

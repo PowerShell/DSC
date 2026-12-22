@@ -28,14 +28,14 @@ struct RpcError {
 }
 
 impl RpcError {
-    fn new(code: i32, message: impl ToString) -> Self {
+    fn new(code: i32, message: impl Into<String>) -> Self {
         Self {
             code,
-            message: message.to_string(),
+            message: message.into(),
         }
     }
 
-    fn invalid_params(message: impl ToString) -> Self {
+    fn invalid_params(message: impl Into<String>) -> Self {
         Self::new(-32602, message)
     }
 }
@@ -75,7 +75,8 @@ struct InvokeParams {
 }
 
 fn invoke(params: Value, bridge: &mut Option<Bridge>) -> Result<Value, RpcError> {
-    let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
+    let params: InvokeParams = serde_json::from_value(params)
+        .map_err(|error| RpcError::invalid_params(error.to_string()))?;
     if matches!(params.execution_type, ExecutionType::WhatIf) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedWhatIf")));
     }
@@ -169,7 +170,11 @@ pub fn serve(input: impl BufRead, output: &mut impl Write) -> io::Result<()> {
         let request: Value = match serde_json::from_str(&line?) {
             Ok(request) => request,
             Err(error) => {
-                write_response(output, &Value::Null, Err(RpcError::new(-32700, error)))?;
+                write_response(
+                    output,
+                    &Value::Null,
+                    Err(RpcError::new(-32700, error.to_string())),
+                )?;
                 continue;
             }
         };
