@@ -9,7 +9,7 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.3.0",
+            "version": "0.4.0",
             "jsonrpc": {
                 "executable": "environment_variable",
                 "args": [
@@ -125,7 +125,7 @@
                 "Environment",
                 "Path"
             ],
-            "version": "0.2.0",
+            "version": "0.3.0",
             "jsonrpc": {
                 "executable": "environment_variable",
                 "args": [
@@ -268,7 +268,7 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.3.0",
+            "version": "0.4.0",
             "jsonrpc": {
                 "executable": "environment_variable",
                 "args": [

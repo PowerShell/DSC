@@ -50,10 +50,10 @@ struct InvokeParams {
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    let kind = match params.resource_type.as_str() {
-        "Microsoft.Windows/EnvironmentVariable" => InputKind::Scalar,
-        "Microsoft.Windows/EnvironmentPathVariable" => InputKind::Path,
-        "Microsoft.Windows/EnvironmentVariableList" => InputKind::List,
+    let kind = match params.resource_type.to_ascii_lowercase().as_str() {
+        "microsoft.windows/environmentvariable" => InputKind::Scalar,
+        "microsoft.windows/environmentpathvariable" => InputKind::Path,
+        "microsoft.windows/environmentvariablelist" => InputKind::List,
         _ => return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type))),
     };
     if !matches!(params.operation.as_str(), "get" | "set" | "test" | "export") {
@@ -226,6 +226,16 @@ mod tests {
             assert!(response.get("result").is_none());
             assert!(response["error"]["message"].is_string());
         }
+    }
+
+    #[test]
+    fn matches_resource_types_case_insensitively() {
+        let result = invoke(json!({"operation": "get", "executionType": "actual",
+            "resourceType": "microsoft.windows/ENVIRONMENTPATHVARIABLE",
+            "properties": {"name": "Path", "value": "not-an-array"}}));
+        let error = result.err().unwrap();
+        assert_eq!(error.code, -32602);
+        assert!(!error.message.contains("Unsupported JSON-RPC resource type"));
     }
 
     #[test]

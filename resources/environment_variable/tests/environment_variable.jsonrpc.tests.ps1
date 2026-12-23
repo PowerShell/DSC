@@ -173,7 +173,10 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         $env:DSC_RESOURCE_REUSE = $Reuse
+        # DSC_RESTRICTED_PATH takes precedence and would hide the copied manifests.
+        $env:DSC_RESTRICTED_PATH = $null
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         $manifestPath = Join-Path $PSScriptRoot '..\environment_variable.dsc.manifests.json'
@@ -181,11 +184,13 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         foreach ($manifest in $manifests) {
             # A unique version keeps DSC from selecting the manifests installed with the executable.
             $manifest.version = '99.0.0'
-            # JSON-RPC-only manifests prove these tests can't use the executable fallbacks. Without
-            # reuse, DSC starts and shuts down a JSON-RPC process for each invocation.
-            foreach ($operation in 'get', 'set', 'test', 'export') {
-                $manifest[$operation].Remove('executable')
-                $manifest[$operation].Remove('args')
+            if ($Reuse -eq 'true') {
+                # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
+                # Without reuse, DSC uses the retained executable operations instead.
+                foreach ($operation in 'get', 'set', 'test', 'export') {
+                    $manifest[$operation].Remove('executable')
+                    $manifest[$operation].Remove('args')
+                }
             }
         }
         @{ resources = $manifests } | ConvertTo-Json -Depth 20 |
@@ -205,6 +210,7 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports set, test, get, and export' {
