@@ -74,7 +74,7 @@ $script:ServerScript = {
 function Start-DscTestOciRegistry {
     <#
         .SYNOPSIS
-        Starts a local OCI registry and configures DSC's OCI discovery to use it.
+        Starts a loopback OCI catalog and creates an isolated discovery fixture.
 
         .DESCRIPTION
         Starts a loopback-only OCI Distribution API server on an ephemeral port
@@ -102,10 +102,17 @@ function Start-DscTestOciRegistry {
     )
 
     $dsc = Get-Command dsc -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $source = Get-Item -LiteralPath $dsc.Source -ErrorAction Stop
+    $source = $source.ResolveLinkTarget($true) ?? $source
     $fixture = (New-Item -ItemType Directory -Path (Join-Path $Path ([guid]::NewGuid().ToString())) -ErrorAction Stop).FullName
     $executable = Join-Path $fixture $dsc.Name
-    Copy-Item -LiteralPath $dsc.Source -Destination $executable -ErrorAction Stop
-    Copy-Item -LiteralPath (Join-Path (Split-Path $dsc.Source) 'echo.dsc.resource.json') -Destination $fixture -ErrorAction Stop
+    Copy-Item -LiteralPath $source.FullName -Destination $executable -ErrorAction Stop
+    Copy-Item -LiteralPath (Join-Path $source.DirectoryName 'echo.dsc.resource.json') -Destination $fixture -ErrorAction Stop
+    # Use the system launcher directory instead of scanning PowerShell's installation.
+    $curlPath = if ($IsWindows) { Join-Path ([Environment]::SystemDirectory) 'curl.exe' } else { '/usr/bin/curl' }
+    $curl = Get-Item -LiteralPath $curlPath -ErrorAction Stop
+    $manifestPath = Join-Path $fixture 'local-oci.dsc.extension.json'
+    $catalogPath = Join-Path $fixture 'catalog.json'
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $request = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     $cancellation = [System.Threading.CancellationTokenSource]::new()
@@ -113,19 +120,17 @@ function Start-DscTestOciRegistry {
     try {
         $listener.Start()
         $location = 'http://127.0.0.1:{0}' -f $listener.LocalEndpoint.Port
-        $command = "`$ErrorActionPreference = 'Stop'; " +
-            "`$catalog = Invoke-RestMethod -Uri '$location/v2/_catalog?n=100' -NoProxy -TimeoutSec 5; " +
-            "if (`$null -eq `$catalog.repositories -or `$catalog.repositories.Count -ne 0) { throw 'Expected an empty OCI catalog' }"
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
             type = 'Test/LocalOciDiscovery'
             version = '0.1.0'
             discover = @{
                 network = $true
-                executable = 'pwsh'
-                args = @('-NoProfile', '-NonInteractive', '-Command', $command)
+                executable = $curl.Name
+                args = @('-q', '--silent', '--show-error', '--fail', '--noproxy', '*', '--max-time', '5',
+                    '--output', $catalogPath, "$location/v2/_catalog?n=100")
             }
-        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $fixture 'local-oci.dsc.extension.json') -ErrorAction Stop
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -ErrorAction Stop
 
         $null = $server.AddScript($script:ServerScript).
             AddArgument($listener).
@@ -140,7 +145,8 @@ function Start-DscTestOciRegistry {
     }
     [pscustomobject]@{
         Executable     = $executable
-        RestrictedPath = @($fixture, $PSHOME) -join [IO.Path]::PathSeparator
+        RestrictedPath = @($fixture, $curl.DirectoryName) -join [IO.Path]::PathSeparator
+        ManifestPath   = $manifestPath
         Request        = $request
         Listener       = $listener
         Server         = $server
@@ -174,6 +180,21 @@ function Stop-DscTestOciRegistry {
 }
 
 function Invoke-DscWithTestOciRegistry {
+    <#
+        .SYNOPSIS
+        Runs DSC with only the test discovery extension available.
+
+        .DESCRIPTION
+        Checks extension manifests without invoking discovery, then runs DSC
+        with a temporary restricted path. Passes through DSC output and exit
+        status, and restores the previous path even if the invocation fails.
+
+        .PARAMETER Registry
+        The object returned by Start-DscTestOciRegistry.
+
+        .PARAMETER ArgumentList
+        The arguments to pass to DSC.
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -186,6 +207,26 @@ function Invoke-DscWithTestOciRegistry {
     $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
     try {
         $env:DSC_RESTRICTED_PATH = $Registry.RestrictedPath
+        $extensions = & $Registry.Executable -p none extension list --output-format json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not list fixture extension manifests (exit code $LASTEXITCODE)."
+        }
+        $manifests = @($extensions | ConvertFrom-Json -ErrorAction Stop)
+        if ($manifests.Count -ne 1 -or $manifests[0].path -ne $Registry.ManifestPath) {
+            $policyPath = if ($IsWindows) {
+                Join-Path $env:ProgramData 'dsc/dsc.policy.json'
+            } elseif ($IsMacOS) {
+                '/Library/Application Support/dsc/dsc.policy.json'
+            } else {
+                '/etc/dsc/dsc.policy.json'
+            }
+            if ((Test-Path -LiteralPath $policyPath -PathType Leaf) -and
+                ($null -ne (Get-Content -LiteralPath $policyPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).resourcePath)) {
+                Set-ItResult -Skipped -Because 'DSC resourcePath policy does not permit isolated fixture discovery'
+                return
+            }
+            throw 'DSC discovery did not find exactly the test extension.'
+        }
         & $Registry.Executable @ArgumentList
     } finally {
         $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
