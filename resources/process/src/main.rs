@@ -53,7 +53,7 @@ fn run() -> Result<(), u8> {
         EXIT_INVALID_ARGS
     })?;
     if operation == "jsonrpc" && args.next().is_none() {
-        return jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()).map_err(|error| {
+        return dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params)).map_err(|error| {
             write_error(&error.to_string());
             EXIT_RESOURCE_ERROR
         });

@@ -11,6 +11,7 @@ name = "process"
 path = "src/main.rs"
 
 [dependencies]
+dsc-lib-jsonrpc = { workspace = true }
 regex = { workspace = true }
 rust-i18n = { workspace = true }
 sysinfo = { workspace = true }
