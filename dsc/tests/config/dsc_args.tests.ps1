@@ -319,10 +319,24 @@ resources:
         "$TestDrive/tracing.txt" | Should -FileContentMatchExactly "Target path does not exist: '/invalid/path'"
     }
 
-    It '--progress-format can be None' {
-        dsc -p none resource list 2> $TestDrive/tracing.txt
-        $LASTEXITCODE | Should -Be 0
-        (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
+    Context 'with a local OCI registry' {
+        BeforeAll {
+            Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../helpers/DscTestOciRegistry.psm1') -Force
+            $ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
+        }
+
+        AfterAll {
+            if ($ociRegistry) {
+                Stop-DscTestOciRegistry -Registry $ociRegistry
+            }
+        }
+
+        It '--progress-format can be None' {
+            Invoke-DscWithTestOciRegistry -Registry $ociRegistry -ArgumentList '-p', 'none', 'resource', 'list' 2> $TestDrive/tracing.txt
+            $LASTEXITCODE | Should -Be 0
+            (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
+            $ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
+        }
     }
 
     It 'default progress format does not emit OSC 9;4 when stderr is redirected' {
