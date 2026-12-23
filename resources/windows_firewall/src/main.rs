@@ -71,7 +71,11 @@ fn main() -> ExitCode {
 
     let operation = args[1].as_str();
     if operation == "jsonrpc" {
-        if let Err(error) = jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+        if let Err(error) = dsc_lib_jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params, _| jsonrpc::invoke(params),
+        ) {
             write_error(&error.to_string());
             return ExitCode::from(EXIT_FIREWALL_ERROR);
         }
