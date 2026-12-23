@@ -3,8 +3,9 @@
 
 mod args;
 mod echo;
+mod jsonrpc;
 
-use args::Args;
+use args::{Args, Subcommand};
 use clap::Parser;
 use rust_i18n::{i18n, t};
 use schemars::schema_for;
@@ -18,41 +19,24 @@ const SECURE_VALUE_REDACTED: &str = "<secureValue>";
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    if matches!(args.subcommand, Some(Subcommand::Jsonrpc)) {
+        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{}", t!("main.rpcFailed", error = error));
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(input) = args.input {
-        let mut echo = match serde_json::from_str::<Echo>(&input) {
+        let echo = match serde_json::from_str::<Echo>(&input) {
             Ok(echo) => echo,
             Err(err) => {
                 eprintln!("{}: {err}", t!("main.invalidJson"));
                 return ExitCode::FAILURE;
             }
         };
-        match echo.output {
-            Output::SecureString(s) => {
-                if echo.show_secrets == Some(true) {
-                    echo.output = Output::String(s.secure_string);
-                } else {
-                    echo.output = Output::String(SECURE_VALUE_REDACTED.to_string());
-                }
-            },
-            Output::SecureObject(o) => {
-                if echo.show_secrets == Some(true) {
-                    echo.output = Output::Object(o.secure_object);
-                } else {
-                    echo.output = Output::String(SECURE_VALUE_REDACTED.to_string());
-                }
-            },
-            Output::Array(ref mut arr) => {
-                for item in arr.iter_mut() {
-                    if echo.show_secrets == Some(true) {
-                        *item = get_secure_contents(item);
-                    } else {
-                        *item = redact(item);
-                    }
-                }
-            },
-            _ => {}
-        }
-        let json = serde_json::to_string(&echo).unwrap();
+        let json = serde_json::to_string(&echo_state(echo)).unwrap();
         println!("{json}");
         return ExitCode::SUCCESS;
     }
@@ -61,6 +45,36 @@ fn main() -> ExitCode {
     let json = serde_json::to_string_pretty(&schema).unwrap();
     println!("{json}");
     ExitCode::SUCCESS
+}
+
+fn echo_state(mut echo: Echo) -> Echo {
+    match echo.output {
+        Output::SecureString(s) => {
+            if echo.show_secrets == Some(true) {
+                echo.output = Output::String(s.secure_string);
+            } else {
+                echo.output = Output::String(SECURE_VALUE_REDACTED.to_string());
+            }
+        },
+        Output::SecureObject(o) => {
+            if echo.show_secrets == Some(true) {
+                echo.output = Output::Object(o.secure_object);
+            } else {
+                echo.output = Output::String(SECURE_VALUE_REDACTED.to_string());
+            }
+        },
+        Output::Array(ref mut arr) => {
+            for item in arr.iter_mut() {
+                if echo.show_secrets == Some(true) {
+                    *item = get_secure_contents(item);
+                } else {
+                    *item = redact(item);
+                }
+            }
+        },
+        _ => {}
+    }
+    echo
 }
 
 fn is_secure_value(value: &Value) -> bool {
