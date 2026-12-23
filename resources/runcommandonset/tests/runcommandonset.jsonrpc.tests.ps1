@@ -117,6 +117,12 @@ Describe 'RunCommandOnSet DSC transport integration with reuse <Reuse>' -ForEach
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
         # A uniquely versioned copy prevents discovery from selecting the packaged manifest.
         $manifest.version = '99.0.0'
+        # Bound each request so a command that blocks on the protocol stream fails instead of hanging.
+        $manifest.jsonrpc.requestTimeoutMS = 30000
+        if ($Reuse -eq 'false') {
+            # A broken JSON-RPC entry point proves these tests use the executable fallbacks.
+            $manifest.jsonrpc.args = @('--dsc-runcommandonset-invalid-jsonrpc-entry-point')
+        }
         if ($Reuse -eq 'true') {
             # A JSON-RPC-only manifest proves these tests can't use the executable fallbacks.
             foreach ($operation in 'get', 'set') {
@@ -195,6 +201,18 @@ Describe 'RunCommandOnSet DSC transport integration with reuse <Reuse>' -ForEach
         $null = dsc resource set -r Microsoft.DSC.Transitional/RunCommandOnSet -v '=99.0.0' -i $inputJson 2>$errorLog
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         Get-Content -LiteralPath $outputPath | Should -BeExactly '0'
+    }
+
+    It 'rejects configuration what-if without running the command' {
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'preview'; type = 'Microsoft.DSC.Transitional/RunCommandOnSet'; requireVersion = '=99.0.0'; properties = $properties }
+            )
+        } | ConvertTo-Json -Depth 20
+        $null = dsc config set --what-if -i $configuration 2>$errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        Test-Path -LiteralPath $outputPath | Should -BeFalse
     }
 
     It 'reports a missing executable as an error' {
