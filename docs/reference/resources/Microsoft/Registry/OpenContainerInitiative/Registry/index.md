@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.2.0
+Version    : 0.3.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -60,6 +60,11 @@ Configuration what-if uses the resource's native preview, validating the same co
 `registries` map, scope selectors, administrator privileges, and machine-path permissions as set.
 It returns the proposed list and changed properties
 without writing settings.
+
+DSC invokes the resource over a reusable JSON-RPC process (`oci_registry jsonrpc`) by default for
+get, set, what-if, test, export, and schema operations. When resource reuse is disabled, DSC uses
+the existing executable commands instead. You can also continue to invoke the `oci_registry`
+`get`, `set`, `test`, and `export` commands directly.
 
 Version `0.2.0` replaces the `0.1.0` array format with a friendly-name-keyed map.
 Convert existing configurations and settings files to the map format before using this version.

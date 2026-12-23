@@ -189,6 +189,24 @@ pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
     ])
 }
 
+/// Validate resource input shared by the command-line and JSON-RPC operations.
+///
+/// # Errors
+///
+/// Returns an error when registries are invalid, policy targets a non-`allUsers` scope, or `set` omits registries.
+pub fn validate_input(input: &RegistryList, set: bool) -> Result<(), String> {
+    if let Some(registries) = &input.registries {
+        Settings { registries: registries.clone() }.entries()?;
+    }
+    if input.policy && input.scope != Scope::AllUsers {
+        return Err(t!("settings.scope").to_string());
+    }
+    if set && input.registries.is_none() {
+        return Err(t!("settings.required").to_string());
+    }
+    Ok(())
+}
+
 pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
     let path = settings_path(input.scope, input.policy)?;
     let settings = read_scoped(&path, input.scope)?;
