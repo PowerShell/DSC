@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/Service resource reference documentation
-ms.date:     05/08/2026
+ms.date:     12/22/2026
 ms.topic:    reference
 title:       Microsoft.Windows/Service
 ---
@@ -14,7 +14,7 @@ Manage Windows services.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows]
 Author     : Microsoft
@@ -43,8 +43,10 @@ resources:
 ## Description
 
 The `Microsoft.Windows/Service` resource enables you to idempotently manage the configuration and
-runtime state of Windows services registered with the Service Control Manager (SCM). The resource
-can:
+runtime state of Windows services registered with the Service Control Manager (SCM). DSC invokes
+the resource over a reusable JSON-RPC process by default. When resource reuse is disabled, DSC uses
+the existing executable commands instead. You can also continue to invoke the `windows_service`
+commands directly. The resource can:
 
 - Retrieve the full configuration and status of a service.
 - Change the start type, status, description, display name, logon account, error control,

@@ -15,7 +15,7 @@ once.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, Audit]
 Author     : Microsoft
@@ -46,6 +46,11 @@ behaves the same way:
   value exactly as you specified it.
 - A `success` or `failure` flag that you omit from an entry is left unchanged.
 - The resource returns the read-only `guid` and `category` properties for every entry.
+
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
 
 Use this resource for an audit baseline that configures many subcategories, such as the
 recommendations of a security benchmark. The resource validates every entry before it changes

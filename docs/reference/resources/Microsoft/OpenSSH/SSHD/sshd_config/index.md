@@ -1,6 +1,6 @@
 ---
 description: Microsoft.OpenSSH.SSHD/sshd_config resource reference documentation
-ms.date: 05/07/2026
+ms.date: 12/22/2026
 ms.topic: reference
 title: Microsoft.OpenSSH.SSHD/sshd_config
 ---
@@ -14,7 +14,7 @@ Manage SSH Server Configuration.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.3.0
 Kind       : resource
 Author     : Microsoft
 ```
@@ -39,11 +39,17 @@ resource if `sshd` is not found.
 ## Description
 
 The `Microsoft.OpenSSH.SSHD/sshd_config` resource enables you to idempotently manage SSH server
-configuration settings stored in the `sshd_config` file. The resource can:
+configuration settings stored in the `sshd_config` file. DSC invokes the resource over a reusable
+JSON-RPC process by default. When resource reuse is disabled, DSC uses the existing executable
+commands instead. You can also continue to invoke the `sshdconfig` commands directly. The resource
+can:
 
 - Retrieve current SSH server configuration settings.
 - Apply desired SSH server configuration settings.
 - Export all current SSH server configuration settings as individual resource instances.
+
+The companion `Microsoft.OpenSSH.SSHD/Subsystem` and `Microsoft.OpenSSH.SSHD/SubsystemList`
+resources also support JSON-RPC for `get`, `set`, and what-if operations.
 
 > [!NOTE]
 > This resource is installed with DSC itself on systems.

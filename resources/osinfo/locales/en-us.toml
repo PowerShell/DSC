@@ -1,0 +1,5 @@
+_version = 1
+
+[jsonrpc]
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

@@ -9,7 +9,15 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.2.0",
+            "version": "0.4.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -42,7 +50,17 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
+            },
+            "export": {
+                "executable": "environment_variable",
+                "args": [
+                    "export",
+                    {
+                        "jsonInputArg": "--input"
+                    }
+                ],
+                "supportsFiltering": true
             },
             "exitCodes": {
                 "0": "Success",
@@ -75,7 +93,7 @@
                         "name": {
                             "type": "string",
                             "title": "Name",
-                            "description": "The environment variable name.",
+                            "description": "The environment variable name. Export filters support the asterisk wildcard.",
                             "minLength": 1
                         },
                         "value": {
@@ -109,7 +127,15 @@
                 "Environment",
                 "Path"
             ],
-            "version": "0.1.0",
+            "version": "0.3.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -145,7 +171,18 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
+            },
+            "export": {
+                "executable": "environment_variable",
+                "args": [
+                    "export",
+                    "--path",
+                    {
+                        "jsonInputArg": "--input"
+                    }
+                ],
+                "supportsFiltering": true
             },
             "exitCodes": {
                 "0": "Success",
@@ -178,13 +215,13 @@
                         "name": {
                             "type": "string",
                             "title": "Name",
-                            "description": "The environment variable name.",
+                            "description": "The environment variable name. Export filters support the asterisk wildcard.",
                             "minLength": 1
                         },
                         "value": {
                             "type": "array",
                             "title": "Value",
-                            "description": "The environment variable value represented as ordered path entries.",
+                            "description": "The environment variable value represented as ordered path entries. Empty entries in the stored value, such as from a repeated or trailing delimiter, are ignored.",
                             "items": {
                                 "type": "string",
                                 "minLength": 1
@@ -193,7 +230,7 @@
                         "delimiter": {
                             "type": "string",
                             "title": "Delimiter",
-                            "description": "The string separating entries in the stored environment variable.",
+                            "description": "The string separating entries in the stored environment variable. Get, set, and test don't return it. Export returns it when it isn't the default, so the exported instance keeps the stored value when applied.",
                             "writeOnly": true,
                             "default": ";",
                             "minLength": 1
@@ -201,7 +238,7 @@
                         "setAction": {
                             "type": "string",
                             "title": "Set action",
-                            "description": "How value entries are combined with the current value.",
+                            "description": "How value entries are combined with the current value. `clobber` writes the entries as given. `prepend` and `append` move the entries to the front or end of the current value and remove repeated entries.",
                             "writeOnly": true,
                             "default": "clobber",
                             "enum": [
@@ -235,7 +272,15 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.2.0",
+            "version": "0.4.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -271,7 +316,7 @@
                         "mandatory": true
                     }
                 ],
-                "return": "state"
+                "return": "stateAndDiff"
             },
             "export": {
                 "executable": "environment_variable",
@@ -384,6 +429,7 @@
                                 "value": {
                                     "type": "array",
                                     "title": "Value",
+                                    "description": "The environment variable value represented as ordered path entries. Empty entries in the stored value, such as from a repeated or trailing delimiter, are ignored.",
                                     "items": {
                                         "type": "string",
                                         "minLength": 1
@@ -392,6 +438,7 @@
                                 "delimiter": {
                                     "type": "string",
                                     "title": "Delimiter",
+                                    "description": "The string separating entries in the stored environment variable. Get, set, and test don't return it. Export returns it when it isn't the default, so the exported instance keeps the stored value when applied.",
                                     "writeOnly": true,
                                     "default": ";",
                                     "minLength": 1
@@ -399,6 +446,7 @@
                                 "setAction": {
                                     "type": "string",
                                     "title": "Set action",
+                                    "description": "How value entries are combined with the current value. `clobber` writes the entries as given. `prepend` and `append` move the entries to the front or end of the current value and remove repeated entries.",
                                     "writeOnly": true,
                                     "default": "clobber",
                                     "enum": [
