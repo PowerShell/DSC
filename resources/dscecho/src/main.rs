@@ -5,12 +5,13 @@ mod args;
 mod echo;
 mod jsonrpc;
 
-use args::{Args, Subcommand};
+use args::{Args, SubCommand};
 use clap::Parser;
 use rust_i18n::{i18n, t};
 use schemars::schema_for;
 use serde_json::{Map, Value};
 use crate::echo::{Echo, Output, SecureObject, SecureString};
+use std::io;
 use std::process::ExitCode;
 
 i18n!("locales", fallback = "en-us");
@@ -19,14 +20,13 @@ const SECURE_VALUE_REDACTED: &str = "<secureValue>";
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    if matches!(args.subcommand, Some(Subcommand::Jsonrpc)) {
-        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{}", t!("main.rpcFailed", error = error));
-                ExitCode::FAILURE
-            }
-        };
+    if let Some(SubCommand::JsonRpc) = args.subcommand {
+        let result = dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params));
+        if let Err(err) = result {
+            eprintln!("{}: {err}", t!("main.jsonrpcFailed"));
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
     }
     if let Some(input) = args.input {
         let echo = match serde_json::from_str::<Echo>(&input) {

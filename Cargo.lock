@@ -1110,6 +1110,7 @@ name = "dsc-resource-echo"
 version = "1.1.0"
 dependencies = [
  "clap",
+ "dsc-lib-jsonrpc",
  "rust-i18n",
  "schemars",
  "serde",
