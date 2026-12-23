@@ -53,7 +53,11 @@ fn main() -> ExitCode {
             write_error(&t!("main.unknownArgument", argument = argument));
             return ExitCode::from(EXIT_INVALID_ARGS);
         }
-        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+        return match dsc_lib_jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params, _| jsonrpc::invoke(params),
+        ) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => {
                 write_error(&error.to_string());

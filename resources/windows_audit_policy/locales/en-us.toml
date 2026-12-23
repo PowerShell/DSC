@@ -40,13 +40,7 @@ whatIfNormalizeType = "Would rewrite audit policy option '%{name}' as %{kind}, t
 restartRequired = "A restart is required for the change to audit policy option '%{name}' to take effect"
 
 [jsonrpc]
-invalidRequest = "Invalid JSON-RPC request."
 invalidParams = "Invalid JSON-RPC parameters."
-methodNotFound = "Unknown JSON-RPC method: %{method}"
-invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
-unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 emptyPolicies = "The 'policies' list must contain at least one entry."
-unexpectedEnd = "JSON-RPC input ended before the exit notification."
-unexpectedExit = "JSON-RPC exit requires a successful shutdown."
