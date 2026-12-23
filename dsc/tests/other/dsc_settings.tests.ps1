@@ -1190,6 +1190,11 @@ Describe 'dsc settings tests' {
                 BeforeAll {
                     $script:ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
                 }
+                BeforeEach {
+                    $request = ''
+                    while ($script:ociRegistry.Request.TryDequeue([ref]$request)) {
+                    }
+                }
                 AfterAll {
                     Stop-DscTestOciRegistry -Registry $script:ociRegistry
                 }
