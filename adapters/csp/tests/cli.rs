@@ -151,6 +151,10 @@ fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
         "properties": {"ParentID": "./Vendor/MSFT/Policy/Config", "InstanceID": "WiFi"}
     });
     let mut input = String::from("{\n");
+    let null_export = json!({
+        "executionType": "actual", "operation": "export",
+        "resourceType": params["resourceType"], "properties": null
+    });
     for request in [
         json!({"jsonrpc": "2.0", "id": 1, "method": "dsc_invoke", "params": params}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersions": [2]}}),
@@ -159,7 +163,8 @@ fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
         json!({"jsonrpc": "2.0", "id": 5, "method": "dsc_invoke", "params": {
             "executionType": "actual", "operation": "get", "resourceType": params["resourceType"]
         }}),
-        json!({"jsonrpc": "2.0", "id": 6, "method": "shutdown"}),
+        json!({"jsonrpc": "2.0", "id": 6, "method": "dsc_invoke", "params": null_export}),
+        json!({"jsonrpc": "2.0", "id": 7, "method": "shutdown"}),
         json!({"jsonrpc": "2.0", "method": "exit"}),
     ] {
         input.push_str(&request.to_string());
@@ -173,10 +178,10 @@ fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(responses.len(), 7);
+    assert_eq!(responses.len(), 8);
     assert_eq!(responses[0]["id"], Value::Null);
     assert_eq!(responses[0]["error"]["code"], -32700);
-    for (id, response) in (1..=6).zip(&responses[1..]) {
+    for (id, response) in (1..=7).zip(&responses[1..]) {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], id);
     }
@@ -189,5 +194,10 @@ fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
         "The CSP adapter does not support native what-if operations."
     );
     assert_eq!(responses[5]["error"]["code"], -32602);
-    assert_eq!(responses[6]["result"], Value::Null);
+    assert_eq!(responses[6]["error"]["code"], -32602);
+    assert_eq!(
+        responses[6]["error"]["message"],
+        "CSP invocation properties must be a JSON object when supplied."
+    );
+    assert_eq!(responses[7]["result"], Value::Null);
 }

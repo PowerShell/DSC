@@ -51,13 +51,16 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
             -ClassName 'MDM_Policy_User_Config01_Authentication02' `
             -Filter "ParentID='./Vendor/MSFT/Policy/Config' and InstanceID='Authentication'" -ErrorAction Stop)
         $priorReuse = $env:DSC_RESOURCE_REUSE
+        $priorReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
         try {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
             $env:DSC_RESOURCE_REUSE = $Reuse
             $out = $inputJson | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         }
         finally {
             $env:DSC_RESOURCE_REUSE = $priorReuse
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $priorReuseForbidden
         }
         $actual = ($out | ConvertFrom-Json).actualState
         $actual.ParentID | Should -BeExactly './Vendor/MSFT/Policy/Config'
@@ -95,13 +98,16 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         @{ Reuse = 'false'; Diagnostic = '\[exit code 2\]' }
     ) {
         $priorReuse = $env:DSC_RESOURCE_REUSE
+        $priorReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
         try {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
             $env:DSC_RESOURCE_REUSE = $Reuse
             '{}' | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log
             $LASTEXITCODE | Should -Not -Be 0
         }
         finally {
             $env:DSC_RESOURCE_REUSE = $priorReuse
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $priorReuseForbidden
         }
         $errorLog = Get-Content -Raw $TestDrive/error.log
         $errorLog | Should -Match $Diagnostic

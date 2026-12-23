@@ -75,6 +75,12 @@ struct InvokeParams {
 }
 
 fn invoke(params: Value, bridge: &mut Option<Bridge>) -> Result<Value, RpcError> {
+    if params
+        .get("properties")
+        .is_some_and(|value| !value.is_object())
+    {
+        return Err(RpcError::invalid_params(t!("jsonrpc.invalidProperties")));
+    }
     let params: InvokeParams = serde_json::from_value(params)
         .map_err(|error| RpcError::invalid_params(error.to_string()))?;
     if matches!(params.execution_type, ExecutionType::WhatIf) {
