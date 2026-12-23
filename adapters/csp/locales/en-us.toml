@@ -33,14 +33,7 @@ multipleInstances = "The key properties for class '%{name}' matched more than on
 description = "Windows CSP bridge class %{name}; partition: %{partition}. Uses the caller's identity."
 
 [jsonrpc]
-invalidRequest = "Invalid JSON-RPC request."
-invalidLifecycle = "JSON-RPC method is not allowed in the current server state."
-invalidVersions = "Initialize requires an array of protocol versions."
-unsupportedVersion = "The CSP adapter supports protocol version 1."
-methodNotFound = "Unknown JSON-RPC method '%{method}'."
 unsupportedWhatIf = "The CSP adapter does not support native what-if operations."
+unsupportedOperation = "The CSP adapter does not support JSON-RPC operation '%{operation}'."
 missingProperties = "CSP get, set, and test operations require a properties object."
-invalidProperties = "CSP invocation properties must be a JSON object when supplied."
-unexpectedExit = "Received JSON-RPC exit before shutdown."
-unexpectedEnd = "JSON-RPC input ended before the exit notification."
 io = "CSP JSON-RPC session failed: %{error}"

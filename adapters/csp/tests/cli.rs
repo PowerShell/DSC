@@ -195,9 +195,5 @@ fn jsonrpc_validates_requests_and_recovers_without_opening_wmi() {
     );
     assert_eq!(responses[5]["error"]["code"], -32602);
     assert_eq!(responses[6]["error"]["code"], -32602);
-    assert_eq!(
-        responses[6]["error"]["message"],
-        "CSP invocation properties must be a JSON object when supplied."
-    );
     assert_eq!(responses[7]["result"], Value::Null);
 }

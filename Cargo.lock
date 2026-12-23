@@ -672,9 +672,9 @@ name = "csp"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "dsc-lib-jsonrpc",
  "is_elevated",
  "rust-i18n",
- "serde",
  "serde_json",
  "test-case",
  "windows 0.62.2",
