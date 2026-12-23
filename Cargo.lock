@@ -1120,9 +1120,9 @@ dependencies = [
 name = "dsc-resource-osinfo"
 version = "1.1.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "dsc-lib-osinfo",
  "rust-i18n",
- "serde",
  "serde_json",
  "winresource",
 ]
