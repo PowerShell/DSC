@@ -14,7 +14,7 @@ Retrieves information about running processes on Windows, Linux, and macOS.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Linux, macOS, Process]
 Author     : Microsoft

@@ -58,12 +58,18 @@ struct InvokeParams {
     #[allow(dead_code)]
     execution_type: ExecutionType,
     resource_type: String,
+    #[serde(default, deserialize_with = "present")]
     properties: Option<Value>,
+}
+
+// Distinguishes an explicit null from an omitted field, which Option<Value> otherwise conflates.
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    if params.resource_type != RESOURCE_TYPE {
+    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     let properties = match (params.operation.as_str(), params.properties) {
@@ -209,6 +215,13 @@ mod tests {
     }
 
     #[test]
+    fn accepts_case_insensitive_resource_type() {
+        let mut params = params("get", Some(json!({"pid": std::process::id()})));
+        params["resourceType"] = json!("microsoft.system/process");
+        assert_eq!(invoke(params).ok().map(|result| result["pid"].clone()), Some(json!(std::process::id())));
+    }
+
+    #[test]
     fn export_without_matches_returns_empty_array() {
         let result = invoke(params("export", Some(json!({"name": "dsc-nonexistent-process-36d97d78*"}))));
         assert_eq!(result.ok(), Some(json!([])));
@@ -223,6 +236,7 @@ mod tests {
             (params("get", Some(json!({"pid": -1}))), -32602),
             (params("get", Some(json!({"unknown": true}))), -32602),
             (params("export", Some(json!([]))), -32602),
+            (params("export", Some(Value::Null)), -32602),
             (params("export", Some(json!({"name": ""}))), -32602),
             (params("set", Some(json!({"pid": 1}))), -32602),
             (params("schema", None), -32602),

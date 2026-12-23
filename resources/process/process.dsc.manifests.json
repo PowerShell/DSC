@@ -6,7 +6,7 @@
             "type": "Microsoft.System/Process",
             "author": "Microsoft",
             "tags": ["Windows", "Linux", "macOS", "Process"],
-            "version": "0.1.0",
+            "version": "0.2.0",
             "jsonrpc": {
                 "executable": "process",
                 "args": ["jsonrpc"]
@@ -45,7 +45,7 @@
         {
             "$schema": "https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json",
             "type": "Microsoft.System.Action/TerminateProcess",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "description": "Terminates a process by PID or all processes with an exact name.",
             "author": "Microsoft",
             "tags": ["Windows", "Linux", "macOS", "Process"],
