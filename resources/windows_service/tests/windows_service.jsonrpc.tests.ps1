@@ -11,6 +11,21 @@ BeforeDiscovery {
     }
 }
 
+BeforeAll {
+    function New-TestService {
+        $name = "DscJsonRpcTest$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+        $binaryPath = "`"$env:SystemRoot\System32\svchost.exe`" -k DscJsonRpcTest"
+        New-Service -Name $name -BinaryPathName $binaryPath -StartupType Manual | Out-Null
+        $name
+    }
+
+    function Remove-TestService([string]$Name) {
+        if ($Name -and (Get-Service -Name $Name -ErrorAction Ignore)) {
+            Remove-Service -Name $Name
+        }
+    }
+}
+
 Describe 'Windows Service JSON-RPC operations' -Skip:(!$IsWindows) {
     BeforeAll {
         $testServiceName = 'Spooler'
@@ -72,31 +87,51 @@ Describe 'Windows Service JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[1].result._exist | Should -BeFalse
     }
 
-    It 'previews set changes without changing the service' {
-        $before = Get-Service -Name $testServiceName
-        $desiredStartType = if ($before.StartType -eq 'Disabled') { 'Manual' } else { 'Disabled' }
+    Context 'with a test-owned service' -Skip:(!$isAdmin) {
+        BeforeEach {
+            $ownedService = New-TestService
+        }
 
-        $responses = @(Invoke-ServiceRpc -Operation @(
-            @{
-                operation = 'set'
-                executionType = 'whatIf'
-                properties = @{ name = $testServiceName; startType = $desiredStartType }
-            }
-            @{
-                operation = 'set'
-                executionType = 'whatIf'
-                properties = @{ name = $testServiceName; _exist = $false }
-            }
-            @{ operation = 'get'; properties = @{ name = $testServiceName } }
-        ))
+        AfterEach {
+            Remove-TestService -Name $ownedService
+        }
 
-        $responses | Where-Object error | Should -BeNullOrEmpty
-        $responses[0].result.startType | Should -BeExactly $desiredStartType
-        $responses[0].result._metadata.whatIf | Should -Not -BeNullOrEmpty
-        $responses[1].result._exist | Should -BeFalse
-        $responses[1].result._metadata.whatIf | Should -Contain "Would delete service '$testServiceName'"
-        $responses[2].result._exist | Should -BeTrue
-        (Get-Service -Name $testServiceName).StartType | Should -Be $before.StartType
+        It 'previews set changes without changing the service' {
+            $responses = @(Invoke-ServiceRpc -Operation @(
+                @{
+                    operation = 'set'
+                    executionType = 'whatIf'
+                    properties = @{ name = $ownedService; startType = 'Disabled' }
+                }
+                @{
+                    operation = 'set'
+                    executionType = 'whatIf'
+                    properties = @{ name = $ownedService; _exist = $false }
+                }
+                @{ operation = 'get'; properties = @{ name = $ownedService } }
+            ))
+
+            $responses | Where-Object error | Should -BeNullOrEmpty
+            $responses[0].result.startType | Should -BeExactly 'Disabled'
+            $responses[0].result._metadata.whatIf | Should -Contain "Would change startType from 'Manual' to 'Disabled'"
+            $responses[1].result._exist | Should -BeFalse
+            $responses[1].result._metadata.whatIf | Should -Contain "Would delete service '$ownedService'"
+            $responses[2].result._exist | Should -BeTrue
+            $responses[2].result.startType | Should -BeExactly 'Manual'
+            (Get-Service -Name $ownedService).StartType | Should -Be 'Manual'
+        }
+
+        It 'applies set changes and returns the resulting state' {
+            $responses = @(Invoke-ServiceRpc -Operation @(
+                @{ operation = 'set'; properties = @{ name = $ownedService; startType = 'Disabled' } }
+                @{ operation = 'get'; properties = @{ name = $ownedService } }
+            ))
+
+            $responses | Where-Object error | Should -BeNullOrEmpty
+            $responses[0].result.startType | Should -BeExactly 'Disabled'
+            $responses[1].result.startType | Should -BeExactly 'Disabled'
+            (Get-Service -Name $ownedService).StartType | Should -Be 'Disabled'
+        }
     }
 
     It 'exports services' {
@@ -113,13 +148,20 @@ Describe 'Windows Service JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses = @(Invoke-ServiceRpc -Operation @(
             @{ operation = 'get'; properties = @{} }
             @{ operation = 'delete'; properties = @{ name = $testServiceName } }
+            @{ operation = 'set'; executionType = 'whatIf'; properties = @{ startType = 'Disabled' } }
+            @{ operation = 'set'; executionType = 'whatIf'; properties = @{ _exist = $false } }
+            @{ operation = 'set'; properties = @{ name = 'nonexistent_service_xyz'; startTyp = 'Disabled' } }
             @{ operation = 'get'; properties = @{ name = $testServiceName } }
         ))
 
-        $responses[0].error.code | Should -Be -32000
-        $responses[0].PSObject.Properties.Name | Should -Not -Contain 'result'
-        $responses[1].error.code | Should -Be -32602
-        $responses[2].result._exist | Should -BeTrue
+        foreach ($index in 0, 2, 3) {
+            $responses[$index].error.code | Should -Be -32000
+            $responses[$index].PSObject.Properties.Name | Should -Not -Contain 'result'
+        }
+        foreach ($index in 1, 4) {
+            $responses[$index].error.code | Should -Be -32602
+        }
+        $responses[5].result._exist | Should -BeTrue
     }
 }
 
@@ -185,30 +227,45 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
         $export.resources.properties.name | Should -Contain $testServiceName
     }
 
-    It 'supports configuration what-if without changing the service' -Skip:(!$isAdmin) {
-        $before = Get-Service -Name $testServiceName
-        $current = windows_service get --input (@{ name = $testServiceName } | ConvertTo-Json -Compress) |
-            ConvertFrom-Json
-        $desiredStartType = if ($current.startType -eq 'Disabled') { 'Manual' } else { 'Disabled' }
-        $configuration = @{
-            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
-            resources = @(
-                @{
-                    name = 'spooler'
-                    type = 'Microsoft.Windows/Service'
-                    requireVersion = '=99.0.0'
-                    properties = @{ name = $testServiceName; startType = $desiredStartType }
-                }
-            )
-        } | ConvertTo-Json -Depth 20 -Compress
+    Context 'with a test-owned service' -Skip:(!$isAdmin) {
+        BeforeEach {
+            $ownedService = New-TestService
+        }
 
-        $preview = dsc config set --what-if -i $configuration 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
-        $preview.hadErrors | Should -BeFalse
-        $preview.results[0].result.afterState.startType | Should -BeExactly $desiredStartType
-        # Synthetic preview doesn't produce resource messages, so this proves native what-if ran.
-        $preview.results[0].metadata.whatIf |
-            Should -Contain "Would change startType from '$($current.startType)' to '$desiredStartType'"
-        (Get-Service -Name $testServiceName).StartType | Should -Be $before.StartType
+        AfterEach {
+            Remove-TestService -Name $ownedService
+        }
+
+        It 'supports configuration what-if without changing the service' {
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name = 'owned'
+                        type = 'Microsoft.Windows/Service'
+                        requireVersion = '=99.0.0'
+                        properties = @{ name = $ownedService; startType = 'Disabled' }
+                    }
+                )
+            } | ConvertTo-Json -Depth 20 -Compress
+
+            $preview = dsc config set --what-if -i $configuration 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            $preview.hadErrors | Should -BeFalse
+            $preview.results[0].result.afterState.startType | Should -BeExactly 'Disabled'
+            # Synthetic preview doesn't produce resource messages, so this proves native what-if ran.
+            $preview.results[0].metadata.whatIf | Should -Contain "Would change startType from 'Manual' to 'Disabled'"
+            (Get-Service -Name $ownedService).StartType | Should -Be 'Manual'
+        }
+
+        It 'supports actual set' {
+            $json = @{ name = $ownedService; startType = 'Disabled' } | ConvertTo-Json -Compress
+            $set = dsc resource set -r Microsoft.Windows/Service -v '=99.0.0' -i $json 2>$TestDrive\error.log |
+                ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            $set.beforeState.startType | Should -BeExactly 'Manual'
+            $set.afterState.startType | Should -BeExactly 'Disabled'
+            (Get-Service -Name $ownedService).StartType | Should -Be 'Disabled'
+        }
     }
 }

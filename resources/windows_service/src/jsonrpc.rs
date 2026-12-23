@@ -106,6 +106,7 @@ mod tests {
             (Operation::Get, RESOURCE_TYPE, Value::Null),
             (Operation::Set, RESOURCE_TYPE, Value::Null),
             (Operation::Get, RESOURCE_TYPE, json!({"status": "Unknown"})),
+            (Operation::Set, RESOURCE_TYPE, json!({"name": "Spooler", "startTyp": "Disabled"})),
         ] {
             let error = invoke(params(operation, resource_type, properties)).unwrap_err();
             assert_eq!(error.code, -32602);
