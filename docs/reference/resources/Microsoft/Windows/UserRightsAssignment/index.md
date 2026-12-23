@@ -14,7 +14,7 @@ Manage which accounts hold a Windows user right or privilege.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, UserRights]
 Author     : Microsoft

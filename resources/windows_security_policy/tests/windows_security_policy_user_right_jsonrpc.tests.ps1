@@ -106,6 +106,7 @@ Describe 'User rights assignment JSON-RPC operations' -Skip:(!$IsWindows) {
             if ($script:originalState) {
                 $json = @{ right = $testRight; identity = @($script:originalState.identity) } | ConvertTo-Json -Compress
                 $null = windows_security_policy set user-right --input $json 2>$TestDrive\error.log
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             }
         }
 
@@ -151,6 +152,9 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
         $anonymous = 'NT AUTHORITY\ANONYMOUS LOGON'
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        # The restricted path takes precedence over DSC_RESOURCE_PATH.
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -178,6 +182,7 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     Context 'With elevation' -Skip:(!$isAdmin) {
@@ -192,6 +197,7 @@ Describe 'User rights assignment DSC transport integration with reuse <Reuse>' -
             if ($script:originalState) {
                 $json = @{ right = $testRight; identity = @($script:originalState.identity) } | ConvertTo-Json -Compress
                 $null = dsc resource set -r $resourceType -v "=$version" -i $json 2>$TestDrive\error.log
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
             }
         }
 

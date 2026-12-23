@@ -10,7 +10,7 @@
                 "Security",
                 "UserRights"
             ],
-            "version": "0.1.0",
+            "version": "0.2.0",
             "jsonrpc": {
                 "executable": "windows_security_policy",
                 "args": [

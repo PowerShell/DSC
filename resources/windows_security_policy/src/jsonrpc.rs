@@ -98,7 +98,7 @@ impl Operations for UserRights {
 
 fn parse_request(params: Value) -> Result<Request, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    if params.resource_type != RESOURCE_TYPE {
+    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     let operation = params.operation.as_str();
@@ -334,6 +334,13 @@ mod tests {
             assert!(response["error"]["message"].is_string());
         }
         assert_eq!(responses[11]["result"]["right"], "SeDebugPrivilege");
+    }
+
+    #[test]
+    fn matches_the_resource_type_case_insensitively() {
+        let mut params = params("get", "actual", Some(json!({"right": "SeDebugPrivilege"})));
+        params["resourceType"] = json!("microsoft.windows/userrightsassignment");
+        assert_eq!(invoke(&Fake, params).ok().map(|value| value["right"].clone()), Some(json!("SeDebugPrivilege")));
     }
 
     #[test]
