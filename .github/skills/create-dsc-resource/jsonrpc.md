@@ -93,7 +93,7 @@ use dsc_lib_jsonrpc::{ExecutionType, InvokeParams, Operation, RpcError};
 const RESOURCE_TYPE: &str = "Microsoft.<Namespace>/<Resource>";
 
 pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
-    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
+    if params.resource_type.to_lowercase() != RESOURCE_TYPE.to_lowercase() {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     let what_if = params.execution_type == ExecutionType::WhatIf;
@@ -106,9 +106,12 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
 }
 ```
 
-- Match type names with `eq_ignore_ascii_case`, consistent with DSC's case-insensitive type matching.
+- Match type names case-insensitively with Unicode-aware `to_lowercase()`, as DSC's
+  `FullyQualifiedTypeName` comparison does; `eq_ignore_ascii_case` rejects non-ASCII equivalents.
 - Return the logical operation result: one instance for get, an array of instances for export,
-  `null` for set or delete without declared return output, and JSON Schema for schema.
+  `null` for actual set without declared return output and for actual delete, and JSON Schema
+  for schema. Native delete what-if returns a delete result object, such as `{}` or one with
+  `_metadata.whatIf` messages, not `null`.
 - Map invalid input to `RpcError::invalid_params`, resource failures to `RpcError::resource`, and
   serialization failures to `RpcError::internal`. Don't panic or exit inside the handler; the
   server must keep serving later requests.
