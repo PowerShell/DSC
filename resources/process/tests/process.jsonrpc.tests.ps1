@@ -77,7 +77,9 @@ Describe 'Process JSON-RPC operations' {
                 if ($Params) { $request.params = $Params }
                 $server.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 10 -Compress))
                 $server.StandardInput.Flush()
-                $response = $server.StandardOutput.ReadLine() | ConvertFrom-Json -Depth 20
+                $read = $server.StandardOutput.ReadLineAsync()
+                $read.Wait(30000) | Should -BeTrue -Because "the server must answer '$Method' within 30 seconds"
+                $response = $read.Result | ConvertFrom-Json -Depth 20
                 $response.id | Should -Be $script:requestId
                 $response
             }
