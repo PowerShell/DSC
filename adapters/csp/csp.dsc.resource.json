@@ -8,7 +8,9 @@
     "tags": ["Windows", "CSP", "MDM", "WMI"],
     "jsonrpc": {
         "executable": "csp",
-        "args": ["jsonrpc"]
+        "args": ["jsonrpc"],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
     },
     "adapter": {
         "list": {
