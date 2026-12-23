@@ -71,7 +71,9 @@ Describe 'OSInfo JSON-RPC operations' {
         ))
 
         $responses[0].error.code | Should -Be -32602
+        $responses[0].error.message | Should -BeLike '*Unsupported JSON-RPC resource operation: set*'
         $responses[1].error.code | Should -Be -32602
+        $responses[1].error.message | Should -Match 'unknown field .unknown.'
         $responses[2].result.family | Should -BeExactly $expected.family
     }
 }
@@ -99,6 +101,10 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
                 $manifest[$operation].Remove('args')
                 $manifest[$operation].Remove('input')
             }
+        }
+        else {
+            # An unresolvable JSON-RPC executable proves these tests use the executable fallbacks.
+            $manifest.jsonrpc.executable = 'osinfo-jsonrpc-unavailable'
         }
         $manifest | ConvertTo-Json -Depth 20 |
             Set-Content -LiteralPath (Join-Path $resourceDirectory 'osinfo.dsc.resource.json')

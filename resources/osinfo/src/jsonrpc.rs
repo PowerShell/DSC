@@ -12,12 +12,11 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
     if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
-    let properties = Value::Object(params.properties.unwrap_or_default());
-    // Reject unknown fields and invalid types for every operation, not only test.
-    serde_json::from_value::<OsInfo>(properties.clone()).map_err(RpcError::invalid_params)?;
+    // Like the executable commands, get and export ignore input; DSC validates it against the manifest schema.
     let result = match params.operation {
         Operation::Get => serde_json::to_value(OsInfo::new(false)),
         Operation::Test => {
+            let properties = Value::Object(params.properties.unwrap_or_default());
             let result = perform_test(&properties.to_string()).map_err(RpcError::invalid_params)?;
             serde_json::to_value(result)
         },
@@ -60,13 +59,18 @@ mod tests {
         let mut other = params(Operation::Get, Value::Null);
         other.resource_type = "Other/OSInfo".into();
         let mut invalid = vec![other, params(Operation::Set, json!({})), params(Operation::Schema, Value::Null)];
-        for operation in [Operation::Get, Operation::Test, Operation::Export] {
-            for properties in [json!({"unknown": true}), json!({"family": 123})] {
-                invalid.push(params(operation, properties));
-            }
+        for properties in [json!({"unknown": true}), json!({"family": 123})] {
+            invalid.push(params(Operation::Test, properties));
         }
         for params in invalid {
             assert_eq!(invoke(params).err().map(|err| err.code), Some(-32602));
         }
+    }
+
+    #[test]
+    fn get_and_export_accept_schema_valid_input() {
+        let properties = json!({"$id": "id", "bitness": 64.0});
+        assert!(invoke(params(Operation::Get, properties.clone())).is_ok());
+        assert!(invoke(params(Operation::Export, properties)).is_ok());
     }
 }
