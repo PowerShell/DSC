@@ -21,7 +21,8 @@ const SECURE_VALUE_REDACTED: &str = "<secureValue>";
 fn main() -> ExitCode {
     let args = Args::parse();
     if let Some(SubCommand::JsonRpc) = args.subcommand {
-        if let Err(err) = jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()) {
+        let result = dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params));
+        if let Err(err) = result {
             eprintln!("{}: {err}", t!("main.jsonrpcFailed"));
             return ExitCode::FAILURE;
         }
