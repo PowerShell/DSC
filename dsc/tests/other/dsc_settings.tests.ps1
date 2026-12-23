@@ -1188,24 +1188,25 @@ Describe 'dsc settings tests' {
             }
             Context 'when ignoring settings files' {
                 BeforeAll {
-                    $script:ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
+                    $ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
                 }
                 BeforeEach {
-                    $request = ''
-                    while ($script:ociRegistry.Request.TryDequeue([ref]$request)) {
-                    }
+                    $ociRegistry.Request.Clear()
                 }
                 AfterAll {
-                    Stop-DscTestOciRegistry -Registry $script:ociRegistry
+                    if ($ociRegistry) {
+                        Stop-DscTestOciRegistry -Registry $ociRegistry
+                    }
                 }
 
                 It "skips loading settings files when variable is '<_>'" -ForEach @('true', 'TRUE', 'tRuE', '1') {
                     Set-SettingsEnvironment -IgnoreSettingsFile $_
-                    dsc resource list Microsoft.DSC.Debug/Echo 2> $TestDrive/tracing.txt
+                    Invoke-DscWithTestOciRegistry -Registry $ociRegistry -ArgumentList 'resource', 'list', 'Microsoft.DSC.Debug/Echo' 2> $TestDrive/tracing.txt
+                    $LASTEXITCODE | Should -Be 0
                     Get-Content -Raw -Path "$TestDrive/tracing.txt" | Should -BeNullOrEmpty -Because (
                         New-TestContext -Message 'expected no trace message when ignoring settings file' -TraceFilePath $TestDrive/tracing.txt
                     )
-                    $script:ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
+                    $ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
                 }
             }
         }
@@ -2117,19 +2118,22 @@ Describe 'dsc settings tests' {
             Context "when true" {
                 BeforeAll {
                     $policyData.ignoreSettingsFile = $true
-                    $script:ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
+                    $ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
                 }
                 AfterAll {
-                    Stop-DscTestOciRegistry -Registry $script:ociRegistry
+                    if ($ociRegistry) {
+                        Stop-DscTestOciRegistry -Registry $ociRegistry
+                    }
                 }
 
                 It "ignores settings files" {
                     Set-SettingsFile -Scope $scope -Settings $policyData
-                    dsc resource list Microsoft.DSC.Debug/Echo 2> $TestDrive/tracing.txt
+                    Invoke-DscWithTestOciRegistry -Registry $ociRegistry -ArgumentList 'resource', 'list', 'Microsoft.DSC.Debug/Echo' 2> $TestDrive/tracing.txt
+                    $LASTEXITCODE | Should -Be 0
                     Get-Content -Raw -Path "$TestDrive/tracing.txt" | Should -BeNullOrEmpty -Because (
-                    New-TestContext -Message 'expected no trace message when ignoring settings file' -TraceFilePath $TestDrive/tracing.txt
-                )
-                    $script:ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
+                        New-TestContext -Message 'expected no trace message when ignoring settings file' -TraceFilePath $TestDrive/tracing.txt
+                    )
+                    $ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
                 }
             }
         }

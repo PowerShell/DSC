@@ -17,8 +17,6 @@ pub const POLICY_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.policy
 
 const DEFAULT_REGISTRY_NAME: &str = "Microsoft";
 const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
-#[cfg(debug_assertions)]
-const TEST_SETTINGS_ROOT_ENV: &str = "DSC_OCI_REGISTRY_TEST_SETTINGS_ROOT";
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -91,17 +89,6 @@ pub fn settings_path(scope: Scope, policy: bool) -> Result<PathBuf, String> {
     if policy && scope != Scope::AllUsers {
         return Err(t!("settings.scope").to_string());
     }
-    #[cfg(debug_assertions)]
-    if let Some(root) = std::env::var_os(TEST_SETTINGS_ROOT_ENV).filter(|root| !root.is_empty()) {
-        let (directory, file) = match (scope, policy) {
-            (Scope::CurrentUser, false) => ("user", SETTINGS_FILE),
-            (Scope::AllUsers, false) => ("machine", SETTINGS_FILE),
-            (Scope::AllUsers, true) => ("policy", POLICY_FILE),
-            (Scope::CurrentUser, true) => unreachable!("user policy paths are rejected above"),
-        };
-        return Ok(PathBuf::from(root).join(directory).join(file));
-    }
-
     let root = match scope {
         Scope::CurrentUser => {
             #[cfg(windows)]

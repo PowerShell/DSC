@@ -326,11 +326,13 @@ resources:
         }
 
         AfterAll {
-            Stop-DscTestOciRegistry -Registry $ociRegistry
+            if ($ociRegistry) {
+                Stop-DscTestOciRegistry -Registry $ociRegistry
+            }
         }
 
         It '--progress-format can be None' {
-            dsc -p none resource list 2> $TestDrive/tracing.txt
+            Invoke-DscWithTestOciRegistry -Registry $ociRegistry -ArgumentList '-p', 'none', 'resource', 'list' 2> $TestDrive/tracing.txt
             $LASTEXITCODE | Should -Be 0
             (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
             $ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'

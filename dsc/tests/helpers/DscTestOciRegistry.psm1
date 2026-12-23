@@ -6,15 +6,9 @@
     Local OCI registry for Pester tests.
 
     .DESCRIPTION
-    Resource discovery queries the OCI registries configured for the
-    `Microsoft.Registry.OpenContainerInitiative/Discover` extension. Without a
-    user settings file, that is the public default registry, so test results
-    can depend on network availability and rate limiting (for example, HTTP
-    429). This module serves a minimal OCI Distribution API on loopback and
-    points the extension's user settings at it for the duration of a test.
+    Runs resource discovery with a test extension that queries a loopback OCI
+    catalog instead of loading the installed OCI extension and its settings.
 #>
-
-$script:SettingsFileName = 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
 
 $script:ServerScript = {
     param(
@@ -84,21 +78,20 @@ function Start-DscTestOciRegistry {
 
         .DESCRIPTION
         Starts a loopback-only OCI Distribution API server on an ephemeral port
-        that serves an empty repository catalog. Then writes the OCI registry
-        extension's user settings under the specified folder so the server is
-        the only registry. A debug-build test hook redirects all three OCI
-        settings scopes to a test-owned root, keeping machine and policy
-        settings from the host out of discovery without modifying them.
+        that serves an empty repository catalog. Copies the DSC executable
+        into a fixture directory so DSC's executable-home discovery does not
+        load the installed OCI extension. A test network discovery extension
+        queries the loopback catalog without reading any registry settings.
 
         Always call `Stop-DscTestOciRegistry` with the returned object to stop
-        the server and restore the environment.
+        the server.
 
         .PARAMETER Path
-        The folder for the redirected settings location, such as `$TestDrive`.
+        The folder for the discovery fixture, such as `$TestDrive`.
 
         .OUTPUTS
-        An object with the registry `Location` and the received `Request`
-        targets, along with the state needed to stop the registry.
+        The fixture's DSC executable and received request targets, along with
+        the state needed to stop the registry.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -108,45 +101,58 @@ function Start-DscTestOciRegistry {
         [string]$Path
     )
 
+    $dsc = Get-Command dsc -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $fixture = (New-Item -ItemType Directory -Path (Join-Path $Path ([guid]::NewGuid().ToString())) -ErrorAction Stop).FullName
+    $executable = Join-Path $fixture $dsc.Name
+    Copy-Item -LiteralPath $dsc.Source -Destination $executable -ErrorAction Stop
+    Copy-Item -LiteralPath (Join-Path (Split-Path $dsc.Source) 'echo.dsc.resource.json') -Destination $fixture -ErrorAction Stop
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $location = 'http://127.0.0.1:{0}' -f $listener.LocalEndpoint.Port
     $request = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
     $cancellation = [System.Threading.CancellationTokenSource]::new()
     $server = [powershell]::Create()
-    $null = $server.AddScript($script:ServerScript).
-        AddArgument($listener).
-        AddArgument($request).
-        AddArgument($cancellation.Token)
-    $handle = $server.BeginInvoke()
+    try {
+        $listener.Start()
+        $location = 'http://127.0.0.1:{0}' -f $listener.LocalEndpoint.Port
+        $command = "`$ErrorActionPreference = 'Stop'; " +
+            "`$catalog = Invoke-RestMethod -Uri '$location/v2/_catalog?n=100' -NoProxy -TimeoutSec 5; " +
+            "if (`$null -eq `$catalog.repositories -or `$catalog.repositories.Count -ne 0) { throw 'Expected an empty OCI catalog' }"
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+            type = 'Test/LocalOciDiscovery'
+            version = '0.1.0'
+            discover = @{
+                network = $true
+                executable = 'pwsh'
+                args = @('-NoProfile', '-NonInteractive', '-Command', $command)
+            }
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $fixture 'local-oci.dsc.extension.json') -ErrorAction Stop
 
-    $environment = @{}
-    foreach ($name in 'DSC_OCI_REGISTRY_TEST_SETTINGS_ROOT') {
-        $environment[$name] = [System.Environment]::GetEnvironmentVariable($name)
+        $null = $server.AddScript($script:ServerScript).
+            AddArgument($listener).
+            AddArgument($request).
+            AddArgument($cancellation.Token)
+        $handle = $server.BeginInvoke()
+    } catch {
+        $server.Dispose()
+        $listener.Stop()
+        $cancellation.Dispose()
+        throw
     }
-
-    $root = Join-Path -Path $Path -ChildPath 'oci-registry-settings'
-    $settingsFolder = Join-Path -Path $root -ChildPath 'user'
-    $null = New-Item -ItemType Directory -Path $settingsFolder -Force
-    $settings = @{ registries = @{ Test = @{ location = $location } } } | ConvertTo-Json -Depth 3
-    Set-Content -LiteralPath (Join-Path -Path $settingsFolder -ChildPath $script:SettingsFileName) -Value $settings
-    $env:DSC_OCI_REGISTRY_TEST_SETTINGS_ROOT = $root
-
     [pscustomobject]@{
-        Location    = $location
-        Request     = $request
-        Listener     = $listener
-        Server       = $server
-        Handle       = $handle
-        Cancellation = $cancellation
-        Environment  = $environment
+        Executable     = $executable
+        RestrictedPath = @($fixture, $PSHOME) -join [IO.Path]::PathSeparator
+        Request        = $request
+        Listener       = $listener
+        Server         = $server
+        Handle         = $handle
+        Cancellation   = $cancellation
     }
 }
 
 function Stop-DscTestOciRegistry {
     <#
         .SYNOPSIS
-        Stops a local OCI registry and restores the environment.
+        Stops a local OCI registry.
 
         .PARAMETER Registry
         The object returned by `Start-DscTestOciRegistry`.
@@ -157,14 +163,6 @@ function Stop-DscTestOciRegistry {
         [pscustomobject]$Registry
     )
 
-    foreach ($name in $Registry.Environment.Keys) {
-        $value = $Registry.Environment[$name]
-        if ($null -eq $value) {
-            Remove-Item -Path "Env:$name" -ErrorAction Ignore
-        } else {
-            Set-Item -Path "Env:$name" -Value $value
-        }
-    }
     $Registry.Cancellation.Cancel()
     try {
         $null = $Registry.Server.EndInvoke($Registry.Handle)
@@ -175,4 +173,23 @@ function Stop-DscTestOciRegistry {
     }
 }
 
-Export-ModuleMember -Function Start-DscTestOciRegistry, Stop-DscTestOciRegistry
+function Invoke-DscWithTestOciRegistry {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [pscustomobject]$Registry,
+
+        [Parameter(Mandatory)]
+        [string[]]$ArgumentList
+    )
+
+    $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+    try {
+        $env:DSC_RESTRICTED_PATH = $Registry.RestrictedPath
+        & $Registry.Executable @ArgumentList
+    } finally {
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+    }
+}
+
+Export-ModuleMember -Function Start-DscTestOciRegistry, Stop-DscTestOciRegistry, Invoke-DscWithTestOciRegistry
