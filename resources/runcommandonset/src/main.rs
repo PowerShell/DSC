@@ -4,13 +4,14 @@
 use clap::Parser;
 use rust_i18n::{i18n, t};
 use std::{io::{self, Read, IsTerminal}, process::ExitCode};
-use tracing::{error, warn, debug, trace};
+use tracing::{error, warn, debug};
 
 use args::{Arguments, SubCommand, TraceLevel};
 use runcommand::RunCommand;
-use utils::{enable_tracing, invoke_command, parse_input, EXIT_INVALID_ARGS};
+use utils::{enable_tracing, parse_input, run_command, EXIT_DSC_ERROR, EXIT_INVALID_ARGS};
 
 pub mod args;
+mod jsonrpc;
 pub mod runcommand;
 pub mod utils;
 
@@ -42,6 +43,14 @@ fn main() -> ExitCode {
     };
     enable_tracing(&trace_level, &args.trace_format);
     warn!("{}", t!("main.notIdempotent"));
+
+    if args.subcommand == SubCommand::JsonRpc {
+        if let Err(err) = dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params)) {
+            error!("{err}");
+            return ExitCode::from(EXIT_DSC_ERROR);
+        }
+        return ExitCode::SUCCESS;
+    }
 
     let stdin = if std::io::stdin().is_terminal() {
         None
@@ -80,14 +89,12 @@ fn main() -> ExitCode {
                 Ok(command) => command,
                 Err(code) => return ExitCode::from(code),
             };
-            let (exit_code, stdout, stderr) = match invoke_command(command.executable.as_ref(), command.arguments.clone()) {
-                Ok(result) => result,
-                Err(code) => return ExitCode::from(code),
-            };
-            trace!("Stdout: {stdout}");
-            trace!("Stderr: {stderr}");
-            command.exit_code = exit_code;
+            if let Err(err) = run_command(&mut command, true) {
+                error!("{err}");
+                return ExitCode::from(EXIT_DSC_ERROR);
+            }
         }
+        SubCommand::JsonRpc => unreachable!(),
     }
 
     println!("{}", command.to_json());
