@@ -18,7 +18,7 @@ Manage Windows Registry keys and values.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 1.0.1
 Kind       : resource
 Tags       : [Windows]
 Author     : Microsoft
