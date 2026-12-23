@@ -1194,8 +1194,9 @@ dependencies = [
 
 [[package]]
 name = "dsc-resource-windows-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "rust-i18n",
  "serde",
  "serde_json",
