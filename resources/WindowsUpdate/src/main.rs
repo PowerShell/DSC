@@ -24,7 +24,12 @@ fn main() -> ExitCode {
 
     match operation {
         "jsonrpc" => {
-            if let Err(e) = jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()) {
+            let result = dsc_lib_jsonrpc::serve(
+                io::stdin().lock(),
+                &mut io::stdout().lock(),
+                |params, _| jsonrpc::invoke(params),
+            );
+            if let Err(e) = result {
                 eprintln!("Error: {}", e);
                 return ExitCode::FAILURE;
             }
