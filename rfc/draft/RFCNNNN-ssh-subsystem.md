@@ -140,7 +140,7 @@ Transport is an extension manifest. Here is an example of such a transport (not 
 }
 ```
 
-If there is an executable that can be used to launch a process on the remote system and forward the output, then no code is required. For instance, WinRM has its own executable for this purpose and specifies it in the manifest.
+If there is an executable that can be used to launch a process on the remote system and forward the output, then no code is required. A transport that has no such executable, WinRM for instance, has to ship its own relay executable and specify it in the manifest.
 
 ## Specification
 
@@ -282,8 +282,8 @@ There has to be either `hostArg` or `targetArg` in args and only one of each typ
 A `connect` command is a pipeline to the target. There is no request sent and no response printed by DSC. It has to:
 
 1. Run `dsc --trace-format json --trace-level trace server` or connect to such a process.
-2. Forward stdin of this process to stdin of the process and vice versa byte by byte till one of them closes.
-3. Forward stderr of this process to stderr of this process. This process can also output debug information to stderr as text lines.
+2. Forward its own stdin to the stdin of that `dsc server` process, and the stdout of that process to its own stdout, byte by byte in both directions till one of them closes.
+3. Forward the stderr of that `dsc server` process to its own stderr. The command can also output its own debug information to stderr as text lines.
 4. Log in as the user who runs `dsc`. No input from stdin or terminal is used. If this cannot be done then it will exit with non zero exit code. DSC does not provide any credentials.
 5. Return exit code `0` when DSC closes stdin. DSC terminates a running command after `shutdownTimeoutMS`.
 
@@ -406,7 +406,7 @@ Client outputs the `structuredContent.result` from the tool response. In case of
 
 - **Initialize timeout** - if no valid `initialize` response is received within the extension's `initializeTimeoutMS` time since the start of the command, then the client terminates the command and returns exit code `11`.
 - **Stdin remains open** - the client will leave the stdin of the command open until it receives a tool response. `dsc server` will cease reading from its stdin and won't reply to an ongoing call when its stdin gets closed.
-- **Simultaneous read of stdout/stderr** - the client simultaneously reads stdout and stderr during the entire execution. Targets written at `trace` level produce much more output on stderr compared to stdout, and sequential reading of either stream would cause blocking of both processes.
+- **Simultaneous read of stdout/stderr** - the client simultaneously reads stdout and stderr during the entire execution. A target tracing at `trace` level produces much more output on stderr compared to stdout, and sequential reading of either stream would cause blocking of both processes.
 - **Non-json-rpc lines on stdout** - non-json-rpc lines like shell profile output on the target side are skipped before receiving the `initialize` response. They are also skipped and logged at `debug` level after receiving the `initialize` response.
 - **Large message handling** - `dsc server` silently ignores large (> 16 MiB) incoming messages and doesn't respond. So the client will fail with exit code `4` if it tries to send such a big request. The client supports responses up to 64 MiB.
 
@@ -448,7 +448,7 @@ resources:
 - The path is given in double quotes. For example using OpenSSH for Windows 9.5 if you have a subsystem with space in its unquoted path like `C:\Program Files\...` then it will not work but the quoted version will.
 - Using `--trace-format json` allows parsing of traces from the remote side. Use `--trace-level trace` to get all information from the target (the client controls what is displayed; see [Tracing](#tracing)).
 - Restarting happens only if the `Subsystem` instance modified the file; therefore, re-applying the document manually or via some scheduled baseline won't affect the SSH service. To preview both instances, use `dsc config set --what-if`.
-- To remove the subsystem, delete the `Subsystem` instance with `_exist: false`.
+- To remove the subsystem, apply the `Subsystem` instance with `_exist: false`.
 
 This document has the same parameters and name across platforms. However, the restart instance varies since DSC resolves all types used in documents before evaluating conditions, and thus a document referencing an unknown type will fail:
 
@@ -554,7 +554,7 @@ The server will always trace at `trace` level, and the client will filter. The l
 - The server outputs trace messages in JSON format to stderr, which is forwarded by the transport to its stderr.
 - The client reads stderr during execution, and if it contains a DSC trace message, it is passed through the client's tracing at the same level with the target hostname prepended. The client's `--trace-level` and `--trace-format` options are then used as normal. This is how DSC currently handles starting `dsc` for a group resource.
 - All other messages on stderr are generated by the transport (e.g. host key warning or authentication failure from `ssh`) and are logged at `debug` level as they are received. The most recent ones are also added to the error message in case of a connection failure.
-- The trace level on the server is at its maximum. If the administrator reduces it in the subsystem line, it will limit the visibility for any client.
+- The trace level in the subsystem line is a ceiling. If the administrator reduces it there, it will limit the visibility for any client.
 
 There is a price to pay for sending all this information. In a local test with a debug build, a `set` of four instances produced about 1,200 trace lines (260 KB) on the server side (all except 14 were at `debug` and `trace` level), which the client filters out at the default level. This is fine for one operation per connection, but there is a possibility to improve this later (see [Open Questions](#open-questions)).
 
@@ -570,16 +570,16 @@ A new exit code is introduced:
 
 The exit code of the client is determined as follows:
 
-| Condition                                                                                                       | Exit code                               |
-| --------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Invalid target, unknown or ambiguous scheme, unsupported command                                                | `1`.                                    |
-| Local input error before connecting                                                                             | Unchanged (`3` or `4`).                 |
-| Transport executable not found, transport exits before a tool response, handshake timeout, version check failed | `11`.                                   |
-| Tool error with `data.exitCode`                                                                                 | That code.                              |
-| Tool error without `data.exitCode`                                                                              | `2`.                                    |
-| Tool result with `hadErrors: true`                                                                              | `2`, after printing the result locally. |
-| Tool result otherwise                                                                                           | `0`.                                    |
-| Ctrl+C on the client                                                                                            | `6`.                                    |
+| Condition                                                                                                       | Exit code                                       |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Invalid target, unknown or ambiguous scheme, unsupported command                                                | `1`.                                            |
+| Local input error before connecting                                                                             | Unchanged (`3` or `4`).                         |
+| Transport executable not found, transport exits before a tool response, handshake timeout, version check failed | `11`.                                           |
+| Tool error with `data.exitCode`                                                                                 | That code.                                      |
+| Tool error without `data.exitCode`                                                                              | `2`.                                            |
+| Tool result with `hadErrors: true`                                                                              | `2`, after printing the result, as a local run. |
+| Tool result otherwise                                                                                           | `0`.                                            |
+| Ctrl+C on the client                                                                                            | `6`.                                            |
 
 The tool error message is printed to `error`. Connection errors are printed once, including the last stderr output of the transport and the `exitCodes` information from the manifest.
 
