@@ -18,7 +18,7 @@ Version           : 0.2.0
 Kind              : adapter
 Tags              : [Windows, CSP, MDM, WMI]
 Executable        : csp
-MinimumDSCVersion : 3.2.0
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Adapted resource instance definition syntax
@@ -84,7 +84,7 @@ An empty enumeration produces no instances, not a fabricated default configurati
 ## Requirements
 
 - Windows with the MDM Bridge provider and the required CSP class installed.
-- DSC 3.2 or later, which supports single-instance resource adapters.
+- DSC 3.4 or later, which supports single-instance resource adapters and JSON-RPC resource manifests.
 - Run device-scoped classes (`InPartition("local-system")`) as **LocalSystem**, SID `S-1-5-18`.
   An elevated administrator is not equivalent to LocalSystem.
 - Run user-scoped classes (`InPartition("local-user")`) as the user whose settings are managed.
