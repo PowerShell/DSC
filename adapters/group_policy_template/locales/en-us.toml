@@ -2,8 +2,8 @@ _version = 1
 
 [main]
 windowsOnly = "The Group Policy Template adapter is only supported on Windows."
-missingOperation = "Missing operation. Expected list, get, or set."
-unknownOperation = "Unknown operation: '%{operation}'. Expected list, get, or set."
+missingOperation = "Missing operation. Expected jsonrpc, list, get, or set."
+unknownOperation = "Unknown operation: '%{operation}'. Expected jsonrpc, list, get, or set."
 missingArgument = "Missing required argument '%{argument}'."
 
 [admx]
@@ -48,3 +48,9 @@ invalidElementValue = "The value for policy element '%{element}' does not match 
 scopeNotSupported = "Policy '%{policy}' does not support scope '%{scope}'."
 operationFailed = "Registry operation failed: %{error}"
 serializeResult = "Failed to serialize the resource state: %{error}"
+
+[jsonrpc]
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+missingTargetResource = "The JSON-RPC request does not identify an adapted resource."
+missingProperties = "The JSON-RPC set request requires properties."
+missingResult = "The adapted resource operation did not return a result."

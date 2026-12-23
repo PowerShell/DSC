@@ -123,6 +123,11 @@ and invokes operations sequentially through `dsc_invoke`. Messages are UTF-8 JSO
 one complete JSON value per newline, flushed after writing. Request IDs are integers. The resource
 must respond with the same ID and exactly one of `result` or `error`.
 
+DSC checks `dsc_invoke` requests against a 16 MiB limit for the complete serialized JSON-RPC
+message, excluding the line ending. If a request exceeds that limit, DSC uses the operation's
+executable fallback without sending the request. If the operation is JSON-RPC-only, DSC reports
+an error, even when reuse is disabled.
+
 An initialize response selects `protocolVersion: 1`. An invocation includes `operation`,
 `executionType` (`actual` or `whatIf`), `resourceType`, optional object `properties`, and `context`.
 For adapted resources, `context.targetResource` describes the target while the process belongs to
@@ -152,6 +157,15 @@ After configuration completion or failure, DSC sends `shutdown`, expects `result
 the `exit` notification, and waits for process termination. Standalone `dsc resource` commands use
 the same transport preference and clean up before returning. Malformed protocol messages,
 initialization failures, or timeouts terminate the process without retrying.
+
+Rust command resources in this repository can use the [`dsc-lib-jsonrpc` crate](../../../lib/dsc-lib-jsonrpc)
+to serve this protocol. Pass locked stdin and stdout to `dsc_lib_jsonrpc::serve` and supply a
+handler for `InvokeParams`. The crate manages line framing, version negotiation, lifecycle,
+error responses, and per-invocation trace notifications. The handler decides which resource
+types and operations it supports and returns the output shape declared in the manifest. The
+server accepts requests up to 16 MiB, excluding the line ending, and doesn't issue reverse
+requests. Give any child process started by the handler `Stdio::null()` for stdin so it cannot
+read the protocol stream.
 
 On Windows, a set result requesting `_metadata._refreshEnv` also shuts down cached resource
 processes after refreshing the environment. Later operations start new processes so they receive

@@ -1,6 +1,6 @@
 [package]
 name = "group_policy_template"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [build-dependencies]
@@ -12,6 +12,7 @@ default-locale = "en-us"
 load-path = "locales"
 
 [dependencies]
+dsc-lib-jsonrpc = { workspace = true }
 roxmltree = { workspace = true }
 rust-i18n = { workspace = true }
 serde = { workspace = true }

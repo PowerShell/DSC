@@ -5,6 +5,10 @@ use dsc_lib_osinfo::{perform_test, OsInfo};
 use std::io::Read;
 use std::process::ExitCode;
 
+mod jsonrpc;
+
+rust_i18n::i18n!("locales", fallback = "en-us");
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -18,6 +22,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("jsonrpc") => {
+            dsc_lib_jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock(), |params, _| jsonrpc::invoke(params))
+                .map_err(|e| e.to_string())?;
+        },
         Some("export") => {
             let json = serde_json::to_string(&OsInfo::new(true))
                 .map_err(|e| format!("Failed to serialize OS info as JSON: {e}"))?;

@@ -7,6 +7,11 @@ whatIf = "Preview changes without writing registry settings"
 failed = "OCI registry operation failed: %{error}"
 invalidInput = "Invalid Registry input: %{error}"
 exportName = "OCI Registries"
+jsonrpc = "Serve the Registry resource over the DSC JSON-RPC resource protocol"
+
+[jsonrpc]
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 
 [settings]
 invalid = "Each registry must have a nonempty friendly name other than 'local', a valid location, and valid optional secret references"

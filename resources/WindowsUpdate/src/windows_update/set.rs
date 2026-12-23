@@ -10,6 +10,7 @@ use windows::{
     Win32::System::UpdateAgent::*,
 };
 
+use crate::windows_update::ComGuard;
 use crate::windows_update::types::{UpdateList, UpdateInfo, Metadata, extract_update_info};
 
 /// Gets the computer name using the COMPUTERNAME environment variable
@@ -36,9 +37,7 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
     }
 
     // Initialize COM
-    let com_initialized = unsafe {
-        CoInitializeEx(Some(std::ptr::null()), COINIT_MULTITHREADED).is_ok()
-    };
+    let _com = ComGuard::new();
 
     let result: Result<(Vec<UpdateInfo>, bool)> = unsafe {
         // Create update session
@@ -284,12 +283,6 @@ pub fn handle_set(input: &str, what_if: bool) -> Result<String> {
         Ok((result_updates, reboot_required))
     };
 
-    // Ensure COM is uninitialized if it was initialized
-    if com_initialized {
-        unsafe {
-            CoUninitialize();
-        }
-    }
 
     match result {
         Ok((updates, reboot_required)) => {

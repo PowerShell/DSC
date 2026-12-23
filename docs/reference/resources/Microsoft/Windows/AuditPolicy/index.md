@@ -14,7 +14,7 @@ Manage success and failure auditing for Windows advanced audit policy subcategor
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, Audit]
 Author     : Microsoft
@@ -42,6 +42,11 @@ audit policy of a Windows system. These are the same settings that `auditpol.exe
 instance of the resource represents one audit subcategory, such as `Logon` or
 `Credential Validation`, and controls whether successful and failed events in that subcategory
 are written to the Security event log.
+
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
 
 The resource can:
 
