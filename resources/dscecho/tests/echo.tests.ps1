@@ -7,10 +7,14 @@ Describe 'Echo command and JSON-RPC transports with reuse <reuse>' -ForEach @(
 ) {
     BeforeAll {
         function Test-JsonRpcReuseAllowed {
-            param([string]$Trace)
+            param([string[]]$Messages)
 
-            $env:DSC_RESOURCE_REUSE_FORBIDDEN -ne '1' -and
-                $Trace -notmatch '"resourceReuse":\{"value":false'
+            $prefix = 'resolved settings from all loaded sources: '
+            $resolved = @($Messages | Where-Object { $_.StartsWith($prefix) })
+            $resolved | Should -HaveCount 1
+            $settings = $resolved[0].Substring($prefix.Length) | ConvertFrom-Json
+            $settings.resourceReuse.value | Should -BeOfType ([bool])
+            $settings.resourceReuse.value
         }
     }
 
@@ -48,20 +52,21 @@ Describe 'Echo command and JSON-RPC transports with reuse <reuse>' -ForEach @(
         } | ConvertTo-Json -Depth 6 -Compress
 
         $errorPath = Join-Path $TestDrive 'echo.log'
-        $output = $configuration | dsc -l trace config $operation -f - -o json 2>$errorPath
+        $output = $configuration | dsc -l trace -t json config $operation -f - -o json 2>$errorPath
         $exitCode = $LASTEXITCODE
-        $trace = Get-Content -Raw -Path $errorPath
-        $exitCode | Should -Be 0 -Because $trace
+        $trace = Get-Content -Path $errorPath
+        $exitCode | Should -Be 0 -Because ($trace -join "`n")
 
-        if ($reuse -and -not (Test-JsonRpcReuseAllowed -Trace $trace)) {
+        $messages = ($trace | ConvertFrom-Json).fields.message
+        if ($reuse -and -not (Test-JsonRpcReuseAllowed -Messages $messages)) {
             Set-ItResult -Skipped -Because 'Resource reuse is disabled by DSC settings.'
             return
         }
 
         if ($reuse) {
-            $trace | Should -Not -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
+            ($messages -join "`n") | Should -Not -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
         } else {
-            $trace | Should -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
+            ($messages -join "`n") | Should -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
         }
 
         $result = $output | ConvertFrom-Json
@@ -89,23 +94,28 @@ Describe 'Echo command and JSON-RPC transports with reuse <reuse>' -ForEach @(
             return
         }
 
-        $env:DSC_RESOURCE_REUSE = $reuse.ToString().ToLowerInvariant()
+        if ($reuse) {
+            $env:DSC_RESOURCE_REUSE = 'true'
+        } else {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = '1'
+        }
         $errorPath = Join-Path $TestDrive 'echo-set.log'
         $output = '{"output":"direct-set"}' |
-            dsc -l trace resource set -r 'Microsoft.DSC.Debug/Echo' -f - 2>$errorPath
+            dsc -l trace -t json resource set -r 'Microsoft.DSC.Debug/Echo' -f - 2>$errorPath
         $exitCode = $LASTEXITCODE
-        $trace = Get-Content -Raw -Path $errorPath
-        $exitCode | Should -Be 0 -Because $trace
+        $trace = Get-Content -Path $errorPath
+        $exitCode | Should -Be 0 -Because ($trace -join "`n")
 
-        if ($reuse -and -not (Test-JsonRpcReuseAllowed -Trace $trace)) {
+        $messages = ($trace | ConvertFrom-Json).fields.message
+        if ($reuse -and -not (Test-JsonRpcReuseAllowed -Messages $messages)) {
             Set-ItResult -Skipped -Because 'Resource reuse is disabled by DSC settings.'
             return
         }
 
         if ($reuse) {
-            $trace | Should -Not -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
+            ($messages -join "`n") | Should -Not -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
         } else {
-            $trace | Should -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
+            ($messages -join "`n") | Should -Match "Invoking command '[^']*dscecho(?:\.exe)?' with"
         }
 
         $result = $output | ConvertFrom-Json
