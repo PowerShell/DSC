@@ -14,7 +14,7 @@ Manages per-user cleanup settings for DSC's resource cache.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Author     : Microsoft Corporation
 ```

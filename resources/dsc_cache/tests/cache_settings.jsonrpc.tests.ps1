@@ -47,6 +47,29 @@ Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
     }
 
     BeforeEach {
+        function Set-CacheSettingsTransport {
+            param([string]$Reuse)
+
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../cache_settings.dsc.resource.json') -Raw |
+                ConvertFrom-Json -AsHashtable
+            $version = $manifest.version
+            if ($Reuse -eq 'true') {
+                # A uniquely versioned JSON-RPC-only manifest proves this case can't use the executable fallbacks
+                # from the manifest installed beside dsc.
+                $version = '99.0.0'
+                $manifest.version = $version
+                foreach ($operation in 'get', 'set', 'test') {
+                    $manifest[$operation].Remove('executable')
+                    $manifest[$operation].Remove('args')
+                }
+                $manifest.schema.command = @{}
+                $manifest | ConvertTo-Json -Depth 10 |
+                    Set-Content -LiteralPath (Join-Path $fixture 'cache_settings.dsc.resource.json')
+            }
+            '-r', 'Microsoft.DSC.Cache/Settings', '-v', "=$version"
+        }
+
         $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         New-Item -ItemType Directory -Path $fixture | Out-Null
         $env:APPDATA = $fixture
@@ -85,24 +108,7 @@ Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
     }
 
     It 'Supports DSC operations with resource reuse <Reuse>' -ForEach $transportCases {
-        $env:DSC_RESOURCE_REUSE = $Reuse
-        $version = '0.1.0'
-        if ($Reuse -eq 'true') {
-            # A uniquely versioned JSON-RPC-only manifest proves this case can't use the executable fallbacks
-            # from the manifest installed beside dsc.
-            $version = '99.0.0'
-            $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../cache_settings.dsc.resource.json') -Raw |
-                ConvertFrom-Json -AsHashtable
-            $manifest.version = $version
-            foreach ($operation in 'get', 'set', 'test') {
-                $manifest[$operation].Remove('executable')
-                $manifest[$operation].Remove('args')
-            }
-            $manifest.schema.command = @{}
-            $manifest | ConvertTo-Json -Depth 10 |
-                Set-Content -LiteralPath (Join-Path $fixture 'cache_settings.dsc.resource.json')
-        }
-        $resourceArgs = @('-r', 'Microsoft.DSC.Cache/Settings', '-v', "=$version")
+        $resourceArgs = @(Set-CacheSettingsTransport -Reuse $Reuse)
 
         $inputJson = '{"removeAfterDaysLastUsed":5,"maxCacheSizeMB":15}'
         $set = $inputJson | dsc resource set @resourceArgs -f - 2>$TestDrive/error.log | ConvertFrom-Json
@@ -123,5 +129,33 @@ Describe 'Microsoft.DSC.Cache/Settings JSON-RPC' {
         $schema = dsc resource schema @resourceArgs 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
         $schema.properties.PSObject.Properties.Name | Should -Contain 'maxCacheSizeMB'
+    }
+
+    It 'Previews configuration changes without changing settings with resource reuse <Reuse>' -ForEach $transportCases {
+        $resourceArgs = @(Set-CacheSettingsTransport -Reuse $Reuse)
+        $version = $resourceArgs[-1].TrimStart('=')
+        $settingsDirectory = if ($IsWindows) { Join-Path $fixture 'dsc' } else { Join-Path $fixture '.config/dsc' }
+        $settingsFile = Join-Path $settingsDirectory 'Microsoft.DSC.Cache.settings.json'
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'cache'
+                type = 'Microsoft.DSC.Cache/Settings'
+                requireVersion = "=$version"
+                properties = @{ maxCacheSizeMB = 16 }
+            })
+        } | ConvertTo-Json -Depth 10
+
+        $preview = dsc config set --what-if -i $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $preview.results[0].result.changedProperties | Should -Be @('maxCacheSizeMB')
+        $settingsDirectory | Should -Not -Exist
+
+        New-Item -ItemType Directory -Path $settingsDirectory | Out-Null
+        '{"maxCacheSizeMB":12}' | Set-Content -LiteralPath $settingsFile
+        $preview = dsc config set --what-if -i $configuration 2>$TestDrive/error.log | ConvertFrom-Json -Depth 10
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $preview.results[0].result.changedProperties | Should -Be @('maxCacheSizeMB')
+        (Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json).maxCacheSizeMB | Should -Be 12
     }
 }

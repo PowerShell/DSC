@@ -1,7 +1,7 @@
 {
   "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
   "type": "Microsoft.DSC.Cache/Settings",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Manage per-user DSC cache age and size cleanup limits.",
   "author": "Microsoft Corporation",
   "jsonrpc": {

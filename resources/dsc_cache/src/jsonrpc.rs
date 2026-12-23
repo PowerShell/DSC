@@ -3,7 +3,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use dsc_lib::cache::{self, CacheSettings};
+use dsc_lib::{cache::{self, CacheSettings}, types::FullyQualifiedTypeName};
 use rust_i18n::t;
 use schemars::schema_for;
 use serde::Deserialize;
@@ -50,7 +50,7 @@ enum ExecutionType {
 struct InvokeParams {
     operation: String,
     execution_type: ExecutionType,
-    resource_type: String,
+    resource_type: FullyQualifiedTypeName,
     properties: Option<Value>,
 }
 
@@ -60,7 +60,7 @@ fn to_value(value: &impl serde::Serialize) -> Result<Value, RpcError> {
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    if params.resource_type != RESOURCE_TYPE {
+    if params.resource_type != *RESOURCE_TYPE {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     // The manifest doesn't declare native what-if, so only actual set requests are valid.
@@ -212,6 +212,9 @@ mod tests {
             params[field] = value;
             assert_eq!(invoke(params).err().map(|err| err.code), Some(-32602), "{field}");
         }
+        let schema = json!({"operation": "schema", "executionType": "actual",
+            "resourceType": RESOURCE_TYPE.to_lowercase()});
+        assert!(invoke(schema).is_ok());
         let mut params = valid;
         params["operation"] = json!("set");
         params["executionType"] = json!("whatIf");
