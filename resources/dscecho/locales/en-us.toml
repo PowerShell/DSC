@@ -12,7 +12,7 @@ jsonrpcFailed = "Echo JSON-RPC server failed"
 [jsonrpc]
 invalidRequest = "Invalid JSON-RPC request"
 invalidParams = "Invalid JSON-RPC parameters"
-invalidProperties = "Echo properties must be an object matching the resource schema."
+invalidProperties = "Echo properties must be a JSON object."
 unsupportedVersion = "Unsupported DSC JSON-RPC protocol version"
 unsupportedResource = "Unsupported Echo JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported Echo JSON-RPC operation: %{operation}"

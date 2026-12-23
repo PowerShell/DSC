@@ -233,6 +233,8 @@ Describe 'tests for resource discovery' {
         Copy-Item -Path "$($dscTest.Source)" -Destination "$testdrive\$target"
         $manifest = Get-Content -Raw -Path "$(Split-Path -Path $dscTest.Source -Parent)\echo.dsc.resource.json" | ConvertFrom-Json
         $manifest.type = 'Test/MyEcho'
+        # Keep this fixture on the executable path that the restricted lookup applies to.
+        $manifest.PSObject.Properties.Remove('jsonrpc')
         $manifest.get.executable = $target
         $manifest.set = $null
         $manifest.test = $null
@@ -316,7 +318,12 @@ Describe 'tests for resource discovery' {
         param($mode)
 
         $guid = (New-Guid).Guid.Replace('-', '')
-        $manifestPath = Join-Path (Split-Path (Get-Command dscecho -ErrorAction Stop).Source -Parent) echo.dsc.resource.json
+        $echoManifestPath = Join-Path (Split-Path (Get-Command dscecho -ErrorAction Stop).Source -Parent) echo.dsc.resource.json
+        # Echo's JSON-RPC server only accepts its own type, so the renamed copy uses the executable path.
+        $manifest = Get-Content -Raw -Path $echoManifestPath | ConvertFrom-Json
+        $manifest.PSObject.Properties.Remove('jsonrpc')
+        $manifestPath = Join-Path $TestDrive "echo-$guid.json"
+        Set-Content -Path $manifestPath -Value ($manifest | ConvertTo-Json -Depth 10)
 
         $config_yaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/manifest.json

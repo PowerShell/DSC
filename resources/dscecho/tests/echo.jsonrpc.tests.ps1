@@ -80,6 +80,7 @@ Describe 'Echo JSON-RPC transport' {
         $responses[1].error.code | Should -Be -32600
         $responses[3].id | Should -Be 2
         $responses[3].error.code | Should -Be -32602
+        $responses[3].error.message | Should -BeExactly 'Error JSON does not match schema: missing field `output`'
         $responses[4].result[0].output | Should -BeExactly 'after error'
     }
 
@@ -101,34 +102,47 @@ Describe 'Echo JSON-RPC transport' {
             function Invoke-EchoOperation {
                 param(
                     [string]$Operation,
-                    [string]$Version
+                    [string]$Version,
+                    [switch]$UsesExecutable
                 )
 
-                $arguments = @('resource', $Operation, '-r', $resourceType, '-v', $Version)
+                $arguments = @('-l', 'trace', 'resource', $Operation, '-r', $resourceType, '-v', $Version)
                 if ($Operation -ne 'schema') {
                     $arguments += @('-i', '{"output":"echo value"}')
                 }
                 $errorPath = Join-Path $TestDrive 'error.log'
                 $output = dsc @arguments 2>$errorPath
-                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
+                $traceLog = Get-Content -Raw $errorPath
+                $LASTEXITCODE | Should -Be 0 -Because $traceLog
+                # Executable invocations emit this trace; JSON-RPC requests don't.
+                $executablePattern = "Invoking command '[^']*dscecho(\.exe)?' with"
+                if ($UsesExecutable) {
+                    $traceLog | Should -Match $executablePattern
+                } else {
+                    $traceLog | Should -Not -Match $executablePattern
+                }
                 $output | ConvertFrom-Json
             }
 
             function Assert-EchoOperation {
-                param([string]$Version)
+                param(
+                    [string]$Version,
+                    [switch]$UsesExecutable
+                )
 
-                (Invoke-EchoOperation -Operation schema -Version $Version).required | Should -Contain 'output'
-                (Invoke-EchoOperation -Operation get -Version $Version).actualState.output | Should -BeExactly 'echo value'
+                $common = @{ Version = $Version; UsesExecutable = $UsesExecutable }
+                (Invoke-EchoOperation -Operation schema @common).required | Should -Contain 'output'
+                (Invoke-EchoOperation -Operation get @common).actualState.output | Should -BeExactly 'echo value'
 
-                $test = Invoke-EchoOperation -Operation test -Version $Version
+                $test = Invoke-EchoOperation -Operation test @common
                 $test.inDesiredState | Should -BeTrue
                 $test.actualState.output | Should -BeExactly 'echo value'
 
-                $set = Invoke-EchoOperation -Operation set -Version $Version
+                $set = Invoke-EchoOperation -Operation set @common
                 $set.beforeState.output | Should -BeExactly 'echo value'
                 $set.afterState.output | Should -BeExactly 'echo value'
 
-                $export = Invoke-EchoOperation -Operation export -Version $Version
+                $export = Invoke-EchoOperation -Operation export @common
                 $export.resources | Should -HaveCount 1
                 $export.resources[0].properties.output | Should -BeExactly 'echo value'
             }
@@ -137,11 +151,15 @@ Describe 'Echo JSON-RPC transport' {
         BeforeEach {
             $previousReuse = $env:DSC_RESOURCE_REUSE
             $previousResourcePath = $env:DSC_RESOURCE_PATH
+            # A restricted path takes precedence over DSC_RESOURCE_PATH during discovery.
+            $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESTRICTED_PATH = $null
         }
 
         AfterEach {
             $env:DSC_RESOURCE_REUSE = $previousReuse
             $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
 
         It 'invokes every operation through JSON-RPC with resource reuse set to <Reuse>' -ForEach @(
@@ -155,7 +173,7 @@ Describe 'Echo JSON-RPC transport' {
 
         It 'keeps the executable fallback for every operation when resource reuse is disabled' {
             $env:DSC_RESOURCE_REUSE = 'false'
-            Assert-EchoOperation -Version '=1.1.0'
+            Assert-EchoOperation -Version '=1.1.0' -UsesExecutable
         }
     }
 }

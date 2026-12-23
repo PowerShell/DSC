@@ -66,7 +66,7 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
     let properties = params.properties.filter(Value::is_object)
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.invalidProperties")))?;
     let echo: Echo = serde_json::from_value(properties)
-        .map_err(|_| RpcError::invalid_params(t!("jsonrpc.invalidProperties")))?;
+        .map_err(|err| RpcError::invalid_params(format!("{}: {err}", t!("main.invalidJson"))))?;
     // Set and test don't declare return output; DSC calls get to obtain the state.
     if matches!(params.operation.as_str(), "set" | "test") {
         return Ok(Value::Null);
