@@ -158,6 +158,8 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $previousResourcePath = $env:DSC_RESOURCE_PATH
         $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         $env:DSC_RESTRICTED_PATH = $null
+        $previousReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
+        $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -172,6 +174,9 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
                     $manifest[$operation].Remove('executable')
                     $manifest[$operation].Remove('args')
                 }
+            } else {
+                # An unusable JSON-RPC launcher proves these tests use the executable fallbacks.
+                $manifest.jsonrpc.args = @('dsc-jsonrpc-disabled')
             }
         }
         @{ resources = $manifests } | ConvertTo-Json -Depth 20 |
@@ -183,6 +188,7 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
         $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        $env:DSC_RESOURCE_REUSE_FORBIDDEN = $previousReuseForbidden
     }
 
     It 'supports get, synthetic test, and filtered export' {
@@ -216,6 +222,31 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $result.hadErrors | Should -BeFalse
         $result.results | Should -HaveCount 2
         $result.results.result.actualState.pid | Should -Be @($PID, $PID)
+    }
+
+    It 'uses one JSON-RPC server per configuration only when reuse is enabled' {
+        # The resource observes any `process jsonrpc` server that is answering the request.
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                foreach ($name in 'first', 'second') {
+                    @{ name = $name; type = 'Microsoft.System/Process'; requireVersion = '=99.0.0'; properties = @{ name = 'process*' } }
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+
+        $result = dsc config export -i $configuration 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+        $servers = @($result.resources.properties | Where-Object {
+            $_.cmdline.Count -eq 2 -and $_.cmdline[1] -eq 'jsonrpc' -and
+                [System.IO.Path]::GetFileNameWithoutExtension($_.cmdline[0]) -eq 'process'
+        })
+        if ($Reuse -eq 'true') {
+            $servers | Should -HaveCount 2 -Because 'each instance should observe the server'
+            $servers[0].pid | Should -Be $servers[1].pid -Because 'both instances should share one server'
+        } else {
+            $servers | Should -HaveCount 0 -Because 'the executable fallback should run without a server'
+        }
     }
 
     It 'reports resource errors' {
