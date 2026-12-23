@@ -29,7 +29,9 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
 
         function Restore-SubcategoryState {
             param([hashtable]$Snapshot)
-            $null = windows_audit_policy set subcategory --input ($Snapshot | ConvertTo-Json -Compress)
+            $errorLog = Join-Path $TestDrive 'restore-error.log'
+            $null = windows_audit_policy set subcategory --input ($Snapshot | ConvertTo-Json -Compress) 2>$errorLog
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         }
 
         function Save-RawOptionValue {
@@ -192,7 +194,7 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
             Restore-SubcategoryState -Snapshot $subcategorySnapshot
         }
 
-        It 'Gets, previews, and exports in one process' {
+        It 'Gets and exports subcategories and lists in one process' {
             $responses = @(Invoke-AuditPolicyRpc -Operation @(
                 @{ operation = 'get'; properties = @{ subcategory = $logonGuid } }
                 @{ operation = 'export' }
@@ -276,12 +278,16 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
         }
 
         AfterAll {
-            if ($subcategorySnapshot) {
-                Restore-SubcategoryState -Snapshot $subcategorySnapshot
+            try {
+                if ($subcategorySnapshot) {
+                    Restore-SubcategoryState -Snapshot $subcategorySnapshot
+                }
             }
-            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
-            $env:DSC_RESOURCE_REUSE = $previousReuse
-            $env:DSC_RESOURCE_PATH = $previousResourcePath
+            finally {
+                $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+                $env:DSC_RESOURCE_REUSE = $previousReuse
+                $env:DSC_RESOURCE_PATH = $previousResourcePath
+            }
         }
 
         It 'Discovers the pinned test manifests' {

@@ -41,6 +41,7 @@ restartRequired = "A restart is required for the change to audit policy option '
 
 [jsonrpc]
 invalidParams = "Invalid JSON-RPC parameters."
+unexpectedArgument = "Unexpected argument: '%{argument}'. The jsonrpc subcommand accepts no additional arguments"
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 emptyPolicies = "The 'policies' list must contain at least one entry."

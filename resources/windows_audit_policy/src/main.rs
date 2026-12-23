@@ -50,7 +50,7 @@ fn main() -> ExitCode {
     let operation = args[1].as_str();
     if operation == "jsonrpc" {
         if let Some(argument) = args.get(2) {
-            write_error(&t!("main.unknownArgument", argument = argument));
+            write_error(&t!("jsonrpc.unexpectedArgument", argument = argument));
             return ExitCode::from(EXIT_INVALID_ARGS);
         }
         return match dsc_lib_jsonrpc::serve(
