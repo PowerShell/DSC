@@ -14,7 +14,7 @@ Manage Windows audit policy options stored under the LSA registry key.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, Audit]
 Author     : Microsoft
@@ -40,6 +40,11 @@ audit policy options that `auditpol.exe` exposes through its `/option` parameter
 these options as values under the `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` registry key, which
 is also where the corresponding **Security Options** of the Local Security Policy console and
 `secedit` security templates store them.
+
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
 
 | Option                  | Security Options policy                                                     | Registry value type |
 |:------------------------|:----------------------------------------------------------------------------|:--------------------|
