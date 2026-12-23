@@ -938,6 +938,8 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $properties.weight.maximum | Should -Be 10.5
         $properties.ratio.minimum | Should -Be 0.25
         $properties.ratio.maximum | Should -Be 0.75
+        $properties.scale.minimum | Should -Be 1
+        $properties.scale.PSObject.Properties.Name | Should -Not -Contain 'maximum' -Because '[double]::MaxValue excludes nothing'
         $properties.ports.items.minimum | Should -Be 1
         $properties.ports.items.maximum | Should -Be 100
         $properties.octet.minimum | Should -Be 0
@@ -969,7 +971,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         @{ Property = 'ports'; Values = @('[]', '[1,100]') }
         @{ Property = 'spare'; Values = @('null', '0', '10') }
         @{ Property = 'minimum'; Values = @('1') }
-        @{ Property = 'scale'; Values = @('1', '1E+300') }
+        @{ Property = 'scale'; Values = @('1', '1E+10') }
         @{ Property = 'label'; Values = @('"a"') }
         @{ Property = 'aliases'; Values = @('null', '[]', '["a"]') }
         @{ Property = 'octet'; Values = @('0', '255') }
@@ -1604,6 +1606,75 @@ class Schema_ObservedResource : OMI_BaseResource
         # The validator must have applied the schema of the property.
         $out = dsc config validate -i $template.Replace('PROPERTY', $Property).Replace('VALUE', 'x') 2> (Join-Path $TestDrive 'validation-unicode.log')
         ($out | ConvertFrom-Json).valid | Should -BeFalse
+    }
+
+    It 'Passes non-ASCII values unchanged through <Manifest> for <Operation>' -ForEach @(
+        foreach ($name in @('PowerShell_adapter.dsc.resource.json'; if ($IsWindows) { 'WindowsPowerShell_adapter.dsc.resource.json' })) {
+            # The Windows PowerShell adapter calls Export without a filter, so the input has no effect there.
+            foreach ($operation in @('get', 'set', 'test'; if ($name -notlike 'Windows*') { 'export' })) {
+                @{ Manifest = $name; Operation = $operation }
+            }
+        }
+    ) {
+        $encodingRoot = Join-Path $TestDrive 'EncodingModules'
+        $encodingModule = Join-Path $encodingRoot 'EncodingModule'
+        New-Item -Path $encodingModule -ItemType Directory -Force | Out-Null
+        "@{ RootModule = 'EncodingModule.psm1'; ModuleVersion = '1.0.0'; DscResourcesToExport = @('EncodingResource') }" |
+            Set-Content -Path (Join-Path $encodingModule 'EncodingModule.psd1')
+        @'
+[DscResource()]
+class EncodingResource {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [string] $Text
+
+    [DscProperty(NotConfigurable)]
+    [int] $TextLength
+
+    [EncodingResource] Get() { $this.TextLength = $this.Text.Length; return $this }
+    [void] Set() {}
+    [bool] Test() { return $true }
+    static [EncodingResource[]] Export([EncodingResource] $Filter) { return @($Filter.Get()) }
+}
+'@ | Set-Content -Path (Join-Path $encodingModule 'EncodingModule.psm1')
+
+        # Runs the command of the manifest as DSC does, with UTF-8 in stdin.
+        $command = (Get-Content -Raw (Join-Path $adapterPath $Manifest) | ConvertFrom-Json).$Operation
+        $arguments = foreach ($argument in $command.args) {
+            if ($argument -is [string]) { $argument } elseif ($argument.resourceTypeArg) { $argument.resourceTypeArg; 'EncodingModule/EncodingResource' }
+        }
+        $text = [string][char]0xE9 + [char]0x665 + [char]::ConvertFromUtf32(0x1F600)
+        $files = @{}
+        foreach ($name in 'input', 'output', 'error') { $files[$name] = Join-Path $TestDrive "encoding-$name.txt" }
+        [System.IO.File]::WriteAllText($files.input, "{`"name`":`"test`",`"text`":`"$text`"}")
+        $shellCommand = "$($command.executable) $($arguments -join ' ') < `"$($files.input)`" > `"$($files.output)`" 2> `"$($files.error)`""
+        $previous = @{ ModulePath = $env:PSModulePath; LocalAppData = $env:LOCALAPPDATA; Home = $env:HOME }
+        try {
+            $env:PSModulePath = $encodingRoot
+            $env:LOCALAPPDATA = $env:HOME = $encodingRoot
+            if ($IsWindows) {
+                # A hidden window has its own console, so the code page doesn't depend on where the tests run.
+                $process = Start-Process -FilePath 'cmd.exe' -ArgumentList "/s /c `"chcp 437 > nul & $shellCommand`"" -WorkingDirectory $adapterPath -WindowStyle Hidden -Wait -PassThru
+                $exitCode = $process.ExitCode
+            } else {
+                Push-Location $adapterPath
+                try { sh -c $shellCommand } finally { Pop-Location }
+                $exitCode = $LASTEXITCODE
+            }
+        } finally {
+            $env:PSModulePath = $previous.ModulePath
+            $env:LOCALAPPDATA = $previous.LocalAppData
+            $env:HOME = $previous.Home
+        }
+        $exitCode | Should -Be 0 -Because (Get-Content -Raw $files.error)
+        $output = Get-Content -Raw $files.output
+        $output | Should -Not -Match '[^\x00-\x7F]' -Because 'the output must not depend on the code page'
+        $state = $output | ConvertFrom-Json
+        $state.text | Should -BeExactly $text
+        # Garbled input could still round-trip, so check what the resource received.
+        $state.textLength | Should -Be $text.Length
     }
 
     It 'Exports instances without unset values that fail their validation' {

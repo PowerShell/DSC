@@ -14,11 +14,46 @@ param(
     [Parameter()]
     [string]$ResourceType,
     [Parameter()]
-    [string]$ResourcePath
+    [string]$ResourcePath,
+    [Parameter(HelpMessage = 'Read the JSON input from stdin as UTF-8 instead of from the pipeline.')]
+    [switch]$InputFromStdin
 )
+
+if ($InputFromStdin) {
+    # PowerShell decodes `$Input` with the code page of the console, but DSC writes UTF-8. PowerShell
+    # leaves stdin alone as long as the command line doesn't mention that variable.
+    $jsonInput = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8).ReadToEnd()
+    if ([string]::IsNullOrWhiteSpace($jsonInput)) {
+        $jsonInput = '{}'
+    }
+}
 
 $traceQueue = [System.Collections.Concurrent.ConcurrentQueue[object]]::new()
 $hadErrors = [System.Collections.Concurrent.ConcurrentQueue[bool]]::new()
+
+function ConvertTo-AsciiJson {
+    <#
+    .SYNOPSIS
+        Escapes the non-ASCII characters of a JSON document.
+
+    .DESCRIPTION
+        PowerShell encodes its output with the code page of the console, but DSC reads UTF-8. In JSON,
+        non-ASCII characters only occur in strings, where an escape has the same meaning.
+
+    .PARAMETER Json
+        The JSON document.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)]
+        [string]$Json
+    )
+
+    process {
+        [regex]::Replace($Json, '[^\x00-\x7F]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
+    }
+}
 
 function Write-DscTrace {
     param(
@@ -34,7 +69,7 @@ function Write-DscTrace {
     $trace = @{$Operation.ToLower() = $Message }
 
     if ($Now) {
-        $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10))
+        $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10 | ConvertTo-AsciiJson))
     } else {
         $traceQueue.Enqueue($trace)
     }
@@ -49,7 +84,7 @@ function Write-TraceQueue() {
     $trace = $null
     while (!$traceQueue.IsEmpty) {
         if ($traceQueue.TryDequeue([ref] $trace)) {
-            $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10))
+            $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10 | ConvertTo-AsciiJson))
         }
     }
 }
@@ -964,6 +999,10 @@ $ps = [PowerShell]::Create().AddScript({
                         }
                         $bound += if ($index -eq 0) { -0.5 } else { 0.5 }
                     }
+                    # The limits of the type exclude nothing, and many JSON readers can't hold them.
+                    if ($bound -eq $(if ($index -eq 0) { [double]::MinValue } else { [double]::MaxValue })) {
+                        continue
+                    }
                     if ($index -eq 0) {
                         $Schema.minimum = $bound
                     } else {
@@ -1508,5 +1547,5 @@ Write-TraceQueue
 
 $serializationDepth = if ($Operation -eq 'List') { 100 } else { 10 }
 foreach ($obj in $outputCollection) {
-    $obj | ConvertTo-Json -Depth $serializationDepth -Compress
+    $obj | ConvertTo-Json -Depth $serializationDepth -Compress | ConvertTo-AsciiJson
 }

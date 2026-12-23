@@ -33,7 +33,7 @@
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      "$Input | ./psDscAdapter/powershell.resource.ps1 Get"
+      "./psDscAdapter/powershell.resource.ps1 Get -InputFromStdin"
     ],
     "input": "stdin"
   },
@@ -46,7 +46,7 @@
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      "$Input | ./psDscAdapter/powershell.resource.ps1 Set"
+      "./psDscAdapter/powershell.resource.ps1 Set -InputFromStdin"
     ],
     "input": "stdin",
     "preTest": true
@@ -60,7 +60,7 @@
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      "$Input | ./psDscAdapter/powershell.resource.ps1 Test"
+      "./psDscAdapter/powershell.resource.ps1 Test -InputFromStdin"
     ],
     "input": "stdin",
     "return": "state"
@@ -74,7 +74,7 @@
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      "$Input | ./psDscAdapter/powershell.resource.ps1 Export"
+      "./psDscAdapter/powershell.resource.ps1 Export -InputFromStdin"
     ],
     "input": "stdin",
     "return": "state"

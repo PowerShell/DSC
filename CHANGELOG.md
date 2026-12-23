@@ -195,6 +195,20 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
+### Fixed
+
+- Fixed the PowerShell adapters garbling non-ASCII input on Windows. PowerShell decoded the UTF-8
+  input from DSC with the code page of the console, so a resource received `├⌐` instead of `é`, and
+  a valid value could fail its `ValidateLength` or `ValidatePattern` attribute. The adapters now
+  read their input as UTF-8 and escape non-ASCII characters in their JSON output and traces.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: _None_
+  - PRs: _None_
+
+  </details>
+
 ## [v3.2.2][release-v3.2.2] - 2026-06-16
 
 This section includes a summary of changes for the `3.2.2` release. For the full list of changes
