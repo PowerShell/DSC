@@ -212,6 +212,7 @@ Describe 'RunCommandOnSet DSC transport integration with reuse <Reuse>' -ForEach
         } | ConvertTo-Json -Depth 20
         $null = dsc config set --what-if -i $configuration 2>$errorLog
         $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorLog -Raw | Should -BeLike '*cannot process what-if execution type*does not support what-if*'
         Test-Path -LiteralPath $outputPath | Should -BeFalse
     }
 
