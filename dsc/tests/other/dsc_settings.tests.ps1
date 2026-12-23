@@ -811,6 +811,41 @@ BeforeAll {
             $context
         }
     }
+
+    function Disable-OciRegistryDiscovery {
+        <#
+            .SYNOPSIS
+            Configures an empty OCI registry list for tests that expect no trace output.
+
+            .DESCRIPTION
+            Resource discovery queries the default OCI registry over the network, which can emit
+            warnings (for example, HTTP 429) unrelated to the behavior under test. This redirects
+            the OCI registry's user settings location to an isolated folder with no registries.
+        #>
+        [CmdletBinding()]
+        param()
+
+        $script:previousOciHome = $env:HOME
+        $script:previousOciLocalAppData = $env:LOCALAPPDATA
+        $root = Join-Path -Path $TestDrive -ChildPath 'oci-home'
+        $folder = Join-Path -Path $root -ChildPath ($IsWindows ? 'dsc' : '.dsc')
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        $settingsPath = Join-Path -Path $folder -ChildPath 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
+        Set-Content -LiteralPath $settingsPath -Value '{"registries":{}}'
+        if ($IsWindows) {
+            $env:LOCALAPPDATA = $root
+        } else {
+            $env:HOME = $root
+        }
+    }
+
+    function Restore-OciRegistryDiscovery {
+        [CmdletBinding()]
+        param()
+
+        $env:HOME = $script:previousOciHome
+        $env:LOCALAPPDATA = $script:previousOciLocalAppData
+    }
 }
 
 Describe 'dsc settings tests' {
@@ -1185,12 +1220,21 @@ Describe 'dsc settings tests' {
                     New-TestContext -Message 'expected user scope tracing.level as info to emit trace message' -TraceFilePath $TestDrive/tracing.txt
                 )
             }
-            It "skips loading settings files when variable is '<_>'" -ForEach @('true', 'TRUE', 'tRuE', '1') {
-                Set-SettingsEnvironment -IgnoreSettingsFile $_
-                dsc resource list Microsoft.DSC.Debug/Echo 2> $TestDrive/tracing.txt
-                Get-Content -Raw -Path "$TestDrive/tracing.txt" | Should -BeNullOrEmpty -Because (
-                    New-TestContext -Message 'expected no trace message when ignoring settings file' -TraceFilePath $TestDrive/tracing.txt
-                )
+            Context 'when ignoring settings files' {
+                BeforeAll {
+                    Disable-OciRegistryDiscovery
+                }
+                AfterAll {
+                    Restore-OciRegistryDiscovery
+                }
+
+                It "skips loading settings files when variable is '<_>'" -ForEach @('true', 'TRUE', 'tRuE', '1') {
+                    Set-SettingsEnvironment -IgnoreSettingsFile $_
+                    dsc resource list Microsoft.DSC.Debug/Echo 2> $TestDrive/tracing.txt
+                    Get-Content -Raw -Path "$TestDrive/tracing.txt" | Should -BeNullOrEmpty -Because (
+                        New-TestContext -Message 'expected no trace message when ignoring settings file' -TraceFilePath $TestDrive/tracing.txt
+                    )
+                }
             }
         }
     }
@@ -2101,6 +2145,10 @@ Describe 'dsc settings tests' {
             Context "when true" {
                 BeforeAll {
                     $policyData.ignoreSettingsFile = $true
+                    Disable-OciRegistryDiscovery
+                }
+                AfterAll {
+                    Restore-OciRegistryDiscovery
                 }
 
                 It "ignores settings files" {

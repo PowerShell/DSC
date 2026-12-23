@@ -320,9 +320,29 @@ resources:
     }
 
     It '--progress-format can be None' {
-        dsc -p none resource list 2> $TestDrive/tracing.txt
-        $LASTEXITCODE | Should -Be 0
-        (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
+        # Network discovery queries the default OCI registry and can warn (for example, HTTP 429),
+        # so use an isolated, empty OCI registry list to keep this trace assertion deterministic.
+        $previousHome = $env:HOME
+        $previousLocalAppData = $env:LOCALAPPDATA
+        try {
+            $ociHome = Join-Path -Path $TestDrive -ChildPath 'oci-home'
+            $ociFolder = Join-Path -Path $ociHome -ChildPath ($IsWindows ? 'dsc' : '.dsc')
+            $null = New-Item -ItemType Directory -Path $ociFolder -Force
+            $ociSettingsPath = Join-Path -Path $ociFolder -ChildPath 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
+            Set-Content -LiteralPath $ociSettingsPath -Value '{"registries":{}}'
+            if ($IsWindows) {
+                $env:LOCALAPPDATA = $ociHome
+            } else {
+                $env:HOME = $ociHome
+            }
+
+            dsc -p none resource list 2> $TestDrive/tracing.txt
+            $LASTEXITCODE | Should -Be 0
+            (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
+        } finally {
+            $env:HOME = $previousHome
+            $env:LOCALAPPDATA = $previousLocalAppData
+        }
     }
 
     It 'default progress format does not emit OSC 9;4 when stderr is redirected' {
