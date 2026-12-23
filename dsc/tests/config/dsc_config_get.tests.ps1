@@ -209,7 +209,7 @@ Describe 'dsc config get tests' {
         $LASTEXITCODE | Should -Be 0
     }
 
-    It 'retrieves the Echo schema only once for multiple instances of the resource' {
+    It 'retrieves the Echo schema from cache for a second instance of the resource' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
             resources:

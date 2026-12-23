@@ -10,6 +10,6 @@ invalidJson = "Error JSON does not match schema"
 jsonrpcFailed = "Echo JSON-RPC server failed"
 
 [jsonrpc]
-invalidProperties = "Echo properties are required."
+missingProperties = "Echo properties are required."
 unsupportedResource = "Unsupported Echo JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported Echo JSON-RPC operation: %{operation}"
