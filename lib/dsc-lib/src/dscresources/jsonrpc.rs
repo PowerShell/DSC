@@ -48,10 +48,15 @@ pub(crate) fn request_too_large(resource: &DscResource, operation: &str, context
 
 const INITIAL_REQUEST_ID: u64 = 1;
 
-fn serialize_request(id: u64, method: &str, params: Option<Value>) -> Result<Vec<u8>, DscError> {
+struct SerializedRequest {
+    id: u64,
+    bytes: Vec<u8>,
+}
+
+fn serialize_request(id: u64, method: &str, params: Option<Value>) -> Result<SerializedRequest, DscError> {
     let mut request = json!({"jsonrpc": "2.0", "id": id, "method": method});
     if let Some(params) = params { request["params"] = params; }
-    Ok(serde_json::to_vec(&request)?)
+    Ok(SerializedRequest { id, bytes: serde_json::to_vec(&request)? })
 }
 
 impl ProcessPool {
@@ -129,7 +134,7 @@ impl ProcessPool {
         let id = key.as_ref().and_then(|key| self.processes.get(key))
             .map_or(INITIAL_REQUEST_ID + 1, |process| process.next_id);
         let request = serialize_request(id, "dsc_invoke", Some(params))?;
-        if request.len() > MAX_REQUEST_BYTES {
+        if request.bytes.len() > MAX_REQUEST_BYTES {
             return Ok(None);
         }
 
@@ -351,7 +356,7 @@ impl RpcProcess {
         self.request_serialized(method, serialize_request(self.next_id, method, params)?, timeout_ms, context)
     }
 
-    fn request_serialized(&mut self, method: &str, request: Vec<u8>, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
+    fn request_serialized(&mut self, method: &str, request: SerializedRequest, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
         let mut progress_scope = if method == "dsc_invoke" {
             context
                 .and_then(|context| context.resource_progress.as_ref())
@@ -367,7 +372,7 @@ impl RpcProcess {
         result
     }
 
-    fn request_inner(&mut self, method: &str, request: Vec<u8>, timeout_ms: u64, context: Option<&Context>,
+    fn request_inner(&mut self, method: &str, request: SerializedRequest, timeout_ms: u64, context: Option<&Context>,
         mut progress_scope: Option<&mut ResourceProgressScope<'_>>) -> Result<Value, DscError>
     {
         self.check_alive()?;
@@ -375,15 +380,18 @@ impl RpcProcess {
             Err(mpsc::TryRecvError::Empty) => {},
             _ => return Err(protocol_error()),
         }
-        let id = self.next_id;
-        self.next_id = self.next_id.checked_add(1).ok_or_else(protocol_error)?;
+        let SerializedRequest { id, bytes } = request;
+        if id != self.next_id {
+            return Err(protocol_error());
+        }
+        self.next_id = id.checked_add(1).ok_or_else(protocol_error)?;
         let start = Instant::now();
         let deadline = if timeout_ms == 0 { self.deadline } else {
             Some(start.checked_add(Duration::from_millis(timeout_ms)).ok_or_else(|| DscError::Operation(
                 t!("dscresources.jsonrpc.timeoutOutOfRange", timeout = timeout_ms).to_string()
             ))?).map(|deadline| self.deadline.map_or(deadline, |outer| outer.min(deadline)))
         };
-        self.send(request, deadline, method, timeout_ms)?;
+        self.send(bytes, deadline, method, timeout_ms)?;
         let mut previous_completed = None;
         let mut previous_total = None;
         loop {

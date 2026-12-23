@@ -32,13 +32,13 @@ Describe 'Shared JSON-RPC resource server' {
                 @{
                     type = 'Test/JsonRpcResource'
                     name = 'first'
-                    directives = @{ requireVersion = '=99.0.0' }
+                    requireVersion = '=99.0.0'
                     properties = @{ value = 'one' }
                 }
                 @{
                     type = 'Test/JsonRpcResource'
                     name = 'second'
-                    directives = @{ requireVersion = '=99.0.0' }
+                    requireVersion = '=99.0.0'
                     properties = @{ value = 'two' }
                     dependsOn = @("[resourceId('Test/JsonRpcResource', 'first')]")
                 }
@@ -71,7 +71,13 @@ Describe 'Shared JSON-RPC resource server' {
         BeforeAll {
             $fallbackScript = Join-Path $TestDrive 'Get-TestJsonRpcFallback.ps1'
             @'
+param([switch]$WriteBeforeRead)
+
 $ErrorActionPreference = 'Stop'
+if ($WriteBeforeRead) {
+    [Console]::Out.Write(' ' * 1MB)
+    [Console]::Error.WriteLine('{"debug":"' + ('a' * 1MB) + '"}')
+}
 $properties = [Console]::In.ReadToEnd() | ConvertFrom-Json
 @{ value = [string]$properties.value.Length; getCount = 0 } | ConvertTo-Json -Compress
 '@ | Set-Content -LiteralPath $fallbackScript
@@ -86,6 +92,11 @@ $properties = [Console]::In.ReadToEnd() | ConvertFrom-Json
             }
             $manifest | ConvertTo-Json -Depth 20 |
                 Set-Content -LiteralPath (Join-Path $TestDrive 'fallback.dsc.resource.json')
+
+            $manifest.version = '99.0.2'
+            $manifest.get.args += '-WriteBeforeRead'
+            $manifest | ConvertTo-Json -Depth 20 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'fallback-early-output.dsc.resource.json')
 
             # With an embedded schema, get is the first invocation (ID 2 after initialize).
             $emptyFrame = '{"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"get","executionType":"actual","resourceType":"Test/JsonRpcResource","context":{"targetResource":null},"properties":{"value":""}}}'
@@ -140,6 +151,72 @@ $properties = [Console]::In.ReadToEnd() | ConvertFrom-Json
             $LASTEXITCODE | Should -Not -Be 0
             Get-Content -LiteralPath $errorPath -Raw |
                 Should -Match "JSON-RPC request for operation 'get' on resource 'Test/JsonRpcResource' exceeds the 16777216-byte limit and has no executable fallback"
+        }
+
+        It 'drains fallback output while sending oversized stdin' {
+            $env:DSC_RESOURCE_REUSE = 'true'
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = (Get-Command dsc -CommandType Application -ErrorAction Stop).Source
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            foreach ($argument in @('resource', 'get', '-r', 'Test/JsonRpcResource', '-v', '=99.0.2', '-f', $overLimitPath)) {
+                $startInfo.ArgumentList.Add($argument)
+            }
+            $process = [System.Diagnostics.Process]::Start($startInfo)
+            try {
+                $stdout = $process.StandardOutput.ReadToEndAsync()
+                $stderr = $process.StandardError.ReadToEndAsync()
+                $process.WaitForExit(30000) | Should -BeTrue -Because 'the fallback must not block while writing stdout or stderr'
+                $process.ExitCode | Should -Be 0 -Because $stderr.GetAwaiter().GetResult()
+                $state = ($stdout.GetAwaiter().GetResult() | ConvertFrom-Json).actualState
+                $state.getCount | Should -Be 0
+                $state.value | Should -BeExactly "$($valueLengthAtLimit + 1)"
+            } finally {
+                if (-not $process.HasExited) {
+                    $process.Kill($true)
+                    $process.WaitForExit()
+                }
+                $process.Dispose()
+            }
+        }
+
+        It 'includes the extra request ID digit when sizing a frame on a reused connection' {
+            $env:DSC_RESOURCE_REUSE = 'true'
+            $boundaryValue = 'a' * $valueLengthAtLimit
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    for ($index = 0; $index -lt 10; $index++) {
+                        $instance = @{
+                            type = 'Test/JsonRpcResource'
+                            name = "get$index"
+                            requireVersion = '=99.0.1'
+                            properties = @{ value = 'small' }
+                        }
+                        if ($index -in 7, 8) {
+                            $instance.properties.value = $boundaryValue
+                        }
+                        if ($index -gt 0) {
+                            $instance.dependsOn = @("[resourceId('Test/JsonRpcResource', 'get$($index - 1)')]")
+                        }
+                        $instance
+                    }
+                )
+            }
+            $configPath = Join-Path $TestDrive 'pooled-boundary.json'
+            $configuration | ConvertTo-Json -Compress -Depth 10 | Set-Content -LiteralPath $configPath
+            $output = dsc config get -f $configPath 2>$errorPath
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $result = $output | ConvertFrom-Json
+            $result.hadErrors | Should -BeFalse
+            $states = $result.results.result.actualState
+            $states | Should -HaveCount 10
+            $states[7].getCount | Should -Be 8
+            $states[7].value.Length | Should -Be $valueLengthAtLimit
+            $states[8].getCount | Should -Be 0
+            $states[8].value | Should -BeExactly "$valueLengthAtLimit"
+            $states[9].getCount | Should -Be 9
         }
     }
 }

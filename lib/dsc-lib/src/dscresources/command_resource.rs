@@ -1065,21 +1065,24 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     let mut stdout_reader = BufReader::new(stdout).lines();
     let mut stderr_reader = BufReader::new(stderr).lines();
 
-    if let Some(input) = input {
-        if !redact_diagnostics {
-            trace!("{}", t!("dscresources.commandResource.writingStdin"));
-        }
-        let Some(mut stdin) = child.stdin.take() else {
-            return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));
-        };
-        if stdin.write_all(input.as_bytes()).await.is_err() {
-            return Err(DscError::CommandOperation(t!("dscresources.commandResource.processWriteStdin").to_string(), executable.to_string()));
-        }
-        drop(stdin);
-    }
-
     let Some(child_id) = child.id() else {
         return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildId").to_string(), executable.to_string()));
+    };
+
+    let stdin = child.stdin.take();
+    let stdin_task = async move {
+        if let Some(input) = input {
+            if !redact_diagnostics {
+                trace!("{}", t!("dscresources.commandResource.writingStdin"));
+            }
+            let Some(mut stdin) = stdin else {
+                return Err(DscError::CommandOperation(t!("dscresources.commandResource.processChildStdin").to_string(), executable.to_string()));
+            };
+            if stdin.write_all(input.as_bytes()).await.is_err() {
+                return Err(DscError::CommandOperation(t!("dscresources.commandResource.processWriteStdin").to_string(), executable.to_string()));
+            }
+        }
+        Ok(())
     };
 
     let stdout_task = async move {
@@ -1107,8 +1110,12 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         filtered_stderr
     };
 
-    let (status, stdout_result, stderr_result) = tokio::join!(child.wait(), stdout_task, stderr_task);
-    let exit_code = status?.code();
+    let output_task = async {
+        let (status, stdout, stderr) = tokio::join!(child.wait(), stdout_task, stderr_task);
+        Ok((status?, stdout, stderr))
+    };
+    let ((), (status, stdout_result, stderr_result)) = tokio::try_join!(stdin_task, output_task)?;
+    let exit_code = status.code();
 
     if let Some(code) = exit_code {
         debug!("{}", t!("dscresources.commandResource.processChildExit", executable = executable, id = child_id, code = code));
