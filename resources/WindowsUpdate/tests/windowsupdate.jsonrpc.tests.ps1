@@ -179,6 +179,7 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
 
         $installed = '{"updates":[{"isInstalled":true}]}' |
             dsc resource export -r $resourceType -v "=$version" -f - 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $installedUpdate = @($installed.resources[0].properties.updates)[0]
     }
 
