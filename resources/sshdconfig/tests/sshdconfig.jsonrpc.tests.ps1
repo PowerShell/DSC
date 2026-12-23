@@ -5,8 +5,8 @@ BeforeDiscovery {
     # The resources validate configurations with `sshd -T`, which requires a loadable host key.
     # Probe with a generated key so the tests only run where sshd can validate a test-owned file.
     $canValidate = $false
-    $sshd = Get-Command sshd -CommandType Application -ErrorAction Ignore
-    $sshKeygen = Get-Command ssh-keygen -CommandType Application -ErrorAction Ignore
+    $sshd = Get-Command sshd -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+    $sshKeygen = Get-Command ssh-keygen -CommandType Application -ErrorAction Ignore | Select-Object -First 1
     if ($null -ne $sshd -and $null -ne $sshKeygen) {
         $probeDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "sshdconfig-jsonrpc-$([guid]::NewGuid())"
         New-Item -Path $probeDirectory -ItemType Directory | Out-Null
@@ -14,7 +14,7 @@ BeforeDiscovery {
             $probeKey = Join-Path $probeDirectory 'hostkey'
             $probeConfig = Join-Path $probeDirectory 'sshd_config'
             & $sshKeygen.Source -q -t ed25519 -N '' -f $probeKey 2>&1 | Out-Null
-            Set-Content -LiteralPath $probeConfig -Value "HostKey $probeKey"
+            Set-Content -LiteralPath $probeConfig -Value "HostKey `"$probeKey`""
             & $sshd.Source -T -f $probeConfig 2>&1 | Out-Null
             $canValidate = $LASTEXITCODE -eq 0
         }
@@ -73,21 +73,16 @@ Describe 'sshdconfig JSON-RPC operations' -Skip:(!$canValidate) {
     BeforeEach {
         $configPath = Join-Path $TestDrive 'sshd_config'
         Set-Content -LiteralPath $configPath -Value @(
-            "HostKey $hostKey"
+            "HostKey `"$hostKey`""
             'Port 22'
             'Subsystem sftp /usr/lib/sftp-server'
         )
     }
 
-    It 'returns the schema for <Resource>' -ForEach @(
-        @{ Resource = 'Microsoft.OpenSSH.SSHD/sshd_config'; Setting = 'sshd-config' }
-        @{ Resource = 'Microsoft.OpenSSH.SSHD/Windows'; Setting = 'windows-global' }
-        @{ Resource = 'Microsoft.OpenSSH.SSHD/Subsystem'; Setting = 'sshd-config-repeat' }
-        @{ Resource = 'Microsoft.OpenSSH.SSHD/SubsystemList'; Setting = 'sshd-config-repeat-list' }
-    ) {
-        $expected = sshdconfig schema -s $Setting | ConvertFrom-Json -Depth 30 | ConvertTo-Json -Depth 30 -Compress
+    It 'returns the schema for the Windows resource' {
+        $expected = sshdconfig schema -s windows-global | ConvertFrom-Json -Depth 30 | ConvertTo-Json -Depth 30 -Compress
         $response = Invoke-SshdConfigRpc -Operation @(
-            @{ operation = 'schema'; resourceType = $Resource }
+            @{ operation = 'schema'; resourceType = 'Microsoft.OpenSSH.SSHD/Windows' }
         )
         $response.result | ConvertTo-Json -Depth 30 -Compress | Should -BeExactly $expected
     }
@@ -166,6 +161,8 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -199,7 +196,7 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
     BeforeEach {
         $configPath = Join-Path $TestDrive 'sshd_config'
         Set-Content -LiteralPath $configPath -Value @(
-            "HostKey $hostKey"
+            "HostKey `"$hostKey`""
             'Port 22'
             'Subsystem sftp /usr/lib/sftp-server'
         )
@@ -212,6 +209,7 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports set, synthetic test, and get for Subsystem' {

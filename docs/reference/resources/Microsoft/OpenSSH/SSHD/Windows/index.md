@@ -14,7 +14,7 @@ Manage SSH server global configuration settings on Windows.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [OpenSSH, Windows]
 Author     : Microsoft

@@ -74,8 +74,10 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)))?;
     let operation = params.operation.as_str();
     let supported = match operation {
-        "get" | "set" | "schema" => true,
+        "get" | "set" => true,
         "export" => setting == Setting::SshdConfig,
+        // Only the Windows manifest uses a schema command; the others embed their schemas.
+        "schema" => setting == Setting::WindowsGlobal,
         _ => false,
     };
     if !supported {
@@ -104,7 +106,11 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
         ("get", Setting::WindowsGlobal) => invoke_get(None, &setting)?,
         ("get", Setting::SshdConfigRepeat) => invoke_export(input.as_ref(), true)?,
         ("get", Setting::SshdConfigRepeatList) => invoke_export(input.as_ref(), false)?,
-        ("export", _) => return Ok(json!([invoke_export(input.as_ref(), false)?])),
+        ("export", _) => {
+            // Match the executable, which emits no instance for an empty configuration.
+            let state = invoke_export(input.as_ref(), false)?;
+            return Ok(if state.is_empty() { json!([]) } else { json!([state]) });
+        },
         _ => {
             let state = invoke_set(input.as_deref().unwrap_or_default(), &setting, what_if)?;
             if !what_if {
@@ -218,20 +224,13 @@ mod tests {
     }
 
     #[test]
-    fn selects_schema_for_each_resource_type() {
-        let mut requests = vec![initialize()];
-        for (index, (resource, _)) in RESOURCE_TYPES.iter().enumerate() {
-            requests.push(request(i64::try_from(index).unwrap() + 2, json!({"operation": "schema",
-                "executionType": "actual", "resourceType": resource})));
-        }
-        requests.extend([shutdown(), exit()]);
-        let responses = run(&requests);
-        assert_eq!(responses.len(), RESOURCE_TYPES.len() + 2);
+    fn returns_windows_schema() {
+        let params = json!({"operation": "schema", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/Windows"});
+        let responses = run(&[initialize(), request(2, params), shutdown(), exit()]);
+        assert_eq!(responses.len(), 3);
         assert_eq!(responses[0]["result"]["protocolVersion"], 1);
-        for (index, (_, setting)) in RESOURCE_TYPES.iter().enumerate() {
-            assert_eq!(responses[index + 1]["result"], serde_json::to_value(get_schema(setting)).unwrap());
-        }
-        assert_eq!(responses[RESOURCE_TYPES.len() + 1]["result"], Value::Null);
+        assert_eq!(responses[1]["result"], serde_json::to_value(get_schema(&Setting::WindowsGlobal)).unwrap());
+        assert_eq!(responses[2]["result"], Value::Null);
     }
 
     #[test]
@@ -240,6 +239,7 @@ mod tests {
         for params in [
             json!({"operation": "unsupported", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/sshd_config"}),
             json!({"operation": "test", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/sshd_config"}),
+            json!({"operation": "schema", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/sshd_config"}),
             json!({"operation": "delete", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/Subsystem"}),
             json!({"operation": "export", "executionType": "actual", "resourceType": "Microsoft.OpenSSH.SSHD/SubsystemList"}),
             json!({"operation": "get", "executionType": "invalid", "resourceType": "Microsoft.OpenSSH.SSHD/sshd_config"}),
@@ -253,12 +253,12 @@ mod tests {
         }
         requests.extend([request(3, Value::Null), shutdown(), exit()]);
         let responses = run(&requests);
-        for response in &responses[1..12] {
+        for response in &responses[1..13] {
             assert_eq!(response["error"]["code"], -32602);
             assert!(response.get("result").is_none());
             assert!(response["error"]["message"].is_string());
         }
-        assert_eq!(responses[12]["result"], Value::Null);
+        assert_eq!(responses[13]["result"], Value::Null);
     }
 
     #[test]

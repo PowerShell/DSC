@@ -14,7 +14,7 @@ Manage SSH Server Configuration.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.3.0
 Kind       : resource
 Author     : Microsoft
 ```
@@ -49,7 +49,7 @@ can:
 - Export all current SSH server configuration settings as individual resource instances.
 
 The companion `Microsoft.OpenSSH.SSHD/Subsystem` and `Microsoft.OpenSSH.SSHD/SubsystemList`
-resources also support JSON-RPC for `get`, `set`, what-if, and schema operations.
+resources also support JSON-RPC for `get`, `set`, and what-if operations.
 
 > [!NOTE]
 > This resource is installed with DSC itself on systems.
