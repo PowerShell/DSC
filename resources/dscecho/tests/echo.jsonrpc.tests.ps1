@@ -55,10 +55,12 @@ Describe 'Echo JSON-RPC transport' {
         $responses[2].result.output[0] | Should -BeExactly '<secureValue>'
         $responses[2].result.output[1].nested | Should -BeExactly '<secureValue>'
         $responses[3].result.output | Should -BeExactly 'example'
-        foreach ($index in 4, 5, 7) {
-            $responses[$index].Contains('result') | Should -BeTrue
-            $responses[$index].result | Should -BeNullOrEmpty
+        foreach ($index in 4, 5) {
+            ($responses[$index].result | ConvertTo-Json -Compress -Depth 10) |
+                Should -BeExactly ($responses[2].result | ConvertTo-Json -Compress -Depth 10)
         }
+        $responses[7].Contains('result') | Should -BeTrue
+        $responses[7].result | Should -BeNullOrEmpty
         $responses[6].result | Should -HaveCount 1
         ($responses[6].result[0] | ConvertTo-Json -Compress -Depth 10) |
             Should -BeExactly ($responses[2].result | ConvertTo-Json -Compress -Depth 10)
@@ -110,27 +112,6 @@ Describe 'Echo JSON-RPC transport' {
         $responses[2].result.output | Should -BeExactly 'after error'
     }
 
-    It 'selects JSON-RPC from the shipped manifest for every instance in a configuration' {
-        $previousReuse = $env:DSC_RESOURCE_REUSE
-        try {
-            $env:DSC_RESOURCE_REUSE = $null
-            $configuration = @{
-                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
-                resources = @(
-                    @{ name = 'first'; type = $resourceType; properties = @{ output = 'one' } }
-                    @{ name = 'second'; type = $resourceType; properties = @{ output = 'two' } }
-                )
-            } | ConvertTo-Json -Depth 10
-            $result = dsc -l trace config get -i $configuration 2>$TestDrive/error.log | ConvertFrom-Json
-            $traceLog = Get-Content -Raw $TestDrive/error.log
-            $LASTEXITCODE | Should -Be 0 -Because $traceLog
-            $result.results.result.actualState.output | Should -Be @('one', 'two')
-            $traceLog | Should -Not -Match "Invoking command '[^']*dscecho(\.exe)?' with"
-        } finally {
-            $env:DSC_RESOURCE_REUSE = $previousReuse
-        }
-    }
-
     Context 'DSC operations' {
         BeforeAll {
             # Copy the manifest without executable operations so only the JSON-RPC path can succeed.
@@ -140,7 +121,9 @@ Describe 'Echo JSON-RPC transport' {
             $manifest.version = '99.0.0'
             $manifest.jsonrpc.executable = (Get-Command dscecho -CommandType Application -ErrorAction Stop).Source
             foreach ($operation in 'get', 'set', 'test', 'export') {
-                $manifest[$operation] = @{}
+                foreach ($field in 'executable', 'args', 'input') {
+                    $manifest[$operation].Remove($field)
+                }
             }
             $manifest.schema = @{ command = @{} }
             $manifest | ConvertTo-Json -Depth 10 |

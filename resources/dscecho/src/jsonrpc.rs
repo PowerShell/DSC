@@ -24,11 +24,6 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.missingProperties")))?;
     let echo: Echo = serde_json::from_value(Value::Object(properties))
         .map_err(|err| RpcError::invalid_params(format!("{}: {err}", t!("main.invalidJson"))))?;
-    // Set and test don't declare return output; DSC calls get to obtain the state.
-    if matches!(operation, Operation::Set | Operation::Test) {
-        return Ok(Value::Null);
-    }
-
     let state = serde_json::to_value(echo_state(echo)).map_err(RpcError::internal)?;
     if operation == Operation::Export {
         Ok(Value::Array(vec![state]))
