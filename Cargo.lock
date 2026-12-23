@@ -1119,9 +1119,11 @@ dependencies = [
 
 [[package]]
 name = "dsc-resource-osinfo"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "dsc-lib-osinfo",
+ "rust-i18n",
  "serde_json",
  "winresource",
 ]
