@@ -319,29 +319,21 @@ resources:
         "$TestDrive/tracing.txt" | Should -FileContentMatchExactly "Target path does not exist: '/invalid/path'"
     }
 
-    It '--progress-format can be None' {
-        # Network discovery queries the default OCI registry and can warn (for example, HTTP 429),
-        # so use an isolated, empty OCI registry list to keep this trace assertion deterministic.
-        $previousHome = $env:HOME
-        $previousLocalAppData = $env:LOCALAPPDATA
-        try {
-            $ociHome = Join-Path -Path $TestDrive -ChildPath 'oci-home'
-            $ociFolder = Join-Path -Path $ociHome -ChildPath ($IsWindows ? 'dsc' : '.dsc')
-            $null = New-Item -ItemType Directory -Path $ociFolder -Force
-            $ociSettingsPath = Join-Path -Path $ociFolder -ChildPath 'Microsoft.Registry.OpenContainerInitaitive.settings.json'
-            Set-Content -LiteralPath $ociSettingsPath -Value '{"registries":{}}'
-            if ($IsWindows) {
-                $env:LOCALAPPDATA = $ociHome
-            } else {
-                $env:HOME = $ociHome
-            }
+    Context 'with a local OCI registry' {
+        BeforeAll {
+            Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../helpers/DscTestOciRegistry.psm1') -Force
+            $ociRegistry = Start-DscTestOciRegistry -Path $TestDrive
+        }
 
+        AfterAll {
+            Stop-DscTestOciRegistry -Registry $ociRegistry
+        }
+
+        It '--progress-format can be None' {
             dsc -p none resource list 2> $TestDrive/tracing.txt
             $LASTEXITCODE | Should -Be 0
             (Get-Content $TestDrive/tracing.txt -Raw) | Should -BeNullOrEmpty
-        } finally {
-            $env:HOME = $previousHome
-            $env:LOCALAPPDATA = $previousLocalAppData
+            $ociRegistry.Request | Should -Contain '/v2/_catalog?n=100'
         }
     }
 
