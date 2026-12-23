@@ -31,9 +31,12 @@ fn parse_rules(properties: Option<Map<String, Value>>) -> Result<FirewallRuleLis
     let properties = properties
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.missingProperties")))?;
     let rules: FirewallRuleList = serde_json::from_value(Value::Object(properties)).map_err(RpcError::invalid_params)?;
-    // Reject unnamed rules before touching the firewall so a set can't partially apply.
+    // Reject invalid rules before touching the firewall so a set can't partially apply.
     if rules.rules.iter().any(|rule| rule.selector_name().is_none()) {
         return Err(RpcError::invalid_params(t!("jsonrpc.ruleNameRequired")));
+    }
+    if let Some(protocol) = rules.rules.iter().filter_map(|rule| rule.protocol).find(|protocol| !(0..=256).contains(protocol)) {
+        return Err(RpcError::invalid_params(t!("firewall.invalidProtocol", value = protocol)));
     }
     Ok(rules)
 }
@@ -113,6 +116,8 @@ mod tests {
             Some(json!({"rules": {}})),
             Some(json!({"rules": [{"name": "rule", "protocol": "tcp"}]})),
             Some(json!({"rules": [{"name": "rule"}, {"enabled": true}]})),
+            Some(json!({"rules": [{"name": "first"}, {"name": "second", "protocol": 257}]})),
+            Some(json!({"rules": [{"name": "rule", "protocol": -1}]})),
         ] {
             for operation in [Operation::Get, Operation::Set] {
                 assert_eq!(error_code(params(operation, RESOURCE_TYPE, properties.clone())), Some(-32602));
