@@ -31,9 +31,14 @@ Describe 'Environment variable JSON-RPC operations' -Skip:(!$IsWindows) {
                 @{ jsonrpc = '2.0'; id = $Operation.Count + 1; method = 'shutdown' }
                 @{ jsonrpc = '2.0'; method = 'exit' }
             )
-            $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
-                environment_variable jsonrpc 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
+            $messages = @($requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
+                environment_variable jsonrpc 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30)
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            # Each invocation sends a debug trace notification before its response.
+            $traces = @($messages | Where-Object { $_.PSObject.Properties.Name -contains 'method' })
+            $traces | Should -HaveCount $Operation.Count
+            $traces.method | Select-Object -Unique | Should -BeExactly 'dsc_trace'
+            $responses = @($messages | Where-Object { $_.PSObject.Properties.Name -notcontains 'method' })
             $responses | Should -HaveCount ($Operation.Count + 2)
             for ($index = 0; $index -lt $responses.Count; $index++) {
                 $responses[$index].jsonrpc | Should -BeExactly '2.0'
@@ -174,7 +179,10 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
         $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $previousReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
         $env:DSC_RESOURCE_REUSE = $Reuse
+        # An inherited value would disable reuse regardless of DSC_RESOURCE_REUSE.
+        $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
         # DSC_RESTRICTED_PATH takes precedence and would hide the copied manifests.
         $env:DSC_RESTRICTED_PATH = $null
         $resourceDirectory = Join-Path $TestDrive 'resources'
@@ -211,6 +219,7 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
         $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        $env:DSC_RESOURCE_REUSE_FORBIDDEN = $previousReuseForbidden
     }
 
     It 'supports set, test, get, and export' {
@@ -268,5 +277,32 @@ Describe 'Environment variable DSC transport integration with reuse <Reuse>' -Sk
         $set.hadErrors | Should -BeFalse
         $set.results[0].result.afterState.value | Should -BeExactly 'desired'
         Get-ItemPropertyValue -Path 'HKCU:\Environment' -Name $testName | Should -BeExactly 'desired'
+    }
+
+    It 'reuses one process for instances of the same type' -Skip:($Reuse -ne 'true') {
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                foreach ($suffix in 'first', 'second') {
+                    @{
+                        name = $suffix
+                        type = 'Microsoft.Windows/EnvironmentVariable'
+                        requireVersion = '=99.0.0'
+                        properties = @{ name = "${testName}_$suffix" }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+
+        $tracePath = Join-Path $TestDrive 'reuse-trace.jsonl'
+        $result = dsc --trace-level debug --trace-format json config get -i $configuration 2>$tracePath |
+            ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $tracePath -Raw)
+        $result.hadErrors | Should -BeFalse
+        $invocations = @(Get-Content -LiteralPath $tracePath |
+            ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
+            Where-Object { $_.fields.message -like 'Invoking JSON-RPC get for Microsoft.Windows/EnvironmentVariable*' })
+        $invocations | Should -HaveCount 2 -Because (Get-Content -LiteralPath $tracePath -Raw)
+        @($invocations.fields.pid | Select-Object -Unique) | Should -HaveCount 1
     }
 }

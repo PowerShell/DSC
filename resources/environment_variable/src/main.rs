@@ -7,6 +7,7 @@ mod types;
 #[cfg(windows)]
 mod environment;
 
+use dsc_lib_jsonrpc::TraceLevel;
 use rust_i18n::t;
 use std::process::ExitCode;
 use types::{
@@ -302,7 +303,10 @@ fn main() -> ExitCode {
         return match dsc_lib_jsonrpc::serve(
             std::io::stdin().lock(),
             &mut std::io::stdout().lock(),
-            |params, _| jsonrpc::invoke(params),
+            |params, notifications| {
+                notifications.trace(TraceLevel::Debug, &t!("jsonrpc.invoking", operation = params.operation.as_str(), resource = params.resource_type));
+                jsonrpc::invoke(params)
+            },
         ) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => {

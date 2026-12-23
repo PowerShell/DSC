@@ -35,6 +35,7 @@ registryError = "Failed to open the environment variables in scope '%{scope}': %
 readError = "Failed to enumerate the environment variables in scope '%{scope}': %{error}"
 
 [jsonrpc]
+invoking = "Invoking JSON-RPC %{operation} for %{resource}"
 missingProperties = "The JSON-RPC invocation must specify properties for this operation."
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

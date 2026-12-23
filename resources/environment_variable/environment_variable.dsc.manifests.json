@@ -14,7 +14,9 @@
                 "executable": "environment_variable",
                 "args": [
                     "jsonrpc"
-                ]
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
             },
             "get": {
                 "executable": "environment_variable",
@@ -130,7 +132,9 @@
                 "executable": "environment_variable",
                 "args": [
                     "jsonrpc"
-                ]
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
             },
             "get": {
                 "executable": "environment_variable",
@@ -273,7 +277,9 @@
                 "executable": "environment_variable",
                 "args": [
                     "jsonrpc"
-                ]
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
             },
             "get": {
                 "executable": "environment_variable",
