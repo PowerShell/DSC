@@ -240,4 +240,37 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
         Get-Content -LiteralPath $filePath -Raw | Should -BeExactly 'one'
         Get-Content -LiteralPath $otherPath -Raw | Should -BeExactly 'two'
     }
+
+    It 'previews access control list changes through configuration what-if' -Skip:(!$IsWindows) {
+        New-Item -ItemType File -Path $filePath -Force | Out-Null
+        $originalSddl = (Get-Acl -LiteralPath $filePath).Sddl
+        $anonymousSid = 'S-1-5-7'
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{
+                    name = 'acl'
+                    type = 'Microsoft.Windows.Filesystem/AccessControlList'
+                    requireVersion = '=99.0.0'
+                    properties = @{
+                        path = $filePath
+                        accessControlList = @{
+                            discretionary = @(
+                                @{ principal = $anonymousSid; type = 'deny'; accessMask = @('read') }
+                            )
+                            _purge = $false
+                        }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+
+        $preview = dsc config set --what-if -i $configuration 2>$errorLog | ConvertFrom-Json -Depth 30
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        $preview.hadErrors | Should -BeFalse
+        $preview.results | Should -HaveCount 1
+        $projected = $preview.results[0].result.afterState.accessControlList.discretionary
+        $projected.principal | Should -Contain $anonymousSid
+        (Get-Acl -LiteralPath $filePath).Sddl | Should -BeExactly $originalSddl
+    }
 }
