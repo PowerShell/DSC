@@ -220,7 +220,9 @@ configuration document with the following exceptions:
    - `ValidateRange` on a `double` property maps to `minimum` and `maximum`. PowerShell rounds
      the value to an integer before it compares it with integer bounds, so `ValidateRange(1, 10)`
      maps to `0.5` and `10.5`. Ranges on `single`, `decimal`, and string properties aren't
-     mapped, because PowerShell converts the value before it validates it.
+     mapped, because PowerShell converts the value before it validates it. For the same reason a
+     range with `single` bounds isn't mapped, and a `double` bound of 2^53 or more isn't mapped
+     for an integer property.
    - `ValidateLength` maps to `maxLength` and `minLength`. PowerShell counts UTF-16 code units and
      JSON Schema counts Unicode code points, so the minimum length isn't applied to a string that
      contains a character outside the Basic Multilingual Plane, such as an emoji.
@@ -232,8 +234,9 @@ configuration document with the following exceptions:
      the pattern ignores case unless the attribute sets `Options`. A string with a character
      outside the Basic Multilingual Plane passes the schema when the pattern has an element that
      could match half of a surrogate pair. The pattern isn't mapped when it uses a backreference,
-     a lookbehind, `\b`, an inline option, an atomic group, character class subtraction, a Unicode
-     block name, or repetition counts too large for the validator. It also isn't mapped when
+     a lookbehind, a negative lookahead, `\b`, an inline option, an atomic group, character class
+     subtraction, a Unicode block name, or repetition counts too large for the validator. It also
+     isn't mapped when
      `Options` includes a value other than `IgnoreCase`, `CultureInvariant`, `ExplicitCapture`,
      `Compiled`, or `NonBacktracking`, or when a case-insensitive pattern is used in a Turkish or
      Azerbaijani culture.

@@ -858,7 +858,9 @@ function Get-PropertyValidation {
             $value = $Expression.SafeGetValue()
         }
         if ($value -is [double] -or $value -is [single]) {
-            return @{ Text = ([double]$value).ToString('R', [cultureinfo]::InvariantCulture); Type = 'Double' }
+            # A Single bound keeps its type name. PowerShell rounds the value to Single before it
+            # compares it, which a schema bound can't express, so those ranges aren't mapped.
+            return @{ Text = $value.ToString('R', [cultureinfo]::InvariantCulture); Type = $value.GetType().Name }
         }
         if ($value -is [System.IFormattable] -and $value -isnot [System.Enum]) {
             return @{ Text = $value.ToString($null, [cultureinfo]::InvariantCulture); Type = $value.GetType().Name }
