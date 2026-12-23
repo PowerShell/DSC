@@ -86,10 +86,9 @@ function Start-DscTestOciRegistry {
         Starts a loopback-only OCI Distribution API server on an ephemeral port
         that serves an empty repository catalog. Then writes the OCI registry
         extension's user settings under the specified folder so the server is
-        the only registry, and redirects the extension's settings location
-        (`LOCALAPPDATA` on Windows, `HOME` elsewhere) to that folder. On
-        non-Windows platforms, `XDG_CONFIG_HOME` is set to DSC's current user
-        settings parent folder so DSC's own user settings are unaffected.
+        the only registry. A debug-build test hook redirects all three OCI
+        settings scopes to a test-owned root, keeping machine and policy
+        settings from the host out of discovery without modifying them.
 
         Always call `Stop-DscTestOciRegistry` with the returned object to stop
         the server and restore the environment.
@@ -122,28 +121,16 @@ function Start-DscTestOciRegistry {
     $handle = $server.BeginInvoke()
 
     $environment = @{}
-    foreach ($name in 'HOME', 'LOCALAPPDATA', 'XDG_CONFIG_HOME') {
+    foreach ($name in 'DSC_OCI_REGISTRY_TEST_SETTINGS_ROOT') {
         $environment[$name] = [System.Environment]::GetEnvironmentVariable($name)
     }
 
-    $root = Join-Path -Path $Path -ChildPath 'oci-registry-home'
-    $settingsFolder = Join-Path -Path $root -ChildPath ($IsWindows ? 'dsc' : '.dsc')
+    $root = Join-Path -Path $Path -ChildPath 'oci-registry-settings'
+    $settingsFolder = Join-Path -Path $root -ChildPath 'user'
     $null = New-Item -ItemType Directory -Path $settingsFolder -Force
     $settings = @{ registries = @{ Test = @{ location = $location } } } | ConvertTo-Json -Depth 3
     Set-Content -LiteralPath (Join-Path -Path $settingsFolder -ChildPath $script:SettingsFileName) -Value $settings
-
-    if ($IsWindows) {
-        $env:LOCALAPPDATA = $root
-    } else {
-        if ([string]::IsNullOrEmpty($env:XDG_CONFIG_HOME)) {
-            $env:XDG_CONFIG_HOME = if ($IsMacOS) {
-                Join-Path -Path $env:HOME -ChildPath 'Library/Application Support'
-            } else {
-                Join-Path -Path $env:HOME -ChildPath '.config'
-            }
-        }
-        $env:HOME = $root
-    }
+    $env:DSC_OCI_REGISTRY_TEST_SETTINGS_ROOT = $root
 
     [pscustomobject]@{
         Location    = $location
