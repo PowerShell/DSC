@@ -51,12 +51,16 @@ struct InvokeParams {
 }
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
+    // Validate the raw value because an explicit null would otherwise deserialize to None.
+    if params.get("properties").is_some_and(|properties| !properties.is_object()) {
+        return Err(RpcError::invalid_params(t!("jsonrpc.invalidParams")));
+    }
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
     if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
-    if params.properties.as_ref().is_some_and(|properties| !properties.is_object()) {
-        return Err(RpcError::invalid_params(t!("jsonrpc.invalidParams")));
+    if let Some(properties) = &params.properties {
+        serde_json::from_value::<OsInfo>(properties.clone()).map_err(RpcError::invalid_params)?;
     }
     let result = match params.operation.as_str() {
         "get" => serde_json::to_value(OsInfo::new(false)),
@@ -220,19 +224,27 @@ mod tests {
             ("operation", json!("set")), ("operation", json!("schema")),
             ("executionType", json!("invalid")), ("resourceType", json!("Other/OSInfo")),
             ("properties", json!([])), ("properties", json!({"unknown": true})),
+            ("properties", Value::Null),
         ] {
             let mut params = valid.clone();
             params[field] = value;
             requests.push(request(2, params));
         }
+        for operation in ["get", "export"] {
+            for properties in [json!({"unknown": true}), json!({"family": 123})] {
+                let mut params = params(operation);
+                params["properties"] = properties;
+                requests.push(request(2, params));
+            }
+        }
         requests.extend([request(3, Value::Null), request(4, params("get")), shutdown(), exit()]);
         let responses = run(&requests);
-        for response in &responses[1..8] {
+        for response in &responses[1..13] {
             assert_eq!(response["error"]["code"], -32602);
             assert!(response.get("result").is_none());
             assert!(response["error"]["message"].is_string());
         }
-        assert!(responses[8]["result"].is_object());
+        assert!(responses[13]["result"].is_object());
     }
 
     #[test]

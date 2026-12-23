@@ -83,6 +83,8 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -107,6 +109,7 @@ Describe 'OSInfo DSC transport integration with reuse <Reuse>' -ForEach @(
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports get, test, and export' {

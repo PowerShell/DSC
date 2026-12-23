@@ -18,7 +18,7 @@ Returns information about the operating system.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [os, linux, windows, macos]
 Author     : Microsoft
