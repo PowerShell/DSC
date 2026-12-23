@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/outputs/resource/set.json",
+  "title": "Resource set response",
+  "description": "Reports the set outcome for one resource instance or an array of nested instance results.",
+  "anyOf": [
+    {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2/outputs/resource/set.simple.json",
+      "title": "Set outcome for one instance",
+      "description": "Reports the before and after states for one resource instance."
+    },
+    {
+      "title": "Nested instance set results",
+      "description": "A full set result for each nested instance reported by a group or adapter.",
+      "type": "array",
+      "items": {
+        "$ref": "/PowerShell/DSC/main/schemas/v3.2/outputs/resource/set.full.json",
+        "title": "Resource instance set result",
+        "description": "Identifies one nested resource instance and reports its set outcome."
+      }
+    }
+  ]
+}

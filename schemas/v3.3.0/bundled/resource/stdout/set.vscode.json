@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/stdout/set.json",
+  "title": "Set resource operation stdout",
+  "description": "Defines the JSON DSC expects a resource to emit to stdout for the **Set** operation.",
+  "markdownDescription": "For an actual set, `set.return` selects the output format. For `state`, write the resulting\ninstance state as one JSON object. For `stateAndDiff`, write two JSON Lines: the state\nobject first, then an array of distinct changed property names. If `return` is omitted, DSC\nobtains the state by calling get; do not print `null` as a substitute. `whatIfReturns` does\nnot change the format of an actual set.\n\n[Online documentation][00] | [set return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/set?view=dsc-3.0&preserve-view=true\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#return",
+  "oneOf": [
+    {
+      "title": "Null output",
+      "description": "When `set.return` is omitted for an actual set, write no result. DSC calls get; do not print `null`.",
+      "markdownDescription": "When `set.return` is omitted for an actual set, write no result. DSC calls get; do not\nprint `null`.\n\n[Online documentation][00] | [set return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/set?view=dsc-3.0&preserve-view=true#null-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#return",
+      "type": "null"
+    },
+    {
+      "title": "state output",
+      "description": "For an actual set with `state` or `stateAndDiff`, write the resulting instance state as a JSON object.",
+      "markdownDescription": "For an actual set with `state` or `stateAndDiff`, write the resulting instance state as\na JSON object.\n\n[Online documentation][00] | [set return][01] | [command][02] | [embedded][03]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/set?view=dsc-3.0&preserve-view=true#state-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#return\n[02]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/command?view=dsc-3.0&preserve-view=true\n[03]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/schema/embedded?view=dsc-3.0&preserve-view=true",
+      "type": "object"
+    },
+    {
+      "title": "diff output",
+      "description": "For an actual set with `stateAndDiff`, write an array of distinct changed property names on the second line, after the state object.",
+      "markdownDescription": "For an actual set with `stateAndDiff`, write an array of distinct changed property names\non the second line, after the state object.\n\n[Online documentation][00] | [set return][01]\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/stdout/set?view=dsc-3.0&preserve-view=true#diff-output\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/resource/manifest/set?view=dsc-3.0&preserve-view=true#return",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    }
+  ],
+  "$defs": {}
+}

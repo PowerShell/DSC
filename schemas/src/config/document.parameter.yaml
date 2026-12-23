@@ -4,7 +4,7 @@ $id:         <HOST>/<PREFIX>/<VERSION>/config/document.parameter.yaml
 title:       Parameter
 description: Defines a runtime option for a DSC configuration document.
 
-markdownDescription: | # VS Code only
+markdownDescription: |-
   ***
   [_Online Documentation_][01]
   ***
@@ -26,39 +26,47 @@ properties:
       Defines the default value for the parameter.
     $ref: /<PREFIX>/<VERSION>/definitions/parameters/validValueTypes.yaml
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines the default value for the parameter.
+      DSC uses this default only when no value is supplied for the parameter. If the default is a
+      DSC expression, DSC evaluates it before checking the result against the parameter's declared
+      type and constraints.
 
-      [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#allowedvalues
+      [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#defaultvalue
   allowedValues:
     title: Allowed values
     description: >-
-      Defines a list of valid values for the parameter. If the
-      parameter is defined with any other values, it's invalid.
+      Lists the choices for a supplied parameter value or its resolved default.
     type: array
     items:
       $ref: /<PREFIX>/<VERSION>/definitions/parameters/validValueTypes.yaml
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines a list of valid values for the parameter. If the parameter is defined with any other
-      values, it's invalid.
+      DSC 3.2.0 checks a supplied parameter value or its resolved default against this list. Only
+      strings and signed 64-bit integers support this check. For those values, provide a nonempty
+      list of choices or omit `allowedValues` to skip the membership check. Omit `allowedValues` for
+      booleans, arrays, and objects: even if the declaration passes schema validation, DSC rejects
+      those values when it checks the list.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#allowedvalues
+    # v3.2.0: apply the reviewed minItems rule (lib/dsc-lib/src/configure/config_doc.rs:338-360).
+    # An empty list cannot match any parameter value
+    # (lib/dsc-lib/src/configure/constraints.rs:143-160).
+    minItems: 1
   description:
     title: Parameter description
     description: >-
       Defines a synopsis for the parameter explaining its purpose.
     type: string
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
@@ -69,18 +77,25 @@ properties:
   metadata:
     title: Parameter metadata
     description: >-
-      Defines a set of key-value pairs for the parameter. This metadata isn't validated.
+      Annotations about the parameter declaration.
 
     type: object
     # VS Code only
-    markdownDescription: |
+    markdownDescription: |-
       ***
       [_Online Documentation_][01]
       ***
 
-      Defines a set of key-value pairs for the parameter. This metadata isn't validated.
+      Use `metadata` to annotate the parameter declaration. Omit it or use `{}` when no annotations
+      are needed. Each key can hold any JSON value, including `null`, but the metadata object itself
+      cannot be `null`. `Microsoft.DSC` is an ordinary key here.
 
       [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#metadata-1
+    # v3.2.0: apply the reviewed unevaluatedProperties rule (lib/dsc-lib/src/configure/config_doc.rs:338-360).
+    # Parameter metadata is a map of arbitrary JSON values
+    # (lib/dsc-lib/src/configure/config_doc.rs:355-356).
+    unevaluatedProperties: true
+
     defaultSnippets:
       - label: ' New metadata property'
         markdownDescription: |-
@@ -119,6 +134,8 @@ properties:
             - ${3:secondValue}
 
 # Conditional settings depending on parameter type
+# v3.2.0: apply the reviewed allOf rule (lib/dsc-lib/src/configure/config_doc.rs:338-360).
+# Conditional settings depending on parameter type
 allOf:
   # Additional properties for integer parameters
   - if:
@@ -130,34 +147,30 @@ allOf:
         minValue:
           title: Minimum value
           description: >-
-            The minimum valid value for an integer type. If defined with the `maxValue` property,
-            this value must be less than the value of `maxValue`.
+            The inclusive lower bound for an integer parameter.
           type: integer
-          # VS Code only
-          markdownDescription: |
+          markdownDescription: |-
             ***
             [_Online Documentation_][01]
             ***
 
-            The minimum valid value for an integer type. If defined with the `maxValue` property,
-            this value must be less than the value of `maxValue`.
+            The inclusive lower bound for an integer parameter. If `minValue` and `maxValue` are
+            both `3`, only `3` satisfies these bounds.
 
             [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#minvalue
 
         maxValue:
           title: Maximum value
           description: >-
-            The maximum valid value for an integer type. If defined with the `minValue` property,
-            this value must be greater than the value of `minValue`.
+            The inclusive upper bound for an integer parameter.
           type: integer
-          # VS Code only
-          markdownDescription: |
+          markdownDescription: |-
             ***
             [_Online Documentation_][01]
             ***
 
-            The maximum valid value for an integer type. If defined with the `minValue` property,
-            this value must be greater than the value of `minValue`.
+            The inclusive upper bound for an integer parameter. Set `minValue` and `maxValue` to the
+            same integer to require that exact value.
 
             [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#maxvalue
 
@@ -172,35 +185,33 @@ allOf:
         minLength:
           title: Minimum length
           description: >-
-            The minimum valid length for a `string`, `secureString`, or `array`. If defined with
-            the `maxLength` property, this value must be less than the value of `maxLength`.
+            The inclusive minimum length in UTF-8 bytes for strings or items for arrays.
           type: integer
           minimum: 0
-          # VS Code only
-          markdownDescription: |
+          markdownDescription: |-
             ***
             [_Online Documentation_][01]
             ***
 
-            The minimum valid length for a `string`, `secureString`, or `array`. If defined with
-            the `maxLength` property, this value must be less than the value of `maxLength`.
+            The inclusive minimum length for a `string`, `secureString`, or `array`. DSC counts
+            UTF-8 bytes for strings and items for arrays. Set both length bounds to the same number
+            to require an exact length.
 
             [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#minLength
         maxLength:
           title: Maximum length
           description: >-
-            The maximum valid length for a `string`, `secureString`, or `array`. If defined with
-            the `minLength` property, this value must be less than the value of `minLength`.
+            The inclusive maximum length in UTF-8 bytes for strings or items for arrays.
           type: integer
           minimum: 0
-          # VS Code only
-          markdownDescription: |
+          markdownDescription: |-
             ***
             [_Online Documentation_][01]
             ***
 
-            The maximum valid length for a `string`, `secureString`, or `array`. If defined with
-            the `minLength` property, this value must be less than the value of `minLength`.
+            The inclusive maximum length for a `string`, `secureString`, or `array`. DSC counts
+            UTF-8 bytes for strings and items for arrays. Set both length bounds to the same number
+            to require an exact length.
 
             [01]: <DOCS_BASE_URL>/reference/schemas/config/parameter?<DOCS_VERSION_PIN>#maxLength
   # defaultValue strict validation
@@ -218,21 +229,47 @@ allOf:
         - properties: { type: { const: secureObject } }
     then:
       properties:
-        defaultValue:  { type: object }
+        defaultValue:
+          anyOf:
+            - type: object
+            - $ref: '#/$defs/defaultExpression'
         allowedValues: { items: { type: object } }
   - if:
       properties: { type: { const: int } }
     then:
       properties:
-        defaultValue:  { type: integer }
+        defaultValue:
+          anyOf:
+            - type: integer
+            - $ref: '#/$defs/defaultExpression'
         allowedValues: { items: { type: integer } }
   - if:
       properties: { type: { const: array } }
     then:
-      properties: { defaultValue: { type: array } }
+      properties:
+        defaultValue:
+          anyOf:
+            - type: array
+            - $ref: '#/$defs/defaultExpression'
   - if:
       properties: { type: { const: bool } }
     then:
       properties:
-        defaultValue:  { type: boolean }
+        defaultValue:
+          anyOf:
+            - type: boolean
+            - $ref: '#/$defs/defaultExpression'
         allowedValues: { items: { type: boolean } }
+# v3.2.0: apply the reviewed unevaluatedProperties rule (lib/dsc-lib/src/configure/config_doc.rs:338-360).
+# v3.2.0 Parameter validation (lib/dsc-lib/src/configure/config_doc.rs:338).
+unevaluatedProperties: false
+# v3.2.0: apply the reviewed $defs rule (lib/dsc-lib/src/configure/config_doc.rs:338-360).
+$defs:
+  # DSC evaluates string defaults before checking their result type
+  # (lib/dsc-lib/src/configure/mod.rs:1084-1101).
+  defaultExpression:
+    type: string
+    pattern: '^\[(?!\[)\s*\S[\s\S]*\]$'
+    patternErrorMessage: >-
+      Use a nonempty DSC expression enclosed in square brackets. Start with a single `[` rather than
+      `[[`.

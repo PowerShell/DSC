@@ -14,6 +14,7 @@ pub struct ToUpper {}
 impl Function for ToUpper {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "toUpper".to_string(),
             description: t!("functions.toUpper.description").to_string(),
             syntax: t!("functions.toUpper.syntax").to_string(),

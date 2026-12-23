@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/config/export.json",
+  "title": "Configuration export result",
+  "description": "Describes the export result wrapper. Its `result` property, when present, contains the exported configuration document.",
+  "type": "object",
+  "required": [
+    "messages",
+    "hadErrors"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executionInformation": {
+      "title": "Configuration execution information",
+      "description": "Execution information for the outer export result.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/config/executionInformation.json"
+    },
+    "metadata": {
+      "title": "Configuration metadata",
+      "description": "Metadata for the outer export result.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/config/document.metadata.json"
+    },
+    "result": {
+      "title": "Exported configuration document",
+      "description": "The configuration document containing the exported resource instances.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3/config/document.json"
+    },
+    "messages": {
+      "title": "Resource messages",
+      "description": "Structured resource messages recorded for the export operation. An empty array means no messages were recorded.",
+      "type": "array",
+      "items": {
+        "title": "Resource message",
+        "description": "One message from a resource instance.",
+        "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/message.json"
+      }
+    },
+    "hadErrors": {
+      "title": "Operation had errors",
+      "description": "Indicates whether the export result records any resource errors.",
+      "type": "boolean"
+    },
+    "outputs": {
+      "title": "Evaluated configuration outputs",
+      "description": "Maps each configuration output name to its evaluated value. DSC omits this property when there are no output values.",
+      "type": "object",
+      "unevaluatedProperties": true
+    }
+  }
+}

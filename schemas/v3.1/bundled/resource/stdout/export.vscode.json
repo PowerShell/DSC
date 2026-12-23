@@ -27,7 +27,6 @@
               "config": {
                 "document.resource.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/config/document.resource.json",
                   "title": "DSC resource instance",
                   "description": "Defines an instance of a DSC resource in a configuration.",
                   "type": "object",
@@ -44,13 +43,13 @@
                     },
                     "dependsOn": {
                       "title": "Instance depends on",
-                      "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each value for this property must be the `resourceID()` lookup for another instance in the configuration. Multiple instances can depend on the same instance, but every dependency for an instance must be unique in that instance's `dependsOn` property.",
+                      "description": "Defines a list of DSC resource instances that DSC must successfully process before processing this instance. Each value for this property must be the `resourceId()` lookup for another instance in the configuration. Multiple instances can depend on the same instance, but the same dependency string must not appear twice in one instance's `dependsOn` array.",
                       "type": "array",
+                      "uniqueItems": true,
                       "items": {
                         "type": "string",
-                        "uniqueItems": true,
                         "pattern": "^\\[resourceId\\(\\s*'\\w+(\\.\\w+){0,2}\\/\\w+'\\s*,\\s*'[a-zA-Z0-9 ]+'\\s*\\)\\]$",
-                        "patternErrorMessage": "Invalid value, must be a value like `[resourceId('<type>', '<name>`)], such as\n`[resourceId('Microsoft/OSInfo', 'Foo')]`.\n\nThe `<type>` and `<name>` should be the fully qualified type of the resource and its\nfriendly name in the configuration.\n",
+                        "patternErrorMessage": "Use the quoted type and name of the instance to wait for. For example:\n\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"",
                         "defaultSnippets": [
                           {
                             "label": " New dependency",
@@ -59,7 +58,7 @@
                           }
                         ]
                       },
-                      "markdownDescription": "***\n[_Online Documentation_][01]\n***\n\nDefines a list of DSC resource instances that DSC must successfully process before processing\nthis instance. Each value for this property must be the `resourceID()` lookup for another\ninstance in the configuration. Multiple instances can depend on the same instance, but every\ndependency for an instance must be unique in that instance's `dependsOn` property.\n\nThe `resourceID()` function uses this syntax:\n\n```yaml\n\"[resourceId('<resource-type-name>', '']<instance-name>\"\n```\n\nThe `<resource-type-name>` value is the `type` property of the dependent resource and\n`<instance-name>` is the dependency's `name` property. When adding a dependency in a\nYAML-format configuration document, always wrap the `resourceID()` lookup in double quotes\n(`\"`).\n\n[01]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#properties-1\n"
+                      "markdownDescription": "***\n[_Online Documentation_][00]\n***\n\nDefines a list of DSC resource instances that DSC must successfully process before processing\nthis instance. Each value for this property must be the `resourceId()` lookup for another\ninstance in the configuration. Multiple instances can depend on the same instance, but the same\ndependency string must not appear twice in one instance's `dependsOn` array.\n\nFor example, to wait for the `Microsoft.Windows/Registry` instance named `Tailspin Key`:\n\n```yaml\ndependsOn:\n  - \"[resourceId('Microsoft.Windows/Registry', 'Tailspin Key')]\"\n```\n\nBoth arguments identify the instance to wait for, not the instance declaring `dependsOn`.\n\n[00]: https://learn.microsoft.com/powershell/dsc/reference/schemas/config/resource?view=dsc-3.0&preserve-view=true#dependson"
                     },
                     "properties": {
                       "title": "Managed instance properties",
@@ -101,7 +100,6 @@
               "definitions": {
                 "resourceType.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/resourceType.json",
                   "title": "DSC resource fully qualified type name",
                   "description": "The namespaced name of the DSC resource, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n- Microsoft/OSInfo\n- Microsoft.SqlServer/Database\n- Microsoft.SqlServer.Database/User\n",
                   "type": "string",
@@ -111,7 +109,6 @@
                 },
                 "instanceName.json": {
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/definitions/instanceName.json",
                   "title": "Instance name",
                   "description": "The short, human-readable name for a DSC resource instance. Must be unique within a DSC Configuration document. Must be a non-empty string containing only letters, numbers, and spaces.",
                   "type": "string",

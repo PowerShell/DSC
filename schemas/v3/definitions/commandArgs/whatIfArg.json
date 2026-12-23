@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/whatIfArg.json",
+  "title": "What-if argument",
+  "description": "Declares that the command supports what-if execution. DSC passes the argument unchanged in what-if mode and omits it during normal execution.",
+  "type": "object",
+  "required": [
+    "whatIfArg"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "whatIfArg": {
+      "title": "What-if command-line argument",
+      "description": "The literal argument to pass in what-if mode.",
+      "type": "string"
+    }
+  }
+}

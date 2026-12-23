@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/action/manifest.invoke.yaml
+
+title: Action invocation
+description: >-
+  Defines how DSC runs the action and validates its input and output.
+markdownDescription: |-
+  Defines how DSC runs the action and validates its input and output.
+
+  DSC sends nonempty input to the executable on standard input unless `args` includes a
+  `jsonInputArg`. In that case, DSC passes the input as a command-line argument instead; it does not
+  send it twice. To support what-if execution, include a `whatIfArg` and make the executable honor
+  that argument without applying changes.
+
+examples:
+  - executable: example-action
+    args:
+      - run
+      - jsonInputArg: --input
+      - whatIfArg: --what-if
+    inputSchema:
+      embedded:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [name]
+        properties:
+          name:
+            type: string
+
+# Only executable is required; InvokeMethod rejects unknown fields
+# (9f39e338 lib/dsc-lib/src/actions/action_manifest.rs:87-104).
+type: object
+required:
+  - executable
+unevaluatedProperties: false
+properties:
+  executable:
+    $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml
+    description: >-
+      Names the executable DSC runs to invoke the action.
+    markdownDescription: |-
+      Names the executable DSC runs to invoke the action. Specify its arguments separately in `args`.
+  args:
+    description: >-
+      Lists the arguments DSC processes in order.
+    markdownDescription: |-
+      Lists the arguments DSC processes in order. A literal string is one argument. An `expression`
+      supplies an evaluated value, `jsonInputArg` passes the input object, and `whatIfArg` passes a
+      flag only during what-if execution. Without `whatIfArg`, DSC rejects a what-if invocation
+      before starting the executable.
+    type: array
+    items:
+      # Action invocation processes these four argument variants in order, preserving repetitions
+      # (lib/dsc-lib/src/actions/dscaction.rs:268-300).
+      oneOf:
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/stringArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/expressionArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/jsonInputArg.yaml
+        - $ref: /<PREFIX>/<VERSION>/definitions/commandArgs/whatIfArg.yaml
+  inputSchema:
+    $ref: /<PREFIX>/<VERSION>/action/manifest.schema.yaml
+    description: >-
+      Defines the schema for the action's input object.
+    markdownDescription: |-
+      Defines the schema for the action's input object. Specify it if the action accepts input.
+      Without it, DSC rejects nonempty input rather than passing it through unchecked.
+  outputSchema:
+    $ref: /<PREFIX>/<VERSION>/action/manifest.schema.yaml
+    description: >-
+      Defines the schema for the action's output object.
+    markdownDescription: |-
+      Defines the schema for the action's output object. If the action returns a different object
+      shape from the one it accepts, specify that shape here. If omitted, DSC uses `inputSchema`,
+      when present, to validate nonempty output.
+  requireSecurityContext:
+    $ref: /<PREFIX>/<VERSION>/executionInformation/securityContext.yaml
+    description: >-
+      Specifies the privileges required to invoke the action.
+    markdownDescription: |-
+      Specifies the privileges required to invoke the action. DSC checks the calling process's
+      privileges; it does not elevate or lower them. Omit this property if the action can run with
+      the caller's current privileges.

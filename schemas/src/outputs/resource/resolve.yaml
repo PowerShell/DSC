@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/resource/resolve.yaml
+
+title: Resource resolve result
+description: >-
+  A resolved DSC configuration document and any evaluated parameter values.
+
+# ResolveResult requires a configuration and declares only one other field
+# (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:153-161).
+type: object
+required:
+  - configuration
+unevaluatedProperties: false
+properties:
+  # Although stored as a Value, the result represents a resolved configuration document
+  # (v3.2.0 lib/dsc-lib/src/dscresources/invoke_result.rs:156-160; dsc/src/subcommand.rs:432-451).
+  configuration:
+    title: Resolved configuration
+    description: >-
+      The configuration document returned by the resolve operation.
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml
+  # Publish unset parameters by omission, not the null emitted for an empty CLI context.
+  # Values come from the evaluated context, not parameter declarations (v3.2.0 dsc/src/subcommand.rs:439-453).
+  parameters:
+    title: Resolved parameter values
+    description: >-
+      Maps parameter names to their evaluated values, not to the declarations that define their
+      types or defaults.
+    markdownDescription: |-
+      Each key is a parameter name and each entry is its evaluated value, not its type or default
+      declaration. The published schema accepts an omitted `parameters`, but not `parameters: null`.
+      DSC 3.2.0 can emit `null` when `dsc config resolve` has no parameter values to report.
+    examples:
+      - environment: production
+        retryCount: 3
+    type: object
+    unevaluatedProperties:
+      $ref: /<PREFIX>/<VERSION>/definitions/parameters/validValueTypes.yaml

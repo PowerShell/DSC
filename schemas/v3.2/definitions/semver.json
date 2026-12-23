@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/definitions/semver.json",
+  "examples": [
+    "1.0.0",
+    "1.0.0-rc.1",
+    "1.0.0+ci.123",
+    "1.0.0-rc.1+ci.123"
+  ],
+  "type": "string",
+  "title": "Semantic version",
+  "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+  "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+  "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
+}

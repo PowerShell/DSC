@@ -121,6 +121,10 @@
             "title": "Property Two",
             "description": "This is property two of the adapted resource."
           },
+          "path": {
+            "type": "string",
+            "description": "The path passed to the adapter for this resource."
+          },
           "_name": {
             "type": "string",
             "title": "Name",
@@ -336,7 +340,80 @@
   "resources": [
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/JsonRpcAdapter",
+      "author": "Microsoft Corporation",
+      "kind": "adapter",
+      "version": "0.1.0",
+      "jsonrpc": {"executable": "dsctest", "args": ["jsonrpc"], "initializeTimeoutMS": 2000},
+      "adapter": {
+        "inputKind": "single",
+        "list": {"executable": "dsctest", "args": ["jsonrpc", "--operation", "list"]}
+      },
+      "get": {},
+      "set": {"return": "stateAndDiff", "implementsPretest": true},
+      "test": {"return": "stateAndDiff"},
+      "export": {"schema": {"command": {}}},
+      "schema": {"command": {}}
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/JsonRpcSynthetic",
+      "author": "Microsoft Corporation",
+      "version": "0.1.0",
+      "jsonrpc": {"executable": "dsctest", "args": ["jsonrpc"], "initializeTimeoutMS": 2000},
+      "get": {},
+      "set": {},
+      "test": {},
+      "schema": {"command": {}}
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/JsonRpc",
+      "author": "Microsoft Corporation",
+      "version": "0.1.0",
+      "jsonrpc": {
+        "executable": "dsctest",
+        "args": ["jsonrpc"],
+        "initializeTimeoutMS": 2000,
+        "requestTimeoutMS": 1000,
+        "shutdownTimeoutMS": 2000
+      },
+      "get": {},
+      "set": {"return": "stateAndDiff", "implementsPretest": true, "supportsWhatIf": true},
+      "test": {"return": "stateAndDiff"},
+      "delete": {"supportsWhatIf": true},
+      "export": {"schema": {"embedded": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}}},
+      "schema": {"command": {}}
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/JsonRpcValidate",
+      "author": "Microsoft Corporation",
+      "version": "0.1.0",
+      "jsonrpc": {"executable": "dsctest", "args": ["jsonrpc"], "initializeTimeoutMS": 2000},
+      "get": {},
+      "validate": {
+        "executable": "dsctest",
+        "args": ["jsonrpc", "--operation", "validate", {"jsonInputArg": "--input"}]
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/JsonRpcFallback",
+      "author": "Microsoft Corporation",
+      "version": "0.1.0",
+      "jsonrpc": {"executable": "dsctest", "args": ["jsonrpc"], "initializeTimeoutMS": 2000},
+      "get": {
+        "executable": "dsctest",
+        "args": ["jsonrpc", "--operation", "get", {"jsonInputArg": "--input"}],
+        "input": "env"
+      },
+      "schema": {"embedded": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": {"nested": {}}, "additionalProperties": true}}
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/CopyResource",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -362,6 +439,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Delete",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -397,6 +475,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Exist",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -434,6 +513,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/ExitCode",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -462,6 +542,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Export",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "export": {
         "executable": "dsctest",
@@ -487,6 +568,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Exporter",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "kind": "exporter",
       "export": {
@@ -513,6 +595,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/ExpressionArg",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "kind": "resource",
       "get": {
@@ -590,6 +673,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Get",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -615,6 +699,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SchemaDefault",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -701,6 +786,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/InDesiredState",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "test": {
         "executable": "dsctest",
@@ -727,6 +813,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Operation",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -797,6 +884,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/RefreshEnv",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -850,6 +938,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/RestartRequired",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -887,6 +976,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SecurityContextCurrent",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -962,6 +1052,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SecurityContextElevated",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1037,6 +1128,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SecurityContextElevatedGet",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1064,6 +1156,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SecurityContextRestricted",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1139,6 +1232,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/SecurityContextRestrictedGet",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1166,6 +1260,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Set",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1200,6 +1295,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Sleep",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1245,6 +1341,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Trace",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1278,6 +1375,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/WhatIf",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1314,6 +1412,7 @@
     {
       "$schema": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/2024/04/bundled/resource/manifest.json",
       "type": "Test/Metadata",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1371,6 +1470,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Adapter",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "kind": "adapter",
       "adapter": {
@@ -1526,6 +1626,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "1.1.2",
       "get": {
         "executable": "dsctest",
@@ -1564,6 +1665,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "1.1.3",
       "get": {
         "executable": "dsctest",
@@ -1602,6 +1704,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "1.1.0",
       "get": {
         "executable": "dsctest",
@@ -1640,6 +1743,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "2.1.0-preview.1",
       "get": {
         "executable": "dsctest",
@@ -1678,6 +1782,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "2.1.0-preview.2",
       "get": {
         "executable": "dsctest",
@@ -1716,6 +1821,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/Version",
+      "author": "Microsoft Corporation",
       "version": "2.0.0",
       "get": {
         "executable": "dsctest",
@@ -1754,6 +1860,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/WhatIfArgKind",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "description": "Test resource for validating native WhatIf functionality with whatIfArg",
       "get": {
@@ -1786,6 +1893,7 @@
         {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/WhatIfDelete",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1816,6 +1924,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/StateAndDiff",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "get": {
         "executable": "dsctest",
@@ -1864,6 +1973,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/WhatIfReturnDiff",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "description": "Test resource for validating whatIfReturn with stateAndDiff return type",
       "get": {
@@ -1898,6 +2008,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/ExportSchemaCommand",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "description": "Test resource for export specific schema",
       "export": {
@@ -1934,6 +2045,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/ExportSchemaEmbedded",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "description": "Test resource for export specific schema",
       "export": {
@@ -1979,6 +2091,7 @@
     {
       "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
       "type": "Test/ExportSchemaNoFiltering",
+      "author": "Microsoft Corporation",
       "version": "0.1.0",
       "description": "Test resource for export specific schema",
       "export": {

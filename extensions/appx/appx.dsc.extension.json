@@ -4,18 +4,10 @@
     "version": "0.1.0",
     "description": "Discovers DSC resources packaged as Appx packages.",
     "discover": {
-        "executable": "powershell",
+        "executable": "appx-discover",
         "args": [
-            "-NoLogo",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-NoProfile",
-            "-Command",
-            "./appx-discover.ps1",
             {
-                "extensionsArg": "-extensions",
-                "includeQuotes": true
+                "extensionsArg": "--extensions"
             }
         ]
     }

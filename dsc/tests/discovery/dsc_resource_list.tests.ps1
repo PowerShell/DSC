@@ -23,6 +23,50 @@ Describe 'Tests for listing resources' {
         ($resources | Where-Object { $_.type -eq 'Microsoft.DSC/PowerShell' }).Kind | Should -BeExactly 'adapter'
     }
 
+    It 'scans a <bundleKind> bundle once when listing resources' -TestCases @(
+        @{ bundleKind = 'mixed'; includeExtension = $true }
+        @{ bundleKind = 'resource-only'; includeExtension = $false }
+    ) {
+        param($bundleKind, $includeExtension)
+
+        $manifestPath = Join-Path $TestDrive 'singlePass.dsc.manifests.json'
+        $resourceManifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type      = 'Test/SinglePass'
+            version   = '1.0.0'
+            get       = @{ executable = 'unused' }
+            schema    = @{ embedded = @{ type = 'object' } }
+        }
+        $bundle = @{ resources = @($resourceManifest) }
+        if ($includeExtension) {
+            $bundle.extensions = @(@{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type      = 'Test/SinglePassExtension'
+                version   = '1.0.0'
+            })
+        }
+        $bundle |
+            ConvertTo-Json -Depth 10 |
+            Set-Content -Path $manifestPath
+
+        $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $TestDrive
+            $resources = dsc -l trace --trace-format plaintext resource list Test/SinglePass --output-format json 2> $TestDrive/trace.log |
+                ConvertFrom-Json
+            $trace = Get-Content -Raw -Path $TestDrive/trace.log
+
+            $LASTEXITCODE | Should -Be 0 -Because $trace
+            $resources.type | Should -Contain 'Test/SinglePass'
+            if ($includeExtension) {
+                $trace | Should -Match "Extension 'Test/SinglePassExtension' version 1.0.0 found"
+            }
+            [regex]::Matches($trace, [regex]::Escape("Found manifest: $manifestPath")).Count | Should -Be 1
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
+        }
+    }
+
     It 'dsc resource list --tags "<tags>" and --description "<description> work' -TestCases @(
         if ($IsLinux) {
             @{ tags = 'linux'; description = $null; expectedCount = 4; expectedType = @('DSC.PackageManagement/Apt', 'Microsoft.Filesystem.File/Content', 'Microsoft.System/Process', 'Microsoft/OSInfo') }

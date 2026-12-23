@@ -1,0 +1,37 @@
+name: Repository guidance
+
+on:
+  push:
+    branches: [ "main", "release/*" ]
+  pull_request:
+    branches: [ "main", "release/*" ]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  guidance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Ensure tooling test prerequisites
+        run: |
+          if (-not (Get-Module -ListAvailable YaYaml)) {
+            Install-PSResource YaYaml -Version 0.7.0 -TrustRepository
+          }
+          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -GE 5.5.0)) {
+            Install-PSResource Pester -Version 5.5.0 -TrustRepository
+          }
+      - name: Check repository guidance
+        run: ./.github/scripts/Test-RepositoryGuidance.ps1
+      - name: Test guidance checker
+        run: |
+          Import-Module Pester -MinimumVersion 5.5.0 -ErrorAction Stop
+          $result = Invoke-Pester -Path ./tests/repository_guidance.tests.ps1 -PassThru
+          if ($result.Result -ne 'Passed') {
+            throw 'Guidance checker regression tests failed.'
+          }

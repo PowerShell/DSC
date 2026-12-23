@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.discover.json",
+  "title": "Discover operation command",
+  "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
+  "type": "object",
+  "required": [
+    "executable"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "executable": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.2/definitions/commandExecutable.json"
+    },
+    "args": {
+      "title": "Discovery command arguments",
+      "description": "DSC passes these arguments to the discovery command in the order listed.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.1.2/definitions/commandArgs.json"
+    }
+  }
+}

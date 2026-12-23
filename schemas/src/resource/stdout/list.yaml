@@ -6,81 +6,229 @@ title: List resource operation stdout
 description: >-
   Defines the representation of an adapted resource in DSC. DSC expects every JSON Line emitted to
   stdout for the **List** operation to adhere to this schema.
-markdownDescription: | # VS Code only
-  ***
-  [_Online Documentation_][00]
-  ***
+markdownDescription: |-
+  Write one adapted resource record per line, not an array of records. Include `type`, `kind`,
+  `version`, `capabilities`, and `requireAdapter`. Set `requireAdapter`
+  to your adapter's fully qualified type name. DSC skips a record if that field is missing or
+  `null`. You do not need to emit every field that `dsc resource list` later prints.
 
-  Defines the representation of an adapted resource in DSC. DSC expects every JSON Line emitted to
-  stdout for the **List** operation to adhere to this schema.
-
-  DSC includes the following adapter resources:
-
-  - `Microsoft.DSC/PowerShell` run PowerShell and enables you to use PowerShell DSC (PSDSC)
-    resources implemented as PowerShell classes in DSC.
-  - `Microsoft.Windows/WindowsPowerShell` runs Windows PowerShell and enables you to use any
-    available PSDSC resources in DSC. This adapter is only available when you install DSC on
-    Windows.
-  - `Microsoft.Windows/WMI` enables you to use WMI classes as resources in DSC. This adapter is
-    only available when you install DSC on Windows.
+  [Online documentation][00]
 
   [00]: <DOCS_BASE_URL>/reference/schemas/resource/stdout/list?<DOCS_VERSION_PIN>
-
-type: object
+# Recurse into DscResource, not the stdout root: discovery requires requireAdapter
+# only on the emitted line, not on nested target records
+# (v3.2.0 lib/dsc-lib/src/discovery/command_discovery.rs:412-419).
+$ref: '#/$defs/dscResource'
 required:
-  - type
-  - kind
-  - version
-  - capabilities
-  - path
-  - directory
-  - implementedAs
-  - properties
   - requireAdapter
 properties:
-  type:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
-  kind:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
-  version:
-    $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
-  capabilities:
-    $ref: /<PREFIX>/<VERSION>/definitions/resourceCapabilities.yaml
-  path:
-    title: Path
-    description: >-
-      Indicates the path to the adapted resource on the file system.
-    type: string
-  directory:
-    title: Directory
-    description: >-
-      Indicates the path to the folder containing the adapted resource on the file system.
-  implementedAs:
-    title: Custom implementation name
-    description: >-
-      Indicates that the adapted resource uses a custom implementation. The name can be used to
-      distinguish between different implementations for the adapted resources.
-    type: string
-  author:
-    title: Author
-    description: >-
-      Indicates the name of the person or organization that developed and maintains the adapted
-      Resource.
-    type:
-      - string
-      - 'null'
-    pattern: ^\w+( \w+)*
-  properties:
-    title: Properties
-    description: >-
-      Defines the adapted resource's property names.
-    type: array
-    items:
-      type: string
-      pattern: ^\w+$
   requireAdapter:
     title: Required adapter
     description: >-
       Defines the fully qualified type name of the adapter that the adapted resource depends on. An
       adapter should always set this value to its own fully qualified resource type name.
     $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+
+$defs:
+  # DscResource now accepts missing paths and directories; adapter stdout need not include
+  # the fields the CLI later serializes as null (f26efe0f lib/dsc-lib/src/dscresources/dscresource.rs:42-81).
+  dscResource:
+    type: object
+    required: [type, kind, version, capabilities]
+    unevaluatedProperties: false
+    properties:
+      type:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceType.yaml
+      kind:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceKind.yaml
+      version:
+        $ref: /<PREFIX>/<VERSION>/definitions/resourceVersion.yaml
+      capabilities:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/capabilities
+      registry:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/registry
+      configResource:
+        anyOf:
+          - type: 'null'
+          - $ref: /<PREFIX>/<VERSION>/configResource/configResource.yaml
+          - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/serializedConfigResource
+      path:
+        title: Path
+        description: >-
+          The path the adapter reports for the adapted resource.
+        markdownDescription: |-
+          The path the adapter reports for the adapted resource.
+
+          Omit `path` or use `null` when the resource has no file path.
+        type: [string, 'null']
+      directory:
+        title: Directory
+        description: >-
+          The directory the adapter reports for the adapted resource.
+        markdownDescription: |-
+          The directory the adapter reports for the adapted resource.
+
+          DSC reads `directory` from the record. Omit it or use `null` when there is no directory.
+        type: [string, 'null']
+      # Use the same nonrecursive field shapes for input and output, without requiring
+      # every optional key on input (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:42-63).
+      implementedAs:
+        title: Custom implementation name
+        description: >-
+          A string names the custom implementation. If omitted or null, this field does not
+          identify a custom implementation.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/implementedAs
+      author:
+        title: Author
+        description: >-
+          Indicates the name of the person or organization that developed and maintains the adapted
+          Resource.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/author
+      properties:
+        title: Properties
+        description: >-
+          Defines the adapted resource's property names.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/properties
+      description:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/description
+      deprecationMessage:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/deprecationMessage
+      requireAdapter:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/requireAdapter
+      schema:
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/schema
+      # v3.3.0: this line is deserialized, not printed by the CLI. Keep omitted Option fields
+      # and input aliases valid (lib/dsc-lib/src/discovery/command_discovery.rs:426-428;
+      # lib/dsc-lib/src/dscresources/resource_manifest.rs:73-77,297-337,443-472).
+      manifest:
+        title: Command resource manifest
+        description: >-
+          The command resource manifest for this record. Omit the field or use null if no command
+          manifest is available.
+        markdownDescription: |-
+          The command resource manifest for this record. Omit `manifest` or set it to `null` if no
+          command manifest is available. To supply an adapted resource manifest, use `adaptedManifest`
+          instead.
+
+          DSC reports the parsed manifest, not a verbatim copy of this field. For example, if the
+          manifest contains `"adapter": {"config": "full"}`, `dsc resource list` reports
+          `"adapter": {"inputKind": "full", "list": null}`.
+        oneOf:
+          - type: 'null'
+          - $ref: /<PREFIX>/<VERSION>/resource/manifest.yaml
+            required: [jsonrpc]
+          - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/commandManifest
+            unevaluatedProperties: false
+            properties:
+              author: {type: [string, 'null']}
+              tags:
+                description: >-
+                  Lists the resource's search tags.
+                markdownDescription: |-
+                  Lists the resource's search tags. If there are no tags, omit `tags` or supply
+                  `[]`. Do not use `null`. In either case, `dsc resource list` omits `tags`.
+              # Adapter stdout may supply an empty exit map before the CLI omits it
+              # (v3.3.0 lib/dsc-lib/src/types/exit_codes_map.rs:20-22,78-84).
+              exitCodes:
+                description: >-
+                  Maps command exit codes to their descriptions.
+                markdownDescription: |-
+                  Maps command exit codes to their descriptions. You may omit `exitCodes` or supply
+                  `{}`, but not `null`. `dsc resource list` omits an empty map. It also omits a map
+                  whose codes and descriptions exactly match DSC's localized runtime default.
+                oneOf:
+                  - const: {}
+                  - $ref: /<PREFIX>/<VERSION>/definitions/exitCodes.yaml
+              get:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/getMethod
+              set:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/setMethod
+              # v3.3.0: adapter list lines deserialize whatIf as Option<SetMethod>
+              # (lib/dsc-lib/src/dscresources/resource_manifest.rs:78-80,316-337).
+              whatIf:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/setMethod
+              # v3.3.0: DeleteMethod reads the same argument kinds and input routes, without
+              # set-specific options (lib/dsc-lib/src/dscresources/resource_manifest.rs:84-86,367-377).
+              delete:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/methodWithInstanceInput
+              # v3.3.0: these methods deserialize as options, not as complete CLI output
+              # (lib/dsc-lib/src/dscresources/resource_manifest.rs:81-83,90-95,346-359,385-392,428-435).
+              test:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/testMethod
+              validate:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/inputCommand
+              resolve:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/inputCommand
+              # v3.3.0: adapter stdout can omit optional export fields and filter command args
+              # (lib/dsc-lib/src/dscresources/resource_manifest.rs:87-89,268-272,408-419).
+              export:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/exportMethod
+              # v3.3.0: adapter stdout can omit schema, supply null, or give a schema command
+              # without args (lib/dsc-lib/src/dscresources/resource_manifest.rs:102-104,243-249,268-272).
+              schema:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/instanceSchema
+              adapter:
+                oneOf:
+                  - type: 'null'
+                  - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/adapter
+                    # The input alias has the same enum (v3.3.0 resource_manifest.rs:443-460).
+                    properties:
+                      config:
+                        $ref: /<PREFIX>/<VERSION>/resource/manifest.adapter.yaml#/properties/inputKind
+                    oneOf:
+                      - required: [inputKind]
+                      - required: [config]
+      # Use the deserialized shape, not the CLI's required keys, for both emitted and nested records
+      # (v3.3.0 lib/dsc-lib/src/discovery/command_discovery.rs:426-428;
+      # lib/dsc-lib/src/dscresources/dscresource.rs:66-70).
+      adaptedManifest:
+        title: Adapted resource manifest
+        description: >-
+          The adapted resource manifest for this record. Omit the field or use null if no manifest
+          is available.
+        markdownDescription: |-
+          The adapted resource manifest for this record. Omit `adaptedManifest` or set it to `null`
+          if no manifest is available. If you supply it, use the manifest object itself, not just
+          its adapter-specific `content`.
+
+          You can omit optional fields inside the manifest. For example, if you supply `"get": {}`,
+          `dsc resource list` reports `"get": {"requireSecurityContext": null}`.
+        oneOf:
+          - type: 'null'
+          - $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/adaptedManifest
+      # v3.3.0: adapter stdout can omit the optional map or provide the same value as CLI output
+      # (lib/dsc-lib/src/discovery/command_discovery.rs:426; lib/dsc-lib/src/dscresources/dscresource.rs:72).
+      adaptedContent:
+        title: Inline adapted resource data
+        description: >-
+          The inline data for this adapted resource. Omit the field or use null when no inline data
+          is available.
+        markdownDescription: |-
+          If the resource has inline adapter-specific data, supply it as a JSON object. Use `{}`
+          when the inline data has no properties. If there is no inline data, omit `adaptedContent`
+          or set it to `null`. In either case, `dsc resource list` reports `null`.
+        $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/properties/adaptedContent
+      # Nested targets deserialize as DscResource too (v3.2.0 lib/dsc-lib/src/dscresources/dscresource.rs:60-61).
+      targetResource:
+        anyOf:
+          - type: 'null'
+          - $ref: '#/$defs/dscResource'
+    $ref: /<PREFIX>/<VERSION>/outputs/resource/list.yaml#/$defs/localCapabilities

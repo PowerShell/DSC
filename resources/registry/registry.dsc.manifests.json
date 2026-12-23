@@ -3,11 +3,19 @@
         {
             "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
             "type": "Microsoft.Windows/Registry",
+            "author": "Microsoft Corporation",
             "description": "Manage Windows Registry keys and values",
             "tags": [
                 "Windows"
             ],
             "version": "1.0.0",
+            "jsonrpc": {
+                "executable": "registry",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "registry",
                 "args": [
@@ -20,6 +28,7 @@
                 ]
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "registry",
                 "args": [
                     "config",
@@ -34,7 +43,20 @@
                 ],
                 "whatIfReturns": "state"
             },
+            "test": {
+                "executable": "registry",
+                "args": [
+                    "config",
+                    "test",
+                    {
+                        "jsonInputArg": "--input",
+                        "mandatory": true
+                    }
+                ],
+                "return": "state"
+            },
             "delete": {
+                "supportsWhatIf": true,
                 "executable": "registry",
                 "args": [
                     "config",
@@ -67,11 +89,19 @@
         {
             "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
             "type": "Microsoft.Windows/RegistryList",
+            "author": "Microsoft Corporation",
             "description": "Manage multiple Windows Registry keys and values",
             "tags": [
                 "Windows"
             ],
             "version": "1.0.0",
+            "jsonrpc": {
+                "executable": "registry",
+                "args": [
+                    "jsonrpc"
+                ],
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "registry",
                 "args": [
@@ -85,6 +115,7 @@
                 ]
             },
             "set": {
+                "supportsWhatIf": true,
                 "executable": "registry",
                 "args": [
                     "config",
@@ -100,6 +131,19 @@
                 ],
                 "whatIfReturns": "state",
                 "handlesExist": true
+            },
+            "test": {
+                "executable": "registry",
+                "args": [
+                    "config",
+                    "test",
+                    "--list",
+                    {
+                        "jsonInputArg": "--input",
+                        "mandatory": true
+                    }
+                ],
+                "return": "state"
             },
             "exitCodes": {
                 "0": "Success",
@@ -121,6 +165,7 @@
         {
             "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
             "type": "Microsoft.Windows.Adapter/Registry",
+            "author": "Microsoft Corporation",
             "kind": "adapter",
             "description": "Adapter for registry based resources",
             "tags": [

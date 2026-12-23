@@ -15,6 +15,7 @@ pub struct StartsWith {}
 impl Function for StartsWith {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "startsWith".to_string(),
             description: t!("functions.startsWith.description").to_string(),
             syntax: t!("functions.startsWith.syntax").to_string(),

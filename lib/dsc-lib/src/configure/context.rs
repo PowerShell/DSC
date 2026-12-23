@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use chrono::{DateTime, Local};
+use time::OffsetDateTime;
 use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::DscResource,extensions::dscextension::DscExtension};
+use crate::functions::try_which::LookupCache;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
-use std::{collections::HashMap, path::PathBuf, sync::OnceLock};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
 
 use super::config_doc::{DataType, RestartRequired, SecurityContextKind};
 
@@ -17,11 +18,46 @@ pub enum ProcessMode {
     Normal,
     NoExpressionEvaluation,
     ParametersDefault,
+    /// Retain static restrictions while evaluating the enclosed transient mode.
+    StaticResolution(Box<ProcessMode>),
     UserFunction,
+}
+
+impl ProcessMode {
+    pub(crate) fn is(&self, mode: Self) -> bool {
+        match self {
+            Self::StaticResolution(current) => current.is(mode),
+            _ => self == &mode,
+        }
+    }
+
+    pub(crate) fn is_static_resolution(&self) -> bool {
+        matches!(self, Self::StaticResolution(_))
+    }
+
+    pub(crate) fn set(&mut self, mode: Self) {
+        match self {
+            Self::StaticResolution(current) => current.set(mode),
+            _ => *self = mode,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ConfigResourceOutcome {
+    pub changed: bool,
+    pub restart_required: Option<Vec<RestartRequired>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Context {
+    pub(crate) config_resource_outcome: std::sync::Arc<std::sync::Mutex<Option<ConfigResourceOutcome>>>,
+    pub(crate) config_resource_stack: Vec<(String, String)>,
+    pub config_root: Option<PathBuf>,
+    pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
+    pub(crate) reuse_resources: bool,
+    pub(crate) reuse_resource: bool,
+    pub(crate) resource_progress: Option<crate::progress::ProgressBar>,
     pub copy: HashMap<String, i64>,
     pub copy_current_loop_name: String,
     /// The semantic version of DSC that is processing the configuration.
@@ -30,6 +66,7 @@ pub struct Context {
     /// the `dsc` CLI, sets it with
     /// [`Configurator::new_with_dsc_version`](crate::configure::Configurator::new_with_dsc_version).
     pub dsc_version: SemanticVersion,
+    pub(crate) executable_lookup_cache: Option<Arc<LookupCache>>,
     pub execution_type: ExecutionKind,
     pub extensions: Vec<DscExtension>,
     pub lambda_raw_args: std::cell::RefCell<Option<Vec<crate::parser::functions::FunctionArg>>>,
@@ -45,7 +82,12 @@ pub struct Context {
     pub references: Map<String, Value>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
-    pub start_datetime: DateTime<Local>,
+    /// The resource IDs of the instances whose what-if set DSC simulated from a test.
+    pub(crate) simulated_sets: HashSet<String>,
+    /// Set by the transport or adapter that ran a set when it simulated the what-if from a test.
+    /// The flag is shared with clones of the context, so an adapter can report it to its caller.
+    pub(crate) synthetic_what_if: Arc<std::sync::atomic::AtomicBool>,
+    pub start_datetime: OffsetDateTime,
     pub state_changed: HashMap<String, bool>,
     pub stdout: Option<String>,
     pub system_root: PathBuf,
@@ -55,12 +97,58 @@ pub struct Context {
 }
 
 impl Context {
+    pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
+        for (loop_name, value) in copy_loops {
+            if let Some(index) = value.as_i64() {
+                self.copy.insert(loop_name.clone(), index);
+                self.copy_current_loop_name.clone_from(loop_name);
+            }
+        }
+    }
+
+    pub(crate) fn is_config_resource_scope(&self) -> bool {
+        !self.config_resource_stack.is_empty()
+            || std::env::var_os(crate::dscresources::config_resource::CONFIG_RESOURCE_STACK_ENV).is_some()
+    }
+
+    /// Set or clear the progress bar attached to resource invocations.
+    pub fn set_resource_progress(&mut self, progress: Option<crate::progress::ProgressBar>) {
+        self.resource_progress = progress;
+    }
+
+    /// Apply document and instance reuse restrictions without overriding an inherited prohibition.
+    pub fn restrict_resource_reuse(&mut self, document: Option<bool>, instance: Option<bool>) {
+        self.reuse_resources &= document.unwrap_or(true);
+        self.reuse_resource = instance.unwrap_or(true);
+    }
+
+    /// Finish an invocation scope, preserving its original failure if cleanup also fails.
+    pub fn complete_resource_operation<T>(&self, result: Result<T, crate::DscError>) -> Result<T, crate::DscError> {
+        let cleanup = self.resource_processes.lock().unwrap().finish();
+        match (result, cleanup) {
+            (Err(err), cleanup) => {
+                if let Err(cleanup) = cleanup { tracing::warn!("{cleanup}"); }
+                Err(err)
+            },
+            (Ok(_), Err(err)) => Err(err),
+            (Ok(value), Ok(())) => Ok(value),
+        }
+    }
     #[must_use]
     pub fn new() -> Self {
         Self {
+            config_resource_outcome: Default::default(),
+            config_resource_stack: Vec::new(),
+            config_root: None,
+            resource_processes: Default::default(),
+            reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")
+                && crate::settings::global::get_or_init().resolved().resource_reuse.value,
+            reuse_resource: true,
+            resource_progress: None,
             copy: HashMap::new(),
             copy_current_loop_name: String::new(),
             dsc_version: dsc_lib_version(),
+            executable_lookup_cache: None,
             execution_type: ExecutionKind::Actual,
             extensions: Vec::new(),
             lambda_raw_args: std::cell::RefCell::new(None),
@@ -79,7 +167,9 @@ impl Context {
                 SecurityContext::Admin => SecurityContextKind::Elevated,
                 SecurityContext::User => SecurityContextKind::Restricted,
             },
-            start_datetime: chrono::Local::now(),
+            simulated_sets: HashSet::new(),
+            synthetic_what_if: Arc::default(),
+            start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,
             system_root: get_default_os_system_root(),

@@ -1,4 +1,4 @@
-Name:           dsc
+Name:           NAME_PLACEHOLDER
 Version:        VERSION_PLACEHOLDER
 Release:        1
 Summary:        DesiredStateConfiguration v3

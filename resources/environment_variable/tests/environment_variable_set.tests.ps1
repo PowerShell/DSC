@@ -52,7 +52,7 @@ Describe 'Microsoft.Windows/EnvironmentVariableList set operation' -Skip:(!$IsWi
             [EnvironmentVariableTarget]::User) | Should -BeExactly 'DSC scalar value'
     }
 
-    It 'Clobbers a path value by default and removes duplicate entries case-insensitively' {
+    It 'Clobbers a path value by default and keeps repeated entries as given' {
         Set-ItemProperty -Path 'HKCU:\Environment' -Name $testNames[1] -Value 'C:\Old' -Type String
         $json = @{
             environmentVariables = @(
@@ -68,10 +68,10 @@ Describe 'Microsoft.Windows/EnvironmentVariableList set operation' -Skip:(!$IsWi
         $result = ($out | ConvertFrom-Json).afterState.environmentVariables[0]
 
         ($result.value | ConvertTo-Json -Compress) |
-            Should -BeExactly '["C:\\One","C:\\Two"]'
+            Should -BeExactly '["C:\\One","c:\\one","C:\\Two"]'
         [Environment]::GetEnvironmentVariable(
             $testNames[1],
-            [EnvironmentVariableTarget]::User) | Should -BeExactly 'C:\One;C:\Two'
+            [EnvironmentVariableTarget]::User) | Should -BeExactly 'C:\One;c:\one;C:\Two'
     }
 
     It 'Prepends path entries and moves an existing duplicate to the front' {

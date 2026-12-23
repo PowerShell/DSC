@@ -13,6 +13,7 @@ pub struct Json {}
 impl Function for Json {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "json".to_string(),
             description: t!("functions.json.description").to_string(),
             syntax: t!("functions.json.syntax").to_string(),

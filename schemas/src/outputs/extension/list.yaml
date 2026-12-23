@@ -2,43 +2,252 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id:     <HOST>/<PREFIX>/<VERSION>/outputs/extension/list.yaml
 
-title: dsc extension list result
+title: Extension list result
 description: >-
-  Describes the return data for a DSC extension instance from the
-  `dsc extension list` command.
+  Describes one extension discovered by dsc extension list.
+markdownDescription: |-
+  `dsc extension list` reports one record per matching extension. In JSON Lines output, each line
+  describes a discovered extension, not an invocation of it. DSC includes all ten fields, even when
+  a value is `null`.
 
 type: object
+# The CLI serializes every DscExtension field, including unset values
+# (v3.2.0 dsc/src/subcommand.rs:657; lib/dsc-lib/src/extensions/dscextension.rs:16-38).
+required:
+  - type
+  - version
+  - capabilities
+  - import
+  - path
+  - deprecation_message
+  - description
+  - directory
+  - author
+  - manifest
+# A list record contains only the serialized fields (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:16-38).
+unevaluatedProperties: false
 properties:
   type:
+    title: Extension type
+    description: >-
+      The fully qualified type name of the discovered extension.
+    markdownDescription: |-
+      `type` identifies the discovered extension by its fully qualified type name.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionType.yaml
   version:
+    title: Extension version
+    description: >-
+      The semantic version of this extension release.
+    markdownDescription: |-
+      `version` identifies the extension release, not the DSC CLI version.
     $ref: /<PREFIX>/<VERSION>/definitions/semver.yaml
   capabilities:
+    title: Extension capabilities
+    description: >-
+      Lists the operations this extension advertises.
+    markdownDescription: |-
+      Lists the operations this extension advertises.
+
+      The capabilities are `discover`, `secret`, `import`, and `install`. DSC reports `install`
+      when the extension defines an install method, whether it uses a direct command or JSON-RPC.
     $ref: /<PREFIX>/<VERSION>/definitions/extensionCapabilities.yaml
+  # Import settings may be null even when discovery reports the import capability
+  # (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:25; lib/dsc-lib/src/discovery/command_discovery.rs:848-858).
+  import:
+    title: Extension import settings
+    description: >-
+      The import command and the file extensions it handles, or null if no settings are available.
+    markdownDescription: |-
+      When `import` is an object, read `import.fileExtensions` for the suffixes the command handles.
+      An empty `manifest.import.fileExtensions` leaves the outer `import` value `null`, even
+      though DSC still lists the capability. `manifest.importParameters` is independent.
+    anyOf:
+      - $ref: '#/$defs/serializedImportMethod'
+        properties:
+          fileExtensions: {minItems: 1}
+      - type: 'null'
+  # The list record serializes this nullable string without renaming it to camelCase
+  # (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:16-19,28-29).
+  deprecation_message:
+    title: Extension deprecation message
+    description: >-
+      The extension author's deprecation message, or null if none was provided.
+    markdownDescription: |-
+      Read `deprecation_message` for the author's guidance, including a replacement if one is
+      recommended. The list record uses `deprecation_message`; the nested manifest uses
+      `deprecationMessage`.
+    type: [string, 'null']
   description:
     title: Extension description
     description: >-
-      A short synopsis of the DSC extension's purpose.
+      A short summary of the extension's purpose, or null if none was reported.
+    markdownDescription: |-
+      `description` summarizes what the extension does. A `null` value means no description was
+      reported.
     # Should this include a maximum length or a pattern that forbids newlines?
-    type: string
+    # An unreported description serializes as null (v3.2.0 lib/dsc-lib/src/extensions/dscextension.rs:30-31).
+    type: [string, 'null']
   path:
-    title: Path
+    title: Extension manifest path
     description: >-
-      Indicates the path to the DSC extension on the file system.
-    type: string
+      Reports the extension manifest file path, or null when there is no manifest file.
+    markdownDescription: |-
+      Reports the extension manifest file path, or `null` when there is no manifest file.
+
+      This path identifies the manifest, not an executable that implements an extension operation.
+    # Only the manifest path is optional; the extension directory remains a PathBuf
+    # (9f39e338 lib/dsc-lib/src/extensions/dscextension.rs:31-37).
+    oneOf:
+      - type: string
+      - type: 'null'
   directory:
-    title: Directory
+    title: Extension manifest directory
     description: >-
-      Indicates the path to the folder containing the DSC extension on the file
-      system.
+      Reports the directory containing the extension manifest.
+    markdownDescription: |-
+      Reports the directory containing the extension manifest.
+
+      When no manifest directory is available, DSC reports an empty string (`""`), not `null`.
     type: string
   author:
-    title: Author
+    title: Extension author
     description: >-
-      Indicates the name of the person or organization that developed and
-      maintains the DSC extension.
+      The person or organization credited with the extension, or null if no author was reported.
+    markdownDescription: |-
+      A `null` value means the list record does not identify an author.
     type:
       - string
       - 'null'
   manifest:
-    $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml
+    title: Extension manifest
+    description: >-
+      The extension manifest DSC loaded during discovery.
+    markdownDescription: |-
+      The manifest describes the extension's operations, not the result of running them.
+    $ref: '#/$defs/serializedExtensionManifest'
+allOf:
+  # An empty nested import suffix list suppresses the outer command, not the capability
+  # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1237-1245,1255-1259).
+  - $comment: Only manifest.import determines whether discovery copies the outer import command.
+    if:
+      properties:
+        manifest:
+          required: [import]
+          properties:
+            import:
+              type: object
+              required: [fileExtensions]
+              properties:
+                fileExtensions: { const: [] }
+    then:
+      properties: {import: {type: 'null'}}
+    errorMessage: The outer 'import' must be null when 'manifest.import.fileExtensions' is empty.
+$defs:
+  # Discovery serializes the parsed ExtensionManifest, not the original document
+  # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1250-1259).
+  serializedExtensionManifest:
+    type: object
+    # Install is serialized even when unset, like the other optional methods
+    # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:56-57).
+    required: [$schema, type, version, description, discover, install, import, importParameters, secret]
+    unevaluatedProperties: false
+    properties:
+      $schema: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/$schema }
+      type: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/type }
+      version: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/version }
+      condition: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/condition }
+      deprecationMessage: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/deprecationMessage }
+      tags: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/tags, minItems: 1 }
+      exitCodes: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/exitCodes }
+      metadata: { $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/metadata }
+      # These six Option fields do not skip serialization when unset
+      # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:50-63).
+      description:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/description
+          - type: 'null'
+      discover:
+        title: Reported discovery method
+        description: >-
+          Reports how DSC invokes this extension for discovery, or null if it has no discovery method.
+        markdownDescription: |-
+          Reports how DSC invokes this extension for discovery, or `null` if it has no discovery method.
+
+          For a direct command, DSC reports `"args": null` when the authored manifest omitted `args`.
+          An explicit empty array stays empty. When authoring the command, omit `args` or supply an
+          array; do not write `null`.
+
+          For a JSON-RPC launcher, DSC omits `jsonrpc.args` when no startup arguments were specified.
+        required: [network]
+        dependentRequired: {executable: [args]}
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.discover.yaml
+          # A direct DiscoverMethod serializes unset args as null; the RPC launcher omits them
+          # (9f39e338 lib/dsc-lib/src/extensions/discover.rs:45-49;
+          # lib/dsc-lib/src/dscresources/resource_manifest.rs:531-535).
+          - type: object
+            required: [executable, args]
+            unevaluatedProperties: false
+            properties:
+              # DiscoverMethod serializes network even when the direct command has no args
+              # (202a8185 lib/dsc-lib/src/extensions/discover.rs:46-55,69-76).
+              network: { type: boolean }
+              executable: { $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml }
+              args: { type: 'null' }
+          - type: 'null'
+      import:
+        oneOf:
+          - $ref: '#/$defs/serializedImportMethod'
+          - type: 'null'
+      importParameters:
+        oneOf:
+          - $ref: '#/$defs/serializedImportMethod'
+          - type: 'null'
+      secret:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.secret.yaml
+          - type: 'null'
+      # An unset install method serializes as null, unlike the authored-input policy
+      # (c3a298e9 lib/dsc-lib/src/extensions/extension_manifest.rs:56-57).
+      install:
+        title: Reported install method
+        description: >-
+          Reports this extension's install method, or null if it doesn't support installation.
+        markdownDescription: |-
+          Reports this extension's install method, or `null` if it doesn't support installation.
+
+          DSC includes `install` in every reported manifest. When authoring a manifest, omit
+          `install` if the extension doesn't support installation instead of writing `null`.
+
+          For a direct command, DSC reports the executable and its ordered arguments. For
+          JSON-RPC, DSC reports the launcher settings under `jsonrpc`. Listing the extension
+          doesn't invoke its install method.
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.yaml#/properties/install
+          - type: 'null'
+
+  # Discovery copies the import command into the outer record and serializes the parsed manifest
+  # (9f39e338 lib/dsc-lib/src/discovery/command_discovery.rs:1236-1259).
+  serializedImportMethod:
+    type: object
+    required: [fileExtensions, executable, args, output]
+    unevaluatedProperties: false
+    properties:
+      executable: { $ref: /<PREFIX>/<VERSION>/definitions/commandExecutable.yaml }
+      # The nested manifest retains the suffix list even when it is empty
+      # (9f39e338 lib/dsc-lib/src/extensions/import.rs:29-32;
+      # lib/dsc-lib/src/discovery/command_discovery.rs:1259).
+      fileExtensions:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.import.yaml#/properties/fileExtensions
+          - const: []
+      # ImportMethod serializes both optional fields even when unset
+      # (9f39e338 lib/dsc-lib/src/extensions/import.rs:33-38).
+      args:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.import.yaml#/properties/args
+          - type: 'null'
+      output:
+        oneOf:
+          - $ref: /<PREFIX>/<VERSION>/extension/manifest.import.yaml#/properties/output
+          - type: 'null'

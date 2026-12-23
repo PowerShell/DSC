@@ -2,17 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/resourceCapabilities.json",
   "title": "Resource capabilities",
-  "description": "Define the operations you can invoke for a resource and how the resource behaves when invoked.",
+  "description": "Declare at least one capability and list each capability only once.",
   "type": "array",
+  "uniqueItems": true,
+  "minItems": 1,
   "items": {
+    "title": "Resource capability",
+    "description": "An operation or behavior advertised by the resource.",
     "type": "string",
     "enum": [
       "get",
       "set",
       "setHandlesExist",
-      "whatIf",
+      "setWhatIf",
       "test",
       "delete",
+      "deleteWhatIf",
       "export",
       "resolve"
     ]

@@ -173,6 +173,9 @@ Resource adapters set this property to a string that distinguishes between the i
 the resources they support. For example, the PowerShell adapters report `ClassBased`,
 `ScriptBased`, or `Binary` for adapted resources.
 
+Configuration resources report `configResource`. DSC uses this marker to select configuration
+execution; the `configResource` property contains the corresponding definition.
+
 ```yaml
 Type:     [string, 'null']
 Required: false

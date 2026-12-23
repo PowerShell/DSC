@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# Shared by resource and output declarations (lib/dsc-lib/src/configure/config_doc.rs:421).
+# Future Rust change: derive DscRepoSchema on Copy so the exporter uses this shared schema.
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/configure/config_doc.rs:421).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/document.copy.yaml
+
+title: Configuration copy loop
+description: >-
+  A named loop declaration on a resource instance or configuration output.
+markdownDescription: |-
+  A named loop declaration on a resource instance or configuration output. For a resource, DSC
+  creates one instance per iteration. For an output, DSC 3.2.0 warns and skips the output; it does
+  not execute the loop or return an empty array.
+
+examples:
+  - name: servers
+    count: 3
+
+type: object
+required:
+  - name
+  - count
+unevaluatedProperties: false
+properties:
+  name:
+    title: Loop name
+    description: >-
+      The name that identifies the loop in copy expressions.
+    markdownDescription: |-
+      The name that identifies the loop in copy expressions. Use this name with `copyIndex()` to
+      read the current zero-based iteration index.
+    type: string
+    # Reject accidental empty loop names; Rust accepts any String
+    # (lib/dsc-lib/src/configure/config_doc.rs:422).
+    minLength: 1
+  count:
+    title: Iteration count
+    description: >-
+      The number of iterations, given as an integer or a DSC expression.
+    markdownDescription: |-
+      The number of iterations, given as an integer or a DSC expression. Use a nonnegative count.
+      Zero is valid and creates no resource instances. DSC evaluates an expression at runtime; the
+      schema cannot check its result.
+    $ref: '#/$defs/IntOrExpression'
+    # Zero iterations are valid (dsc/tests/dsc_copy.tests.ps1:70).
+    minimum: 0
+  # Future Rust change: mark CopyMode with #[schemars(inline)] to keep its enum here
+  # (lib/dsc-lib/src/configure/config_doc.rs:396).
+  mode:
+    title: Execution mode
+    description: >-
+      The declared execution mode for the loop.
+    markdownDescription: |-
+      The declared execution mode for the loop. The schema recognizes `serial` and `parallel`, but
+      DSC 3.2.0 rejects either setting on a resource copy loop. Omit `mode` for resource loops in
+      this release.
+    type: string
+    enum: [serial, parallel]
+  batchSize:
+    title: Batch size
+    description: >-
+      The declared number of instances in a loop batch.
+    markdownDescription: |-
+      The declared number of instances in a loop batch. DSC 3.2.0 rejects `batchSize` on a resource
+      copy loop. Supplying a batch size does not enable batching.
+    $ref: '#/$defs/IntOrExpression'
+$defs:
+  IntOrExpression:
+    anyOf:
+      - type: integer
+        format: int64
+      - type: string

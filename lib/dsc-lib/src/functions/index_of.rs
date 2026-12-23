@@ -14,6 +14,7 @@ pub struct IndexOf {}
 impl Function for IndexOf {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "indexOf".to_string(),
             description: t!("functions.indexOf.description").to_string(),
             syntax: t!("functions.indexOf.syntax").to_string(),

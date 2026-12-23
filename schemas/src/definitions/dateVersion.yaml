@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# v3.2.0: publish the serialized DateVersion contract (lib/dsc-lib/src/types/date_version.rs:49).
+# v3.2.0: publish the reviewed configuration definition (lib/dsc-lib/src/types/date_version.rs:49).
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/definitions/dateVersion.yaml
+
+title: Date version
+description: >-
+  A resource version expressed as a calendar date with an optional prerelease suffix. Prefer
+  semantic versioning unless compatibility requires a date version.
+markdownDescription: |-
+  Use `YYYY-MM-DD` for a release or append a hyphen and one or more ASCII letters for a prerelease,
+  as in `2026-02-28-rc`. The year must be from `1000` through `9999`. Use two digits each for the
+  month and day.
+
+  The date must exist. For example, `2028-02-29` is valid, but `2026-02-29` isn't a leap day. Both
+  match the schema pattern; DSC rejects the second when it parses the version.
+
+  Prefer semantic versioning unless compatibility requires a date version.
+
+examples:
+  - '2028-02-29'
+  - '2026-02-28-rc'
+
+type: string
+pattern: ^(?<year>[1-9][0-9]{3})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[1-2][0-9]|3[0-1])(?:-(?<prerelease>[a-zA-Z]+))?$
+patternErrorMessage: >-
+  Use YYYY-MM-DD with a year from 1000 through 9999 and two digits each for
+  month and day. An optional prerelease suffix must be a hyphen followed by
+  one or more ASCII letters, as in 2026-02-28-rc.

@@ -1,29 +1,95 @@
-# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: <HOST>/<PREFIX>/<VERSION>/outputs/config/test.yaml
 
-title: Result for `dsc config test` command
+title: Configuration test result
 description: >-
-  Represents the data structure returned by the `dsc config test` command.
+  Reports whether tested resource instances are in their desired state. An instance can be out of its
+  desired state without the operation recording an error.
 
+markdownDescription: |-
+  This schema describes the default output of `dsc config test`. The command compares desired and
+  actual state without applying changes. Read `results` to find instances that aren't in their
+  desired state. Read `hadErrors` to determine whether the returned result records an error.
+
+  The published schema accepts omission, not explicit `null`, for unset `metadata` and
+  `executionInformation`. DSC 3.2.0 can serialize those fields as `null`.
 type: object
+# Publish unset operation details by omission (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:227-235).
 required:
-  - metadata
   - results
   - messages
   - hadErrors
+# Only configuration test result fields belong here (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:227-235).
+unevaluatedProperties: false
 properties:
-  metadata:
-    $ref: /<PREFIX>/<VERSION>/metadata/configurationDocumentResult.yaml
-  results:
-    title: Results
+  # Execution information here describes the whole test operation (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:228).
+  executionInformation:
+    title: Configuration execution information
     description: >-
-      The results of the `test` method for every DSC resource instance in the
-      DSC configuration document with the instance's name and type.
+      Describes the configuration test operation as a whole. Individual resource results can carry
+      their own execution information.
+    markdownDescription: |-
+      Describes the configuration operation as a whole. For details about one instance, read
+      `executionInformation` on that instance's entry in `results`.
+    $ref: /<PREFIX>/<VERSION>/config/executionInformation.yaml
+  # The evaluated outputs map can contain any JSON value (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:233-234).
+  outputs:
+    title: Evaluated configuration outputs
+    description: >-
+      Maps configuration output names to their evaluated values. DSC omits this property when it
+      produces no output values.
+    markdownDescription: |-
+      Each key is a configuration output name and each value is its evaluated value, not its
+      declaration. DSC omits `outputs` when it produces no output values. A named output can have
+      the value `null`: `{"outputs":{"answer":null}}` is valid for this field; `{"outputs":null}` is
+      not.
+    type: object
+    unevaluatedProperties: true
+  metadata:
+    # Use the shared configuration Metadata type (v3.2.0 lib/dsc-lib/src/configure/config_result.rs:229).
+    title: Configuration metadata
+    description: >-
+      Metadata for the configuration operation. Prefer executionInformation for details about the
+      operation.
+    markdownDescription: |-
+      DSC records operation details under `Microsoft.DSC` for compatibility. Prefer
+      `executionInformation` when reading those details.
+    $ref: /<PREFIX>/<VERSION>/config/document.metadata.yaml
+  results:
+    title: Resource instance test results
+    description: >-
+      The test result for each resource instance DSC tested, identified by its evaluated name and
+      resource type.
+    markdownDescription: |-
+      Each entry identifies one resource instance by its evaluated `name` and resource `type`. Read
+      its `result` for that instance's outcome. An instance skipped because its `condition` did not
+      evaluate to `true` has no entry.
     type: array
     items:
+      title: Resource instance test result
+      description: >-
+        The test findings for one resource instance, identified by its evaluated name and resource
+        type.
+      markdownDescription: |-
+        The full test result for one resource instance. Its `result` contains the test findings; its
+        `executionInformation`, when present, describes that instance rather than the whole
+        configuration.
       $ref: /<PREFIX>/<VERSION>/outputs/resource/test.full.yaml
   messages:
+    title: Resource messages
+    description: >-
+      Structured messages reported by resources during the test operation.
+    markdownDescription: |-
+      Structured resource messages recorded during this operation. An empty array means no messages
+      were recorded.
     $ref: /<PREFIX>/<VERSION>/definitions/messages.yaml
   hadErrors:
+    title: Operation had errors
+    description: >-
+      Indicates whether the returned test result records an error. An instance being out of its
+      desired state is not itself an error.
+    markdownDescription: |-
+      Indicates whether the returned result records an execution error. A resource reporting
+      `inDesiredState: false` is a test finding; it does not by itself set `hadErrors` to `true`.
     $ref: /<PREFIX>/<VERSION>/definitions/hadErrors.yaml

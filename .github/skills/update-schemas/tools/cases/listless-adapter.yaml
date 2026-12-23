@@ -1,0 +1,78 @@
+cases:
+  - id: listless-adapter-omitted-list
+    instance:
+      type: Example/Adapter
+      kind: adapter
+      version: 1.0.0
+      capabilities: [get, set]
+      deprecationMessage: null
+      path: adapter.json
+      description: null
+      directory: .
+      implementedAs: null
+      author: null
+      properties: null
+      requireAdapter: Example/ParentAdapter
+      schema: null
+      targetResource: null
+      adaptedManifest: null
+      adaptedContent: null
+      manifest:
+        $schema: https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json
+        type: Example/Adapter
+        kind: adapter
+        version: 1.0.0
+        get: {executable: tool, args: null}
+        set: {executable: tool, args: null, input: stdin}
+        adapter: {inputKind: single}
+    checks:
+      - schema: &cli
+          Source: outputs/resource/list.yaml
+          Canonical: outputs/resource/list.json
+          Bundle: bundled/outputs/resource/list.json
+          EditorBundle: bundled/outputs/resource/list.vscode.json
+        expect:
+          approved: {valid: true}
+          replay:
+            valid: false
+            diagnostic: {instancePointer: /manifest/adapter, keyword: required, missingProperty: list}
+      - schema: &stdout
+          Source: resource/stdout/list.yaml
+          Canonical: resource/stdout/list.json
+          Bundle: bundled/resource/stdout/list.json
+          EditorBundle: bundled/resource/stdout/list.vscode.json
+        expect: &bothValid
+          approved: {valid: true}
+          replay: {valid: true}
+
+  - id: listless-adapter-null-list
+    instance:
+      type: Example/Adapter
+      kind: adapter
+      version: 1.0.0
+      capabilities: [get, set]
+      deprecationMessage: null
+      path: adapter.json
+      description: null
+      directory: .
+      implementedAs: null
+      author: null
+      properties: null
+      requireAdapter: Example/ParentAdapter
+      schema: null
+      targetResource: null
+      adaptedManifest: null
+      adaptedContent: null
+      manifest:
+        $schema: https://aka.ms/dsc/schemas/v3.2.3/resource/manifest.json
+        type: Example/Adapter
+        kind: adapter
+        version: 1.0.0
+        get: {executable: tool, args: null}
+        set: {executable: tool, args: null, input: stdin}
+        adapter: {inputKind: single, list: null}
+    checks:
+      - schema: *cli
+        expect: *bothValid
+      - schema: *stdout
+        expect: *bothValid

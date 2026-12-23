@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/executionType.json",
+  "title": "Execution type",
+  "description": "Reports whether DSC ran the operation normally or in what-if mode.",
+  "type": "string",
+  "enum": [
+    "actual",
+    "whatIf"
+  ]
+}

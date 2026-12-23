@@ -14,6 +14,7 @@ pub struct Concat {}
 impl Function for Concat {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "concat".to_string(),
             description: t!("functions.concat.description").to_string(),
             syntax: t!("functions.concat.syntax").to_string(),

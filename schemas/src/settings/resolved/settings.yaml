@@ -1,0 +1,279 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/settings/resolved/settings.yaml
+
+title: Resolved settings
+description: >-
+  Reports the effective DSC settings and the scope that supplied each value.
+markdownDescription: |-
+  Reports the effective DSC settings and the scope that supplied each value.
+
+  Read the `scope` alongside each `value`. Fields in the same group can come from different scopes.
+  For example, a workspace preference can set the trace level while system policy enforces the trace
+  format. The `tracing` portion of the report would then look like this:
+
+  ```json
+  {
+    "level": {"value": "warn", "scope": "workspace"},
+    "format": {"value": "json", "scope": "policy"}
+  }
+  ```
+
+  A scope of `default` means DSC used the code default for that field. This report shows the values
+  in effect, not every value considered during resolution.
+
+# DscSettingsResolved always emits all six members, even when every value came from code defaults
+# (9f39e338 lib/dsc-lib/src/settings/resolved/settings.rs:55-230).
+readOnly: true
+type: object
+required:
+  - resourceReuse
+  - resourceTimeouts
+  - forbidIgnoreSettingsFile
+  - ignoreSettingsFile
+  - tracing
+  - resourcePath
+unevaluatedProperties: false
+properties:
+  resourceReuse:
+    $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+    title: Resource process reuse
+    description: >-
+      Reports whether the resolved DSC setting permits reuse of JSON-RPC resource processes.
+    markdownDescription: |-
+      Reports whether the resolved DSC setting permits reuse of JSON-RPC resource processes.
+
+      If `value` is `false`, neither a configuration document nor a resource instance can enable
+      reuse. If `value` is `true`, DSC may reuse a process, but the document or instance can still
+      disable reuse. This field does not report whether DSC actually reused a process.
+
+      The code default is `true`. Read `scope` to distinguish that code default from an explicit
+      setting with the same value.
+    properties:
+      value:
+        $ref: /<PREFIX>/<VERSION>/settings/fields/resourceReuse.yaml
+  # Each timeout has its own scope. Initialization and shutdown use NonZeroU64; requests use u64
+  # (lib/dsc-lib/src/settings/fields/resource_timeouts.rs:21-30).
+  resourceTimeouts:
+    title: Resource process timeouts
+    description: >-
+      Reports the resolved DSC timeout settings for JSON-RPC resource processes.
+    markdownDescription: |-
+      Reports the resolved DSC timeout settings for JSON-RPC resource processes.
+
+      Each timeout has its own `value`, in milliseconds, and its own `scope`:
+
+      - `initializeTimeoutMS` limits the wait for the response to `initialize`. The code default is
+        `250`.
+      - `requestTimeoutMS` limits the wait for an invocation to complete with a result or an error.
+        Progress and trace messages do not restart the timer. The code default is `0`, which sets no
+        per-request time limit.
+      - `shutdownTimeoutMS` limits the wait for the response to `shutdown`. DSC then uses the same
+        timeout again to send `exit` and wait for the process to exit. The code default is `250`.
+
+      Read `scope` before interpreting `value`. For example, these two reports show the same numeric
+      value but have different effects:
+
+      - `{"value":0,"scope":"default"}`: DSC uses the resource manifest's `requestTimeoutMS` if the
+        manifest specifies it. Otherwise, no per-request time limit applies.
+      - `{"value":0,"scope":"policy"}`: Policy explicitly sets no per-request time limit, even if
+        the manifest specifies one.
+
+      A configuration document cannot override these timeouts. If a deadline expires, DSC reports a
+      timeout error and terminates the process if it is still running.
+    type: object
+    required:
+      - initializeTimeoutMS
+      - requestTimeoutMS
+      - shutdownTimeoutMS
+    unevaluatedProperties: false
+    properties:
+      initializeTimeoutMS:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Initialization timeout
+        description: >-
+          Reports how long DSC waits for a response to initialize, in milliseconds, and the scope
+          that supplied the timeout.
+        markdownDescription: |-
+          Reports how long DSC waits for a response to `initialize`, in milliseconds, and the scope
+          that supplied the timeout.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml#/properties/initializeTimeoutMS
+      requestTimeoutMS:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Request timeout
+        description: >-
+          Reports the per-request timeout in milliseconds and the scope that supplied it.
+        markdownDescription: |-
+          Reports the per-request timeout in milliseconds and the scope that supplied it.
+
+          A `value` of `0` with `scope` set to `default` lets the resource manifest supply a
+          timeout. An explicit `0` from policy means no per-request time limit, even if the manifest
+          specifies one.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml#/properties/requestTimeoutMS
+      shutdownTimeoutMS:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Shutdown timeout
+        description: >-
+          Reports the timeout DSC uses for each stage of resource shutdown, in milliseconds, and the
+          scope that supplied it.
+        markdownDescription: |-
+          Reports the timeout DSC uses for each stage of resource shutdown, in milliseconds, and the
+          scope that supplied it.
+
+          DSC first waits for the response to `shutdown`. It then uses the same timeout again to
+          send `exit` and wait for the process to exit.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourceTimeouts.yaml#/properties/shutdownTimeoutMS
+  forbidIgnoreSettingsFile:
+    $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+    title: Forbid ignore settings file
+    description: >-
+      Reports whether policy forbids DSC from skipping existing preference settings files.
+    markdownDescription: |-
+      Reports whether policy forbids DSC from skipping existing preference settings files.
+
+      If `value` is `true`, DSC loads and resolves each machine, user, and workspace preference file
+      that exists, even if policy, the command line, or the environment requests that DSC skip it.
+      This does not require any preference file to exist.
+
+      If `value` is `false`, read the resolved `ignoreSettingsFile` value to see whether DSC skips
+      preference files. A `scope` of `policy` means policy explicitly supplied the value. A `scope`
+      of `default` means DSC used the code default of `false`.
+    properties:
+      value:
+        $ref: /<PREFIX>/<VERSION>/settings/fields/forbidIgnoreSettingsFile.yaml
+  ignoreSettingsFile:
+    $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+    title: Ignore settings file
+    description: >-
+      Reports whether DSC skips preference settings files.
+    markdownDescription: |-
+      Reports whether DSC skips preference settings files.
+
+      If `value` is `true`, DSC skips loading and resolving machine, user, and workspace preference
+      files. If `value` is `false`, DSC loads and resolves each file that exists. Neither value
+      causes DSC to skip the system policy file.
+
+      This is the effective decision, not a record of a skip request. For example, if
+      `forbidIgnoreSettingsFile` is `true`, a caller can pass `--ignore-settings-file` and the
+      resolved `ignoreSettingsFile` value will still be `false`.
+    properties:
+      value:
+        $ref: /<PREFIX>/<VERSION>/settings/fields/ignoreSettingsFile.yaml
+  # Unlike optional file inputs, resolved container members always have their own value and scope
+  # (lib/dsc-lib/src/settings/fields/macros/define_container_field.rs:356-365).
+  tracing:
+    title: Tracing
+    description: >-
+      Reports which trace messages DSC writes to stderr and how it formats them.
+    markdownDescription: |-
+      Reports which trace messages DSC writes to `stderr` and how it formats them.
+
+      Read `level.value` for the minimum severity and `format.value` for the output format. Each
+      has its own `scope`. For example, if `level.value` is `warn` and `format.value` is `json`,
+      DSC writes each warning or error as one JSON object per line, even if different sources
+      supplied those two settings.
+    type: object
+    required:
+      - level
+      - format
+    unevaluatedProperties: false
+    properties:
+      level:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Trace level
+        description: >-
+          Reports the minimum severity DSC writes to stderr and the scope that supplied it.
+        markdownDescription: |-
+          Reports the minimum severity DSC writes to `stderr` and the scope that supplied it.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/tracing.yaml#/properties/level
+      format:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Trace format
+        description: >-
+          Reports the format DSC uses for trace messages and the scope that supplied it.
+        markdownDescription: |-
+          Reports the format DSC uses for trace messages and the scope that supplied it.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/tracing.yaml#/properties/format
+  resourcePath:
+    title: Resource path
+    description: >-
+      Reports where DSC discovers manifests and whether it restricts executable launches.
+    markdownDescription: |-
+      Reports where DSC discovers manifests and whether it restricts executable launches.
+
+      Read `directories.value` together with `restricted.value` and `appendEnvPath.value`. Each
+      field has its own `scope`. The directory list alone is not the complete search path. For
+      example, DSC reports the code defaults as:
+
+      ```json
+      {
+        "directories": {"value": [], "scope": "default"},
+        "appendEnvPath": {"value": true, "scope": "default"},
+        "restricted": {"value": false, "scope": "default"}
+      }
+      ```
+
+      With those values, DSC searches its installation folder and the folders in `PATH` for
+      manifests. In unrestricted mode, listed directories affect manifest discovery but do not limit
+      which executables DSC can invoke.
+
+      When `restricted.value` is `true`, DSC discovers manifests and permits executable launches
+      only for files directly inside the listed directories. Subfolders, folders in `PATH`, and the
+      DSC installation folder are not included unless listed. DSC returns an error instead of
+      launching an executable outside those directories.
+    type: object
+    required:
+      - directories
+      - appendEnvPath
+      - restricted
+    unevaluatedProperties: false
+    properties:
+      # Use the authored uniqueness rule even though DSC currently copies paths without deduplication
+      # (lib/dsc-lib/src/settings/dsc_settings.rs:1264-1275).
+      directories:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Resource directories
+        description: >-
+          Reports the resolved list of resource directories and the scope that supplied it.
+        markdownDescription: |-
+          Reports the resolved list of resource directories and the scope that supplied it.
+
+          Read `restricted.value` and `appendEnvPath.value` to see whether DSC searches other
+          directories and whether it restricts executable launches.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml#/properties/directories
+      appendEnvPath:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Append PATH
+        description: >-
+          Reports whether DSC is configured to include directories from PATH in manifest discovery
+          and the scope that supplied that setting.
+        markdownDescription: |-
+          Reports whether DSC is configured to include directories from `PATH` in manifest discovery
+          and the scope that supplied that setting.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml#/properties/appendEnvPath
+      restricted:
+        $ref: /<PREFIX>/<VERSION>/settings/resolved/field.yaml
+        title: Restricted resource path
+        description: >-
+          Reports whether DSC restricts manifest discovery and executable launches to files directly
+          inside the listed directories, and the scope that supplied that setting.
+        markdownDescription: |-
+          Reports whether DSC restricts manifest discovery and executable launches to files directly
+          inside the listed directories, and the scope that supplied that setting.
+        properties:
+          value:
+            $ref: /<PREFIX>/<VERSION>/settings/fields/resourcePath.yaml#/properties/restricted

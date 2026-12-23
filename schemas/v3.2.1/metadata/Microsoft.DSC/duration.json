@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/metadata/Microsoft.DSC/duration.json",
+  "$comment": "The canonical schema for `duration` is `executionInformation/duration.yaml`. This reference preserves the original `metadata/Microsoft.DSC/duration.yaml` URI for existing consumers.",
+  "$ref": "/PowerShell/DSC/main/schemas/v3.2.1/executionInformation/duration.json"
+}

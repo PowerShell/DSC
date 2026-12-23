@@ -23,30 +23,23 @@ Describe 'Discover extension tests' {
     It 'Discover extensions' {
         $out = dsc extension list | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        if ($IsWindows) {
-            $out.Count | Should -Be 3 -Because ($out | Out-String)
-            $out[0].type | Should -BeExactly 'Microsoft.PowerShell/Discover'
-            $out[0].version | Should -BeExactly '0.1.1'
-            $out[0].capabilities | Should -BeExactly @('discover')
-            $out[0].manifest | Should -Not -BeNullOrEmpty
-            $out[1].type | Should -BeExactly 'Microsoft.Windows.Appx/Discover'
-            $out[1].version | Should -BeExactly '0.1.0'
-            $out[1].capabilities | Should -BeExactly @('discover')
-            $out[1].manifest | Should -Not -BeNullOrEmpty
-            $out[2].type | Should -BeExactly 'Test/Discover'
-            $out[2].version | Should -BeExactly '0.1.0'
-            $out[2].capabilities | Should -BeExactly @('discover')
-            $out[2].manifest | Should -Not -BeNullOrEmpty
-        } else {
-            $out.Count | Should -Be 2 -Because ($out | Out-String)
-            $out[0].type | Should -BeExactly 'Microsoft.PowerShell/Discover'
-            $out[0].version | Should -BeExactly '0.1.1'
-            $out[0].capabilities | Should -BeExactly @('discover')
-            $out[0].manifest | Should -Not -BeNullOrEmpty
-            $out[1].type | Should -BeExactly 'Test/Discover'
-            $out[1].version | Should -BeExactly '0.1.0'
-            $out[1].capabilities | Should -BeExactly @('discover')
-            $out[1].manifest | Should -Not -BeNullOrEmpty
+        $expected = @(
+            @{ type = 'Microsoft.DSC.Cache/Discover'; version = '0.1.0' }
+            @{ type = 'Microsoft.PowerShell/Discover'; version = '0.1.1' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.2.0' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Installer'; version = '0.2.0' }
+            if ($IsWindows) {
+                @{ type = 'Microsoft.Windows.Appx/Discover'; version = '0.1.0' }
+            }
+            @{ type = 'Test/Discover'; version = '0.1.0' }
+        )
+        $out.Count | Should -Be $expected.Count -Because ($out | Out-String)
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            $out[$index].type | Should -BeExactly $expected[$index].type
+            $out[$index].version | Should -BeExactly $expected[$index].version
+            $capability = if ($expected[$index].type -like '*/Installer') { 'install' } else { 'discover' }
+            $out[$index].capabilities | Should -BeExactly @($capability)
+            $out[$index].manifest | Should -Not -BeNullOrEmpty
         }
     }
 
@@ -256,18 +249,28 @@ $action | ConvertTo-Json -Compress -Depth 10
         $foundWideLine | Should -BeTrue
     }
 
-    It 'Failed extension discovery should not fail overall discovery' -Skip:(!$IsWindows) {
+    It 'Failed extension discovery should not fail overall discovery' {
         try {
-            # exclude finding powershell.exe
             $oldPath = $env:PATH
-            $dscFolder = Split-Path (Get-Command dsc).Source -Parent
-            $env:PATH = "$env:PROGRAMFILES\PowerShell\7;$dscFolder"
+            $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESTRICTED_PATH = $null
+            $extensionManifest = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = 'Test/MissingExecutable'
+                version = '0.1.0'
+                discover = @{
+                    executable = 'dsc-test-missing-discover-executable'
+                }
+            }
+            $extensionManifest | ConvertTo-Json -Depth 5 | Set-Content -Path "$TestDrive/missing.dsc.extension.json"
+            $env:PATH = "$TestDrive" + [System.IO.Path]::PathSeparator + $oldPath
             $out = dsc -l warn resource list 2> $TestDrive/error.log | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0
             $out.Count | Should -BeGreaterThan 0
-            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Microsoft.Windows.Appx/Discover' failed to discover resources: Command: Operation Executable 'powershell' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
+            (Get-Content -Path "$TestDrive/error.log" -Raw) | Should -BeLike "*WARN Extension 'Test/MissingExecutable' failed to discover resources: Command: Operation Executable 'dsc-test-missing-discover-executable' not found*" -Because (Get-Content -Path "$TestDrive/error.log" -Raw | Out-String)
         } finally {
             $env:PATH = $oldPath
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
         }
     }
 

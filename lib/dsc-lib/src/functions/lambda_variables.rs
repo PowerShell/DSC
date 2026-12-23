@@ -14,6 +14,7 @@ pub struct LambdaVariables {}
 impl Function for LambdaVariables {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "lambdaVariables".to_string(),
             description: t!("functions.lambdaVariables.description").to_string(),
             syntax: t!("functions.lambdaVariables.syntax").to_string(),

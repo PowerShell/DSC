@@ -1,0 +1,62 @@
+cases:
+  - id: exact
+    instance: '=1.2.3'
+    checks: &valid
+      - schema: &canonical {Source: definitions/semverReq.yaml, Canonical: definitions/semverRequirement.json}
+        expect: &pass {previous: {valid: true}, approved: {valid: true}, replay: {valid: true}}
+      - schema: &legacy {Source: definitions/semverRequirement.yaml, Canonical: definitions/semverRequirement.json}
+        expect: *pass
+      - schema: &resource {Source: definitions/resourceVersionReq.yaml, Canonical: definitions/resourceVersionReq.json}
+        expect: *pass
+  - id: range
+    instance: '>=1.2.3, <2.0.0'
+    checks: *valid
+  - id: wildcard
+    instance: '=1.2.*'
+    checks: *valid
+  - id: prerelease
+    instance: '=1.2.3-rc.1'
+    checks: *valid
+  - id: implicit-operator
+    instance: '1.2.3'
+    checks: &invalid
+      - schema: *canonical
+        expect: &fail {previous: {valid: false}, approved: {valid: false}, replay: {valid: false}}
+      - schema: *legacy
+        expect: *fail
+      - schema: *resource
+        expect: *fail
+  - id: build-metadata
+    instance: '=1.2.3+build'
+    checks: *invalid
+  - id: wildcard-letter
+    instance: '=1.2.x'
+    checks: *invalid
+  - id: missing-second-operator
+    instance: '>=1.2.3, 2.0.0'
+    checks: *invalid
+  - id: non-string
+    instance: 123
+    checks: *invalid
+  - id: date-only-resource-fallback
+    instance: '2026-01-15-rc'
+    checks:
+      - schema: *canonical
+        expect: *fail
+      - schema: *legacy
+        expect: *fail
+      - schema: *resource
+        expect: *pass
+  - id: dsc-version-range
+    instance: {version: '>=3.2.0, <3.3.0'}
+    checks:
+      - schema: &directive {Source: config/directive.yaml, Canonical: config/directive.json}
+        expect: *pass
+  - id: dsc-version-missing-operator
+    instance: {version: '1.2.3'}
+    checks: &invalidDirective
+      - schema: *directive
+        expect: *fail
+  - id: no-date-fallback-for-dsc
+    instance: {version: '2026-01-15-rc'}
+    checks: *invalidDirective

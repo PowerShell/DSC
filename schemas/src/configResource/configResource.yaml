@@ -1,0 +1,215 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/configResource/configResource.yaml
+
+title: Reusable configuration resource
+description: >-
+  Defines a DSC configuration that other configurations can use as a resource.
+markdownDescription: |-
+  Defines a DSC configuration that other configurations can use as a resource.
+
+  Set `manifest.type` to the resource name other authors will use. Declare inputs in `parameters`
+  and results in `outputs`. A parameter with no matching output is write-only. A nonsecure value
+  output with no matching parameter is read-only. DSC infers these access modes; don't add
+  `readOnly` or `writeOnly` to the declarations.
+
+  To expose a property for both input and output, declare a nonsecure parameter and a value output
+  with the same name and type. DSC checks shared names for matching types when it loads the file
+  as a resource. Secure parameters remain write-only. Define at least one nonsecure `value`
+  output: DSC skips secure outputs and output copy loops.
+
+# ConfigResource flattens Configuration alongside manifest; its schema and loader require outputs
+# (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:61-98).
+type: object
+required:
+  - $schema
+  - manifest
+  - resources
+  - outputs
+unevaluatedProperties: false
+properties:
+  $schema:
+    # ConfigResource selects its own recognized canonical and bundled URIs, not Configuration's
+    # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:63-80,89-92;
+    # lib/dsc-lib-jsonschema/src/dsc_repo/mod.rs:77-103).
+    type: string
+    format: uri
+    enum:
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.2/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.1/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.0.0/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.3/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.3/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.3.0/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.3.0/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.3/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.3/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.2/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.2/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.1/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.1/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.2.0/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.2.0/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.3/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.3/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.2/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.2/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.1/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.1/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.1.0/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.0/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.1.0/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.2/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.2/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.2/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.1/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.1/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/v3.0.0/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/v3.0.0/bundled/configResource/configResource.vscode.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/configResource/configResource.json
+      - https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/configResource/configResource.vscode.json
+      - https://aka.ms/dsc/schemas/vNext/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.json
+      - https://aka.ms/dsc/schemas/vNext/bundled/configResource/configResource.vscode.json
+  manifest:
+    $ref: /<PREFIX>/<VERSION>/configResource/manifest.yaml
+  contentVersion:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/contentVersion
+  directives:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/directives
+  executionInformation:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/executionInformation
+  functions:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/functions
+  metadata:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/metadata
+  outputs:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/outputs
+    minProperties: 1
+    # The loader needs at least one nonsecure value output. Other outputs need not qualify
+    # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:89-98).
+    allOf:
+      - $comment: Reject maps where every output is either secure or lacks a value.
+        not:
+          additionalProperties:
+            not:
+              required: [type, value]
+              properties:
+                type:
+                  not:
+                    enum:
+                      - secureString
+                      - secureObject
+        errorMessage: Define at least one nonsecure output with 'value', not just 'copy'.
+  parameters:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/parameters
+  resources:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/resources
+  variables:
+    $ref: /<PREFIX>/<VERSION>/config/document.yaml#/properties/variables
+
+defaultSnippets:
+  - label: ' Expose a child resource through a reusable configuration'
+    markdownDescription: |-
+      Pass a greeting to a child resource and return the child's output on `get`. The matching
+      string parameter and output make `greeting` both an input and a public result.
+    body:
+      '${escape_dollar:$}schema':
+        <HOST>/<PREFIX>/<VERSION>/bundled/configResource/configResource.vscode.json
+      manifest:
+        type: '${1:Example/Greeting}'
+        version: '${2:0.1.0}'
+        description: '${3:Returns a greeting from a child resource.}'
+        author: '${4:Example team}'
+        tags:
+          - '${5:greeting}'
+        operations:
+          - get
+      parameters:
+        '${6:greeting}':
+          type: string
+          defaultValue: '${7:Hello, World!}'
+      resources:
+        - name: '${8:message}'
+          type: '${9:Microsoft.DSC.Debug/Echo}'
+          properties:
+            # Keep bracketed DSC expressions quoted so YAML does not parse them as flow sequences.
+            output: >-
+              ^"[parameters('$6')]"
+      outputs:
+        '$6':
+          type: string
+          value: >-
+            ^"[reference(resourceId('$9', '$8')).output]"

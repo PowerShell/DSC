@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/resource/stdout/list.json",
+  "title": "List resource operation stdout",
+  "description": "Defines the representation of an adapted resource in DSC. DSC expects every JSON Line emitted to stdout for the **List** operation to adhere to this schema.",
+  "$ref": "#/$defs/dscResource",
+  "required": [
+    "requireAdapter"
+  ],
+  "properties": {
+    "requireAdapter": {
+      "title": "Required adapter",
+      "description": "Defines the fully qualified type name of the adapter that the adapted resource depends on. An adapter should always set this value to its own fully qualified resource type name.",
+      "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+    }
+  },
+  "$defs": {
+    "dscResource": {
+      "type": "object",
+      "required": [
+        "type",
+        "kind",
+        "version",
+        "capabilities",
+        "path",
+        "directory"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceType.json"
+        },
+        "kind": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceKind.json"
+        },
+        "version": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceVersion.json"
+        },
+        "capabilities": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/definitions/resourceCapabilities.json"
+        },
+        "path": {
+          "title": "Path",
+          "description": "Indicates the path to the adapted resource on the file system.",
+          "type": "string"
+        },
+        "directory": {
+          "title": "Directory",
+          "description": "Indicates the path to the folder containing the adapted resource on the file system.",
+          "type": "string"
+        },
+        "implementedAs": {
+          "title": "Custom implementation name",
+          "description": "A string names the custom implementation. If omitted or null, this field does not identify a custom implementation.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/implementedAs"
+        },
+        "author": {
+          "title": "Author",
+          "description": "Indicates the name of the person or organization that developed and maintains the adapted Resource.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/author"
+        },
+        "properties": {
+          "title": "Properties",
+          "description": "Defines the adapted resource's property names.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/properties"
+        },
+        "description": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/description"
+        },
+        "deprecationMessage": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/deprecationMessage"
+        },
+        "requireAdapter": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/requireAdapter"
+        },
+        "schema": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/schema"
+        },
+        "manifest": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.2.0/outputs/resource/list.json#/properties/manifest"
+        },
+        "targetResource": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/dscResource"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

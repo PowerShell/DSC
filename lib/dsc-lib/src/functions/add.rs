@@ -14,6 +14,7 @@ pub struct Add {}
 impl Function for Add {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "add".to_string(),
             description: t!("functions.add.description").to_string(),
             syntax: t!("functions.add.syntax").to_string(),

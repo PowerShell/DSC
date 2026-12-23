@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.schema.json",
+  "title": "Instance Schema",
+  "description": "Defines how DSC must validate a JSON blob representing an instance of the DSC resource.",
+  "examples": [
+    {
+      "command": {
+        "executable": "registry",
+        "args": [
+          "schema"
+        ]
+      }
+    },
+    {
+      "embedded": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "OSInfo",
+        "type": "object",
+        "required": [],
+        "properties": {
+          "$id": {
+            "type": "string"
+          },
+          "architecture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bitness": {
+            "$ref": "#/definitions/Bitness"
+          },
+          "codename": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "family": {
+            "$ref": "#/definitions/Family"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "definitions": {
+          "Bitness": {
+            "type": "string",
+            "enum": [
+              "32",
+              "64",
+              "unknown"
+            ]
+          },
+          "Family": {
+            "type": "string",
+            "enum": [
+              "Linux",
+              "macOS",
+              "Windows"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "command": {
+      "title": "Instance Schema Command",
+      "description": "Defines how DSC must call the DSC resource to get the JSON Schema for validating a JSON blob representing an instance of the DSC resource.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandExecutable.json"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/resourceTypeArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/resourceVersionArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/definitions/commandArgs/resourceVersionArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ],
+          "title": "Command arguments",
+          "description": "Defines the list of arguments to pass to the command to return the JSON Schema for the resource."
+        }
+      }
+    },
+    "embedded": {
+      "$ref": "/PowerShell/DSC/main/schemas/v3.3.0/resource/manifest.schema.embedded.json"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "command"
+      ]
+    },
+    {
+      "required": [
+        "embedded"
+      ]
+    }
+  ]
+}

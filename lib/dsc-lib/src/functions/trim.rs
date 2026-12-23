@@ -14,6 +14,7 @@ pub struct Trim {}
 impl Function for Trim {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "trim".to_string(),
             description: t!("functions.trim.description").to_string(),
             syntax: t!("functions.trim.syntax").to_string(),

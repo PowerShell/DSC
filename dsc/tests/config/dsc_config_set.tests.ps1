@@ -37,4 +37,16 @@ Describe 'dsc config set tests' {
         $out.metadata.'Microsoft.DSC'.securityContext | Should -Not -BeNullOrEmpty
 
     }
+
+    It 'Instance without properties can be set' {
+        $configYaml = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+- name: example
+  type: Test/Operation
+'@
+        $out = dsc config set -i $configYaml 2> "$TestDrive/error.log" | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+        $out.results.Count | Should -Be 1
+    }
 }

@@ -17,6 +17,7 @@ pub struct DataUriToString {}
 impl Function for DataUriToString {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "dataUriToString".to_string(),
             description: t!("functions.dataUriToString.description").to_string(),
             syntax: t!("functions.dataUriToString.syntax").to_string(),

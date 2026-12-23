@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/outputs/resource/test.simple.json",
+  "title": "Test findings for one instance",
+  "description": "Compares desired and actual state for one instance without applying changes.",
+  "type": "object",
+  "required": [
+    "desiredState",
+    "actualState",
+    "inDesiredState",
+    "differingProperties"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "desiredState": {
+      "title": "Desired state",
+      "description": "The state DSC tested the instance against.",
+      "type": "object"
+    },
+    "actualState": {
+      "title": "Actual state",
+      "description": "The state reported for the instance.",
+      "type": "object"
+    },
+    "inDesiredState": {
+      "title": "Instance is in the desired state",
+      "description": "The overall finding of the test for this instance.",
+      "type": "boolean"
+    },
+    "differingProperties": {
+      "title": "Differing properties",
+      "description": "Names of properties reported as different. An empty array means no property names were reported.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "title": "Differing property name",
+        "description": "The name of one property reported as different between desired and actual state.",
+        "type": "string"
+      }
+    }
+  }
+}

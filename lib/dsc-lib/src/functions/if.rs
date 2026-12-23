@@ -14,6 +14,7 @@ pub struct If {}
 impl Function for If {
     fn get_metadata(&self) -> FunctionMetadata {
         FunctionMetadata {
+            requires_runtime: false,
             name: "if".to_string(),
             description: t!("functions.if.description").to_string(),
             syntax: t!("functions.if.syntax").to_string(),

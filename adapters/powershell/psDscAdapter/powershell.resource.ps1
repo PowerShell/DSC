@@ -6,8 +6,8 @@
     ''
 )]
 param(
-    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, Validate, ClearCache.')]
-    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'Validate', 'ClearCache')]
+    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
+    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
     [string]$Operation,
     [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
     [string]$jsonInput = '{}',
@@ -31,13 +31,13 @@ function Write-DscTrace {
     )
 
     process {
-        $trace = @{$Operation.ToLower() = $Message }
+    $trace = @{$Operation.ToLower() = $Message }
 
-        if ($Now) {
-            $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10))
-        } else {
-            $traceQueue.Enqueue($trace)
-        }
+    if ($Now) {
+        $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10))
+    } else {
+        $traceQueue.Enqueue($trace)
+    }
     }
 }
 
@@ -61,8 +61,8 @@ function Clear-EventSubscribers {
 $ps = [PowerShell]::Create().AddScript({
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, Validate, ClearCache.')]
-        [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'Validate', 'ClearCache')]
+        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
+        [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
         [string]$Operation,
         [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
         [string]$jsonInput = '{}',
@@ -130,19 +130,294 @@ $ps = [PowerShell]::Create().AddScript({
             }
         }
 
-        if ('Validate' -ne $Operation) {
-            Write-Debug -Debug -Message "jsonInput=$jsonInput"
+        # load private functions of psDscAdapter stub module
+        if ($PSVersionTable.PSVersion.Major -le 5) {
+            $psDscAdapter = Import-Module "$ScriptRoot/win_psDscAdapter.psd1" -Force -PassThru
+        }
+        else {
+            $psDscAdapter = Import-Module "$ScriptRoot/psDscAdapter.psd1" -Force -PassThru
+        }
 
-            # load private functions of psDscAdapter stub module
-            if ($PSVersionTable.PSVersion.Major -le 5) {
-                $psDscAdapter = Import-Module "$ScriptRoot/win_psDscAdapter.psd1" -Force -PassThru
+        # initialize OUTPUT as array
+        $result = [System.Collections.Generic.List[Object]]::new()
+
+        function ConvertTo-CanonicalPropertyName {
+            param([string]$Name)
+
+            if ($Name -cmatch '^[A-Za-z0-9]+$') {
+                # Preserve acronym boundaries, for example IPAddress -> ipAddress.
+                $prefix = [regex]::Match($Name, '^[A-Z]+(?=[A-Z][a-z]|[0-9]|$)|^[A-Z]').Value
+                return $prefix.ToLowerInvariant() + $Name.Substring($prefix.Length)
             }
-            else {
-                $psDscAdapter = Import-Module "$ScriptRoot/psDscAdapter.psd1" -Force -PassThru
+            return $Name
+        }
+
+        function Test-PropertyAllowsNull {
+            param($Property)
+
+            $typeName = $Property.PropertyType -replace '^\[(.*)\]$', '$1'
+            return $Property.AllowNull -or ($Property.IsMandatory -and -not $typeName.EndsWith('[]') -and $typeName -match '^(?:System\.)?Nullable\[')
+        }
+
+        function Test-LcmResource {
+            param($ResourceInfo)
+
+            # JSON caches serialize ScriptBased and Binary enum members as 0 and 2.
+            return $ResourceInfo.ImplementationDetail -in @('ScriptBased', 'Binary', 0, 2)
+        }
+
+        function Test-LcmProperty {
+            param([string]$Name)
+
+            return $Name -in @(
+                'DependsOn', 'PsDscRunAsCredential', 'PSComputerName', 'PSShowComputerName',
+                'RunspaceId', 'ModuleName', 'ModuleVersion', 'ResourceId', 'SourceInfo', 'ConfigurationName'
+            )
+        }
+
+        function ConvertTo-ResourceState {
+            param(
+                $State,
+                $Properties,
+                [bool]$ExcludeLcmProperties,
+                $KeyValues
+            )
+
+            $canonicalState = @{}
+            $stateProperties = @(if ($State -is [System.Collections.IDictionary]) { $State.PSBase.Keys } else { $State.PSObject.Properties.Name })
+            if ($ExcludeLcmProperties -and $null -ne $KeyValues) {
+                $stateProperties += @($Properties | Where-Object {
+                    ($_.IsKey -or ($null -eq $_.IsKey -and $_.IsMandatory)) -and $_.Name -notin $stateProperties
+                } | Select-Object -ExpandProperty Name)
+            }
+            foreach ($name in $stateProperties) {
+                if ($ExcludeLcmProperties -and (Test-LcmProperty -Name $name)) {
+                    continue
+                }
+                if ($State -is [System.Collections.IDictionary]) {
+                    $value = $State[$name]
+                } else {
+                    $value = $State.$name
+                }
+                $property = $Properties | Where-Object -Property Name -EQ $name | Select-Object -First 1
+                if ($null -eq $value -and $ExcludeLcmProperties -and
+                    ($property.IsKey -or ($null -eq $property.IsKey -and $property.IsMandatory))) {
+                    $value = $KeyValues.$name
+                }
+                if ($null -eq $value -and -not $property.IsMandatory -and -not (Test-PropertyAllowsNull -Property $property)) {
+                    continue
+                }
+                if ($value -is [array]) {
+                    $value = @($value | ForEach-Object {
+                        if ($_ -is [System.Enum]) { $_.ToString() } else { ,$_ }
+                    })
+                } elseif ($value -is [System.Enum]) {
+                    $value = $value.ToString()
+                }
+                $propertyName = if ($property) { $property.Name } else { $name }
+                $canonicalState[(ConvertTo-CanonicalPropertyName -Name $propertyName)] = $value
+            }
+            return $canonicalState
+        }
+
+        function ConvertTo-PropertySchema {
+            [CmdletBinding()]
+            param(
+                [string]$PropertyType,
+                [string[]]$Values,
+                [bool]$AllowNull,
+                [bool]$IsClass,
+                [bool]$IsEnum,
+                [switch]$ForOutput,
+                [bool]$IgnoreCase = $true,
+                [bool]$HasValidateSet = $true
+            )
+
+            # Windows PowerShell metadata can wrap type names in brackets.
+            $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
+            if ($AllowNull -and -not $ForOutput -and $HasValidateSet -and $Values.Count -gt 0) {
+                if ($typeName.EndsWith('[]') -or $typeName -match '^(?:System\.)?Nullable\[') {
+                    $AllowNull = $false
+                } else {
+                    $nullType = [System.Management.Automation.PSTypeName]::new($typeName).Type
+                    if ($null -eq $nullType -and $IsEnum) {
+                        Write-Warning -Message "Cannot resolve null conversion for enum '$PropertyType'. PowerShell will validate this constraint."
+                    } else {
+                        $AllowNull = $false
+                        if ($nullType -and ($nullType.IsPrimitive -or $nullType.IsEnum -or
+                            $nullType -in @([string], [decimal], [datetime], [datetimeoffset], [guid], [timespan]))) {
+                            try {
+                                $convertedNull = [System.Management.Automation.LanguagePrimitives]::ConvertTo($null, $nullType)
+                                if ($null -ne $convertedNull) {
+                                    $AllowNull = if ($IgnoreCase) { $Values -contains [string]$convertedNull } else { $Values -ccontains [string]$convertedNull }
+                                }
+                            } catch [System.Management.Automation.PSInvalidCastException] {
+                                # Some value types reject null before validation runs.
+                                $AllowNull = $false
+                            }
+                        }
+                    }
+                }
+            }
+            if ($typeName.EndsWith('[]')) {
+                $elementType = $typeName.Substring(0, $typeName.Length - 2)
+                $itemSchema = ConvertTo-PropertySchema -PropertyType $elementType -Values $Values -IsClass $IsClass -IsEnum $IsEnum -ForOutput:$ForOutput -IgnoreCase $IgnoreCase -HasValidateSet $HasValidateSet -AllowNull ($elementType -match '^(?:System\.)?Nullable\[.*\]$')
+                $arraySchema = @{
+                    type = if ($AllowNull) { @('array', 'null') } else { 'array' }
+                    items = $itemSchema
+                }
+                if ($itemSchema.writeOnly) { $arraySchema.writeOnly = $true }
+                return $arraySchema
+            }
+            $typeName = $typeName -replace '^(?:System\.)?Nullable\[(.*)\]$', '$1'
+
+            $schema = switch -Regex ($typeName -replace '^System\.', '') {
+                '^(string|char|datetime|datetimeoffset|guid|uri)$' {
+                    @{ type = 'string' }
+                    break
+                }
+                '^(securestring|security\.securestring)$' {
+                    @{ type = if ($ForOutput) { 'object' } else { 'string' }; writeOnly = $true }
+                    break
+                }
+                '^(timespan|version)$' {
+                    # These accept string input but serialize as objects in resource output.
+                    @{ type = @('string', 'object') }
+                    break
+                }
+                '^(bool|boolean)$' {
+                    @{ type = 'boolean' }
+                    break
+                }
+                '^(byte|sbyte|short|ushort|int|uint|long|ulong|int16|uint16|int32|uint32|int64|uint64)$' {
+                    @{ type = 'integer' }
+                    break
+                }
+                '^(float|single|double|decimal)$' {
+                    @{ type = 'number' }
+                    break
+                }
+                '^(hashtable|collections\.hashtable|pscredential|management\.automation\.pscredential|ciminstance|microsoft\.management\.infrastructure\.ciminstance)$' {
+                    $objectSchema = @{ type = 'object' }
+                    if ($typeName -match '(^|\.)pscredential$') { $objectSchema.writeOnly = $true }
+                    $objectSchema
+                    break
+                }
+                default {
+                    # Custom and embedded types can have resource-specific JSON representations.
+                    if ($IsEnum) { @{ type = 'string' } } elseif ($IsClass) { @{ type = 'object' } } else { @{} }
+                }
             }
 
-            # initialize OUTPUT as array
-            $result = [System.Collections.Generic.List[Object]]::new()
+            if ($AllowNull -and $schema.ContainsKey('type')) {
+                $schema.type = @($schema.type) + 'null'
+            }
+
+            if (-not $ForOutput -and $Values.Count -gt 0) {
+                if ($schema.type -contains 'integer' -or $schema.type -contains 'number') {
+                    $numericValues = [System.Collections.Generic.List[decimal]]::new()
+                    foreach ($value in $Values) {
+                        $parsed = [decimal]0
+                        if (-not [decimal]::TryParse($value, [Globalization.NumberStyles]::Number, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+                            Write-Warning -Message "Ignoring nonnumeric value map for property type '$PropertyType': '$value'. Numeric type validation is retained."
+                            return $schema
+                        }
+                        $numericValues.Add($parsed)
+                    }
+                    $schema.enum = @($numericValues)
+                    if ($AllowNull) { $schema.enum += $null }
+                } elseif ($schema.type -contains 'boolean') {
+                    $booleanValues = @(
+                        foreach ($value in @($true, $false)) {
+                            if (($IgnoreCase -and $Values -contains $value.ToString()) -or
+                                (-not $IgnoreCase -and $Values -ccontains $value.ToString())) {
+                                $value
+                            }
+                        }
+                    )
+                    if ($AllowNull) { $booleanValues += $null }
+                    if ($booleanValues.Count -gt 0) {
+                        $schema.enum = $booleanValues
+                    } else {
+                        $schema.not = @{}
+                    }
+                } else {
+                    # Enum values provide editor completions; the pattern accepts case variants.
+                    $schema.anyOf = @(@{ enum = @($Values) })
+                    if ($IgnoreCase) {
+                        $schema.anyOf += @{ type = 'string'; pattern = '^(?i:' + (($Values | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$' }
+                    }
+                    if ($AllowNull) {
+                        $schema.anyOf += @{ type = 'null' }
+                    }
+                }
+            }
+            return $schema
+        }
+
+        function ConvertTo-ResourceSchema {
+            [CmdletBinding()]
+            param($ResourceInfo, [string]$Type)
+
+            try {
+                $propertySchemas = @{
+                    '_inDesiredState' = @{ type = 'boolean'; readOnly = $true }
+                }
+                $outputProperties = @{
+                    '_inDesiredState' = @{ type = 'boolean'; readOnly = $true }
+                }
+                $requiredProperties = @()
+                $keyProperties = @()
+                $isLcmResource = Test-LcmResource -ResourceInfo $ResourceInfo
+                $incompleteMofMetadata = $isLcmResource -and $ResourceInfo.OutputSchemaComplete -ne $true
+                foreach ($prop in $ResourceInfo.Properties) {
+                    if ($isLcmResource -and (Test-LcmProperty -Name $prop.Name)) {
+                        continue
+                    }
+                    $propertyName = ConvertTo-CanonicalPropertyName -Name $prop.Name
+                    $allowNull = Test-PropertyAllowsNull -Property $prop
+                    $isKey = $prop.IsKey -or ($null -eq $prop.IsKey -and $prop.IsMandatory)
+                    $propertySchemas[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -Values $prop.Values -AllowNull $allowNull -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -IgnoreCase ($null -eq $prop.IgnoreCase -or $prop.IgnoreCase) -HasValidateSet ([bool]$prop.HasValidateSet)
+                    $outputProperties[$propertyName] = ConvertTo-PropertySchema -PropertyType $prop.PropertyType -AllowNull (-not $isKey) -IsClass ([bool]$prop.IsClass) -IsEnum ([bool]$prop.IsEnum) -ForOutput
+                    if ($prop.IsReadOnly) {
+                        $propertySchemas[$propertyName].readOnly = $true
+                        $outputProperties[$propertyName].readOnly = $true
+                    }
+                    if ($prop.IsMandatory -and $propertyName -notin $requiredProperties) {
+                        $requiredProperties += $propertyName
+                    }
+                    if ($isKey -and $propertyName -notin $keyProperties) {
+                        $keyProperties += $propertyName
+                    }
+                }
+                $schema = @{
+                    '$schema' = 'https://json-schema.org/draft/2020-12/schema'
+                    type = 'object'
+                    properties = $propertySchemas
+                    additionalProperties = $false
+                    writeOnly = $incompleteMofMetadata
+                    'x-dsc-getRequired' = @($keyProperties)
+                    'x-dsc-outputSchema' = @{
+                        type = 'object'
+                        properties = $outputProperties
+                        required = @($keyProperties)
+                        additionalProperties = $incompleteMofMetadata
+                        writeOnly = $incompleteMofMetadata
+                    }
+                }
+                if ($requiredProperties.Count -gt 0) {
+                    $schema.required = @($requiredProperties)
+                }
+                return $schema
+            } catch {
+                Write-Warning -Message "Failed to generate schema for '$Type': $_"
+                return @{
+                    '$schema' = 'https://json-schema.org/draft/2020-12/schema'
+                    type = 'object'
+                    properties = @{ '_metadata' = $false }
+                    writeOnly = $true
+                }
+            }
         }
 
         if ($jsonInput) {
@@ -212,8 +487,12 @@ $ps = [PowerShell]::Create().AddScript({
 
                     $properties = @()
                     foreach ($prop in $DscResourceInfo.Properties) {
-                        $properties += $prop.Name
+                        if ((Test-LcmResource -ResourceInfo $DscResourceInfo) -and (Test-LcmProperty -Name $prop.Name)) {
+                            continue
+                        }
+                        $properties += ConvertTo-CanonicalPropertyName -Name $prop.Name
                     }
+                    $resourceSchema = ConvertTo-ResourceSchema -ResourceInfo $DscResourceInfo -Type $dscResource.Type
 
                     # OUTPUT dsc is expecting the following properties
                     [resourceOutput]@{
@@ -228,6 +507,7 @@ $ps = [PowerShell]::Create().AddScript({
                         properties     = $properties
                         requireAdapter = $requireAdapter
                         description    = $description
+                        schema         = $resourceSchema
                     }
                 }
             }
@@ -243,6 +523,10 @@ $ps = [PowerShell]::Create().AddScript({
                     if ($null -eq $dscResourceCache) {
                         throw ("DSC resource '{0}' module not found." -f $ResourceType)
                     }
+                    $resourceInfo = ($dscResourceCache | Where-Object -Property Type -EQ $ResourceType |
+                        Select-Object -First 1).DscResourceInfo
+                    $resourceProperties = $resourceInfo.Properties
+                    $excludeLcmProperties = Test-LcmResource -ResourceInfo $resourceInfo
 
                     $desiredState = $psDscAdapter.invoke(   { param($jsonInput, $type) Get-DscResourceObject -jsonInput $jsonInput -type $type }, $jsonInput, $ResourceType )
                     if ($null -eq $desiredState) {
@@ -265,18 +549,16 @@ $ps = [PowerShell]::Create().AddScript({
                         $actualState = $psDscAdapter.Invoke( { param($ds, $dscResourceCache) Invoke-DscOperation -Operation 'Get' -DesiredState $ds -dscResourceCache $dscResourceCache }, $desiredState, $dscResourceCache)
                     }
 
-                    if ($Operation -eq 'Test') {
-                        $actualState.Properties | Add-Member -MemberType NoteProperty -Name _inDesiredState -Value $inDesiredState -Force
-                    }
-
                     if ($Operation -eq 'Export') {
                         foreach ($instance in $actualState) {
-                            $instance
+                            ConvertTo-ResourceState -State $instance -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties
                         }
                         exit 0
                     }
-
-                    $result = $actualState.Properties
+                    $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -KeyValues $inputobj_pscustomobj
+                    if ($Operation -eq 'Test') {
+                        $result['_inDesiredState'] = $inDesiredState
+                    }
                     return $result
                 }
 
@@ -330,14 +612,8 @@ $ps = [PowerShell]::Create().AddScript({
                 }
                 return $result
             }
-            'Validate' {
-                # VALIDATE not implemented
-
-                # OUTPUT
-                @{ valid = $true }
-            }
             Default {
-                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Export, Validate'
+                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Export, ClearCache'
             }
         }
 
@@ -354,6 +630,7 @@ $ps = [PowerShell]::Create().AddScript({
             [string[]] $properties
             [string] $requireAdapter
             [string] $description
+            [hashtable] $schema
         }
     }
 }).AddParameter('Operation', $Operation).AddParameter('jsonInput', $jsonInput).AddParameter('ResourceType', $ResourceType).AddParameter('ResourcePath', $ResourcePath).AddParameter('ScriptRoot', $PSScriptRoot)
@@ -462,6 +739,7 @@ Start-Sleep -Milliseconds 200  # wait a bit to ensure all events are processed b
 Clear-EventSubscribers
 Write-TraceQueue
 
+$serializationDepth = if ($Operation -eq 'List') { 100 } else { 10 }
 foreach ($obj in $outputCollection) {
-    $obj | ConvertTo-Json -Depth 10 -Compress
+    $obj | ConvertTo-Json -Depth $serializationDepth -Compress
 }

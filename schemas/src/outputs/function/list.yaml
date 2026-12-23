@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/outputs/function/list.yaml
+
+title: DSC function list result
+description: >-
+  Describes one built-in function returned by dsc function list, including its name, categories,
+  accepted arguments, and possible return types.
+markdownDescription: |-
+  `dsc function list` returns one object for each matching built-in function. In JSON Lines output,
+  each line is a separate result; the results are not wrapped in an array. To inspect one result as
+  formatted JSON, run `dsc function list concat -o pretty-json`. The default interactive table shows
+  a summary rather than the full object.
+
+examples:
+  # v3.3.0 concat metadata and English text: lib/dsc-lib/src/functions/concat.rs:17-30
+  # and lib/dsc-lib/locales/en-us.toml:385-388.
+  - category: [array, string]
+    name: concat
+    description: Concatenates two or more strings or arrays
+    syntax: concat( <string | array>, <string | array>, ... )
+    constraints: All arguments must be of the same type (all strings or all arrays)
+    minArgs: 2
+    maxArgs: 18446744073709551615
+    acceptedArgOrderedTypes:
+      - [string, array]
+      - [string, array]
+    remainingArgAcceptedTypes: [string, array]
+    returnTypes: [string, array]
+
+# The CLI serializes one FunctionDefinition at a time (v3.3.0 dsc/src/subcommand.rs:759-765).
+type: object
+# All ten fields serialize, including None as null (v3.3.0 lib/dsc-lib/src/functions/mod.rs:387-403).
+required:
+  - category
+  - name
+  - description
+  - syntax
+  - constraints
+  - minArgs
+  - maxArgs
+  - acceptedArgOrderedTypes
+  - remainingArgAcceptedTypes
+  - returnTypes
+# Only the declared fields are part of the list record (v3.3.0 lib/dsc-lib/src/functions/mod.rs:387-403).
+unevaluatedProperties: false
+properties:
+  # A function can belong to multiple categories (v3.2.0 lib/dsc-lib/src/functions/mod.rs:369).
+  category:
+    title: Function categories
+    description: >-
+      The categories the function belongs to. A function can belong to more than one category.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/functions/builtin/category.yaml
+  # Discovery copies the function name and description as strings (v3.2.0 lib/dsc-lib/src/functions/mod.rs:345-348).
+  name:
+    title: Function name
+    description: >-
+      The name used to call the function in a DSC expression, for example concat.
+    type: string
+  description:
+    title: Function description
+    description: >-
+      A short, localized summary of what the function does.
+    type: string
+  # v3.3.0: the dispatcher copies syntax text and optional constraints into the serialized record
+  # (lib/dsc-lib/src/functions/mod.rs:358-368,391-392).
+  syntax:
+    title: Function syntax
+    description: >-
+      Shows how to call the function, including the order of its arguments.
+    markdownDescription: |-
+      Shows how to call the function, including the order of its arguments. For example, in
+      `concat( <string | array>, <string | array>, ... )`, the first two arguments are required
+      and `...` means the call can take more arguments.
+    type: string
+  constraints:
+    title: Function constraints
+    description: >-
+      Describes restrictions on how the function can be called. DSC returns null when no constraints
+      are listed.
+    markdownDescription: |-
+      Describes restrictions on how the function can be called. DSC returns `null` when no constraints
+      are listed.
+
+      For example, `concat` accepts strings or arrays, but a single call can't mix the two.
+      For `add`, the field is present and `null`.
+    oneOf:
+      - type: string
+      - type: 'null'
+  # Both argument counts are unsigned (v3.2.0 lib/dsc-lib/src/functions/mod.rs:372-375).
+  minArgs:
+    title: Minimum argument count
+    description: >-
+      The fewest arguments the function accepts.
+    type: integer
+    format: uint
+    minimum: 0
+  # The no-limit sentinel is still a number outside table output (v3.2.0 dsc/src/subcommand.rs:734-751).
+  maxArgs:
+    title: Maximum argument count
+    description: >-
+      The greatest number of arguments the function accepts. When the function sets no upper limit,
+      DSC reports the platform's largest unsigned pointer-sized integer (18446744073709551615 on a
+      64-bit build).
+    type: integer
+    format: uint
+    minimum: 0
+  # One array of alternatives per argument position (v3.2.0 lib/dsc-lib/src/functions/mod.rs:376-377).
+  acceptedArgOrderedTypes:
+    title: Accepted types by argument position
+    description: >-
+      Each inner array lists the types accepted at one argument position, starting with the first.
+    markdownDescription: |-
+      Each inner array lists the types accepted at one argument position, starting with the first.
+      For `concat`, the first two positions each list `["string", "array"]`. This doesn't mean the
+      types can be mixed: `concat` accepts either strings throughout or arrays of strings
+      throughout.
+    type: array
+    items:
+      type: array
+      items:
+        $ref: /<PREFIX>/<VERSION>/definitions/functions/builtin/argKind.yaml
+  # Unlike the positional array, additional kinds may be unreported (v3.2.0 lib/dsc-lib/src/functions/mod.rs:378-379).
+  remainingArgAcceptedTypes:
+    title: Accepted types for additional arguments
+    description: >-
+      Lists the types accepted after the ordered argument positions. DSC returns null when no
+      additional argument types are declared.
+    markdownDescription: |-
+      Lists the types accepted after the ordered argument positions. DSC returns `null` when no
+      additional argument types are declared.
+
+      For `concat`, the third and subsequent arguments accept `string` or `array`.
+      For `filter`, the field is present and `null`.
+    type: [array, 'null']
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/functions/builtin/argKind.yaml
+  # The result has a flat list of possible kinds (v3.2.0 lib/dsc-lib/src/functions/mod.rs:380-381).
+  returnTypes:
+    title: Possible return types
+    description: >-
+      Lists the possible types of the single result.
+    markdownDescription: |-
+      Lists the possible types of the single result. For `concat`, string inputs produce a string
+      and array inputs produce an array.
+    type: array
+    items:
+      $ref: /<PREFIX>/<VERSION>/definitions/functions/builtin/argKind.yaml

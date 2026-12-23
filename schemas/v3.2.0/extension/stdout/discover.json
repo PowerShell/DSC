@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/stdout/discover.json",
+  "title": "Discover extension operation stdout",
+  "description": "One record emitted by an extension to tell DSC where to find a resource manifest.",
+  "type": "object",
+  "required": [
+    "manifestPath"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "manifestPath": {
+      "title": "DSC manifest path",
+      "description": "The absolute path to the manifest file DSC should load to discover resources.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

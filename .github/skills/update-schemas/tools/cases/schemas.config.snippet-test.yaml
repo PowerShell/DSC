@@ -1,0 +1,27 @@
+# Test-only inventory for the retained authoring cases; not a publication configuration.
+host: https://raw.githubusercontent.com
+prefix: PowerShell/DSC/main/schemas
+version: vNext
+docs_base_url: https://learn.microsoft.com/powershell/dsc
+docs_version_pin: view=dsc-3.0&preserve-view=true
+bundle_schemas:
+  - ConfigFilePath: config/document.json
+    Name: document
+    OutputDirectory: bundled/config
+    OutputFormat: [Json, JsonVSCode]
+  - ConfigFilePath: configResource/configResource.json
+    Name: configResource
+    OutputDirectory: bundled/configResource
+    OutputFormat: [Json, JsonVSCode]
+  - ConfigFilePath: resource/manifest.json
+    Name: manifest
+    OutputDirectory: bundled/resource
+    OutputFormat: [Json, JsonVSCode]
+  - ConfigFilePath: settings/sources/preferenceFile.json
+    Name: preferenceFile
+    OutputDirectory: bundled/settings/sources
+    OutputFormat: [Json, JsonVSCode]
+  - ConfigFilePath: settings/sources/policyFile.json
+    Name: policyFile
+    OutputDirectory: bundled/settings/sources
+    OutputFormat: [Json, JsonVSCode]

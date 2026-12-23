@@ -1,43 +1,87 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/outputs/extension/list.json",
-  "title": "dsc extension list result",
-  "description": "Describes the return data for a DSC extension instance from the `dsc extension list` command.",
+  "title": "Extension list result",
+  "description": "Describes one extension discovered by dsc extension list.",
   "type": "object",
+  "required": [
+    "type",
+    "version",
+    "capabilities",
+    "import",
+    "path",
+    "deprecation_message",
+    "description",
+    "directory",
+    "author",
+    "manifest"
+  ],
+  "unevaluatedProperties": false,
   "properties": {
     "type": {
+      "title": "Extension type",
+      "description": "The fully qualified type name of the discovered extension.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json"
     },
     "version": {
+      "title": "Extension version",
+      "description": "The semantic version of this extension release.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/semver.json"
     },
     "capabilities": {
+      "title": "Extension capabilities",
+      "description": "The operations the extension advertises.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/extensionCapabilities.json"
+    },
+    "import": {
+      "title": "Extension import settings",
+      "description": "The import command and the file extensions it handles, or null if no settings are available.",
+      "anyOf": [
+        {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deprecation_message": {
+      "title": "Extension deprecation message",
+      "description": "The extension author's deprecation message, or null if none was provided.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "description": {
       "title": "Extension description",
-      "description": "A short synopsis of the DSC extension's purpose.",
-      "type": "string"
+      "description": "A short summary of the extension's purpose, or null if none was reported.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "path": {
-      "title": "Path",
-      "description": "Indicates the path to the DSC extension on the file system.",
+      "title": "Extension manifest path",
+      "description": "The path to the manifest DSC loaded.",
       "type": "string"
     },
     "directory": {
-      "title": "Directory",
-      "description": "Indicates the path to the folder containing the DSC extension on the file system.",
+      "title": "Extension manifest directory",
+      "description": "The directory containing the extension manifest.",
       "type": "string"
     },
     "author": {
-      "title": "Author",
-      "description": "Indicates the name of the person or organization that developed and maintains the DSC extension.",
+      "title": "Extension author",
+      "description": "The person or organization credited with the extension, or null if no author was reported.",
       "type": [
         "string",
         "null"
       ]
     },
     "manifest": {
+      "title": "Extension manifest",
+      "description": "The extension manifest DSC loaded during discovery.",
       "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.json"
     }
   },
@@ -46,30 +90,99 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/extensionType.json",
       "title": "DSC extension fully qualified type name",
-      "description": "The namespaced name of the DSC extension, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n  - Microsoft/Example\n  - Microsoft.DSC/Docs\n  - Microsoft.Windows.Appx/Discover\n",
+      "description": "The namespaced name of the DSC extension, using the syntax:\n\n<owner>[.<group>][.<area>][.<subarea>]/<name>\n\nFor example:\n\n  - Microsoft/Example\n  - Microsoft.DSC/Docs\n  - Microsoft.Windows.Appx/Discover",
       "type": "string",
       "pattern": "^\\w+(\\.\\w+){0,3}\\/\\w+$"
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/semver.json",
+      "examples": [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "1.0.0+ci.123",
+        "1.0.0-rc.1+ci.123"
+      ],
       "type": "string",
-      "title": "Semantic Version",
-      "description": "A valid semantic version (semver) string.\n\nFor reference, see https://semver.org/\n",
-      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
-      "$comment": "A valid semantic version ([semver][01]) string.\n\nThis value uses the [suggested regular expression][02] to validate whether the string is valid\nsemver. This is the same pattern, made multi-line for easier readability:\n\n```regex\n^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\n(?:-(\n  (?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n  (?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))\n*))?\n(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\nThe first line matches the `major.minor.patch` components of the version. The middle lines match\nthe pre-release components. The last line matches the build metadata component.\n\n[01]: https://semver.org/\n[02]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string\n"
+      "title": "Semantic version",
+      "description": "A version with major, minor, and patch numbers, optionally followed by a prerelease suffix, build metadata, or both.",
+      "pattern": "^(?<major>(?:0|[1-9]\\d*))\\.(?<minor>(?:0|[1-9]\\d*))\\.(?<patch>(?:0|[1-9]\\d*))(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "$comment": "The [SemVer pattern][01] is shown here with line breaks for readability. Join the lines without\nspaces to recover the schema's pattern.\n\n```regex\n^(?<major>(?:0|[1-9]\\d*))\n\\.(?<minor>(?:0|[1-9]\\d*))\n\\.(?<patch>(?:0|[1-9]\\d*))\n(?:-(?<prerelease>(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\n(?:\\.(?:(?:0|[1-9]\\d*)|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?\n(?:\\+(?<buildmetadata>[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$\n```\n\n- `major` captures the first version number. Like `minor` and `patch`, it must not have leading\n  zeros.\n- `minor` captures the second version number, after the first dot.\n- `patch` captures the third version number, after the second dot.\n- `prerelease` captures the optional dot-separated identifiers after `-`, such as `rc.1`.\n- `buildmetadata` captures the optional dot-separated identifiers after `+`, such as `ci.123`.\n\n[01]: https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string"
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/extensionCapabilities.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/extensionCapabilities.json",
-      "title": "Resource capabilities",
-      "description": "Define the operations DSC can invoke for an extension and how the extension behaves when invoked.",
+      "title": "Extension capabilities",
+      "description": "One or more distinct operations advertised by a DSC extension.",
       "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
       "items": {
+        "title": "Extension capability",
+        "description": "One operation the extension advertises.",
         "type": "string",
         "enum": [
-          "discover"
+          "discover",
+          "secret",
+          "import"
         ]
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json",
+      "title": "Import method",
+      "description": "Defines how DSC calls an extension to import a file. Specify the executable and the file extensions it accepts. Use args to pass the file path to the command.",
+      "type": "object",
+      "required": [
+        "fileExtensions",
+        "executable"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Executable Command Arguments",
+          "description": "The ordered command-line arguments DSC passes to the import executable.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "$comment": "The file path argument is optional and may occur once; literal arguments may repeat.",
+              "contains": {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json"
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        },
+        "fileExtensions": {
+          "title": "Supported file extensions",
+          "description": "One or more distinct file suffixes that select this import command.",
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "title": "Import output expression",
+          "description": "An optional DSC expression evaluated with the command's standard output as its input. If omitted, DSC returns the command output unchanged. If the command writes nothing to standard output, the import fails.",
+          "type": "string"
+        }
       }
     },
     "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.json": {
@@ -83,6 +196,7 @@
         "type",
         "version"
       ],
+      "unevaluatedProperties": false,
       "properties": {
         "$schema": {
           "title": "Manifest Schema",
@@ -93,21 +207,87 @@
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.json",
             "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
             "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.3.0/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.1/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.2.0/bundled/extension/manifest.vscode.json",
             "https://aka.ms/dsc/schemas/v3.1/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
             "https://aka.ms/dsc/schemas/v3.1.0/extension/manifest.json",
             "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.json",
-            "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json"
+            "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.json",
+            "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/vNext/bundled/extension/manifest.vscode.json",
+            "https://aka.ms/dsc/schemas/vNext/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.json",
+            "https://aka.ms/dsc/schemas/vNext/bundled/extension/manifest.vscode.json"
           ]
         },
         "type": {
@@ -126,12 +306,7 @@
         "tags": {
           "title": "Tags",
           "description": "Defines a list of searchable terms for the extension.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^\\w+$"
-          }
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/tags.json"
         },
         "discover": {
           "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json"
@@ -139,20 +314,6 @@
         "exitCodes": {
           "title": "Exit codes",
           "description": "This property defines a map of valid exit codes for the DSC extension. DSC always interprets exit code `0` as a successful operation and any other exit code as an error. Use this property to indicate human-readable semantic meanings for the DSC extension's exit codes.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^-?[0-9]+$"
-          },
-          "patternProperties": {
-            "^-?[0-9]+$": {
-              "type": "string"
-            }
-          },
-          "unevaluatedProperties": false,
-          "default": {
-            "0": "Success",
-            "1": "Error"
-          },
           "examples": [
             {
               "0": "Success",
@@ -160,25 +321,37 @@
               "2": "Invalid input",
               "3": "JSON serialization failed"
             }
-          ]
-        }
-      }
-    },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json",
-      "title": "Discover operation command",
-      "description": "Defines how DSC must call the DSC extension to discover the paths to resource manifests.",
-      "type": "object",
-      "required": [
-        "executable"
-      ],
-      "properties": {
-        "executable": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+          ],
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json"
         },
-        "args": {
-          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json"
+        "metadata": {
+          "title": "Extension metadata",
+          "description": "A map of additional information about the extension.",
+          "type": "object",
+          "unevaluatedProperties": true
+        },
+        "importParameters": {
+          "title": "Parameter-file import command",
+          "description": "A parameter-file import command declaration recognized by the v3.2.0 manifest format.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json"
+        },
+        "import": {
+          "title": "File import command",
+          "description": "The command DSC uses to import files with the specified suffixes.",
+          "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.import.json"
+        },
+        "deprecationMessage": {
+          "title": "Extension deprecation warning",
+          "description": "A warning that explains why the extension is deprecated or what to use instead.",
+          "type": "string"
+        },
+        "condition": {
+          "title": "Extension discovery condition",
+          "description": "A DSC expression that determines whether discovery loads this extension.",
+          "type": "string"
+        },
+        "secret": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/extension/manifest.secret.json"
         }
       }
     },
@@ -189,42 +362,234 @@
       "description": "The name of the command to run.",
       "type": "string"
     },
-    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json": {
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs.json",
-      "title": "Executable Command Arguments",
-      "description": "The list of arguments to pass to the command. The arguments can be any number of strings. If you want to pass the JSON object representing the property bag for the resource to an argument, you can define a single item in the array as a JSON object, indicating the name of the argument with the `jsonInputArg` string property and whether the argument is mandatory for the command with the `mandatory` boolean property.",
-      "type": "array",
-      "items": {
-        "oneOf": [
-          {
-            "type": "string",
-            "title": "String argument",
-            "description": "Any item in the argument array can be a string representing a static argument to pass to the command."
-          },
-          {
-            "type": "object",
-            "title": "JSON input argument",
-            "description": "Defines an argument for the command that accepts the JSON input object as a string. DSC passes the JSON input to the named argument when available. You can define the `mandatory` property to indicate whether DSC should always pass the argument to the command, even when there's no JSON input for the command. In that case, DSC passes an empty string to the JSON input argument. You can only define one JSON input argument per arguments array.",
-            "required": [
-              "jsonInputArg"
-            ],
-            "unevaluatedProperties": false,
-            "properties": {
-              "jsonInputArg": {
-                "title": "JSON input argument name",
-                "description": "Defines the argument that accepts the JSON property bag for the resource as input.",
-                "type": "string"
-              },
-              "mandatory": {
-                "title": "Mandatory argument",
-                "description": "Defines whether the argument is mandatory. If this property is set to `true`, DSC passes an empty string when no JSON input is provided. The default value is `false`.",
-                "type": "boolean",
-                "default": false
-              }
-            }
-          }
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json",
+      "title": "String argument",
+      "description": "Any item in the argument array can be a string representing a static argument to pass to the command.",
+      "type": "string"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/fileArg.json",
+      "title": "Import file argument",
+      "description": "DSC passes the named argument followed by the absolute path of the file to import. An empty argument name passes the path alone as a positional argument.",
+      "type": "object",
+      "required": [
+        "fileArg"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "fileArg": {
+          "title": "Import file argument name",
+          "description": "The name of the command-line argument that accepts the file path. Use an empty string to pass the path as a positional argument.",
+          "type": "string"
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/tags.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/tags.json",
+      "title": "Tags",
+      "description": "Searchable terms for the resource or extension. Specify each tag once, regardless of capitalization.",
+      "examples": [
+        [
+          "Windows",
+          "Linux",
+          "macOS",
+          "Process"
         ]
+      ],
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "title": "Tag",
+        "description": "A nonempty searchable term. Use ASCII letters, digits, or underscores for compatibility across schema validators.",
+        "pattern": "^\\w+$",
+        "type": "string"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.discover.json",
+      "title": "Discover operation command",
+      "description": "Defines how DSC calls the extension to discover resource manifests.",
+      "type": "object",
+      "required": [
+        "executable"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Discovery command arguments",
+          "description": "DSC passes these arguments to the discovery command in the order listed.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "extensionsArg"
+                ],
+                "unevaluatedProperties": false,
+                "properties": {
+                  "extensionsArg": {
+                    "title": "Manifest extensions argument name",
+                    "description": "The command-line flag that accepts the list of manifest filename suffixes.",
+                    "type": "string"
+                  },
+                  "includeQuotes": {
+                    "title": "Include quotes around the suffix list",
+                    "description": "Whether DSC wraps the suffix list in literal double quotes.",
+                    "type": "boolean",
+                    "default": false,
+                    "enum": [
+                      true,
+                      false
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "contains": {
+            "type": "object",
+            "required": [
+              "extensionsArg"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/definitions/exitCodes.json",
+      "title": "Exit codes",
+      "description": "Maps exit codes from resource or extension commands to human-readable descriptions. Exit code 0 indicates success; any other code indicates failure.",
+      "examples": [
+        {
+          "0": "Success",
+          "2": "Invalid input",
+          "-2147024891": "Access denied"
+        }
+      ],
+      "type": "object",
+      "default": {
+        "0": "Success",
+        "1": "Error"
+      },
+      "unevaluatedProperties": false,
+      "minProperties": 1,
+      "patternProperties": {
+        "^-?[0-9]+$": {
+          "type": "string"
+        }
+      },
+      "propertyNames": {
+        "pattern": "^-?[0-9]+$"
+      }
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.secret.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/extension/manifest.secret.json",
+      "title": "Secret operation command",
+      "description": "Defines how DSC must call the DSC extension to retrieve a secret value.",
+      "type": "object",
+      "required": [
+        "executable",
+        "args"
+      ],
+      "unevaluatedProperties": false,
+      "properties": {
+        "executable": {
+          "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandExecutable.json"
+        },
+        "args": {
+          "title": "Arguments",
+          "description": "The ordered command-line arguments DSC uses to request a named secret from the extension.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "/PowerShell/DSC/main/schemas/v3/definitions/commandArgs/stringArg.json"
+              },
+              {
+                "title": "Secret name argument",
+                "description": "The command-line flag that precedes the requested secret name.",
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ],
+                "properties": {
+                  "nameArg": {
+                    "title": "Secret name flag",
+                    "description": "The command-line flag that precedes the requested secret name.",
+                    "type": "string"
+                  }
+                },
+                "unevaluatedProperties": false
+              },
+              {
+                "title": "Vault name argument",
+                "description": "The command-line flag that precedes the requested vault name.",
+                "type": "object",
+                "required": [
+                  "vaultArg"
+                ],
+                "properties": {
+                  "vaultArg": {
+                    "title": "Vault name flag",
+                    "description": "The command-line flag that precedes the requested vault name.",
+                    "type": "string"
+                  }
+                },
+                "unevaluatedProperties": false
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "$comment": "Require a name flag so DSC can pass the requested secret name.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ]
+              },
+              "minContains": 1
+            },
+            {
+              "$comment": "Check the upper bound separately to distinguish duplicate names from a missing name.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "nameArg"
+                ]
+              },
+              "minContains": 0,
+              "maxContains": 1
+            },
+            {
+              "$comment": "A vault flag is optional but can appear at most once.",
+              "contains": {
+                "type": "object",
+                "required": [
+                  "vaultArg"
+                ]
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          ]
+        }
       }
     }
   }

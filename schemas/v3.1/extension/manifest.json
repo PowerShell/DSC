@@ -9,10 +9,11 @@
     "type",
     "version"
   ],
+  "unevaluatedProperties": false,
   "properties": {
     "$schema": {
       "title": "Manifest Schema",
-      "description": "This property must be the canonical URL of the Command-based DSC resource Manifest schema that the manifest is implemented for.",
+      "description": "Identifies the DSC extension manifest schema that this document uses.",
       "type": "string",
       "format": "uri",
       "enum": [
@@ -25,6 +26,15 @@
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.json",
         "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.json",
+        "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3.1.3/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.vscode.json",
@@ -33,7 +43,16 @@
         "https://aka.ms/dsc/schemas/v3.1/bundled/extension/manifest.vscode.json",
         "https://aka.ms/dsc/schemas/v3.1.0/extension/manifest.json",
         "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.json",
-        "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json"
+        "https://aka.ms/dsc/schemas/v3.1.0/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.1/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.2/bundled/extension/manifest.vscode.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.json",
+        "https://aka.ms/dsc/schemas/v3.1.3/bundled/extension/manifest.vscode.json"
       ]
     },
     "type": {
