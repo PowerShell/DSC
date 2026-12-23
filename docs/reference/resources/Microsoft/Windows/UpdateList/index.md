@@ -14,7 +14,7 @@ Query and install Windows Updates by using the Windows Update Agent APIs.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [windows, update, patch, security]
 Author     : Microsoft

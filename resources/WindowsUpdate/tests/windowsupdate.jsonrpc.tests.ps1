@@ -121,6 +121,29 @@ Describe 'Windows Update JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[0].result.updates[0].isInstalled | Should -BeTrue
         $responses[0].result.updates[0]._metadata | Should -BeNullOrEmpty
     }
+
+    It 'previews installing an uninstalled update without installing it' -Skip:(!$isAdmin) {
+        $export = @(Invoke-UpdateListRpc -Operation @(
+            @{ operation = 'export'; properties = @{ updates = @(@{ isInstalled = $false }) } }
+        ))
+        $update = @($export[0].result[0].updates)[0]
+        if ($null -eq $update) {
+            Set-ItResult -Skipped -Because 'no uninstalled updates are available'
+            return
+        }
+
+        $properties = @{ updates = @(@{ id = $update.id }) }
+        $responses = @(Invoke-UpdateListRpc -Operation @(
+            @{ operation = 'set'; executionType = 'whatIf'; properties = $properties }
+            @{ operation = 'get'; properties = $properties }
+        ))
+
+        $responses | Where-Object error | Should -BeNullOrEmpty
+        $responses[0].result.updates[0].id | Should -BeExactly $update.id
+        $responses[0].result.updates[0].isInstalled | Should -BeTrue
+        $responses[0].result.updates[0]._metadata.whatIf | Should -Contain "Would install update '$($update.title)'"
+        $responses[1].result.updates[0].isInstalled | Should -BeFalse
+    }
 }
 
 Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows) -ForEach @(
@@ -131,6 +154,9 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
         $resourceType = 'Microsoft.Windows/UpdateList'
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        # DSC_RESTRICTED_PATH takes precedence over DSC_RESOURCE_PATH.
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -159,6 +185,7 @@ Describe 'Windows Update DSC transport integration with reuse <Reuse>' -Skip:(!$
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports export, get, and synthetic test' {

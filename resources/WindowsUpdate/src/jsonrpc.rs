@@ -81,7 +81,7 @@ fn run_operation(operation: &str, input: &str, what_if: bool) -> Result<String, 
     };
     result.map_err(|err| {
         let code = if err.code() == E_INVALIDARG { -32602 } else { -32000 };
-        RpcError::new(code, err.message())
+        RpcError::new(code, err)
     })
 }
 

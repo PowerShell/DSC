@@ -9,7 +9,7 @@
     ],
     "type": "Microsoft.Windows/UpdateList",
     "author": "Microsoft Corporation",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "jsonrpc": {
         "executable": "wu_dsc",
         "args": [
