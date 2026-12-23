@@ -108,8 +108,11 @@ function Start-DscTestOciRegistry {
     $executable = Join-Path $fixture $dsc.Name
     Copy-Item -LiteralPath $source.FullName -Destination $executable -ErrorAction Stop
     Copy-Item -LiteralPath (Join-Path $source.DirectoryName 'echo.dsc.resource.json') -Destination $fixture -ErrorAction Stop
-    # Use the system launcher directory instead of scanning PowerShell's installation.
+    # Prefer the system launcher to keep the manifest search path small.
     $curlPath = if ($IsWindows) { Join-Path ([Environment]::SystemDirectory) 'curl.exe' } else { '/usr/bin/curl' }
+    if (-not (Test-Path -LiteralPath $curlPath -PathType Leaf)) {
+        $curlPath = (Get-Command curl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    }
     $curl = Get-Item -LiteralPath $curlPath -ErrorAction Stop
     $manifestPath = Join-Path $fixture 'local-oci.dsc.extension.json'
     $catalogPath = Join-Path $fixture 'catalog.json'

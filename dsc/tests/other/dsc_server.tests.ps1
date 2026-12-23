@@ -4,6 +4,8 @@
 Describe 'Tests for DSC server' {
     BeforeAll {
         $originalPath = $env:PATH
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
         $dscCommand = Get-Command dsc -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $source = Get-Item -LiteralPath $dscCommand.Source -ErrorAction Stop
         $source = $source.ResolveLinkTarget($true) ?? $source
@@ -14,9 +16,11 @@ Describe 'Tests for DSC server' {
 
         # Keep local resources and adapters, but don't scan the original DSC installation.
         $pathEntries = $originalPath -split [regex]::Escape([IO.Path]::PathSeparator) | Where-Object {
-            $_.TrimEnd('/', '\') -notin @($source.DirectoryName, (Split-Path $dscCommand.Source))
+            $_.TrimEnd('/', '\') -ne $source.DirectoryName
         }
         $env:PATH = (@($fixture) + @($pathEntries)) -join [IO.Path]::PathSeparator
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:DSC_RESOURCE_PATH = $fixture
         $testDsc = Join-Path $fixture $source.Name
         $extensions = & $testDsc -p none extension list --output-format json
         if ($LASTEXITCODE -ne 0) {
@@ -110,6 +114,8 @@ Describe 'Tests for DSC server' {
             }
         } finally {
             $env:PATH = $originalPath
+            $env:DSC_RESOURCE_PATH = $originalResourcePath
+            $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
         }
     }
 
