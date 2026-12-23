@@ -3,12 +3,11 @@
 
 use clap::ValueEnum;
 use dsc_lib_security_context::{SecurityContext, get_security_context};
-use jsonschema::Validator;
 use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::HashMap, env, path::{Path, PathBuf}, process::Stdio};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
@@ -23,6 +22,11 @@ use tracing::{error, warn, info, debug, trace};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command};
 
 pub const EXIT_PROCESS_TERMINATED: i32 = 0x102;
+
+// Keep the process driver running between synchronous calls, including after a timeout.
+static COMMAND_RUNTIME: LazyLock<io::Result<tokio::runtime::Runtime>> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()
+});
 
 fn use_jsonrpc(resource: &DscResource, executable: &str, context: &Context) -> bool {
     resource.manifest.as_ref().is_some_and(|manifest| manifest.jsonrpc.is_some())
@@ -733,7 +737,7 @@ pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, D
                 invoke_command(&command.executable, args, None, resource.directory.as_deref(), resource_environment(context, None), manifest.exit_codes.as_ref())
             })?;
             let schema_value: Value = serde_json::from_str(&stdout)?;
-            (stdout, schema_value)
+            (serde_json::to_string(&schema_value)?, schema_value)
         },
         SchemaKind::Embedded(schema) => {
             (serde_json::to_string(&schema)?, schema.clone())
@@ -788,15 +792,9 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
             get_schema(resource, context)?
         }
     };
-    let schema = serde_json::from_str(&schema)?;
-    let compiled_schema = match Validator::new(&schema) {
-        Ok(schema) => schema,
-        Err(e) => {
-            return Err(DscError::Schema(e.to_string()));
-        },
-    };
+    let compiled = context.schema_validators.get_or_compile(schema, SchemaVariant::Original)?;
     let json: Value = serde_json::from_str(input)?;
-    if let Err(err) = compiled_schema.validate(&json) {
+    if let Err(err) = compiled.validator.validate(&json) {
         let target_schema = if matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_))) {
             match get_schema(resource, context) {
                 Ok(schema) => Some(serde_json::from_str::<Value>(&schema)?),
@@ -806,7 +804,7 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
         } else {
             None
         };
-        let diagnostic_schemas = std::iter::once(&schema).chain(target_schema.iter());
+        let diagnostic_schemas = std::iter::once(&compiled.schema).chain(target_schema.iter());
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
     Ok(())
@@ -1202,10 +1200,6 @@ pub fn verify_executable_is_invokable(executable: &Path) -> Result<(), DscError>
 /// - The command fails to execute
 /// - The function can't open stdin, stdout, or stderr for the command
 ///
-/// # Panics
-///
-/// This function panics if it can't create a tokio runtime.
-///
 #[allow(clippy::implicit_hasher)]
 pub fn invoke_command(executable: &str, args: Option<Vec<String>>, input: Option<&str>, cwd: Option<&Path>, env: Option<HashMap<String, String>>, exit_codes: &ExitCodesMap) -> Result<(i32, String, String), DscError> {
     invoke_command_with_options(executable, args, input, cwd, env, exit_codes, CommandInvocationOptions::default())
@@ -1263,14 +1257,9 @@ pub(crate) fn invoke_command_with_options(executable: &str, args: Option<Vec<Str
                 handle.block_on(run_async)
             })
         },
-        // Otherwise create a new runtime
-        Err(_) => {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-                .block_on(run_async)
-        }
+        Err(_) => COMMAND_RUNTIME.as_ref()
+            .map_err(|error| io::Error::new(error.kind(), error.to_string()))?
+            .block_on(run_async),
     }
 }
 
@@ -1638,34 +1627,17 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
 
     // otherwise, use schema validation
     let schema = get_schema(resource, context)?;
-    let mut schema: Value = serde_json::from_str(&schema)?;
-    let mut input_schema = None;
-    if is_single_resource_adapter(resource, context) {
-        match validation_kind {
-            ValidationKind::GetFilter => {
-                if let Some(required) = schema.get("x-dsc-getRequired").and_then(Value::as_array).cloned() {
-                    schema["required"] = Value::Array(required);
-                }
-            },
-            ValidationKind::Output => {
-                if let Some(output_schema) = schema.get("x-dsc-outputSchema").cloned() {
-                    input_schema = Some(std::mem::replace(&mut schema, output_schema));
-                }
-            },
-            ValidationKind::Input | ValidationKind::Export => {},
-        }
-    }
-    let compiled_schema = match Validator::new(&schema) {
-        Ok(schema) => schema,
-        Err(e) => {
-            return Err(DscError::Schema(e.to_string()));
-        },
+    let variant = match (is_single_resource_adapter(resource, context), validation_kind) {
+        (true, ValidationKind::GetFilter) => SchemaVariant::AdapterGetFilter,
+        (true, ValidationKind::Output) => SchemaVariant::AdapterOutput,
+        _ => SchemaVariant::Original,
     };
+    let compiled = context.schema_validators.get_or_compile(schema, variant)?;
     let json: Value = serde_json::from_str(json)?;
-    let diagnostic_schemas = std::iter::once(&schema).chain(input_schema.iter());
+    let diagnostic_schemas = std::iter::once(&compiled.schema).chain(compiled.input_schema.iter());
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
         json = redact_with_schemas(&json, diagnostic_schemas.clone()) : {:?}));
-    if let Err(err) = compiled_schema.validate(&json) {
+    if let Err(err) = compiled.validator.validate(&json) {
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
 

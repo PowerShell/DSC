@@ -1,4 +1,18 @@
 _version = 1
 
+[args]
+jsonrpcAbout = "Run the Echo JSON-RPC provider over standard input and output"
+
 [main]
 invalidJson = "Error JSON does not match schema"
+rpcFailed = "Echo JSON-RPC provider failed: %{error}"
+
+[jsonrpc]
+invalidRequest = "Invalid JSON-RPC request"
+invalidParams = "Invalid Echo invocation parameters"
+unsupportedVersion = "No supported DSC JSON-RPC protocol version was requested"
+unsupportedResource = "Unsupported Echo resource type"
+unsupportedOperation = "Unsupported Echo operation: %{operation}"
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+invalidLifecycle = "JSON-RPC method is not valid in the current provider state"
+unexpectedEnd = "JSON-RPC input ended before the exit notification"
