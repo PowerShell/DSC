@@ -13,6 +13,7 @@ use std::{
 
 use rust_i18n::t;
 use serde_json::{Value, json};
+use dsc_lib_jsonrpc::MAX_REQUEST_BYTES;
 
 use crate::{
     DscError,
@@ -39,6 +40,20 @@ fn protocol_error() -> DscError {
     DscError::Operation(t!("dscresources.jsonrpc.protocolError").to_string())
 }
 
+pub(crate) fn request_too_large(resource: &DscResource, operation: &str, context: &Context) -> DscError {
+    let resource = context.target_resource.as_ref().unwrap_or(resource);
+    DscError::Operation(t!("dscresources.jsonrpc.requestTooLarge",
+        resource = resource.type_name, operation = operation, limit = MAX_REQUEST_BYTES).to_string())
+}
+
+const INITIAL_REQUEST_ID: u64 = 1;
+
+fn serialize_request(id: u64, method: &str, params: Option<Value>) -> Result<Vec<u8>, DscError> {
+    let mut request = json!({"jsonrpc": "2.0", "id": id, "method": method});
+    if let Some(params) = params { request["params"] = params; }
+    Ok(serde_json::to_vec(&request)?)
+}
+
 impl ProcessPool {
     pub(crate) fn finish(&mut self) -> Result<(), DscError> {
         let mut failure = None;
@@ -55,7 +70,7 @@ impl ProcessPool {
         failure.map_or(Ok(()), Err)
     }
 
-    fn invoke(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Value, DscError> {
+    fn invoke(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Option<Value>, DscError> {
         if self.failed {
             return Err(DscError::Operation(t!("dscresources.jsonrpc.runFailed").to_string()));
         }
@@ -66,7 +81,7 @@ impl ProcessPool {
         result
     }
 
-    fn invoke_inner(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Value, DscError> {
+    fn invoke_inner(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Option<Value>, DscError> {
         for process in self.processes.values_mut() {
             process.check_alive()?;
         }
@@ -74,7 +89,6 @@ impl ProcessPool {
         let rpc = manifest.jsonrpc.as_ref().ok_or_else(protocol_error)?;
         manifest.validate_transport()?;
         let target = context.target_resource.as_ref();
-        let target_lease = crate::cache::protect_resource(target.and_then(|target| target.cache_path()))?;
         let resource_type = target.map_or(&resource.type_name, |target| &target.type_name);
         let target_descriptor = target.map(|target| json!({
             "type": target.type_name,
@@ -103,11 +117,24 @@ impl ProcessPool {
         if let Some(kind) = schema_kind {
             params["context"]["schemaKind"] = json!(kind);
         }
-        if context.reuse_resources && context.reuse_resource {
-            let key = serde_json::to_string(&(
+        let key = if context.reuse_resources && context.reuse_resource {
+            Some(serde_json::to_string(&(
                 &resource.type_name, &resource.version, &resource.path, &resource.directory,
                 manifest, &context.security_context,
-            ))?;
+            ))?)
+        } else {
+            None
+        };
+        // A fresh process consumes one ID for initialize before the first invocation.
+        let id = key.as_ref().and_then(|key| self.processes.get(key))
+            .map_or(INITIAL_REQUEST_ID + 1, |process| process.next_id);
+        let request = serialize_request(id, "dsc_invoke", Some(params))?;
+        if request.len() > MAX_REQUEST_BYTES {
+            return Ok(None);
+        }
+
+        let target_lease = crate::cache::protect_resource(target.and_then(|target| target.cache_path()))?;
+        if let Some(key) = key {
             let process = match self.processes.entry(key) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RpcProcess::start(resource, rpc, context)?),
@@ -115,10 +142,10 @@ impl ProcessPool {
             if process._cache_lease.is_none() {
                 process._cache_lease = target_lease;
             }
-            process.request("dsc_invoke", Some(params), process.request_timeout, Some(context))
+            process.request_serialized("dsc_invoke", request, process.request_timeout, Some(context)).map(Some)
         } else {
             let mut process = RpcProcess::start(resource, rpc, context)?;
-            let result = process.request("dsc_invoke", Some(params), process.request_timeout, Some(context));
+            let result = process.request_serialized("dsc_invoke", request, process.request_timeout, Some(context));
             let cleanup = process.shutdown();
             match (result, cleanup) {
                 (Err(err), cleanup) => {
@@ -126,7 +153,7 @@ impl ProcessPool {
                     Err(err)
                 },
                 (Ok(_), Err(err)) => Err(err),
-                (Ok(value), Ok(())) => Ok(value),
+                (Ok(value), Ok(())) => Ok(Some(value)),
             }
         }
     }
@@ -159,7 +186,7 @@ struct RpcProcess {
     redact_diagnostics: bool,
 }
 
-type WriteRequest = (Value, mpsc::SyncSender<std::io::Result<()>>);
+type WriteRequest = (Vec<u8>, mpsc::SyncSender<std::io::Result<()>>);
 
 impl RpcProcess {
     fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context) -> Result<Self, DscError> {
@@ -211,9 +238,9 @@ impl RpcProcess {
         let (sender, receiver) = mpsc::sync_channel(32);
         let (writer, writes) = mpsc::channel::<WriteRequest>();
         let stdin_writer = thread::spawn(move || {
-            for (value, completion) in writes {
+            for (bytes, completion) in writes {
                 let result = (|| {
-                    serde_json::to_writer(&mut stdin, &value).map_err(std::io::Error::other)?;
+                    stdin.write_all(&bytes)?;
                     stdin.write_all(b"\n")?;
                     stdin.flush()
                 })();
@@ -256,7 +283,7 @@ impl RpcProcess {
         Ok(Self {
             _cache_lease: None,
             child, writer: Some(writer), stdout: receiver, readers: vec![stdin_writer, stdout_reader, stderr_reader],
-            next_id: 1, initialized: false, terminated: false,
+            next_id: INITIAL_REQUEST_ID, initialized: false, terminated: false,
             request_timeout: if settings.request_timeout_ms.scope == DscSettingsScope::Default {
                 rpc.request_timeout_ms.unwrap_or(0)
             } else { settings.request_timeout_ms.value },
@@ -304,9 +331,9 @@ impl RpcProcess {
         Ok(())
     }
 
-    fn send(&mut self, value: &Value, deadline: Option<Instant>, method: &str, timeout_ms: u64) -> Result<(), DscError> {
+    fn send(&mut self, bytes: Vec<u8>, deadline: Option<Instant>, method: &str, timeout_ms: u64) -> Result<(), DscError> {
         let (completion, result) = mpsc::sync_channel(1);
-        self.writer.as_ref().ok_or_else(protocol_error)?.send((value.clone(), completion)).map_err(|_| protocol_error())?;
+        self.writer.as_ref().ok_or_else(protocol_error)?.send((bytes, completion)).map_err(|_| protocol_error())?;
         let write = if let Some(deadline) = deadline {
             result.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|err| match err {
                 mpsc::RecvTimeoutError::Timeout => DscError::Operation(t!("dscresources.jsonrpc.timeout",
@@ -321,6 +348,10 @@ impl RpcProcess {
     }
 
     fn request(&mut self, method: &str, params: Option<Value>, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
+        self.request_serialized(method, serialize_request(self.next_id, method, params)?, timeout_ms, context)
+    }
+
+    fn request_serialized(&mut self, method: &str, request: Vec<u8>, timeout_ms: u64, context: Option<&Context>) -> Result<Value, DscError> {
         let mut progress_scope = if method == "dsc_invoke" {
             context
                 .and_then(|context| context.resource_progress.as_ref())
@@ -328,7 +359,7 @@ impl RpcProcess {
         } else {
             None
         };
-        let result = self.request_inner(method, params, timeout_ms, context, progress_scope.as_mut());
+        let result = self.request_inner(method, request, timeout_ms, context, progress_scope.as_mut());
         drop(progress_scope);
         if result.is_err() && !matches!(&result, Err(DscError::JsonRpc { .. })) {
             self.terminate();
@@ -336,7 +367,7 @@ impl RpcProcess {
         result
     }
 
-    fn request_inner(&mut self, method: &str, params: Option<Value>, timeout_ms: u64, context: Option<&Context>,
+    fn request_inner(&mut self, method: &str, request: Vec<u8>, timeout_ms: u64, context: Option<&Context>,
         mut progress_scope: Option<&mut ResourceProgressScope<'_>>) -> Result<Value, DscError>
     {
         self.check_alive()?;
@@ -346,15 +377,13 @@ impl RpcProcess {
         }
         let id = self.next_id;
         self.next_id = self.next_id.checked_add(1).ok_or_else(protocol_error)?;
-        let mut request = json!({"jsonrpc": "2.0", "id": id, "method": method});
-        if let Some(params) = params { request["params"] = params; }
         let start = Instant::now();
         let deadline = if timeout_ms == 0 { self.deadline } else {
             Some(start.checked_add(Duration::from_millis(timeout_ms)).ok_or_else(|| DscError::Operation(
                 t!("dscresources.jsonrpc.timeoutOutOfRange", timeout = timeout_ms).to_string()
             ))?).map(|deadline| self.deadline.map_or(deadline, |outer| outer.min(deadline)))
         };
-        self.send(&request, deadline, method, timeout_ms)?;
+        self.send(request, deadline, method, timeout_ms)?;
         let mut previous_completed = None;
         let mut previous_total = None;
         loop {
@@ -504,7 +533,7 @@ impl RpcProcess {
                 _ => error(-32602, t!("extensions.jsonrpc.invalidParams").to_string()),
             }
         };
-        self.send(&response, deadline, method, timeout_ms)
+        self.send(serde_json::to_vec(&response)?, deadline, method, timeout_ms)
     }
 
     fn shutdown(&mut self) -> Result<(), DscError> {
@@ -517,7 +546,7 @@ impl RpcProcess {
             t!("dscresources.jsonrpc.timeoutOutOfRange", timeout = self.shutdown_timeout).to_string()
         ))?;
         let deadline = self.deadline.map_or(deadline, |outer| outer.min(deadline));
-        self.send(&json!({"jsonrpc": "2.0", "method": "exit"}), Some(deadline), "exit", self.shutdown_timeout)?;
+        self.send(serde_json::to_vec(&json!({"jsonrpc": "2.0", "method": "exit"}))?, Some(deadline), "exit", self.shutdown_timeout)?;
         loop {
             if let Some(status) = self.child.try_wait()? {
                 self.terminated = true;
@@ -601,15 +630,15 @@ pub(crate) fn invoke_extension(extension: &DscExtension, rpc: &JsonRpc, operatio
     RpcProcess::invoke_extension(extension, rpc, operation, params, context, deadline)
 }
 
-/// Normalize the wire value into the command runner's semantic input format.
+/// Normalize the wire result, or return `None` if the request exceeds the frame limit.
 pub(crate) fn invoke(resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>,
-    returns: Option<&ReturnKind>, context: &Context) -> Result<(i32, String, String), DscError>
+    returns: Option<&ReturnKind>, context: &Context) -> Result<Option<(i32, String, String)>, DscError>
 {
     let mut pool = context.resource_processes.lock().unwrap();
-    let value = pool.invoke(resource, operation, input, schema_kind, context)?;
+    let Some(value) = pool.invoke(resource, operation, input, schema_kind, context)? else { return Ok(None); };
     let result = normalize_result(resource, operation, returns, context, value);
     if result.is_err() { pool.failed = true; }
-    result
+    result.map(Some)
 }
 
 fn normalize_result(resource: &DscResource, operation: &str, returns: Option<&ReturnKind>, context: &Context,

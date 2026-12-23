@@ -123,6 +123,11 @@ and invokes operations sequentially through `dsc_invoke`. Messages are UTF-8 JSO
 one complete JSON value per newline, flushed after writing. Request IDs are integers. The resource
 must respond with the same ID and exactly one of `result` or `error`.
 
+DSC checks `dsc_invoke` requests against a 16 MiB limit for the complete serialized JSON-RPC
+message, excluding the line ending. If a request exceeds that limit, DSC uses the operation's
+executable fallback without sending the request. If the operation is JSON-RPC-only, DSC reports
+an error, even when reuse is disabled.
+
 An initialize response selects `protocolVersion: 1`. An invocation includes `operation`,
 `executionType` (`actual` or `whatIf`), `resourceType`, optional object `properties`, and `context`.
 For adapted resources, `context.targetResource` describes the target while the process belongs to

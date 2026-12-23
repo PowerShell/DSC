@@ -957,6 +957,7 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "const-str",
+ "dsc-lib-jsonrpc",
  "dsc-lib-jsonschema",
  "dsc-lib-osinfo",
  "dsc-lib-security_context",

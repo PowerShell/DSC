@@ -66,4 +66,80 @@ Describe 'Shared JSON-RPC resource server' {
             $env:DSC_RESOURCE_REUSE = 'true'
         }
     }
+
+    Context 'Request frame size' {
+        BeforeAll {
+            $fallbackScript = Join-Path $TestDrive 'Get-TestJsonRpcFallback.ps1'
+            @'
+$ErrorActionPreference = 'Stop'
+$properties = [Console]::In.ReadToEnd() | ConvertFrom-Json
+@{ value = [string]$properties.value.Length; getCount = 0 } | ConvertTo-Json -Compress
+'@ | Set-Content -LiteralPath $fallbackScript
+
+            $manifest = Get-Content -LiteralPath (Join-Path $TestDrive 'test_jsonrpc.dsc.resource.json') -Raw |
+                ConvertFrom-Json -AsHashtable
+            $manifest.version = '99.0.1'
+            $manifest.get = @{
+                executable = (Get-Process -Id $PID).Path
+                args = @('-NoProfile', '-File', $fallbackScript)
+                input = 'stdin'
+            }
+            $manifest | ConvertTo-Json -Depth 20 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'fallback.dsc.resource.json')
+
+            # With an embedded schema, get is the first invocation (ID 2 after initialize).
+            $emptyFrame = '{"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"get","executionType":"actual","resourceType":"Test/JsonRpcResource","context":{"targetResource":null},"properties":{"value":""}}}'
+            $valueLengthAtLimit = 16MB - [Text.Encoding]::UTF8.GetByteCount($emptyFrame)
+            $atLimitPath = Join-Path $TestDrive 'at-limit.json'
+            $overLimitPath = Join-Path $TestDrive 'over-limit.json'
+            '{"value":"' + ('a' * $valueLengthAtLimit) + '"}' |
+                Set-Content -LiteralPath $atLimitPath -NoNewline
+            '{"value":"' + ('a' * ($valueLengthAtLimit + 1)) + '"}' |
+                Set-Content -LiteralPath $overLimitPath -NoNewline
+        }
+
+        BeforeEach {
+            $env:DSC_RESOURCE_REUSE = "$Reuse".ToLowerInvariant()
+        }
+
+        AfterEach {
+            $env:DSC_RESOURCE_REUSE = 'true'
+        }
+
+        It 'uses the expected transport at the frame limit with reuse set to <Reuse>' -ForEach @(
+            @{ Reuse = $true; GetCount = 1 }
+            @{ Reuse = $false; GetCount = 0 }
+        ) {
+            $output = dsc resource get -r Test/JsonRpcResource -v '=99.0.1' -f $atLimitPath 2>$errorPath
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $state = ($output | ConvertFrom-Json).actualState
+            $state.getCount | Should -Be $GetCount
+            if ($Reuse) {
+                $state.value.Length | Should -Be $valueLengthAtLimit
+            } else {
+                $state.value | Should -BeExactly "$valueLengthAtLimit"
+            }
+        }
+
+        It 'passes input one byte over the frame limit to the executable with reuse set to <Reuse>' -ForEach @(
+            @{ Reuse = $true }
+            @{ Reuse = $false }
+        ) {
+            $output = dsc resource get -r Test/JsonRpcResource -v '=99.0.1' -f $overLimitPath 2>$errorPath
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $state = ($output | ConvertFrom-Json).actualState
+            $state.getCount | Should -Be 0
+            $state.value | Should -BeExactly "$($valueLengthAtLimit + 1)"
+        }
+
+        It 'rejects input one byte over the limit without a fallback with reuse set to <Reuse>' -ForEach @(
+            @{ Reuse = $true }
+            @{ Reuse = $false }
+        ) {
+            $null = dsc resource get -r Test/JsonRpcResource -v '=99.0.0' -f $overLimitPath 2>$errorPath
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorPath -Raw |
+                Should -Match "JSON-RPC request for operation 'get' on resource 'Test/JsonRpcResource' exceeds the 16777216-byte limit and has no executable fallback"
+        }
+    }
 }
