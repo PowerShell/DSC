@@ -1287,6 +1287,7 @@ dependencies = [
 name = "environment_variable"
 version = "0.1.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "dsc-lib-registry",
  "dsc-lib-security_context",
  "rust-i18n",

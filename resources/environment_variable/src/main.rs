@@ -299,7 +299,11 @@ fn main() -> ExitCode {
 
     let operation = args[1].as_str();
     if operation == "jsonrpc" {
-        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+        return match dsc_lib_jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params, _| jsonrpc::invoke(params),
+        ) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => {
                 write_error(&error.to_string());
