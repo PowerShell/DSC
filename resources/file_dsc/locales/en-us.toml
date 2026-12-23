@@ -37,12 +37,6 @@ setError = "Failed to set the access control list for '%{path}': %{error}"
 emptyDescriptor = "The security descriptor was empty"
 
 [jsonrpc]
-invalidRequest = "Invalid JSON-RPC request."
-invalidParams = "Invalid JSON-RPC parameters."
-methodNotFound = "Unknown JSON-RPC method: %{method}"
-invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
-unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+missingProperties = "JSON-RPC operation requires properties."
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
-unexpectedEnd = "JSON-RPC input ended before the exit notification."
-unexpectedExit = "JSON-RPC exit requires a successful shutdown."

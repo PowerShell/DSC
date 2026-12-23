@@ -33,7 +33,11 @@ fn main() -> ExitCode {
     }
 
     if operation == "jsonrpc" {
-        return match jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+        return match dsc_lib_jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params, _| jsonrpc::invoke(params),
+        ) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => fail(EXIT_RESOURCE_ERROR, &error.to_string()),
         };

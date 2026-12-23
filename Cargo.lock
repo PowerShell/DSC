@@ -1345,6 +1345,7 @@ version = "0.2.0"
 dependencies = [
  "base16ct",
  "dsc-lib-acl",
+ "dsc-lib-jsonrpc",
  "rust-i18n",
  "serde",
  "serde_json",
