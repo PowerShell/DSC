@@ -59,7 +59,7 @@ struct InvokeParams {
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    if params.resource_type != RESOURCE_TYPE {
+    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     match params.operation.as_str() {
@@ -269,6 +269,14 @@ mod tests {
             assert!(response["error"]["message"].is_string());
         }
         assert_eq!(responses[10]["result"], Value::Null);
+    }
+
+    #[test]
+    fn matches_resource_type_case_insensitively() {
+        let result = invoke(json!({"operation": "delete", "executionType": "actual",
+            "resourceType": RESOURCE_TYPE.to_lowercase()}));
+        let message = result.err().map(|err| err.message).unwrap_or_default();
+        assert_eq!(message, t!("jsonrpc.unsupportedOperation", operation = "delete"));
     }
 
     #[test]

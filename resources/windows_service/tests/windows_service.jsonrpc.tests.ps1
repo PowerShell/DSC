@@ -131,6 +131,8 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
         $testServiceName = 'Spooler'
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -148,6 +150,11 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
                     $manifest[$operation].Remove('args')
                 }
             }
+        } else {
+            foreach ($manifest in $manifests) {
+                # An unavailable launcher proves these tests use the executable fallback.
+                $manifest.jsonrpc.executable = 'windows_service_jsonrpc_unavailable'
+            }
         }
         @{ resources = $manifests } | ConvertTo-Json -Depth 20 |
             Set-Content -LiteralPath (Join-Path $resourceDirectory 'windows_service.dsc.manifests.json')
@@ -157,6 +164,7 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports get, synthetic test, and export' {
@@ -179,7 +187,9 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
 
     It 'supports configuration what-if without changing the service' -Skip:(!$isAdmin) {
         $before = Get-Service -Name $testServiceName
-        $desiredStartType = if ($before.StartType -eq 'Disabled') { 'Manual' } else { 'Disabled' }
+        $current = windows_service get --input (@{ name = $testServiceName } | ConvertTo-Json -Compress) |
+            ConvertFrom-Json
+        $desiredStartType = if ($current.startType -eq 'Disabled') { 'Manual' } else { 'Disabled' }
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
@@ -196,6 +206,9 @@ Describe 'Windows Service DSC transport integration with reuse <Reuse>' -Skip:(!
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $preview.hadErrors | Should -BeFalse
         $preview.results[0].result.afterState.startType | Should -BeExactly $desiredStartType
+        # Synthetic preview doesn't produce resource messages, so this proves native what-if ran.
+        $preview.results[0].metadata.whatIf |
+            Should -Contain "Would change startType from '$($current.startType)' to '$desiredStartType'"
         (Get-Service -Name $testServiceName).StartType | Should -Be $before.StartType
     }
 }
