@@ -40,7 +40,7 @@ fn main() -> ExitCode {
     let result = match operation {
         "jsonrpc" => {
             let mut stdout = std::io::stdout().lock();
-            return match jsonrpc::serve(std::io::stdin().lock(), &mut stdout) {
+            return match dsc_lib_jsonrpc::serve(std::io::stdin().lock(), &mut stdout, |params, _| jsonrpc::invoke(params)) {
                 Ok(()) => ExitCode::from(EXIT_SUCCESS),
                 Err(error) => {
                     write_error(&error.to_string());

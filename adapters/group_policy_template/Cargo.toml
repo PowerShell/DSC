@@ -12,6 +12,7 @@ default-locale = "en-us"
 load-path = "locales"
 
 [dependencies]
+dsc-lib-jsonrpc = { workspace = true }
 roxmltree = { workspace = true }
 rust-i18n = { workspace = true }
 serde = { workspace = true }
