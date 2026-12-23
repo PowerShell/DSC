@@ -66,23 +66,23 @@ dsc --target ssh://admin@web01:2222 config set --file web.dsc.yaml --parameters-
 
 ```yaml
 metadata:
-Microsoft.DSC:
-version: 3.5.0
-operation: set
-executionType: actual
-securityContext: elevated
-# ... same fields as a local run, reported by the target
+  Microsoft.DSC:
+    version: 3.5.0
+    operation: set
+    executionType: actual
+    securityContext: elevated
+    # ... same fields as a local run, reported by the target
 results:
 - name: Web tier marker
-type: Microsoft.Windows/Registry
-result:
-beforeState:
-keyPath: HKLM\Software\Contoso\Web
-_exist: false
-afterState:
-keyPath: HKLM\Software\Contoso/Web
-changedProperties:
-- _exist
+  type: Microsoft.Windows/Registry
+  result:
+    beforeState:
+      keyPath: HKLM\Software\Contoso\Web
+      _exist: false
+    afterState:
+      keyPath: HKLM\Software\Contoso\Web
+    changedProperties:
+    - _exist
 messages: []
 hadErrors: false
 ```
@@ -115,7 +115,7 @@ dsc --trace-level debug --target ssh://web01 config test --file web.dsc.yaml
 ```
 
 ```text
-2026-11-12T10:15:02.640Z WARN web01: Adapted resource manifest 'C:\...\WinGetPackage.dsc.adaptedResource.json' uses the deprecated schema URI ...
+2026-11-12T10:15:02.640Z  WARN web01: Adapted resource manifest 'C:\...\WinGetPackage.dsc.adaptedResource.json' uses the deprecated schema URI ...
 ```
 
 ### Transport addition
@@ -124,19 +124,19 @@ Transport is an extension manifest. Here is an example of such a transport (not 
 
 ```json
 {
-"$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
-"type": "Contoso.WSL/Connect",
-"version": "1.0.0",
-"description": "Connects dsc to a dsc server in a WSL distribution.",
-"connect": {
-"schemes": ["wsl"],
-"executable": "wsl",
-"args": [
-{ "hostArg": "--distribution" },
-{ "userArg": "--user" },
-"--exec", "dsc", "--trace-format", "json", "--trace-level", "trace", "server"
-]
-}
+  "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+  "type": "Contoso.WSL/Connect",
+  "version": "1.0.0",
+  "description": "Connects dsc to a dsc server in a WSL distribution.",
+  "connect": {
+    "schemes": ["wsl"],
+    "executable": "wsl",
+    "args": [
+      { "hostArg": "--distribution" },
+      { "userArg": "--user" },
+      "--exec", "dsc", "--trace-format", "json", "--trace-level", "trace", "server"
+    ]
+  }
 }
 ```
 
@@ -162,17 +162,17 @@ If there is an executable that can be used to launch a process on the remote sys
 The client part of `rmcp` (which already provides the server part) is used through the stdin and stdout of the transport process. There is no crypto or SSH library dependency in DSC.
 
 ```text
-operator machine target
-┌─────────────────────────────┐ ┌──────────────────────────────────┐
-│ dsc --target ssh://... │ │ sshd │
-│ reads file, parameters │ │ authenticates the user │
-│ finds the connect │ │ starts subsystem "dsc": │
-│ extension for "ssh" │ │ dsc ... server │
-│ starts it: ssh -s ... dsc │ ═══ SSH channel ══│ invoke_dsc_config │
-│ MCP client on its │ stdin / stdout │ Configurator, resources │
-│ stdin and stdout │ stderr (traces) │ │
-│ prints the result │ │ │
-└─────────────────────────────┘ └──────────────────────────────────┘
+operator machine                                  target
+┌─────────────────────────────┐                   ┌──────────────────────────────────┐
+│ dsc --target ssh://...      │                   │ sshd                             │
+│   reads file, parameters    │                   │   authenticates the user         │
+│   finds the connect         │                   │   starts subsystem "dsc":        │
+│   extension for "ssh"       │                   │     dsc ... server               │
+│   starts it: ssh -s ... dsc │ ═══ SSH channel ══│       invoke_dsc_config          │
+│   MCP client on its         │   stdin / stdout  │         Configurator, resources  │
+│   stdin and stdout          │   stderr (traces) │                                  │
+│   prints the result         │                   │                                  │
+└─────────────────────────────┘                   └──────────────────────────────────┘
 ```
 
 All the protocol is handled between the two `dsc` processes. The transport just transports bytes so all transports will receive the version check, exit codes, traces etc. from the server without having to implement them.
@@ -182,29 +182,29 @@ All the protocol is handled between the two `dsc` processes. The transport just 
 There is a new global option besides `--trace-level`, `--trace-format` and `--progress-format`:
 
 ```text
-dsc [--target ] ...
+dsc [--target <URI>] <subcommand> ...
 ```
 
 The argument is a URI of this format:
 
 ```text
-://[@][:][/][?]
+<scheme>://[<user>@]<host>[:<port>][/<path>][?<query>]
 ```
 
 - `scheme`: specifies which transport should be used. Case-insensitive match against the list of
-supported schemes provided by the installed `connect` extensions. If there is no such scheme then
-a message listing the available schemes is printed and the program exits with code `1`.
+  supported schemes provided by the installed `connect` extensions. If there is no such scheme then
+  a message listing the available schemes is printed and the program exits with code `1`.
 - `host`: mandatory argument. Passed directly to the chosen transport after stripping IPv6 brackets.
-Depending on the transport it can be a DNS name, IP address or even a `Host` alias defined in the
-users SSH config file if using `ssh` transport.
+  Depending on the transport it can be a DNS name, IP address or even a `Host` alias defined in the
+  users SSH config file if using `ssh` transport.
 - `user` and `port`: optional arguments. Defaults are taken from the transport itself if they are
-missing.
+  missing.
 - Using a password or fragment part of the URI is considered as an error.
-- An element of the URI that is unsupported by the args of the extension is considered as an error.
-For example, since the default SSH extension supports only `user`, `host` and `port`, the path part
-(`ssh://web01/path`) will lead to an error.
+- An element of the URI that is unsupported by the `args` of the extension is considered as an error.
+  For example, since the default SSH extension supports only `user`, `host` and `port`, the path part
+  (`ssh://web01/path`) will lead to an error.
 - User/host starting with `-` or containing whitespace/control characters are not allowed (thus it is
-impossible to inject some option into the commandline of the underlying transport).
+  impossible to inject some option into the commandline of the underlying transport).
 
 The following commands/options support `--target`:
 
@@ -223,42 +223,42 @@ Using `--progress-format` does nothing when connecting remotely at this moment.
 
 ### Connect extension ability
 
-Extension manifests have new optional property called "connect" and `dsc extension list` shows also
-the ability named "connect" for extensions supporting it.
+Extension manifests have new optional property called `connect` and `dsc extension list` shows also
+the ability named `connect` for extensions supporting it.
 
 ```json
 {
-"type": "object",
-"required": ["schemes", "executable"],
-"additionalProperties": false,
-"properties": {
-"schemes": {
-"type": "array",
-"minItems": 1,
-"uniqueItems": true,
-"items": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]*$"},
-"description": "The URI schemes of --target that this extension supports."
-},
-"executable": {
-"type": "string",
-"minLength": 1,
-"description": "Command which will be used to connect to the target."
-},
-"args": {
-"type": "array",
-"items": {
-"oneOf": [
-{ "type": "string" },
-{ "type": "object", "required": ["hostArg"], "additionalProperties": false, "properties": { "hostArg": { "type": "string" } } },
-{ "type": "object", "required": ["portArg"], "additionalProperties": false, "properties": { "portArg": { "type": "string" } } },
-{ "type": "object", "required": ["userArg"], "additionalProperties": false, "properties": { "userArg": { "type": "string" } } },
-{ "type": "object", "required": ["targetArg"], "additionalProperties": false, "properties": { "targetArg": { "type": "string" } } }
-]
-}
-},
-"initializeTimeoutMS": { "type": "integer", "minimum": 1, "default": 60000},
-"shutdownTimeoutMS": { "type": "integer", "minimum": 1, "default": 10000}
-}
+  "type": "object",
+  "required": ["schemes", "executable"],
+  "additionalProperties": false,
+  "properties": {
+    "schemes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]*$" },
+      "description": "The URI schemes of --target that this extension supports."
+    },
+    "executable": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Command which will be used to connect to the target."
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "object", "required": ["hostArg"],   "additionalProperties": false, "properties": { "hostArg":   { "type": "string" } } },
+          { "type": "object", "required": ["portArg"],   "additionalProperties": false, "properties": { "portArg":   { "type": "string" } } },
+          { "type": "object", "required": ["userArg"],   "additionalProperties": false, "properties": { "userArg":   { "type": "string" } } },
+          { "type": "object", "required": ["targetArg"], "additionalProperties": false, "properties": { "targetArg": { "type": "string" } } }
+        ]
+      }
+    },
+    "initializeTimeoutMS": { "type": "integer", "minimum": 1, "default": 60000 },
+    "shutdownTimeoutMS":   { "type": "integer", "minimum": 1, "default": 10000 }
+  }
 }
 ```
 
@@ -348,15 +348,15 @@ ssh -o BatchMode=yes -s -p 2222 -l admin -- web01 dsc
 
 Single sign-on is available for this version (i.e., using the security context of the operator).
 
-| Method                                       | Works | Notes                                                       |
-| -------------------------------------------- | ----- | ----------------------------------------------------------- |
-| Public key from an agent                     | Yes   | Typically used for users and scripts.                       |
-| Public key from a file without passphrase    | Yes   | For services, make sure the file is secure.                 |
-| SSH certificate                              | Yes   | Enterprise PKI solution, no need to manage authorized_keys. |
-| GSSAPI (Kerberos)                            | Yes   | If configured in the SSH config of the client and server.   |
-| Key file with passphrase but not in an agent | No    | Put the key in the agent first.                             |
-| Password (keyboard interactive)              | No    | See [Open Questions](#open-questions).                      |
-| Unknown or changed host key                  | No    | Run once with `ssh` or share known_hosts entries.           |
+| Method                                       | Works | Notes                                                         |
+| -------------------------------------------- | ----- | ------------------------------------------------------------- |
+| Public key from an agent                     | Yes   | Typically used for users and scripts.                         |
+| Public key from a file without passphrase    | Yes   | For services, make sure the file is secure.                   |
+| SSH certificate                              | Yes   | Enterprise PKI solution, no need to manage `authorized_keys`. |
+| GSSAPI (Kerberos)                            | Yes   | If configured in the SSH config of the client and server.     |
+| Key file with passphrase but not in an agent | No    | Put the key in the agent first.                               |
+| Password (keyboard interactive)              | No    | See [Open Questions](#open-questions).                        |
+| Unknown or changed host key                  | No    | Run once with `ssh` or share `known_hosts` entries.           |
 
 To setup a system which only allows password authentication (e.g. new OS installation) do one interactive `ssh` session to setup a public key and run `ssh_subsystem.dsc.yaml`. After that, `dsc --target` will be able to run without interaction.
 
@@ -384,31 +384,31 @@ The tool call will look like this based on the command line:
 
 ```json
 {
-"jsonrpc": "2.0",
-"id": 2,
-"method": "tools/call",
-"params": {
-"name": "invoke_dsc_config",
-"arguments": {
-"operation": "set",
-"configuration": "{\"$schema\":\"https://aka.ms/dsc/schemas/v3/bundled/config/document.json\",\"resources\":[]}",
-"parameters": "{\"parameters\":{\"environment\":\"prod\"}}",
-"what_if": true
-}
-}
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "invoke_dsc_config",
+    "arguments": {
+      "operation": "set",
+      "configuration": "{\"$schema\":\"https://aka.ms/dsc/schemas/v3/bundled/config/document.json\",\"resources\":[]}",
+      "parameters": "{\"parameters\":{\"environment\":\"prod\"}}",
+      "what_if": true
+    }
+  }
 }
 ```
 
 Client outputs the `structuredContent.result` from the tool response. In case of `export` it outputs the
-`result` property of this object, which corresponds to the  local behavior of `dsc config export`. The client passes the JSON as-is and doesn't transform it to its result types, allowing new targets to have additional information.
+`result` property of this object, which corresponds to the local behavior of `dsc config export`. The client passes the JSON as-is and doesn't transform it to its result types, allowing new targets to have additional information.
 
 #### Connection rules
 
-- **Initialize timeout** - if no valid `initialize` response is received within the extension’s `initializeTimeoutMS` time since the start of the command, then the client terminates the command and returns exit code `11`.
-- **Stdin remains open** - the client will leave the stdin of the command open until it receives a tool response. `dsc server` will cease reading from its stdin and won’t reply to an ongoing call when its stdin gets closed.
+- **Initialize timeout** - if no valid `initialize` response is received within the extension's `initializeTimeoutMS` time since the start of the command, then the client terminates the command and returns exit code `11`.
+- **Stdin remains open** - the client will leave the stdin of the command open until it receives a tool response. `dsc server` will cease reading from its stdin and won't reply to an ongoing call when its stdin gets closed.
 - **Simultaneous read of stdout/stderr** - the client simultaneously reads stdout and stderr during the entire execution. Targets written at `trace` level produce much more output on stderr compared to stdout, and sequential reading of either stream would cause blocking of both processes.
-- **Non-json-rpc lines on stdout** - non-json-rpc lines like shell profile output on the target side are skipped before receiving the `initialize` response. They are also skipped and logged at `debug` level after receiving the initialize response.
-- **Large message handling** - `dsc server` silently ignores large (> 16 MiB) incoming messages and doesn’t respond. So the client will fail with exit code `4` if it tries to send such a big request. The client supports responses up to 64 MiB.
+- **Non-json-rpc lines on stdout** - non-json-rpc lines like shell profile output on the target side are skipped before receiving the `initialize` response. They are also skipped and logged at `debug` level after receiving the `initialize` response.
+- **Large message handling** - `dsc server` silently ignores large (> 16 MiB) incoming messages and doesn't respond. So the client will fail with exit code `4` if it tries to send such a big request. The client supports responses up to 64 MiB.
 
 ### Target registration
 
@@ -419,28 +419,28 @@ On Windows, it looks like:
 ```yaml
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
 directives:
-securityContext: elevated
+  securityContext: elevated
 parameters:
-dscPath:
-type: string
-defaultValue: "[tryWhich('dsc')]"
-metadata:
-description: Full path of the dsc executable that sshd starts.
+  dscPath:
+    type: string
+    defaultValue: "[tryWhich('dsc')]"
+    metadata:
+      description: Full path of the dsc executable that sshd starts.
 resources:
 - name: DSC subsystem
-type: Microsoft.OpenSSH.SSHD/Subsystem
-properties:
-subsystem:
-name: dsc
-value: >-
-[concat('"', parameters('dscPath'), '" --trace-format json --trace-level trace server')]
+  type: Microsoft.OpenSSH.SSHD/Subsystem
+  properties:
+    subsystem:
+      name: dsc
+      value: >-
+        [concat('"', parameters('dscPath'), '" --trace-format json --trace-level trace server')]
 - name: Restart the SSH service
-type: Microsoft.Windows.Action/RestartService
-condition: "[stateChanged(resourceId('Microsoft.OpenSSH.SSHD/Subsystem', 'DSC subsystem'))]"
-dependsOn:
-- "[resourceId('Microsoft.OpenSSH.SSHD/Subsystem', 'DSC subsystem')]"
-properties:
-name: sshd
+  type: Microsoft.Windows.Action/RestartService
+  condition: "[stateChanged(resourceId('Microsoft.OpenSSH.SSHD/Subsystem', 'DSC subsystem'))]"
+  dependsOn:
+  - "[resourceId('Microsoft.OpenSSH.SSHD/Subsystem', 'DSC subsystem')]"
+  properties:
+    name: sshd
 ```
 
 - Subsystem name is `dsc`. The SSH extension always asks for this.
@@ -468,16 +468,16 @@ same. These changes are all backward compatible and visible to the MCP clients.
 #### Server identity
 
 The `initialize` response will now identify DSC rather than the MCP library. Currently the response
-is `{"name": "rmcp", "version": "3.15.0"},` which gives no information about the server.
+is `{"name": "rmcp", "version": "3.15.0"}`, which gives no information about the server.
 
 ```json
 {
-"jsonrpc": "2.0",
-"id": 1,
-"result": {
-"serverInfo": { "name": "dsc", "version": "3.5.0" },
-"capabilities": { "tools": {} }
-}
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "serverInfo": { "name": "dsc", "version": "3.5.0" },
+    "capabilities": { "tools": {} }
+  }
 }
 ```
 
@@ -491,28 +491,28 @@ returned by the local CLI for the same error:
 
 ```json
 {
-"jsonrpc": "2.0",
-"id": 2,
-"error": {
-"code": -32600,
-"message": "Failed to set parameters: Parameter 'environment' is not defined",
-"data": { "exitCode": 4 }
-}
+  "jsonrpc": "2.0",
+  "id": 2,
+  "error": {
+    "code": -32600,
+    "message": "Failed to set parameters: Parameter 'environment' is not defined",
+    "data": { "exitCode": 4 }
+  }
 }
 ```
 
 ```json
 {
-"type": "object",
-"required": ["exitCode"],
-"properties": {
-"exitCode": {
-"type": "integer",
-"minimum": 1,
-"maximum": 255,
-"description": "The exit code the dsc CLI returns for this failure when run locally."
-}
-}
+  "type": "object",
+  "required": ["exitCode"],
+  "properties": {
+    "exitCode": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255,
+      "description": "The exit code the dsc CLI returns for this failure when run locally."
+    }
+  }
 }
 ```
 
@@ -522,8 +522,8 @@ not found) instead of just knowing if it was an internal error or invalid reques
 #### No payloads in traces
 
 DSC already masks sensitive data in its own traces. However, the MCP library doesn't mask data in
-its traces. In particular, at `trace` it logs all requests it gets, and these requests for 
-`tools/call` have the parameter values in plain text. For instance, with the current build,ld a `set`
+its traces. In particular, at `trace` it logs all requests it gets, and these requests for
+`tools/call` have the parameter values in plain text. For instance, with the current build, a `set`
 with a single `secureString` parameter generates two such log events from the target `rmcp::service`
 at level `TRACE`.
 
@@ -551,7 +551,7 @@ If the server is newer than the client, it is allowed.
 
 The server will always trace at `trace` level, and the client will filter. The level of tracing for both sides can be controlled by the user using the familiar `--trace-level` option without any need to negotiate with the server or configure it.
 
-- The server outputs trace messages in JSON format to stderr,r which is forwarded by the transport to its stderr.
+- The server outputs trace messages in JSON format to stderr, which is forwarded by the transport to its stderr.
 - The client reads stderr during execution, and if it contains a DSC trace message, it is passed through the client's tracing at the same level with the target hostname prepended. The client's `--trace-level` and `--trace-format` options are then used as normal. This is how DSC currently handles starting `dsc` for a group resource.
 - All other messages on stderr are generated by the transport (e.g. host key warning or authentication failure from `ssh`) and are logged at `debug` level as they are received. The most recent ones are also added to the error message in case of a connection failure.
 - The trace level on the server is at its maximum. If the administrator reduces it in the subsystem line, it will limit the visibility for any client.
@@ -564,24 +564,24 @@ Reporting of progress remotely is not implemented in this version.
 
 A new exit code is introduced:
 
-| Code | Constant | Meaning |
-| ---- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code | Constant             | Meaning                                                                                                                             |
+| ---- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `11` | `EXIT_REMOTE_FAILED` | Remote endpoint was not reachable, handshake failed, version check failed, or connection was closed before a response was received. |
 
 The exit code of the client is determined as follows:
 
-| Condition | Exit code |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Invalid target, unknown or ambiguous scheme, unsupported command | `1`. |
-| Local input error before connecting | Unchanged (`3` or `4`). |
-| Transport executable not found, transport exits before a tool response, handshake timeout, version check failed | `11`. |
-| Tool error with `data.exitCode` | That code. |
-| Tool error without `data.exitCode` | `2`. |
-| Tool result with `hadErrors: true` | `2`, after printing the result locally. |
-| Tool result otherwise | `0`. |
-| Ctrl+C on the client | `6`. |
+| Condition                                                                                                       | Exit code                               |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Invalid target, unknown or ambiguous scheme, unsupported command                                                | `1`.                                    |
+| Local input error before connecting                                                                             | Unchanged (`3` or `4`).                 |
+| Transport executable not found, transport exits before a tool response, handshake timeout, version check failed | `11`.                                   |
+| Tool error with `data.exitCode`                                                                                 | That code.                              |
+| Tool error without `data.exitCode`                                                                              | `2`.                                    |
+| Tool result with `hadErrors: true`                                                                              | `2`, after printing the result locally. |
+| Tool result otherwise                                                                                           | `0`.                                    |
+| Ctrl+C on the client                                                                                            | `6`.                                    |
 
-The tool error message is printed to `error`. Connection errors are printed once, including the last stderr output of the transport and the exitCodes information from the manifest.
+The tool error message is printed to `error`. Connection errors are printed once, including the last stderr output of the transport and the `exitCodes` information from the manifest.
 
 `config test` will also return `0` if the target is not in the correct state (same behavior as local)—the state is shown in the result.
 
