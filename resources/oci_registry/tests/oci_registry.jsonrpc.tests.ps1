@@ -97,6 +97,18 @@ Describe 'OCI Registry JSON-RPC operations' {
         Test-Path -LiteralPath $settingsPath | Should -BeFalse
     }
 
+    It 'returns an operation error for malformed settings and keeps serving' {
+        New-Item -ItemType Directory -Path (Split-Path $settingsPath) -Force | Out-Null
+        Set-Content -LiteralPath $settingsPath -Value 'not json'
+        $responses = @(Invoke-OciRegistryRpc -Operation @(
+            @{ operation = 'get'; properties = @{} }
+            @{ operation = 'schema' }
+        ))
+        $responses[0].error.code | Should -Be -32000
+        $responses[0].PSObject.Properties.Name | Should -Not -Contain 'result'
+        $responses[1].result.properties.registries | Should -Not -BeNullOrEmpty
+    }
+
     It 'supports DSC operations without executable fallbacks' {
         # A uniquely versioned JSON-RPC-only manifest proves DSC can't use the executable fallbacks
         # or the copy discovered beside dsc.
@@ -162,6 +174,8 @@ Describe 'OCI Registry JSON-RPC operations' {
         $env:DSC_RESOURCE_REUSE = 'false'
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            # The document directive disables reuse even if a machine policy enables it.
+            directives = @{ reuseResources = $false }
             resources = @(@{
                 name = 'Registries'; type = $resource; requireVersion = '=99.0.0'
                 properties = @{ registries = @{ public = @{ location = 'example.com' } } }
