@@ -23,6 +23,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tree-sitter = { workspace = true }
 # workspace crate dependencies
+dsc-lib-jsonrpc = { workspace = true }
 tree-sitter-ssh-server-config = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

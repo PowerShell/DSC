@@ -63,7 +63,12 @@ fn main() -> ExitCode {
             result
         }
         Command::JsonRpc => {
-            if let Err(err) = jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+            let result = dsc_lib_jsonrpc::serve(
+                std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+                |params, _| jsonrpc::invoke(params),
+            );
+            if let Err(err) = result {
                 error!("{err}");
                 return ExitCode::from(EXIT_FAILURE);
             }
