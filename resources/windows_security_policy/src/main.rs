@@ -101,7 +101,11 @@ fn serve_jsonrpc(args: &[String]) -> ExitCode {
         write_error(&t!("main.unknownOption", option = option));
         return ExitCode::from(EXIT_INVALID_ARGS);
     }
-    match jsonrpc::serve(&jsonrpc::UserRights, std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+    match dsc_lib_jsonrpc::serve(
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        |params, _| jsonrpc::invoke(&jsonrpc::UserRights, params),
+    ) {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),
         Err(error) => {
             write_error(&error.to_string());
