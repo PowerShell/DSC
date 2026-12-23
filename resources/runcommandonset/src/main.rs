@@ -89,7 +89,7 @@ fn main() -> ExitCode {
                 Ok(command) => command,
                 Err(code) => return ExitCode::from(code),
             };
-            if let Err(err) = run_command(&mut command) {
+            if let Err(err) = run_command(&mut command, true) {
                 error!("{err}");
                 return ExitCode::from(EXIT_DSC_ERROR);
             }

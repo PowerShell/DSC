@@ -67,7 +67,8 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.invalidParams")))?;
     let mut command: RunCommand = serde_json::from_value(properties).map_err(RpcError::invalid_params)?;
     if params.operation == "set" {
-        run_command(&mut command).map_err(|err| RpcError::new(-32000, err))?;
+        // The protocol stream is this process's stdin, so the command must not inherit it.
+        run_command(&mut command, false).map_err(|err| RpcError::new(-32000, err))?;
     }
     serde_json::to_value(command).map_err(|err| RpcError::new(-32603, err))
 }

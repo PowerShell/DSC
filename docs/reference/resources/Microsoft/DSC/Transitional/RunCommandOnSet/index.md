@@ -19,7 +19,7 @@ Execute a command during DSC **Set** operation.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Transitional, Windows, Linux, MacOS]
 Author     : Microsoft

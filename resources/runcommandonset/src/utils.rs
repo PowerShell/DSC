@@ -115,17 +115,19 @@ pub fn enable_tracing(trace_level: &TraceLevel, trace_format: &TraceFormat) {
 ///
 /// * `executable` - The command to execute
 /// * `args` - Optional arguments to pass to the command
+/// * `inherit_stdin` - Whether the command inherits this process's stdin
 ///
 /// # Errors
 ///
 /// Returns an error message if the command fails to execute or stdin/stdout/stderr cannot be opened.
-pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i32, String, String), String> {
+pub fn invoke_command(executable: &str, args: Option<Vec<String>>, inherit_stdin: bool) -> Result<(i32, String, String), String> {
     // originally implemented in dsc_lib/src/dscresources/command_resource.rs
     trace!("Invoking command {} with args {:?}", executable, args);
     let mut command = Command::new(executable);
 
-    // Never let the child inherit stdin; in JSON-RPC mode it carries the protocol stream.
-    command.stdin(Stdio::null());
+    if !inherit_stdin {
+        command.stdin(Stdio::null());
+    }
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     if let Some(args) = args {
@@ -179,12 +181,13 @@ pub fn invoke_command(executable: &str, args: Option<Vec<String>>) -> Result<(i3
 /// # Arguments
 ///
 /// * `command` - The command to run; its exit code is updated with the result
+/// * `inherit_stdin` - Whether the command inherits this process's stdin
 ///
 /// # Errors
 ///
 /// Returns an error message if the command fails to execute.
-pub fn run_command(command: &mut runcommand::RunCommand) -> Result<(), String> {
-    let (exit_code, stdout, stderr) = invoke_command(command.executable.as_ref(), command.arguments.clone())?;
+pub fn run_command(command: &mut runcommand::RunCommand, inherit_stdin: bool) -> Result<(), String> {
+    let (exit_code, stdout, stderr) = invoke_command(command.executable.as_ref(), command.arguments.clone(), inherit_stdin)?;
     trace!("Stdout: {stdout}");
     trace!("Stderr: {stderr}");
     command.exit_code = exit_code;
