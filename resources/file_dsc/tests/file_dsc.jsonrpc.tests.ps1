@@ -32,9 +32,12 @@ Describe 'file_dsc JSON-RPC operations' {
                 @{ jsonrpc = '2.0'; method = 'exit' }
             )
             $errorLog = Join-Path $TestDrive 'error.log'
-            $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
+            $messages = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
                 file_dsc jsonrpc 2>$errorLog | ConvertFrom-Json -Depth 30
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+            # dsc_trace notifications have no id; keep them for callers that assert on traces.
+            $script:rpcNotifications = @($messages | Where-Object { $_.PSObject.Properties.Name -notcontains 'id' })
+            $responses = @($messages | Where-Object { $_.PSObject.Properties.Name -contains 'id' })
             $responses | Should -HaveCount ($Operation.Count + 2)
             for ($index = 0; $index -lt $responses.Count; $index++) {
                 $responses[$index].jsonrpc | Should -BeExactly '2.0'
@@ -69,6 +72,10 @@ Describe 'file_dsc JSON-RPC operations' {
         $responses[3].result.content | Should -BeExactly 'hello'
         $responses[4].result._exist | Should -BeFalse
         $responses[5].result._exist | Should -BeFalse
+        $script:rpcNotifications | Should -HaveCount 1
+        $script:rpcNotifications[0].method | Should -BeExactly 'dsc_trace'
+        $script:rpcNotifications[0].params.requestId | Should -Be 1
+        $script:rpcNotifications[0].params.level | Should -BeExactly 'info'
         Test-Path -LiteralPath $filePath | Should -BeFalse
     }
 

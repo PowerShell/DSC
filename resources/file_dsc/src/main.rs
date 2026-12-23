@@ -36,7 +36,7 @@ fn main() -> ExitCode {
         return match dsc_lib_jsonrpc::serve(
             std::io::stdin().lock(),
             &mut std::io::stdout().lock(),
-            |params, _| jsonrpc::invoke(params),
+            jsonrpc::invoke,
         ) {
             Ok(()) => ExitCode::from(EXIT_SUCCESS),
             Err(error) => fail(EXIT_RESOURCE_ERROR, &error.to_string()),
@@ -55,7 +55,9 @@ fn main() -> ExitCode {
             };
             match operation.as_str() {
                 "get" => handle_result(get(&input)),
-                "set" => handle_result(set(&input)),
+                "set" => handle_result(set(&input, &mut |message| {
+                    eprintln!("{}", json!({ "info": message }));
+                })),
                 "test" => handle_result(test(&input)),
                 _ => unreachable!(),
             }

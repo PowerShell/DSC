@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use dsc_lib_jsonrpc::{ExecutionType, InvokeParams, Operation, RpcError};
+use dsc_lib_jsonrpc::{ExecutionType, InvokeParams, Notifications, Operation, RpcError, TraceLevel};
 use rust_i18n::t;
 use serde::Serialize;
 use serde_json::Value;
@@ -17,7 +17,7 @@ fn to_value<T: Serialize>(result: Result<T, String>) -> Result<Value, RpcError> 
     serde_json::to_value(value).map_err(RpcError::internal)
 }
 
-pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
+pub fn invoke(params: InvokeParams, notifications: &mut Notifications<'_>) -> Result<Value, RpcError> {
     let acl = match params.resource_type.as_str() {
         name if name.eq_ignore_ascii_case(CONTENT_TYPE) => false,
         name if name.eq_ignore_ascii_case(ACL_TYPE) => true,
@@ -40,7 +40,7 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
     let input: FileContent = serde_json::from_value(properties).map_err(RpcError::invalid_params)?;
     match operation {
         Operation::Get => to_value(file::get(&input)),
-        Operation::Set => to_value(file::set(&input)),
+        Operation::Set => to_value(file::set(&input, &mut |message| notifications.trace(TraceLevel::Info, message))),
         _ => to_value(file::test(&input)),
     }
 }
@@ -64,8 +64,28 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn call(params: Value) -> Result<Value, RpcError> {
-        invoke(serde_json::from_value(params).unwrap())
+    /// Invokes `params` through the shared server and returns the messages written for it.
+    fn messages(params: Value) -> Vec<Value> {
+        let requests = [
+            json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersions": [1]}}),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "dsc_invoke", "params": params}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
+            json!({"jsonrpc": "2.0", "method": "exit"}),
+        ];
+        let input = requests.iter().map(|request| format!("{request}\n")).collect::<String>();
+        let mut output = Vec::new();
+        dsc_lib_jsonrpc::serve(std::io::Cursor::new(input), &mut output, invoke).unwrap();
+        let messages: Vec<Value> = String::from_utf8(output).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        messages[1..messages.len() - 1].to_vec()
+    }
+
+    fn call(params: Value) -> Result<Value, i64> {
+        let response = messages(params).pop().unwrap();
+        match response.get("error") {
+            Some(error) => Err(error["code"].as_i64().unwrap()),
+            None => Ok(response["result"].clone()),
+        }
     }
 
     fn content(operation: &str, properties: Value) -> Value {
@@ -82,18 +102,18 @@ mod tests {
         ] {
             let mut params = valid.clone();
             params[field] = value;
-            assert_eq!(call(params).err().map(|err| err.code), Some(-32602), "{field}");
+            assert_eq!(call(params).err(), Some(-32602), "{field}");
         }
         let mut missing = valid;
         missing.as_object_mut().unwrap().remove("properties");
-        assert_eq!(call(missing).err().map(|err| err.code), Some(-32602));
+        assert_eq!(call(missing).err(), Some(-32602));
     }
 
     #[test]
     fn matches_resource_types_case_insensitively() {
         let mut params = content("get", json!({"path": ""}));
         params["resourceType"] = json!(CONTENT_TYPE.to_lowercase());
-        assert_eq!(call(params).err().map(|err| err.code), Some(-32000));
+        assert_eq!(call(params).err(), Some(-32000));
     }
 
     #[test]
@@ -101,7 +121,7 @@ mod tests {
         for operation in ["get", "test"] {
             let result = call(json!({"operation": operation, "executionType": "whatIf",
                 "resourceType": ACL_TYPE, "properties": {"path": "file.txt"}}));
-            assert_eq!(result.err().map(|err| err.code), Some(-32602));
+            assert_eq!(result.err(), Some(-32602));
         }
     }
 
@@ -123,7 +143,21 @@ mod tests {
         assert_eq!(matching.ok().unwrap()["_inDesiredState"], true);
         assert_eq!(different.ok().unwrap()["_inDesiredState"], false);
         assert_eq!(removed.ok().unwrap()["_exist"], false);
-        assert_eq!(missing_content.err().map(|err| err.code), Some(-32000));
+        assert_eq!(missing_content.err(), Some(-32000));
+    }
+
+    #[test]
+    fn traces_parent_directory_creation() {
+        let directory = std::env::temp_dir().join(format!("file_dsc_jsonrpc_trace_{}", std::process::id()));
+        let path = directory.join("nested").join("file.txt");
+        let messages = messages(content("set", json!({"path": path.to_string_lossy(), "content": "x"})));
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["method"], "dsc_trace");
+        assert_eq!(messages[0]["params"]["requestId"], 1);
+        assert_eq!(messages[0]["params"]["level"], "info");
+        assert!(messages[0]["params"]["message"].as_str().unwrap().contains("nested"));
+        assert_eq!(messages[1]["result"]["content"], "x");
     }
 
     #[cfg(not(windows))]
@@ -131,6 +165,6 @@ mod tests {
     fn reports_acl_as_windows_only() {
         let result = call(json!({"operation": "get", "executionType": "actual",
             "resourceType": ACL_TYPE, "properties": {"path": "file.txt"}}));
-        assert_eq!(result.err().map(|err| err.code), Some(-32000));
+        assert_eq!(result.err(), Some(-32000));
     }
 }
