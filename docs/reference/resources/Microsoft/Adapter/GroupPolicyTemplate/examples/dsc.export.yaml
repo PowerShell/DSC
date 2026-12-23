@@ -1,0 +1,5 @@
+# Resource instance used as an export filter.
+# Use with: dsc resource export -r GPO.WindowsComponents/PowerShell --file dsc.export.yaml
+scope: currentUser
+ModuleLogging:
+  Listbox_ModuleNames: []

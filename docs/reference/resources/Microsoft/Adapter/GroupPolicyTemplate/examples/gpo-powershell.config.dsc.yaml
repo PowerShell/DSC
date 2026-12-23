@@ -1,0 +1,7 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config get --file gpo-powershell.config.dsc.yaml
+resources:
+- name: GPO PowerShell
+  type: GPO.WindowsComponents/PowerShell
+  properties:
+    scope: currentUser
