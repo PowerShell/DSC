@@ -233,7 +233,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
                     @{
                         name = 'arp'
                         type = 'GPO.ControlPanel/Arp'
-                        properties = @{ NoAddPage = 'NotConfigured' }
+                        properties = @{ NoAddPage = 'notConfigured' }
                     }
                 )
             } | ConvertTo-Json -Depth 20
