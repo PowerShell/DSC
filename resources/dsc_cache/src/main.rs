@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         },
     };
     let result = match args.operation {
-        Operation::JsonRpc => jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock())
+        Operation::JsonRpc => dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params))
             .map_err(|error| error.to_string()),
         Operation::Schema => print_json(&schemars::schema_for!(CacheSettings)),
         Operation::Discover => (if dsc_lib::settings::global::get_or_init().resolved().resource_path.restricted.value {
