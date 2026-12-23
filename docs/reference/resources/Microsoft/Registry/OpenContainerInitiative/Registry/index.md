@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.2.0
+Version    : 0.3.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation

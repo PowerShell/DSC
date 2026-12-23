@@ -37,6 +37,9 @@ Describe 'OCI Registry JSON-RPC operations' {
         $previousHome = $env:HOME
         $previousLocal = $env:LOCALAPPDATA
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $previousReuse = $env:DSC_RESOURCE_REUSE
+        $env:DSC_RESTRICTED_PATH = $null
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         $env:HOME = $root
         $env:LOCALAPPDATA = $root
@@ -51,6 +54,8 @@ Describe 'OCI Registry JSON-RPC operations' {
         $env:HOME = $previousHome
         $env:LOCALAPPDATA = $previousLocal
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        $env:DSC_RESOURCE_REUSE = $previousReuse
     }
 
     It 'previews, sets, tests, gets, and exports registries in one process' {
@@ -142,8 +147,39 @@ Describe 'OCI Registry JSON-RPC operations' {
         $exported[0].name | Should -BeExactly 'OCI Registries'
         $exported[0].properties.registries.public.location | Should -BeExactly 'example.com'
 
-        dsc resource schema -r $resource -v $version 2>$TestDrive/error.log | ConvertFrom-Json |
-            ForEach-Object { $_.properties.registries | Should -Not -BeNullOrEmpty }
+        $output = dsc resource schema -r $resource -v $version 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        ($output | ConvertFrom-Json).properties.registries | Should -Not -BeNullOrEmpty
+    }
+
+    It 'uses executable fallbacks when resource reuse is disabled' {
+        # An unusable JSON-RPC executable proves DSC uses the retained executable operations.
+        $manifest = Get-Content -Raw "$PSScriptRoot/../oci_registry.dsc.resource.json" | ConvertFrom-Json -AsHashtable
+        $manifest.version = '99.0.0'
+        $manifest.jsonrpc.executable = 'oci_registry_jsonrpc_must_not_run'
+        $manifest | ConvertTo-Json -Depth 20 |
+            Set-Content -LiteralPath (Join-Path $env:DSC_RESOURCE_PATH 'oci_registry.dsc.resource.json')
+        $env:DSC_RESOURCE_REUSE = 'false'
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{
+                name = 'Registries'; type = $resource; requireVersion = '=99.0.0'
+                properties = @{ registries = @{ public = @{ location = 'example.com' } } }
+            })
+        } | ConvertTo-Json -Depth 10
+
+        $output = $configuration | dsc config set -w -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $result = ($output | ConvertFrom-Json).results[0].result
+        $result.changedProperties | Should -Be @('registries')
+        $result.afterState.registries.public.location | Should -BeExactly 'example.com'
+        Test-Path -LiteralPath $settingsPath | Should -BeFalse
+
+        $output = $configuration | dsc config set -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $result = $output | ConvertFrom-Json
+        $result.hadErrors | Should -BeFalse
+        $result.results[0].result.changedProperties | Should -Be @('registries')
+        Test-Path -LiteralPath $settingsPath | Should -BeTrue
     }
 }

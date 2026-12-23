@@ -65,8 +65,10 @@ fn state_and_diff(result: Result<(RegistryList, Vec<String>), String>) -> Result
 }
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
+    // Serde treats an explicit null like an omitted field, so only omission may default to `{}`.
+    let invalid_properties = params.get("properties").is_some_and(|properties| !properties.is_object());
     let params: InvokeParams = serde_json::from_value(params).map_err(|err| RpcError::invalid_params(&err))?;
-    if params.resource_type != RESOURCE_TYPE {
+    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(&t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     if params.operation == "schema" {
@@ -75,10 +77,10 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
     if !matches!(params.operation.as_str(), "get" | "set" | "test" | "export") {
         return Err(RpcError::invalid_params(&t!("jsonrpc.unsupportedOperation", operation = params.operation)));
     }
-    let properties = params.properties.unwrap_or_else(|| json!({}));
-    if !properties.is_object() {
+    if invalid_properties {
         return Err(RpcError::invalid_params(&t!("jsonrpc.invalidParams")));
     }
+    let properties = params.properties.unwrap_or_else(|| json!({}));
     let input: RegistryList = serde_json::from_value(properties).map_err(|err| RpcError::invalid_params(&err))?;
     let set = params.operation == "set";
     settings::validate_input(&input, set).map_err(|err| RpcError::invalid_params(&err))?;
@@ -250,6 +252,18 @@ mod tests {
             let mut params = valid.clone();
             params[field] = value;
             assert_eq!(invoke(params).err().map(|err| err.code), Some(-32602), "{field}");
+        }
+    }
+
+    #[test]
+    fn accepts_any_resource_type_casing_and_rejects_null_properties() {
+        let schema = invoke(json!({"operation": "schema", "executionType": "actual",
+            "resourceType": RESOURCE_TYPE.to_lowercase()}));
+        assert_eq!(schema.ok(), Some(serde_json::to_value(schema_for!(RegistryList)).unwrap()));
+        for operation in ["get", "test", "export"] {
+            let result = invoke(json!({"operation": operation, "executionType": "actual",
+                "resourceType": RESOURCE_TYPE, "properties": null}));
+            assert_eq!(result.err().map(|err| err.code), Some(-32602), "{operation}");
         }
     }
 
