@@ -45,7 +45,7 @@ fn main() -> ExitCode {
     warn!("{}", t!("main.notIdempotent"));
 
     if args.subcommand == SubCommand::JsonRpc {
-        if let Err(err) = jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()) {
+        if let Err(err) = dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params)) {
             error!("{err}");
             return ExitCode::from(EXIT_DSC_ERROR);
         }
