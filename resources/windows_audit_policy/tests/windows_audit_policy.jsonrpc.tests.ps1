@@ -284,8 +284,10 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
             $env:DSC_RESOURCE_PATH = $previousResourcePath
         }
 
-        It 'Discovers the JSON-RPC-only manifests' {
-            $resources = dsc resource list 'Microsoft.Windows/AuditPolicy*' 2>$null | ConvertFrom-Json
+        It 'Discovers the pinned test manifests' {
+            $out = dsc resource list 'Microsoft.Windows/AuditPolicy*' 2>$TestDrive\error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            $resources = $out | ConvertFrom-Json
             $resources | Where-Object version -EQ '99.0.0' | Should -HaveCount 3
         }
 
