@@ -5540,8 +5540,9 @@ checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
 
 [[package]]
 name = "windows_security_policy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "dsc-lib-security_context",
  "rust-i18n",
  "serde",
