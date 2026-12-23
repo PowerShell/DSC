@@ -30,7 +30,12 @@ fn export_rules() -> Result<FirewallRuleList, FirewallError> {
 fn parse_rules(properties: Option<Map<String, Value>>) -> Result<FirewallRuleList, RpcError> {
     let properties = properties
         .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.missingProperties")))?;
-    serde_json::from_value(Value::Object(properties)).map_err(RpcError::invalid_params)
+    let rules: FirewallRuleList = serde_json::from_value(Value::Object(properties)).map_err(RpcError::invalid_params)?;
+    // Reject unnamed rules before touching the firewall so a set can't partially apply.
+    if rules.rules.iter().any(|rule| rule.selector_name().is_none()) {
+        return Err(RpcError::invalid_params(t!("jsonrpc.ruleNameRequired")));
+    }
+    Ok(rules)
 }
 
 fn to_value(value: &impl serde::Serialize) -> Result<Value, RpcError> {
@@ -107,6 +112,7 @@ mod tests {
             Some(json!({})),
             Some(json!({"rules": {}})),
             Some(json!({"rules": [{"name": "rule", "protocol": "tcp"}]})),
+            Some(json!({"rules": [{"name": "rule"}, {"enabled": true}]})),
         ] {
             for operation in [Operation::Get, Operation::Set] {
                 assert_eq!(error_code(params(operation, RESOURCE_TYPE, properties.clone())), Some(-32602));

@@ -93,8 +93,7 @@ Describe 'FirewallRuleList JSON-RPC operations' -Skip:(!$IsWindows) {
             @{ operation = 'get'; properties = @{ rules = @() } }
         ))
 
-        $responses[0].error.code | Should -Be -32000
-        foreach ($index in 1..3) {
+        foreach ($index in 0..3) {
             $responses[$index].error.code | Should -Be -32602
         }
         $responses[4].PSObject.Properties.Name | Should -Not -Contain 'error'
@@ -119,6 +118,29 @@ Describe 'FirewallRuleList JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[4].result.rules[0]._exist | Should -BeFalse
         $responses[5].result.rules[0]._exist | Should -BeFalse
         Get-NetFirewallRule -DisplayName $testRuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+    }
+
+    It 'previews updating and removing an existing rule without changing it' -Skip:(!$isElevated -or !$hasNetSecurity) {
+        $desired = @{ name = $testRuleName; direction = 'Inbound'; action = 'Allow'; protocol = 6; localPorts = '32791' }
+        $query = @{ operation = 'get'; properties = @{ rules = @(@{ name = $testRuleName }) } }
+        $responses = @(Invoke-FirewallRpc -Operation @(
+            @{ operation = 'set'; properties = @{ rules = @($desired) } }
+            $query
+            @{ operation = 'set'; executionType = 'whatIf'; properties = @{ rules = @(@{ name = $testRuleName; localPorts = '32792'; enabled = $false }) } }
+            $query
+            @{ operation = 'set'; executionType = 'whatIf'; properties = @{ rules = @(@{ name = $testRuleName; _exist = $false }) } }
+            $query
+        ))
+
+        $responses | Where-Object error | Should -BeNullOrEmpty
+        $before = $responses[1].result | ConvertTo-Json -Depth 10 -Compress
+        $responses[2].result.rules[0].localPorts | Should -BeExactly '32792'
+        $responses[2].result.rules[0].enabled | Should -BeFalse
+        $responses[3].result | ConvertTo-Json -Depth 10 -Compress | Should -BeExactly $before
+        $responses[4].result.rules[0]._metadata.whatIf | Should -Not -BeNullOrEmpty
+        $responses[5].result | ConvertTo-Json -Depth 10 -Compress | Should -BeExactly $before
+        $responses[5].result.rules[0].localPorts | Should -BeExactly '32791'
+        Get-NetFirewallRule -DisplayName $testRuleName | Should -Not -BeNullOrEmpty
     }
 }
 

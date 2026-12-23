@@ -12,7 +12,9 @@
         "executable": "windows_firewall",
         "args": [
             "jsonrpc"
-        ]
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
     },
     "get": {
         "executable": "windows_firewall",
