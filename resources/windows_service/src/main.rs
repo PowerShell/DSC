@@ -75,7 +75,11 @@ fn main() -> ExitCode {
 
     let operation = args[1].as_str();
     if operation == "jsonrpc" {
-        if let Err(err) = jsonrpc::serve(std::io::stdin().lock(), &mut std::io::stdout().lock()) {
+        if let Err(err) = dsc_lib_jsonrpc::serve(
+            std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            |params, _| jsonrpc::invoke(params),
+        ) {
             write_error(&err.to_string());
             return ExitCode::from(EXIT_SERVICE_ERROR);
         }
