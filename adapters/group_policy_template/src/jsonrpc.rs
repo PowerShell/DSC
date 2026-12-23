@@ -61,6 +61,10 @@ struct InvokeParams {
 }
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
+    // Serde maps an explicit null to None, but only an omitted value is valid.
+    if params.get("properties").is_some_and(Value::is_null) {
+        return Err(RpcError::invalid_params(t!("jsonrpc.invalidParams")));
+    }
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
     if !matches!(params.operation.as_str(), "get" | "set") || params.execution_type == ExecutionType::WhatIf {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedOperation", operation = params.operation)));
@@ -243,6 +247,13 @@ mod tests {
             assert!(response.get("result").is_none());
             assert!(response["error"]["message"].is_string());
         }
+    }
+
+    #[test]
+    fn rejects_explicit_null_properties_for_get() {
+        let result = invoke(json!({"operation": "get", "executionType": "actual", "resourceType": "GPO.Test/Category",
+            "properties": null, "context": {"targetResource": {"path": "test.admx"}}}));
+        assert_eq!(result.err().map(|err| err.code), Some(-32602));
     }
 
     #[test]

@@ -3,17 +3,23 @@
 
 Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$IsWindows) {
     BeforeDiscovery {
-        # PowerShellExecutionPolicy.admx provides the adapted resource used by these tests.
-        $templateMissing = !$IsWindows -or @(
-            dsc resource list 'GPO.WindowsComponents/PowerShell' --adapter 'Microsoft.Adapter/GroupPolicyTemplate' |
-                ConvertFrom-Json
-        ).Count -eq 0
+        # PowerShellExecutionPolicy.admx provides the adapted resource used by these tests. Checking the file
+        # rather than adapter discovery keeps discovery failures from silently skipping the tests.
+        $templateMissing = !$IsWindows -or
+            !(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'PolicyDefinitions/PowerShellExecutionPolicy.admx'))
+        $isAdmin = if ($IsWindows) {
+            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $principal = [Security.Principal.WindowsPrincipal]$identity
+            $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        }
+        else {
+            $false
+        }
     }
 
     BeforeAll {
-        $adapterType = 'Microsoft.Adapter/GroupPolicyTemplate'
         $resourceType = 'GPO.WindowsComponents/PowerShell'
-        $resource = @(dsc resource list $resourceType --adapter $adapterType | ConvertFrom-Json) | Select-Object -First 1
+        $templatePath = Join-Path $env:SystemRoot 'PolicyDefinitions/PowerShellExecutionPolicy.admx'
 
         function Invoke-GroupPolicyRpc {
             param([hashtable[]]$Operation)
@@ -29,7 +35,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
                     $parameters = @{
                         resourceType = $resourceType
                         executionType = 'actual'
-                        context = @{ targetResource = @{ path = $resource.path } }
+                        context = @{ targetResource = @{ path = $templatePath } }
                     }
                     foreach ($key in $Operation[$index].Keys) {
                         $parameters[$key] = $Operation[$index][$key]
@@ -77,6 +83,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
             @{ operation = 'get'; context = @{} }
             @{ operation = 'get'; properties = @{ scope = 'invalid' } }
             @{ operation = 'get'; resourceType = 'GPO.Missing/Category' }
+            @{ operation = 'get'; context = @{ targetResource = @{ path = (Join-Path $TestDrive 'missing.admx') } } }
             @{ operation = 'get' }
         ))
 
@@ -84,13 +91,71 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
             $response.error.code | Should -Be -32602
             $response.error.message | Should -Not -BeNullOrEmpty
         }
-        $responses[5].result.scope | Should -BeExactly 'currentUser'
+        $responses[5].error.code | Should -Be -32000
+        $responses[5].error.message | Should -Not -BeNullOrEmpty
+        $responses[6].result.scope | Should -BeExactly 'currentUser'
+    }
+
+    It 'sets and reads back a policy in one process' -Skip:($templateMissing -or !$isAdmin) {
+        $stateKeyPath = 'HKCU:\Software\Policies\Microsoft\Windows\PowerShell\ModuleLogging'
+        $listKeyPath = Join-Path $stateKeyPath 'ModuleNames'
+        $stateValueName = 'EnableModuleLogging'
+        $moduleName = "DscGroupPolicyTemplateJsonRpc_$PID"
+        $stateKeyExisted = Test-Path -LiteralPath $stateKeyPath
+        $listKeyExisted = Test-Path -LiteralPath $listKeyPath
+        $stateValue = $null
+        if ($stateKeyExisted) {
+            $stateKey = Get-Item -LiteralPath $stateKeyPath
+            if ($stateKey.GetValueNames() -contains $stateValueName) {
+                $stateValue = @{
+                    Data = $stateKey.GetValue($stateValueName, $null, 'DoNotExpandEnvironmentNames')
+                    Kind = $stateKey.GetValueKind($stateValueName)
+                }
+            }
+        }
+
+        try {
+            $desired = @{ ModuleLogging = @{ state = 'Enabled'; Listbox_ModuleNames = @($moduleName) } }
+            $responses = @(Invoke-GroupPolicyRpc -Operation @(
+                @{ operation = 'set'; properties = $desired }
+                @{ operation = 'get'; properties = $desired }
+            ))
+
+            $responses | Where-Object error | Should -BeNullOrEmpty
+            foreach ($response in $responses) {
+                $response.result.ModuleLogging.state | Should -BeExactly 'Enabled'
+                $response.result.ModuleLogging.Listbox_ModuleNames | Should -Contain $moduleName
+            }
+        }
+        finally {
+            Remove-ItemProperty -LiteralPath $listKeyPath -Name $moduleName -ErrorAction Ignore
+            if ($null -ne $stateValue) {
+                (Get-Item -LiteralPath $stateKeyPath).SetValue($stateValueName, $stateValue.Data, $stateValue.Kind)
+            }
+            else {
+                Remove-ItemProperty -LiteralPath $stateKeyPath -Name $stateValueName -ErrorAction Ignore
+            }
+            foreach ($path in @(
+                @{ Path = $listKeyPath; Existed = $listKeyExisted }
+                @{ Path = $stateKeyPath; Existed = $stateKeyExisted }
+            )) {
+                if (!$path.Existed -and (Test-Path -LiteralPath $path.Path)) {
+                    $key = Get-Item -LiteralPath $path.Path
+                    if ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) {
+                        Remove-Item -LiteralPath $path.Path
+                    }
+                }
+            }
+        }
     }
 
     Context 'Engine invocation without executable fallbacks' -Skip:$templateMissing {
         BeforeAll {
             $previousReuse = $env:DSC_RESOURCE_REUSE
             $previousResourcePath = $env:DSC_RESOURCE_PATH
+            $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+            # A restricted path takes precedence over DSC_RESOURCE_PATH and would bypass the fixtures.
+            $env:DSC_RESTRICTED_PATH = $null
             $env:DSC_RESOURCE_REUSE = 'true'
 
             # The exe-home manifest is always discovered, so the copies use a higher version that DSC
@@ -121,6 +186,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
         AfterAll {
             $env:DSC_RESOURCE_REUSE = $previousReuse
             $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
 
         It 'gets and tests an adapted resource over JSON-RPC' {
@@ -141,6 +207,7 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
 
             $null = dsc resource get -r $resourceType -i $json 2>$TestDrive/error.log
             $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $TestDrive/error.log -Raw | Should -Match 'group_policy_template_missing'
         }
     }
 }
