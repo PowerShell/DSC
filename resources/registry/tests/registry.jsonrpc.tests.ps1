@@ -288,6 +288,7 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -295,12 +296,14 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources |
             Where-Object type -In 'Microsoft.Windows/Registry', 'Microsoft.Windows/RegistryList')
         foreach ($manifest in $manifests) {
+            $manifest.version = '99.0.0'
             if ($Reuse -eq 'true') {
                 # JSON-RPC-only manifests prove these tests can't use the executable fallbacks.
-                foreach ($operation in 'get', 'set', 'delete') {
+                foreach ($operation in 'get', 'set', 'test', 'delete') {
                     if ($manifest.ContainsKey($operation)) {
                         $manifest[$operation].Remove('executable')
                         $manifest[$operation].Remove('args')
+                        $manifest[$operation].Remove('input')
                     }
                 }
                 $manifest.schema.command = @{}
@@ -309,6 +312,7 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
         @{ resources = $manifests } | ConvertTo-Json -Depth 20 |
             Set-Content -LiteralPath (Join-Path $resourceDirectory 'registry.dsc.manifests.json')
         $env:DSC_RESOURCE_PATH = $resourceDirectory
+        $env:DSC_RESTRICTED_PATH = $null
     }
 
     BeforeEach {
@@ -328,23 +332,24 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
-    It 'supports standalone set, synthetic test, get, and delete' {
-        $set = dsc resource set -r Microsoft.Windows/Registry -i $json 2>$TestDrive\error.log |
+    It 'supports standalone set, test, get, and delete' {
+        $set = dsc resource set -r Microsoft.Windows/Registry -v '=99.0.0' -i $json 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $set.afterState.valueData.String | Should -BeExactly 'desired'
 
-        $test = dsc resource test -r Microsoft.Windows/Registry -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+        $test = dsc resource test -r Microsoft.Windows/Registry -v '=99.0.0' -i $json 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
-        $get = dsc resource get -r Microsoft.Windows/Registry -i $json 2>$TestDrive\error.log | ConvertFrom-Json
+        $get = dsc resource get -r Microsoft.Windows/Registry -v '=99.0.0' -i $json 2>$TestDrive\error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.valueData.String | Should -BeExactly 'desired'
 
-        $null = dsc resource delete -r Microsoft.Windows/Registry -i $json 2>$TestDrive\error.log
+        $null = dsc resource delete -r Microsoft.Windows/Registry -v '=99.0.0' -i $json 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         (Get-Item -LiteralPath $providerPath).Property | Should -Not -Contain 'Value'
     }
@@ -353,10 +358,16 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
-                @{ name = 'first'; type = 'Microsoft.Windows/Registry'; properties = $properties }
+                @{
+                    name = 'first'
+                    type = 'Microsoft.Windows/Registry'
+                    directives = @{ requireVersion = '=99.0.0' }
+                    properties = $properties
+                }
                 @{
                     name = 'second'
                     type = 'Microsoft.Windows/Registry'
+                    directives = @{ requireVersion = '=99.0.0' }
                     properties = @{ keyPath = $keyPath; valueName = 'Other'; valueData = @{ DWord = 42 } }
                 }
             )
@@ -380,7 +391,7 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
     It 'supports delete what-if without removing the key' {
         New-Item -Path $providerPath | Out-Null
         $inputJson = @{ keyPath = $keyPath } | ConvertTo-Json -Compress
-        $preview = dsc resource delete --what-if -r Microsoft.Windows/Registry -i $inputJson 2>$TestDrive\error.log |
+        $preview = dsc resource delete --what-if -r Microsoft.Windows/Registry -v '=99.0.0' -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
 
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
@@ -388,30 +399,30 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
         Test-Path -LiteralPath $providerPath | Should -BeTrue
     }
 
-    It 'supports RegistryList set, get, synthetic test, and per-entry deletion' {
+    It 'supports RegistryList set, get, test, and per-entry deletion' {
         $entries = @(
             $properties
             @{ keyPath = $keyPath; valueName = 'Other'; valueData = @{ DWord = 42 } }
         )
         $inputJson = @{ registryEntries = $entries } | ConvertTo-Json -Depth 10 -Compress
-        $set = dsc resource set -r Microsoft.Windows/RegistryList -i $inputJson 2>$TestDrive\error.log |
+        $set = dsc resource set -r Microsoft.Windows/RegistryList -v '=99.0.0' -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $set.afterState.registryEntries | Should -HaveCount 2
         $set.afterState.registryEntries[0].valueData.String | Should -BeExactly 'desired'
         $set.afterState.registryEntries[1].valueData.DWord | Should -Be 42
 
-        $test = dsc resource test -r Microsoft.Windows/RegistryList -i $inputJson 2>$TestDrive\error.log |
+        $test = dsc resource test -r Microsoft.Windows/RegistryList -v '=99.0.0' -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $test.inDesiredState | Should -BeTrue
 
         $entries[0]._exist = $false
         $deleteJson = @{ registryEntries = $entries } | ConvertTo-Json -Depth 10 -Compress
-        $null = dsc resource set -r Microsoft.Windows/RegistryList -i $deleteJson 2>$TestDrive\error.log
+        $null = dsc resource set -r Microsoft.Windows/RegistryList -v '=99.0.0' -i $deleteJson 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
 
-        $get = dsc resource get -r Microsoft.Windows/RegistryList -i $inputJson 2>$TestDrive\error.log |
+        $get = dsc resource get -r Microsoft.Windows/RegistryList -v '=99.0.0' -i $inputJson 2>$TestDrive\error.log |
             ConvertFrom-Json -Depth 20
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $get.actualState.registryEntries[0]._exist | Should -BeFalse
@@ -428,6 +439,7 @@ Describe 'Registry DSC transport integration with reuse <Reuse>' -Skip:(!$IsWind
                 @{
                     name = 'list'
                     type = 'Microsoft.Windows/RegistryList'
+                    directives = @{ requireVersion = '=99.0.0' }
                     properties = @{
                         registryEntries = @(
                             $properties
