@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 
@@ -16,6 +17,7 @@ const DISM_ONLINE_IMAGE: &str = "DISM_{53BFAE52-B167-4E2F-A258-0A37B57FF845}";
 const DISM_LOG_ERRORS: i32 = 0;
 const DISM_PACKAGE_NONE: i32 = 0;
 const ERROR_SUCCESS_REBOOT_REQUIRED: i32 = 3010;
+const DISMAPI_S_RELOAD_IMAGE_SESSION_REQUIRED: i32 = 0x0000_0001;
 const DISMAPI_E_UNKNOWN_FEATURE: i32 = 0x800F080Cu32 as i32;
 const DISMAPI_E_CAPABILITY_NOT_APPLICABLE: i32 = 0x800F0825u32 as i32;
 const REGDB_E_CLASSNOTREG: i32 = 0x80040154u32 as i32;
@@ -222,6 +224,7 @@ impl Drop for DismApi {
 pub struct DismSessionHandle {
     handle: u32,
     api: DismApi,
+    reload_required: Cell<bool>,
 }
 
 impl DismSessionHandle {
@@ -275,8 +278,45 @@ impl DismSessionHandle {
             Ok(DismSessionHandle {
                 handle: session,
                 api,
+                reload_required: Cell::new(false),
             })
         }
+    }
+
+    /// Records whether DISM requires the image session to be reloaded and
+    /// returns `true` if DISM reports a reboot is required.
+    fn servicing_result(&self, hr: i32) -> bool {
+        if hr == DISMAPI_S_RELOAD_IMAGE_SESSION_REQUIRED {
+            self.reload_required.set(true);
+        }
+        hr == ERROR_SUCCESS_REBOOT_REQUIRED
+    }
+
+    /// Closes and reopens the image session without reinitializing DISM.
+    fn reload(&mut self) -> Result<(), String> {
+        let dism_open_session: DismOpenSessionFn =
+            unsafe { load_fn(self.api.lib, b"DismOpenSession\0")? };
+        let image_path = to_wide_null(DISM_ONLINE_IMAGE);
+        let mut session: u32 = 0;
+        let hr = unsafe {
+            (self.api.close_session)(self.handle);
+            dism_open_session(
+                image_path.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                &mut session,
+            )
+        };
+        if hr < 0 {
+            return Err(t!(
+                "dism.openSessionFailed",
+                hr = format!("0x{:08X}", hr as u32)
+            )
+            .to_string());
+        }
+        self.handle = session;
+        self.reload_required.set(false);
+        Ok(())
     }
 
     pub fn get_feature_info(&self, feature_name: &str) -> Result<OptionalFeatureInfo, String> {
@@ -429,7 +469,7 @@ impl DismSessionHandle {
             )
             .to_string());
         }
-        Ok(hr == ERROR_SUCCESS_REBOOT_REQUIRED)
+        Ok(self.servicing_result(hr))
     }
 
     /// Returns `Ok(true)` if DISM reports a reboot is required (HRESULT 3010).
@@ -458,7 +498,7 @@ impl DismSessionHandle {
             )
             .to_string());
         }
-        Ok(hr == ERROR_SUCCESS_REBOOT_REQUIRED)
+        Ok(self.servicing_result(hr))
     }
 
     pub fn get_all_feature_basics(&self) -> Result<Vec<(String, i32)>, String> {
@@ -588,7 +628,7 @@ impl DismSessionHandle {
             )
             .to_string());
         }
-        Ok(hr == ERROR_SUCCESS_REBOOT_REQUIRED)
+        Ok(self.servicing_result(hr))
     }
 
     /// Returns `Ok(true)` if DISM reports a reboot is required (HRESULT 3010).
@@ -619,7 +659,7 @@ impl DismSessionHandle {
             )
             .to_string());
         }
-        Ok(hr == ERROR_SUCCESS_REBOOT_REQUIRED)
+        Ok(self.servicing_result(hr))
     }
 
     pub fn get_all_capability_basics(&self) -> Result<Vec<(String, i32)>, String> {
@@ -665,10 +705,15 @@ pub struct DismSession(Option<Result<DismSessionHandle, String>>);
 
 impl DismSession {
     pub fn get(&mut self) -> Result<&DismSessionHandle, String> {
-        self.0
-            .get_or_insert_with(DismSessionHandle::open)
-            .as_ref()
-            .map_err(Clone::clone)
+        let slot = self.0.get_or_insert_with(DismSessionHandle::open);
+        if let Ok(handle) = slot
+            && handle.reload_required.get()
+            && let Err(err) = handle.reload()
+        {
+            // The old session is closed, so later requests must report this failure.
+            *slot = Err(err);
+        }
+        slot.as_ref().map_err(Clone::clone)
     }
 }
 

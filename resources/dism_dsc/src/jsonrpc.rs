@@ -11,7 +11,7 @@ use crate::feature_on_demand::{self, types::FeatureOnDemandList};
 use crate::optional_feature::{self, types::OptionalFeatureList};
 use crate::windows_feature::{self, types::WindowsFeatureList};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum ResourceKind {
     OptionalFeature,
     FeatureOnDemand,
@@ -20,10 +20,11 @@ enum ResourceKind {
 
 impl ResourceKind {
     fn from_type_name(type_name: &str) -> Option<Self> {
-        match type_name {
-            "Microsoft.Windows/OptionalFeatureList" => Some(Self::OptionalFeature),
-            "Microsoft.Windows/FeatureOnDemandList" => Some(Self::FeatureOnDemand),
-            "Microsoft.Windows/WindowsFeatureList" => Some(Self::WindowsFeature),
+        // DSC resource type names are case-insensitive.
+        match type_name.to_ascii_lowercase().as_str() {
+            "microsoft.windows/optionalfeaturelist" => Some(Self::OptionalFeature),
+            "microsoft.windows/featureondemandlist" => Some(Self::FeatureOnDemand),
+            "microsoft.windows/windowsfeaturelist" => Some(Self::WindowsFeature),
             _ => None,
         }
     }
@@ -202,6 +203,34 @@ mod tests {
             Ok(params) => Invoker::default().invoke(params).err().map(|err| err.code),
             Err(_) => Some(-32602),
         }
+    }
+
+    #[test]
+    fn matches_resource_types_case_insensitively() {
+        for (type_name, kind) in [
+            (
+                "microsoft.windows/optionalfeaturelist",
+                ResourceKind::OptionalFeature,
+            ),
+            (
+                "MICROSOFT.WINDOWS/FEATUREONDEMANDLIST",
+                ResourceKind::FeatureOnDemand,
+            ),
+            (
+                "Microsoft.Windows/WindowsFeatureList",
+                ResourceKind::WindowsFeature,
+            ),
+        ] {
+            assert_eq!(
+                ResourceKind::from_type_name(type_name),
+                Some(kind),
+                "{type_name}"
+            );
+        }
+        assert_eq!(
+            ResourceKind::from_type_name("Microsoft.Windows/Registry"),
+            None
+        );
     }
 
     #[test]

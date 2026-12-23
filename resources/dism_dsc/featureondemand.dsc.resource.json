@@ -16,6 +16,7 @@
         "args": [
             "jsonrpc"
         ],
+        "initializeTimeoutMS": 5000,
         "shutdownTimeoutMS": 5000
     },
     "get": {
