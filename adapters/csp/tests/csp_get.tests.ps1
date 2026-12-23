@@ -71,7 +71,11 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         }
     }
 
-    It 'Passes inputs larger than the Windows command-line limit to the adapter' {
+    It 'Passes a <Size> payload to the adapter (reuse: <Reuse>)' -ForEach @(
+        @{ Size = '40 KB'; PaddingLength = 40000; Reuse = 'true'; Limit = 32767 }
+        @{ Size = '16 MiB'; PaddingLength = 16MB; Reuse = 'true'; Limit = 16MB }
+        @{ Size = '16 MiB'; PaddingLength = 16MB; Reuse = 'false'; Limit = 16MB }
+    ) {
         if ($isSystem) {
             Set-ItResult -Skipped -Because 'This test requires the current user rather than LocalSystem.'
             return
@@ -80,14 +84,24 @@ Describe 'CSP get and discovery' -Skip:(!$IsWindows) {
         $json = @{
             ParentID = './Vendor/MSFT/Policy/Config'
             InstanceID = $instanceID
-            StartLayout = '<LayoutModificationTemplate><!--' + ('x' * 40000) + '--></LayoutModificationTemplate>'
+            StartLayout = '<LayoutModificationTemplate><!--' + ('x' * $PaddingLength) + '--></LayoutModificationTemplate>'
         } | ConvertTo-Json -Compress
-        $json.Length | Should -BeGreaterThan 32767
+        [System.Text.Encoding]::UTF8.GetByteCount($json) | Should -BeGreaterThan $Limit
         $inputPath = Join-Path $TestDrive 'large-input.json'
         Set-Content -LiteralPath $inputPath -Value $json -Encoding utf8
-        $out = dsc resource get -r 'Microsoft.Windows.CSP/MDM_Policy_User_Config01_Start02' `
-            -f $inputPath 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $priorReuse = $env:DSC_RESOURCE_REUSE
+        $priorReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
+        try {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            $out = dsc resource get -r 'Microsoft.Windows.CSP/MDM_Policy_User_Config01_Start02' `
+                -f $inputPath 2>$TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        }
+        finally {
+            $env:DSC_RESOURCE_REUSE = $priorReuse
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $priorReuseForbidden
+        }
         $actual = ($out | ConvertFrom-Json).actualState
         $actual.InstanceID | Should -BeExactly $instanceID
         $actual._exist | Should -BeFalse
