@@ -14,7 +14,7 @@ Manage success and failure auditing for Windows advanced audit policy subcategor
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, Audit]
 Author     : Microsoft

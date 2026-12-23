@@ -14,7 +14,7 @@ Manage Windows audit policy options stored under the LSA registry key.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Security, Audit]
 Author     : Microsoft

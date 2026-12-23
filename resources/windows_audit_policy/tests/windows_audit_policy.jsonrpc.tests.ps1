@@ -15,6 +15,57 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
 
     BeforeAll {
         $logonGuid = '{0CCE9215-69AE-11D9-BED3-505054503030}'
+        # 'Other Privilege Use Events' is documented by Microsoft as not currently in use, so the
+        # preview tests target it in case a regression turns a preview into a real change.
+        $previewGuid = '{0CCE922A-69AE-11D9-BED3-505054503030}'
+        $lsaSubKey = 'SYSTEM\CurrentControlSet\Control\Lsa'
+
+        function Save-SubcategoryState {
+            $json = @{ subcategory = $previewGuid } | ConvertTo-Json -Compress
+            $state = windows_audit_policy get subcategory --input $json | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @{ subcategory = $previewGuid; success = $state.success; failure = $state.failure }
+        }
+
+        function Restore-SubcategoryState {
+            param([hashtable]$Snapshot)
+            $null = windows_audit_policy set subcategory --input ($Snapshot | ConvertTo-Json -Compress)
+        }
+
+        function Save-RawOptionValue {
+            param([string]$Name)
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($lsaSubKey)
+            try {
+                $exists = $key.GetValueNames() -contains $Name
+                $kind = $null
+                $data = $null
+                if ($exists) {
+                    # Assigned directly so an empty or one byte binary value isn't unrolled.
+                    $kind = $key.GetValueKind($Name)
+                    $data = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                }
+                [pscustomobject]@{ Name = $Name; Exists = $exists; Kind = $kind; Data = $data }
+            }
+            finally {
+                $key.Dispose()
+            }
+        }
+
+        function Restore-RawOptionValue {
+            param([pscustomobject]$Snapshot)
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($lsaSubKey, $true)
+            try {
+                if ($Snapshot.Exists) {
+                    $key.SetValue($Snapshot.Name, $Snapshot.Data, $Snapshot.Kind)
+                }
+                else {
+                    $key.DeleteValue($Snapshot.Name, $false)
+                }
+            }
+            finally {
+                $key.Dispose()
+            }
+        }
 
         function Invoke-AuditPolicyRpc {
             param([hashtable[]]$Operation)
@@ -103,7 +154,7 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
         }
 
         It 'Previews an option change without touching the registry' -Skip:(!$isAdmin) {
-            $before = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'AuditBaseDirectories' -ErrorAction SilentlyContinue).AuditBaseDirectories
+            $snapshot = Save-RawOptionValue -Name 'AuditBaseDirectories'
             $current = @(Invoke-AuditPolicyRpc -Operation @(
                 @{ resourceType = 'Microsoft.Windows/AuditPolicyOption'; operation = 'get'; properties = @{ name = 'AuditBaseDirectories' } }
             ))[0].result.enabled
@@ -118,12 +169,29 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
             $responses | Where-Object error | Should -BeNullOrEmpty
             $responses[0].result.enabled | Should -Be (-not $current)
             $responses[0].result._metadata.whatIf | Should -Not -BeNullOrEmpty
-            (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'AuditBaseDirectories' -ErrorAction SilentlyContinue).AuditBaseDirectories |
-                Should -Be $before
+            $after = Save-RawOptionValue -Name 'AuditBaseDirectories'
+            $after.Exists | Should -Be $snapshot.Exists
+            $after.Kind | Should -Be $snapshot.Kind
+            $after.Data | Should -Be $snapshot.Data
+        }
+
+        AfterEach {
+            if ($snapshot) {
+                Restore-RawOptionValue -Snapshot $snapshot
+                $snapshot = $null
+            }
         }
     }
 
     Context 'Subcategory operations' -Skip:(!$isAdmin) {
+        BeforeAll {
+            $subcategorySnapshot = Save-SubcategoryState
+        }
+
+        AfterAll {
+            Restore-SubcategoryState -Snapshot $subcategorySnapshot
+        }
+
         It 'Gets, previews, and exports in one process' {
             $responses = @(Invoke-AuditPolicyRpc -Operation @(
                 @{ operation = 'get'; properties = @{ subcategory = $logonGuid } }
@@ -144,11 +212,11 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
 
         It 'Previews a subcategory change without applying it' {
             $current = @(Invoke-AuditPolicyRpc -Operation @(
-                @{ operation = 'get'; properties = @{ subcategory = $logonGuid } }
+                @{ operation = 'get'; properties = @{ subcategory = $previewGuid } }
             ))[0].result
             $responses = @(Invoke-AuditPolicyRpc -Operation @(
-                @{ operation = 'set'; executionType = 'whatIf'; properties = @{ subcategory = $logonGuid; success = -not $current.success } }
-                @{ operation = 'get'; properties = @{ subcategory = $logonGuid } }
+                @{ operation = 'set'; executionType = 'whatIf'; properties = @{ subcategory = $previewGuid; success = -not $current.success } }
+                @{ operation = 'get'; properties = @{ subcategory = $previewGuid } }
             ))
             $responses | Where-Object error | Should -BeNullOrEmpty
             $responses[0].result.success | Should -Be (-not $current.success)
@@ -164,27 +232,40 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
         }
     }
 
-    Context 'DSC engine integration' {
+    Context 'DSC engine integration with resource reuse <Reuse>' -ForEach @(
+        @{ Reuse = 'true' }
+        @{ Reuse = 'false' }
+    ) {
         BeforeAll {
+            $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
             $previousReuse = $env:DSC_RESOURCE_REUSE
             $previousResourcePath = $env:DSC_RESOURCE_PATH
-            $env:DSC_RESOURCE_REUSE = 'true'
-            $resourceDirectory = Join-Path $TestDrive 'resources'
+            # The restricted path takes precedence over DSC_RESOURCE_PATH.
+            $env:DSC_RESTRICTED_PATH = $null
+            $env:DSC_RESOURCE_REUSE = $Reuse
+            $resourceDirectory = Join-Path $TestDrive "resources-$Reuse"
             New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
             $manifestPath = Join-Path $PSScriptRoot '..\windows_audit_policy.dsc.manifests.json'
             $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
             foreach ($manifest in $manifests) {
                 # The shipped manifest in the DSC executable directory is always discovered, so these
-                # uniquely versioned, JSON-RPC-only copies prove the executable fallbacks can't be used.
+                # tests pin a uniquely versioned copy. With reuse enabled the copy is JSON-RPC-only,
+                # proving the executable fallbacks can't be used; with reuse disabled it keeps them.
                 $manifest.version = '99.0.0'
-                foreach ($operation in 'get', 'set', 'export') {
-                    $manifest[$operation].Remove('executable')
-                    $manifest[$operation].Remove('args')
+                if ($Reuse -eq 'true') {
+                    foreach ($operation in 'get', 'set', 'export') {
+                        $manifest[$operation].Remove('executable')
+                        $manifest[$operation].Remove('args')
+                    }
                 }
             }
             @{ resources = $manifests } | ConvertTo-Json -Depth 30 |
                 Set-Content -LiteralPath (Join-Path $resourceDirectory 'windows_audit_policy.dsc.manifests.json')
             $env:DSC_RESOURCE_PATH = $resourceDirectory
+            $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+            if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+                $subcategorySnapshot = Save-SubcategoryState
+            }
 
             function Invoke-Dsc {
                 param([string[]]$Arguments)
@@ -195,6 +276,10 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
         }
 
         AfterAll {
+            if ($subcategorySnapshot) {
+                Restore-SubcategoryState -Snapshot $subcategorySnapshot
+            }
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
             $env:DSC_RESOURCE_REUSE = $previousReuse
             $env:DSC_RESOURCE_PATH = $previousResourcePath
         }
@@ -212,10 +297,10 @@ Describe 'Windows audit policy JSON-RPC operations' -Skip:(!$IsWindows) {
             $export.resources.properties.name | Should -HaveCount 4
         }
 
-        It 'Uses native what-if over JSON-RPC for dsc resource set' -Skip:(!$isAdmin) {
-            $inputJson = @{ subcategory = $logonGuid } | ConvertTo-Json -Compress
+        It 'Uses native what-if for dsc resource set' -Skip:(!$isAdmin) {
+            $inputJson = @{ subcategory = $previewGuid } | ConvertTo-Json -Compress
             $current = (Invoke-Dsc -Arguments @('get', '-r', 'Microsoft.Windows/AuditPolicy', '-i', $inputJson)).actualState
-            $desired = @{ subcategory = $logonGuid; success = -not $current.success } | ConvertTo-Json -Compress
+            $desired = @{ subcategory = $previewGuid; success = -not $current.success } | ConvertTo-Json -Compress
             $result = Invoke-Dsc -Arguments @('set', '-r', 'Microsoft.Windows/AuditPolicy', '-i', $desired, '--what-if')
             $result.afterState.success | Should -Be (-not $current.success)
             $result.afterState._metadata.whatIf | Should -Not -BeNullOrEmpty

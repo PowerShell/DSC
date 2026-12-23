@@ -75,12 +75,14 @@ struct InvokeParams {
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    let target = match params.resource_type.as_str() {
-        "Microsoft.Windows/AuditPolicy" => Target::Subcategory,
-        "Microsoft.Windows/AuditPolicyList" => Target::SubcategoryList,
-        "Microsoft.Windows/AuditPolicyOption" => Target::Option,
-        _ => return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type))),
-    };
+    // Resource type names are case-insensitive, like DSC discovery.
+    let target = [
+        ("Microsoft.Windows/AuditPolicy", Target::Subcategory),
+        ("Microsoft.Windows/AuditPolicyList", Target::SubcategoryList),
+        ("Microsoft.Windows/AuditPolicyOption", Target::Option),
+    ].into_iter()
+        .find_map(|(name, target)| name.eq_ignore_ascii_case(&params.resource_type).then_some(target))
+        .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)))?;
     let operation = match params.operation.as_str() {
         "get" => Operation::Get,
         "set" => Operation::Set,
@@ -95,6 +97,12 @@ fn invoke(params: Value) -> Result<Value, RpcError> {
         Operation::Get | Operation::Set => params.properties.filter(Value::is_object)
             .ok_or_else(|| RpcError::invalid_params(t!("jsonrpc.invalidParams")))?,
     };
+    // The schema requires at least one entry, but direct protocol clients skip schema validation.
+    if matches!(target, Target::SubcategoryList)
+        && properties.get("policies").and_then(Value::as_array).is_some_and(Vec::is_empty)
+    {
+        return Err(RpcError::invalid_params(t!("jsonrpc.emptyPolicies")));
+    }
     run(target, operation, properties, what_if)
 }
 
@@ -307,6 +315,28 @@ mod tests {
             let result = invoke(json!({"operation": "set", "executionType": "whatIf",
                 "resourceType": resource_type, "properties": properties}));
             assert_eq!(result.err().map(|err| err.code), Some(-32602), "{resource_type}");
+        }
+    }
+
+    #[test]
+    fn matches_resource_types_case_insensitively() {
+        for resource_type in ["microsoft.windows/auditpolicy", "MICROSOFT.WINDOWS/AUDITPOLICYOPTION"] {
+            let result = invoke(json!({"operation": "get", "executionType": "actual",
+                "resourceType": resource_type, "properties": {"unknown": true}}));
+            // Properties are validated only after the resource type is accepted.
+            let err = result.err().unwrap();
+            assert!(!err.message.contains(resource_type), "{resource_type}: {}", err.message);
+        }
+    }
+
+    #[test]
+    fn rejects_empty_policy_lists() {
+        for (operation, execution) in [("get", "actual"), ("set", "actual"), ("set", "whatIf")] {
+            let result = invoke(json!({"operation": operation, "executionType": execution,
+                "resourceType": "Microsoft.Windows/AuditPolicyList", "properties": {"policies": []}}));
+            let err = result.err().unwrap();
+            assert_eq!(err.code, -32602);
+            assert_eq!(err.message, t!("jsonrpc.emptyPolicies"));
         }
     }
 
