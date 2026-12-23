@@ -153,6 +153,15 @@ the `exit` notification, and waits for process termination. Standalone `dsc reso
 the same transport preference and clean up before returning. Malformed protocol messages,
 initialization failures, or timeouts terminate the process without retrying.
 
+Rust command resources in this repository can use the [`dsc-lib-jsonrpc` crate](../../../lib/dsc-lib-jsonrpc)
+to serve this protocol. Pass locked stdin and stdout to `dsc_lib_jsonrpc::serve` and supply a
+handler for `InvokeParams`. The crate manages line framing, version negotiation, lifecycle,
+error responses, and per-invocation trace notifications. The handler decides which resource
+types and operations it supports and returns the output shape declared in the manifest. The
+server accepts requests up to 16 MiB, excluding the line ending, and doesn't issue reverse
+requests. Give any child process started by the handler `Stdio::null()` for stdin so it cannot
+read the protocol stream.
+
 On Windows, a set result requesting `_metadata._refreshEnv` also shuts down cached resource
 processes after refreshing the environment. Later operations start new processes so they receive
 the updated environment.
