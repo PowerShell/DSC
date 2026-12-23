@@ -60,8 +60,8 @@ fn to_value<T: Serialize>(result: Result<T, String>) -> Result<Value, RpcError> 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
     let acl = match params.resource_type.as_str() {
-        CONTENT_TYPE => false,
-        ACL_TYPE => true,
+        name if name.eq_ignore_ascii_case(CONTENT_TYPE) => false,
+        name if name.eq_ignore_ascii_case(ACL_TYPE) => true,
         _ => return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type))),
     };
     // Only the ACL resource declares native what-if support for set.
@@ -242,6 +242,13 @@ mod tests {
             assert!(response.get("result").is_none());
             assert!(response["error"]["message"].is_string());
         }
+    }
+
+    #[test]
+    fn matches_resource_types_case_insensitively() {
+        let result = invoke(json!({"operation": "get", "executionType": "actual",
+            "resourceType": CONTENT_TYPE.to_lowercase(), "properties": {"path": ""}}));
+        assert_eq!(result.err().map(|err| err.code), Some(-32000));
     }
 
     #[test]

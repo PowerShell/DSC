@@ -14,7 +14,7 @@ Manage the UTF-8 content of a local file.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [file, linux, macos, windows]
 Author     : Microsoft

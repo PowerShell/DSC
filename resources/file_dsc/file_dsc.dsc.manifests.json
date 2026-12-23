@@ -11,12 +11,13 @@
         "macos",
         "windows"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
       "jsonrpc": {
         "executable": "file_dsc",
         "args": [
           "jsonrpc"
-        ]
+        ],
+        "shutdownTimeoutMS": 5000
       },
       "get": {
         "executable": "file_dsc",
@@ -116,12 +117,13 @@
         "folder",
         "windows"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
       "jsonrpc": {
         "executable": "file_dsc",
         "args": [
           "jsonrpc"
-        ]
+        ],
+        "shutdownTimeoutMS": 5000
       },
       "get": {
         "executable": "file_dsc",
