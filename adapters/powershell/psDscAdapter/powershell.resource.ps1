@@ -247,8 +247,9 @@ $ps = [PowerShell]::Create().AddScript({
                   the Basic Multilingual Plane pass the schema and are left to PowerShell.
 
                 The function returns nothing when the pattern uses a construct it can't translate, such
-                as a backreference, a lookbehind, `\b`, an inline option or RegexOptions that change
-                the meaning of the pattern. PowerShell still validates the value.
+                as a backreference, a lookbehind, a negative lookahead, `\b`, an inline option or
+                RegexOptions that change the meaning of the pattern. PowerShell still validates the
+                value.
 
             .PARAMETER Pattern
                 The regular expression from the ValidatePattern attribute.
@@ -341,7 +342,7 @@ $ps = [PowerShell]::Create().AddScript({
                     }
                     'A' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '^' } } }
                     'z' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '$' } } }
-                    'Z' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '(?:\n?$)' } } }
+                    'Z' { if ($InClass) { return } else { return @{ Next = $next; Anchor = '(?=\n?$)' } } }
                     'd' { $set = @{ Items = '\p{Nd}'; Negated = $false; Cost = 10 } }
                     'D' { $set = @{ Items = '\p{Nd}'; Negated = $true; Cost = 400 } }
                     'w' { $set = @{ Items = '\p{L}\p{Mn}\p{Nd}\p{Pc}'; Negated = $false; Cost = 200 } }
@@ -464,7 +465,8 @@ $ps = [PowerShell]::Create().AddScript({
                     $index++
                     continue
                 } elseif ($character -eq '$') {
-                    [void]$text.Append('(?:\n?$)')
+                    # The anchor stays zero-width, so a pattern can still match the final newline after it.
+                    [void]$text.Append('(?=\n?$)')
                     $canQuantify = $false
                     $index++
                     continue
@@ -475,7 +477,9 @@ $ps = [PowerShell]::Create().AddScript({
                     continue
                 } elseif ($character -eq '(') {
                     $rest = $Pattern.Substring($index)
-                    if ($rest -match "^\(\?(?:[:=!]|<\w+>|'\w+')") {
+                    # A negative lookahead isn't translated. The translation may accept more than .NET does,
+                    # and inside a negative lookahead that rejects input that PowerShell accepts.
+                    if ($rest -match "^\(\?(?:[:=]|<\w+>|'\w+')") {
                         # A group name plays no part without backreferences.
                         $prefix = if ($Matches[0].Length -eq 3) { $Matches[0] } else { '(?:' }
                         [void]$text.Append($prefix)
@@ -816,7 +820,7 @@ $ps = [PowerShell]::Create().AddScript({
                     # A bound outside the decimal range is outside every integer type, and a double
                     # can't hold every 64-bit integer, so PowerShell rounds values near large bounds.
                     if (-not [decimal]::TryParse($range[$index], $float, $invariant, [ref]$bound) -or
-                        ($rangeIsFloatingPoint -and [Math]::Abs($bound) -gt 9007199254740992)) {
+                        ($rangeIsFloatingPoint -and [Math]::Abs($bound) -ge 9007199254740992)) {
                         continue
                     }
                     if ($index -eq 0) {

@@ -936,9 +936,9 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $properties.tags.maxItems | Should -Be 2
         $properties.tags.items.minLength | Should -Be 1
         $properties.tags.items.maxLength | Should -Be 8
-        $properties.hostName.pattern | Should -BeExactly '(?i:^[a-z\u0130][a-z0-9\-\u0130]{1,14}(?:\n?$))'
-        $properties.phone.pattern | Should -BeExactly '^\p{Nd}{3}-\p{Nd}{4}(?:\n?$)'
-        $properties.pair.pattern | Should -BeExactly '(?i:^[^\n]{2}(?:\n?$))|[^\x00-\uFFFF]'
+        $properties.hostName.pattern | Should -BeExactly '(?i:^[a-z\u0130][a-z0-9\-\u0130]{1,14}(?=\n?$))'
+        $properties.phone.pattern | Should -BeExactly '^\p{Nd}{3}-\p{Nd}{4}(?=\n?$)'
+        $properties.pair.pattern | Should -BeExactly '(?i:^[^\n]{2}(?=\n?$))|[^\x00-\uFFFF]'
         $properties.sentence.PSObject.Properties.Name | Should -Not -Contain 'pattern'
         # Returned state keeps the type only.
         $output = $validationResource.schema.'x-dsc-outputSchema'.properties
@@ -1012,6 +1012,7 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         @{ Case = 'a range on a single'; Type = 'single'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
         @{ Case = 'a range on a decimal'; Type = 'decimal'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
         @{ Case = 'a decimal range on a double'; Type = 'double'; Validation = @{ Kind = 'Range'; Arguments = @('0.1', '0.9'); ArgumentTypes = @('Decimal', 'Decimal') } }
+        @{ Case = 'a single range on a double'; Type = 'double'; Validation = @{ Kind = 'Range'; Arguments = @('-3.40282347E+38', '3.40282347E+38'); ArgumentTypes = @('Single', 'Single') } }
         @{ Case = 'a range on a string'; Type = 'string'; Validation = @{ Kind = 'Range'; Arguments = @('1', '10'); ArgumentTypes = @('Int32', 'Int32') } }
         @{ Case = 'a string range'; Type = 'int'; Validation = @{ Kind = 'Range'; Arguments = @('a', 'z'); ArgumentTypes = @('String', 'String') }; Keywords = @('maximum', 'minimum', 'type') }
         @{ Case = 'a length on an integer'; Type = 'int'; Validation = @{ Kind = 'Length'; Arguments = @('1', '2'); ArgumentTypes = @('Int32', 'Int32') }; Keywords = @('maximum', 'minimum', 'type') }
@@ -1028,6 +1029,10 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         @{ Case = 'bounds wider than the type'; Type = 'byte'; Arguments = @('-5', '1000'); Types = @('Int32', 'Int32'); Minimum = 0; Maximum = 255 }
         @{ Case = 'mixed integer types'; Type = 'long'; Arguments = @('1', '4294967296'); Types = @('Int32', 'Int64'); Minimum = 1; Maximum = 4294967296 }
         @{ Case = 'a double beyond 2^53'; Type = 'long'; Arguments = @('0', '1E+17'); Types = @('Double', 'Double'); Minimum = 0; Maximum = [long]::MaxValue }
+        @{ Case = 'a double of exactly 2^53'; Type = 'long'; Arguments = @('0', '9007199254740992'); Types = @('Double', 'Double'); Minimum = 0; Maximum = [long]::MaxValue }
+        @{ Case = 'a double of exactly -2^53'; Type = 'long'; Arguments = @('-9007199254740992', '0'); Types = @('Double', 'Double'); Minimum = [long]::MinValue; Maximum = 0 }
+        @{ Case = 'a double just below 2^53'; Type = 'long'; Arguments = @('0', '9007199254740990'); Types = @('Double', 'Double'); Minimum = 0; Maximum = 9007199254740990 }
+        @{ Case = 'an integer of exactly 2^53'; Type = 'long'; Arguments = @('0', '9007199254740992'); Types = @('Int64', 'Int64'); Minimum = 0; Maximum = 9007199254740992 }
         @{ Case = 'an empty range'; Type = 'byte'; Arguments = @('300', '400'); Types = @('Int32', 'Int32'); Minimum = 255; Maximum = 255 }
     ) {
         $validation = @(@{ Kind = 'Range'; Arguments = $Arguments; ArgumentTypes = $Types })
@@ -1054,26 +1059,29 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
     }
 
     It 'Translates the pattern <Pattern> with options <Options>' -ForEach @(
-        @{ Pattern = '^abc$'; Options = 'None'; Expected = '^abc(?:\n?$)' }
-        @{ Pattern = '^abc$'; Options = ''; Expected = '(?i:^abc(?:\n?$))' }
-        @{ Pattern = '^abc$'; Options = 'IgnoreCase, CultureInvariant'; Expected = '(?i:^abc(?:\n?$))' }
-        @{ Pattern = '^i\d$'; Options = ''; Expected = '(?i:^[i\u0130]\p{Nd}(?:\n?$))' }
-        @{ Pattern = '^[a-z]+$'; Options = ''; Expected = '(?i:^[a-z\u0130]+(?:\n?$))' }
-        @{ Pattern = '^[^i]$'; Options = ''; Expected = '(?i:^[^i](?:\n?$))|[^\x00-\uFFFF]' }
-        @{ Pattern = '^\w+@\w+\.\w+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}]+@[\p{L}\p{Mn}\p{Nd}\p{Pc}]+\.[\p{L}\p{Mn}\p{Nd}\p{Pc}]+(?:\n?$)' }
-        @{ Pattern = '^\s*\S+$'; Options = 'None'; Expected = '(?:^[\x09-\x0D\x85\p{Z}]*[^\x09-\x0D\x85\p{Z}]+(?:\n?$))|[^\x00-\uFFFF]' }
-        @{ Pattern = '^[\w.-]+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}.\-]+(?:\n?$)' }
-        @{ Pattern = '^\p{Lu}\P{Lu}$'; Options = 'None'; Expected = '(?:^\p{Lu}\P{Lu}(?:\n?$))|[^\x00-\uFFFF]' }
-        @{ Pattern = '^\p{Lu}+$'; Options = ''; Expected = '(?i:^[\p{Lu}\p{Ll}\p{Lt}]+(?:\n?$))' }
-        @{ Pattern = '^(?<major>\d+)\.(?<minor>\d+)$'; Options = 'None'; Expected = '^(?:\p{Nd}+)\.(?:\p{Nd}+)(?:\n?$)' }
-        @{ Pattern = '^(?=.*[A-Z])(?!.*\s).{8,}$'; Options = 'None'; Expected = '(?:^(?=[^\n]*[A-Z])(?![^\n]*[\x09-\x0D\x85\p{Z}])[^\n]{8,}(?:\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^abc$'; Options = 'None'; Expected = '^abc(?=\n?$)' }
+        @{ Pattern = '^abc$'; Options = ''; Expected = '(?i:^abc(?=\n?$))' }
+        @{ Pattern = '^abc$'; Options = 'IgnoreCase, CultureInvariant'; Expected = '(?i:^abc(?=\n?$))' }
+        @{ Pattern = '^i\d$'; Options = ''; Expected = '(?i:^[i\u0130]\p{Nd}(?=\n?$))' }
+        @{ Pattern = '^[a-z]+$'; Options = ''; Expected = '(?i:^[a-z\u0130]+(?=\n?$))' }
+        @{ Pattern = '^[^i]$'; Options = ''; Expected = '(?i:^[^i](?=\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^\w+@\w+\.\w+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}]+@[\p{L}\p{Mn}\p{Nd}\p{Pc}]+\.[\p{L}\p{Mn}\p{Nd}\p{Pc}]+(?=\n?$)' }
+        @{ Pattern = '^\s*\S+$'; Options = 'None'; Expected = '(?:^[\x09-\x0D\x85\p{Z}]*[^\x09-\x0D\x85\p{Z}]+(?=\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^[\w.-]+$'; Options = 'None'; Expected = '^[\p{L}\p{Mn}\p{Nd}\p{Pc}.\-]+(?=\n?$)' }
+        @{ Pattern = '^\p{Lu}\P{Lu}$'; Options = 'None'; Expected = '(?:^\p{Lu}\P{Lu}(?=\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^\p{Lu}+$'; Options = ''; Expected = '(?i:^[\p{Lu}\p{Ll}\p{Lt}]+(?=\n?$))' }
+        @{ Pattern = '^(?<major>\d+)\.(?<minor>\d+)$'; Options = 'None'; Expected = '^(?:\p{Nd}+)\.(?:\p{Nd}+)(?=\n?$)' }
+        @{ Pattern = '^(?=.*[A-Z])(?=.*\d).{8,}$'; Options = 'None'; Expected = '(?:^(?=[^\n]*[A-Z])(?=[^\n]*\p{Nd})[^\n]{8,}(?=\n?$))|[^\x00-\uFFFF]' }
         @{ Pattern = '\Aa\tb\e\cA\x41\u00E9\z'; Options = 'None'; Expected = '^a\x09b\x1B\x01A\xE9$' }
-        @{ Pattern = '^a\Z'; Options = 'None'; Expected = '^a(?:\n?$)' }
-        @{ Pattern = '^[\s\S]*x$'; Options = 'None'; Expected = '(?:^[\s\S]*x(?:\n?$))|[^\x00-\uFFFF]' }
-        @{ Pattern = '^a{,3}{b}]$'; Options = 'None'; Expected = '^a\{,3\}\{b\}\](?:\n?$)' }
-        @{ Pattern = '^[a&&b~~c[\]^-]+$'; Options = 'None'; Expected = '^[a\x26\x26b\x7E\x7Ec\[\]\^\-]+(?:\n?$)' }
-        @{ Pattern = '^a{2,3}?b*?c+?d??$'; Options = 'None'; Expected = '^a{2,3}?b*?c+?d??(?:\n?$)' }
-        @{ Pattern = '^\u03C5$'; Options = ''; Expected = '(?i:^[\u03C5\u03D2](?:\n?$))' }
+        @{ Pattern = '^a\Z'; Options = 'None'; Expected = '^a(?=\n?$)' }
+        @{ Pattern = '^a$\n'; Options = 'None'; Expected = '^a(?=\n?$)\x0A' }
+        @{ Pattern = '^a\Z\n'; Options = 'None'; Expected = '^a(?=\n?$)\x0A' }
+        @{ Pattern = '^(a|b$)c?$'; Options = 'None'; Expected = '^(a|b(?=\n?$))c?(?=\n?$)' }
+        @{ Pattern = '^[\s\S]*x$'; Options = 'None'; Expected = '(?:^[\s\S]*x(?=\n?$))|[^\x00-\uFFFF]' }
+        @{ Pattern = '^a{,3}{b}]$'; Options = 'None'; Expected = '^a\{,3\}\{b\}\](?=\n?$)' }
+        @{ Pattern = '^[a&&b~~c[\]^-]+$'; Options = 'None'; Expected = '^[a\x26\x26b\x7E\x7Ec\[\]\^\-]+(?=\n?$)' }
+        @{ Pattern = '^a{2,3}?b*?c+?d??$'; Options = 'None'; Expected = '^a{2,3}?b*?c+?d??(?=\n?$)' }
+        @{ Pattern = '^\u03C5$'; Options = ''; Expected = '(?i:^[\u03C5\u03D2](?=\n?$))' }
     ) {
         $translated = ConvertTo-SchemaPattern -Pattern $Pattern -Options $Options
         $translated | Should -BeExactly $Expected
@@ -1084,6 +1092,9 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         @{ Pattern = '^\k<name>(?<name>a)$'; Options = ''; Reason = 'a named backreference' }
         @{ Pattern = '\bword\b'; Options = ''; Reason = 'a word boundary' }
         @{ Pattern = '(?<=a)b'; Options = ''; Reason = 'a lookbehind' }
+        @{ Pattern = '^(?!\d)'; Options = 'None'; Reason = 'a negative lookahead' }
+        @{ Pattern = '^(?!i).+$'; Options = 'IgnoreCase, CultureInvariant'; Reason = 'a negative lookahead with a case-insensitive literal' }
+        @{ Pattern = '^(?=.*[A-Z])(?!.*\s).{8,}$'; Options = 'None'; Reason = 'a negative lookahead after a lookahead' }
         @{ Pattern = '^(?i)abc$'; Options = 'None'; Reason = 'an inline option' }
         @{ Pattern = '^(?>a+)b$'; Options = ''; Reason = 'an atomic group' }
         @{ Pattern = '^(?#comment)a$'; Options = ''; Reason = 'a comment group' }
@@ -1113,8 +1124,8 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         try {
             [cultureinfo]::CurrentCulture = [cultureinfo]::GetCultureInfo('tr-TR')
             ConvertTo-SchemaPattern -Pattern '^abc$' -Options '' | Should -BeNullOrEmpty
-            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'None' | Should -BeExactly '^abc(?:\n?$)'
-            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'IgnoreCase, CultureInvariant' | Should -BeExactly '(?i:^abc(?:\n?$))'
+            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'None' | Should -BeExactly '^abc(?=\n?$)'
+            ConvertTo-SchemaPattern -Pattern '^abc$' -Options 'IgnoreCase, CultureInvariant' | Should -BeExactly '(?i:^abc(?=\n?$))'
         } finally {
             [cultureinfo]::CurrentCulture = $previousCulture
         }
@@ -1148,6 +1159,7 @@ class Validated {
     [DscProperty()] [ValidateRange(-5, 5)] [int] $Short
     [DscProperty()] [System.Management.Automation.ValidateRange(0, [int]::MaxValue)] [int] $Qualified
     [DscProperty()] [System.Management.Automation.ValidateRangeAttribute(0.5, 1.5)] [double] $Suffixed
+    [DscProperty()] [ValidateRange([single]::MinValue, [single]::MaxValue)] [double] $SingleBounds
     [DscProperty()] [ValidateRange([System.Management.Automation.ValidateRangeKind]::Positive)] [int] $Kind
     [DscProperty()] [ValidateLength(1, 8)] [ValidateCount(1, 2)] [string[]] $Tags
     [DscProperty()] [ValidatePattern('^a$', Options = [System.Text.RegularExpressions.RegexOptions]::None)] [string] $Exact
@@ -1191,12 +1203,15 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $validatedSchema.properties.qualified.maximum | Should -Be ([int]::MaxValue)
         $validatedSchema.properties.suffixed.minimum | Should -Be 0.5
         $validatedSchema.properties.suffixed.maximum | Should -Be 1.5
+        ($properties | Where-Object Name -EQ 'Suffixed').Validation.ArgumentTypes | Should -Be @('Double', 'Double')
+        ($properties | Where-Object Name -EQ 'SingleBounds').Validation.ArgumentTypes | Should -Be @('Single', 'Single')
+        $validatedSchema.properties.singleBounds.Keys | Should -Be @('type')
         $validatedSchema.properties.kind.minimum | Should -Be 1
         $validatedSchema.properties.tags.minItems | Should -Be 1
         $validatedSchema.properties.tags.maxItems | Should -Be 2
         $validatedSchema.properties.tags.items.maxLength | Should -Be 8
-        $validatedSchema.properties.exact.pattern | Should -BeExactly '^a(?:\n?$)'
-        $validatedSchema.properties.invariant.pattern | Should -BeExactly '(?i:^a(?:\n?$))'
+        $validatedSchema.properties.exact.pattern | Should -BeExactly '^a(?=\n?$)'
+        $validatedSchema.properties.invariant.pattern | Should -BeExactly '(?i:^a(?=\n?$))'
         $validatedSchema.properties.dynamic.Keys | Should -Be @('type')
     }
 
