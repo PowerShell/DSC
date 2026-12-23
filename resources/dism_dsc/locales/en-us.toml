@@ -74,7 +74,6 @@ unsupportedVersion = "No supported JSON-RPC resource protocol version was reques
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 unsupportedWhatIf = "Resource '%{resource}' does not support what-if for the '%{operation}' operation."
-invalidEntry = "Every entry must specify '%{property}', and a supported 'state' for set, for the '%{operation}' operation."
 emptyList = "The '%{property}' array cannot be empty for the '%{operation}' operation."
 unexpectedEnd = "JSON-RPC input ended before the exit notification."
 unexpectedExit = "JSON-RPC exit requires a successful shutdown."

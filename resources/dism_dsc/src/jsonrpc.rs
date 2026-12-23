@@ -208,18 +208,36 @@ mod resource {
 
         /// Rejects incomplete get/set entries before any entry is applied.
         fn validate_entries(self, entries: &[Value], operation: &str) -> Result<(), RpcError> {
+            let fod = self == Self::FeatureOnDemand;
+            let set = operation == "set";
             for entry in entries {
-                if !entry[self.name_property()].is_string()
-                    || (operation == "set"
-                        && !entry["state"]
-                            .as_str()
-                            .is_some_and(|state| self.set_states().contains(&state)))
-                {
-                    return Err(RpcError::invalid_params(t!(
-                        "jsonrpc.invalidEntry",
-                        property = self.name_property(),
-                        operation = operation
-                    )));
+                if !entry[self.name_property()].is_string() {
+                    let message = match (fod, set) {
+                        (true, true) => t!("fod_set.identityRequired"),
+                        (true, false) => t!("fod_get.identityRequired"),
+                        (false, true) => t!("set.featureNameRequired"),
+                        (false, false) => t!("get.featureNameRequired"),
+                    };
+                    return Err(RpcError::invalid_params(message));
+                }
+                if !set {
+                    continue;
+                }
+                let Some(state) = entry["state"].as_str() else {
+                    let key = if fod {
+                        "fod_set.stateRequired"
+                    } else {
+                        "set.stateRequired"
+                    };
+                    return Err(RpcError::invalid_params(t!(key)));
+                };
+                if !self.set_states().contains(&state) {
+                    let message = if fod {
+                        t!("fod_set.unsupportedDesiredState", state = state)
+                    } else {
+                        t!("set.unsupportedDesiredState", state = state)
+                    };
+                    return Err(RpcError::invalid_params(message));
                 }
             }
             Ok(())
