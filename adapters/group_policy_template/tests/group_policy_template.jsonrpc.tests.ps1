@@ -7,6 +7,8 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
         # rather than adapter discovery keeps discovery failures from silently skipping the tests.
         $templateMissing = !$IsWindows -or
             !(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'PolicyDefinitions/PowerShellExecutionPolicy.admx'))
+        $arpTemplateMissing = $templateMissing -or
+            !(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'PolicyDefinitions/AddRemovePrograms.admx'))
         $isAdmin = if ($IsWindows) {
             $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
             $principal = [Security.Principal.WindowsPrincipal]$identity
@@ -104,6 +106,16 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
         $stateKeyExisted = Test-Path -LiteralPath $stateKeyPath
         $listKeyExisted = Test-Path -LiteralPath $listKeyPath
         $stateValue = $null
+        $listValue = $null
+        if ($listKeyExisted) {
+            $listKey = Get-Item -LiteralPath $listKeyPath
+            if ($listKey.GetValueNames() -contains $moduleName) {
+                $listValue = @{
+                    Data = $listKey.GetValue($moduleName, $null, 'DoNotExpandEnvironmentNames')
+                    Kind = $listKey.GetValueKind($moduleName)
+                }
+            }
+        }
         if ($stateKeyExisted) {
             $stateKey = Get-Item -LiteralPath $stateKeyPath
             if ($stateKey.GetValueNames() -contains $stateValueName) {
@@ -128,7 +140,12 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
             }
         }
         finally {
-            Remove-ItemProperty -LiteralPath $listKeyPath -Name $moduleName -ErrorAction Ignore
+            if ($null -ne $listValue) {
+                (Get-Item -LiteralPath $listKeyPath).SetValue($moduleName, $listValue.Data, $listValue.Kind)
+            }
+            else {
+                Remove-ItemProperty -LiteralPath $listKeyPath -Name $moduleName -ErrorAction Ignore
+            }
             if ($null -ne $stateValue) {
                 (Get-Item -LiteralPath $stateKeyPath).SetValue($stateValueName, $stateValue.Data, $stateValue.Kind)
             }
@@ -199,6 +216,37 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate JSON-RPC operations' -Skip:(!$Is
 
             $null = dsc resource test -r $resourceType -i $json 2>$TestDrive/error.log
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
+        }
+
+        It 'routes adapted types from different ADMX paths through one configuration' -Skip:$arpTemplateMissing {
+            # The engine pools JSON-RPC processes per adapter, so both instances share one server process
+            # and each request must select its own adapted type and ADMX path.
+            $env:DSC_RESOURCE_PATH = $jsonRpcDirectory
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name = 'powershell'
+                        type = $resourceType
+                        properties = @{ ModuleLogging = @{ state = 'NotConfigured' } }
+                    }
+                    @{
+                        name = 'arp'
+                        type = 'GPO.ControlPanel/Arp'
+                        properties = @{ NoAddPage = 'NotConfigured' }
+                    }
+                )
+            } | ConvertTo-Json -Depth 20
+
+            $out = $config | dsc config get -f - 2>$TestDrive/error.log | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
+            $out.results | Should -HaveCount 2
+            $powershell = ($out.results | Where-Object name -EQ 'powershell').result.actualState
+            $arp = ($out.results | Where-Object name -EQ 'arp').result.actualState
+            $powershell.psobject.Properties.Name | Should -Contain 'ModuleLogging'
+            $powershell.psobject.Properties.Name | Should -Not -Contain 'NoAddPage'
+            $arp.psobject.Properties.Name | Should -Contain 'NoAddPage'
+            $arp.psobject.Properties.Name | Should -Not -Contain 'ModuleLogging'
         }
 
         It 'uses the JSON-RPC-only adapter instead of the executable fallback' {
