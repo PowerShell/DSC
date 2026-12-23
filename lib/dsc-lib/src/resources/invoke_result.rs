@@ -75,7 +75,10 @@ impl From<TestResult> for SetResult {
                 }
                 SetResult::Group(results)
             },
-            TestResult::Resource(resource) => {
+            TestResult::Resource(mut resource) => {
+                if let Some(actual) = resource.actual_state.as_object_mut() {
+                    actual.remove("_inDesiredState");
+                }
                 SetResult::Resource(ResourceSetResponse {
                     before_state: resource.actual_state,
                     after_state: resource.desired_state,
@@ -291,5 +294,22 @@ mod tests {
         assert_eq!(response.before_state, json!({ "value": "observed", "extra": "kept" }));
         assert_eq!(response.after_state, json!({ "value": "observed", "extra": "kept" }));
         assert_eq!(response.changed_properties, None);
+    }
+
+    #[test]
+    fn from_test_result_strips_in_desired_state_marker_for_noncompliant_preview() {
+        let result: SetResult = TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({ "value": "desired" }),
+            actual_state: json!({ "value": "observed", "_inDesiredState": false }),
+            in_desired_state: false,
+            diff_properties: vec!["value".to_string()],
+        }).into();
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "value": "observed" }));
+        assert_eq!(response.after_state, json!({ "value": "desired" }));
+        assert_eq!(response.changed_properties, Some(vec!["value".to_string()]));
     }
 }

@@ -227,6 +227,9 @@ if ($Operation -eq 'fail-get') {
 }
 $configuration = $input | Out-String | ConvertFrom-Json
 $resource = $configuration.resources[0]
+if ($resource.properties.logPath) {
+    Add-Content -LiteralPath $resource.properties.logPath -Value $Operation
+}
 $properties = @{ value = 'current'; id = 'generated' }
 if ($Operation -eq 'set') {
     if ($resource.properties.value -eq 'current') {
@@ -265,7 +268,7 @@ $state | ConvertTo-Json -Depth 10 -Compress
                 content = @{}
                 schema = @{
                     type = 'object'
-                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true } }
+                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true }; logPath = @{ type = 'string' } }
                 }
             } | ConvertTo-Json -Depth 10 |
                 Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-adapted.dsc.adaptedresource.json')
@@ -307,6 +310,65 @@ $state | ConvertTo-Json -Depth 10 -Compress
             } else {
                 $result.changedProperties | Should -BeNullOrEmpty
             }
+        }
+
+        It 'preserves observed properties and normalizes beforeState for compliant what-if with <TestState> test results' -ForEach @(
+            @{ TestState = 'full' }
+            @{ TestState = 'compliance-only' }
+        ) {
+            $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.get.args[-1] = 'get'
+            $manifest.test.args[-1] = $TestState
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+
+            $adaptedLog = Join-Path $TestDrive "pretest-adapter-whatif-adapted-$TestState.log"
+            $adaptedConfig = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'current'; logPath = $adaptedLog } })
+            }
+            $errorPath = Join-Path $TestDrive "pretest-adapter-whatif-adapted-$TestState-err.log"
+            $out = dsc config set --what-if -i ($adaptedConfig | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            @(Get-Content -LiteralPath $adaptedLog) | Should -Be @('test', 'get')
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $result.afterState.value | Should -BeExactly 'current'
+            $result.afterState.id | Should -BeExactly 'generated'
+            $result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $result.changedProperties | Should -BeNullOrEmpty
+
+            $directLog = Join-Path $TestDrive "pretest-adapter-whatif-direct-$TestState.log"
+            $directConfig = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'fullAdapter'
+                        type       = 'Test/PretestAdapter'
+                        properties = @{
+                            resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'current'; logPath = $directLog } })
+                        }
+                    }
+                )
+            }
+            $directErrorPath = Join-Path $TestDrive "pretest-adapter-whatif-direct-$TestState-err.log"
+            $directOut = dsc config set --what-if -i ($directConfig | ConvertTo-Json -Depth 10) 2> $directErrorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $directErrorPath -Raw)
+            $directOut.hadErrors | Should -BeFalse
+            @(Get-Content -LiteralPath $directLog) | Should -Be @('test', 'get')
+            $directResult = $directOut.results[0].result
+            $directResult.beforeState.PSObject.Properties.Name | Should -Contain 'resources'
+            $directResult.beforeState.PSObject.Properties.Name | Should -Not -Contain 'result'
+            $directResult.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $directResult.beforeState.resources[0].properties.value | Should -BeExactly 'current'
+            $directResult.beforeState.resources[0].properties.id | Should -BeExactly 'generated'
+            $directResult.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $directResult.afterState.result[0].properties.value | Should -BeExactly 'current'
+            $directResult.afterState.result[0].properties.id | Should -BeExactly 'generated'
+            $directResult.changedProperties | Should -BeNullOrEmpty
         }
 
         It 'propagates get failures after a compliant adapter pretest' {

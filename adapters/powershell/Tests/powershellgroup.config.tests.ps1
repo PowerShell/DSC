@@ -598,7 +598,9 @@ class Probe {
       $calls | Should -Contain 'Test'
       $calls | Should -Not -Contain 'Set'
       $out.results[0].result.beforeState.desiredValue | Should -BeExactly 'initial'
+      $out.results[0].result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.afterState.desiredValue | Should -BeExactly 'preview'
+      $out.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
       $out.results[0].result.changedProperties | Should -Contain 'desiredValue'
     }
 
