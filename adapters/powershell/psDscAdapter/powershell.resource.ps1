@@ -588,7 +588,12 @@ $ps = [PowerShell]::Create().AddScript({
                 }
 
                 if ($schemaStored) {
-                    $psDscAdapter.Invoke( { Save-DscResourceCache } )
+                    try {
+                        $psDscAdapter.Invoke( { Save-DscResourceCache } )
+                    } catch {
+                        # The listing is complete without the stored schemas, the next listing generates them again.
+                        Write-Warning -Message "Failed to save the generated schemas to the adapter cache: $_"
+                    }
                 }
             }
             { @('Get','Set','Test','Export') -contains $_ } {

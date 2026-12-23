@@ -1076,6 +1076,75 @@ class WarningResource {
             (Get-CacheEntry -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource').SchemaJson | Should -BeExactly $schemaText
         }
 
+        It 'Generates only the schema of the changed module again in Windows PowerShell' -Skip:(!$IsWindows) {
+            $cacheRoot = Join-Path $TestDrive 'cache-partial'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot -WindowsPowerShell
+            $partialModuleRoot = Join-Path $TestDrive 'PartialCacheModules'
+            foreach ($name in @('ChangedModule', 'UnchangedModule')) {
+                $partialModulePath = Join-Path $partialModuleRoot $name
+                New-Item -Path $partialModulePath -ItemType Directory -Force | Out-Null
+                "@{ RootModule = '$name.psm1'; ModuleVersion = '1.0.0'; DscResourcesToExport = @('${name}Resource') }" |
+                    Set-Content -Path (Join-Path $partialModulePath "$name.psd1")
+                @"
+[DscResource()]
+class ${name}Resource {
+    [DscProperty(Key)]
+    [string] `$Name
+
+    [${name}Resource] Get() { return `$this }
+    [void] Set() {}
+    [bool] Test() { return `$true }
+}
+"@ | Set-Content -Path (Join-Path $partialModulePath "$name.psm1")
+            }
+            $changedType = 'ChangedModule/ChangedModuleResource'
+            $unchangedType = 'UnchangedModule/UnchangedModuleResource'
+            $null = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $partialModuleRoot -Executable 'powershell'
+            foreach ($type in @($changedType, $unchangedType)) {
+                Set-CachedSchema -CacheFile $cacheFile -Type $type -SchemaJson $sentinelSchema
+            }
+            $moduleFile = Join-Path $partialModuleRoot 'ChangedModule' 'ChangedModule.psm1'
+            (Get-Content -Raw $moduleFile).Replace('[string] $Name', "[string] `$Name`n`n    [DscProperty()]`n    [int] `$Added") |
+                Set-Content -Path $moduleFile
+            (Get-Item $moduleFile).LastWriteTime = (Get-Date).AddSeconds(30)
+
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $partialModuleRoot -Executable 'powershell'
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Match 'Constructing Get-DscResource cache'
+            $schemaText = Get-ListedSchemaText -Lines $lines -Type $changedType
+            ($schemaText | ConvertFrom-Json).properties.added.type | Should -BeExactly 'integer'
+            (Get-CacheEntry -CacheFile $cacheFile -Type $changedType).SchemaJson | Should -BeExactly $schemaText
+            Get-ListedSchemaText -Lines $lines -Type $unchangedType | Should -BeExactly $sentinelSchema
+            (Get-CacheEntry -CacheFile $cacheFile -Type $unchangedType).SchemaJson | Should -BeExactly $sentinelSchema
+        }
+
+        It 'Lists every resource and warns when <Executable> cannot save the schemas' -ForEach @(
+            @{ Executable = 'pwsh' }
+            if ($IsWindows) { @{ Executable = 'powershell' } }
+        ) {
+            if (!$IsWindows -and (id -u) -eq 0) {
+                Set-ItResult -Skipped -Because 'root can write to a read-only file'
+                return
+            }
+            $cacheRoot = Join-Path $TestDrive "cache-readonly-$Executable"
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot -WindowsPowerShell:($Executable -eq 'powershell')
+            $type = 'CachedSchemaModule/CachedResource'
+            $expected = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot -Executable $Executable
+            Set-CachedSchema -CacheFile $cacheFile -Type $type -SchemaJson $sentinelSchema -SchemaGenerator 'another-adapter-version'
+            Set-ItemProperty -Path $cacheFile -Name IsReadOnly -Value $true
+            try {
+                $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot -Executable $Executable
+            } finally {
+                Set-ItemProperty -Path $cacheFile -Name IsReadOnly -Value $false
+            }
+            $trace = Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log')
+            $trace | Should -Not -Match 'Constructing Get-DscResource cache'
+            $trace | Should -Match '"warn":"Failed to save the generated schemas to the adapter cache'
+            $lines | Should -HaveCount @($expected).Count
+            ConvertTo-CanonicalJson -Json (Get-ListedSchemaText -Lines $lines -Type $type) |
+                Should -BeExactly (ConvertTo-CanonicalJson -Json (Get-ListedSchemaText -Lines $expected -Type $type))
+            (Get-CacheEntry -CacheFile $cacheFile -Type $type).SchemaJson | Should -BeExactly $sentinelSchema
+        }
+
         It 'Stores schemas in a cache that another operation built' {
             $cacheRoot = Join-Path $TestDrive 'cache-get'
             $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot
