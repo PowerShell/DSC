@@ -227,6 +227,23 @@ Describe 'sshdconfig DSC transport integration with reuse <Reuse>' -Skip:(!$canV
         $get.actualState._exist | Should -BeTrue
     }
 
+    It 'supports set and get for sshd_config' {
+        $desired = @{ sshd_config_filepath = $configPath; port = 2222; _includeDefaults = $false } | ConvertTo-Json -Compress
+        $set = dsc resource set -r Microsoft.OpenSSH.SSHD/sshd_config -v $version -i $desired 2>$errorLog |
+            ConvertFrom-Json -Depth 20
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        $set.beforeState.port | Should -Be 22
+        $set.afterState.port | Should -Be 2222
+        Get-Content -LiteralPath $configPath | Should -Contain 'port 2222'
+
+        $filter = @{ sshd_config_filepath = $configPath; _includeDefaults = $false } | ConvertTo-Json -Compress
+        $get = dsc resource get -r Microsoft.OpenSSH.SSHD/sshd_config -v $version -i $filter 2>$errorLog |
+            ConvertFrom-Json -Depth 20
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        $get.actualState.port | Should -Be 2222
+        $get.actualState.subsystem.name | Should -Be 'sftp'
+    }
+
     It 'supports export for sshd_config' {
         $inputJson = @{ sshd_config_filepath = $configPath } | ConvertTo-Json -Compress
         $export = dsc resource export -r Microsoft.OpenSSH.SSHD/sshd_config -v $version -i $inputJson 2>$errorLog |
