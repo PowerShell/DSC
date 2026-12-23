@@ -190,6 +190,41 @@ mod resource {
             }
         }
 
+        fn name_property(self) -> &'static str {
+            match self {
+                Self::FeatureOnDemand => "identity",
+                Self::OptionalFeature | Self::WindowsFeature => "featureName",
+            }
+        }
+
+        fn set_states(self) -> &'static [&'static str] {
+            match self {
+                Self::FeatureOnDemand => &["Installed", "NotPresent"],
+                Self::OptionalFeature | Self::WindowsFeature => {
+                    &["Installed", "NotPresent", "Removed"]
+                }
+            }
+        }
+
+        /// Rejects incomplete get/set entries before any entry is applied.
+        fn validate_entries(self, entries: &[Value], operation: &str) -> Result<(), RpcError> {
+            for entry in entries {
+                if !entry[self.name_property()].is_string()
+                    || (operation == "set"
+                        && !entry["state"]
+                            .as_str()
+                            .is_some_and(|state| self.set_states().contains(&state)))
+                {
+                    return Err(RpcError::invalid_params(t!(
+                        "jsonrpc.invalidEntry",
+                        property = self.name_property(),
+                        operation = operation
+                    )));
+                }
+            }
+            Ok(())
+        }
+
         fn validate(self, properties: &Value) -> Result<(), RpcError> {
             fn parse<T: DeserializeOwned>(properties: &Value) -> Result<(), RpcError> {
                 T::deserialize(properties)
@@ -239,16 +274,18 @@ mod resource {
             let input = match params.properties {
                 Some(properties) if properties.is_object() => {
                     kind.validate(&properties)?;
-                    if operation != "export"
-                        && properties[kind.list_property()]
+                    if operation != "export" {
+                        let entries = properties[kind.list_property()]
                             .as_array()
-                            .is_none_or(Vec::is_empty)
-                    {
-                        return Err(RpcError::invalid_params(t!(
-                            "jsonrpc.emptyList",
-                            property = kind.list_property(),
-                            operation = operation
-                        )));
+                            .filter(|entries| !entries.is_empty())
+                            .ok_or_else(|| {
+                                RpcError::invalid_params(t!(
+                                    "jsonrpc.emptyList",
+                                    property = kind.list_property(),
+                                    operation = operation
+                                ))
+                            })?;
+                        kind.validate_entries(entries, operation)?;
                     }
                     properties.to_string()
                 }
@@ -258,17 +295,33 @@ mod resource {
 
             let session = &mut self.session;
             let output = match (kind, operation) {
-                (ResourceKind::OptionalFeature, "get") => optional_feature::handle_get(session, &input),
-                (ResourceKind::OptionalFeature, "set") => optional_feature::handle_set(session, &input),
-                (ResourceKind::OptionalFeature, _) => optional_feature::handle_export(session, &input),
-                (ResourceKind::FeatureOnDemand, "get") => feature_on_demand::handle_get(session, &input),
-                (ResourceKind::FeatureOnDemand, "set") => feature_on_demand::handle_set(session, &input),
-                (ResourceKind::FeatureOnDemand, _) => feature_on_demand::handle_export(session, &input),
-                (ResourceKind::WindowsFeature, "get") => windows_feature::handle_get(session, &input),
+                (ResourceKind::OptionalFeature, "get") => {
+                    optional_feature::handle_get(session, &input)
+                }
+                (ResourceKind::OptionalFeature, "set") => {
+                    optional_feature::handle_set(session, &input)
+                }
+                (ResourceKind::OptionalFeature, _) => {
+                    optional_feature::handle_export(session, &input)
+                }
+                (ResourceKind::FeatureOnDemand, "get") => {
+                    feature_on_demand::handle_get(session, &input)
+                }
+                (ResourceKind::FeatureOnDemand, "set") => {
+                    feature_on_demand::handle_set(session, &input)
+                }
+                (ResourceKind::FeatureOnDemand, _) => {
+                    feature_on_demand::handle_export(session, &input)
+                }
+                (ResourceKind::WindowsFeature, "get") => {
+                    windows_feature::handle_get(session, &input)
+                }
                 (ResourceKind::WindowsFeature, "set") => {
                     windows_feature::handle_set(session, &input, what_if)
                 }
-                (ResourceKind::WindowsFeature, _) => windows_feature::handle_export(session, &input),
+                (ResourceKind::WindowsFeature, _) => {
+                    windows_feature::handle_export(session, &input)
+                }
             }
             .map_err(|err| RpcError::new(-32000, err))?;
 
@@ -308,6 +361,7 @@ mod resource {
                 ("properties", json!({})),
                 ("properties", json!({"features": []})),
                 ("properties", json!({"features": {}})),
+                ("properties", json!({"features": [{}]})),
             ] {
                 let mut params = valid.clone();
                 params[field] = value;
@@ -318,9 +372,37 @@ mod resource {
         #[test]
         fn rejects_invalid_properties_for_each_resource_type() {
             for (resource_type, properties) in [
-                ("Microsoft.Windows/FeatureOnDemandList", json!({"capabilities": []})),
-                ("Microsoft.Windows/FeatureOnDemandList", json!({"features": [{"identity": "x"}]})),
-                ("Microsoft.Windows/WindowsFeatureList", json!({"features": [{"unknown": true}]})),
+                (
+                    "Microsoft.Windows/FeatureOnDemandList",
+                    json!({"capabilities": []}),
+                ),
+                (
+                    "Microsoft.Windows/FeatureOnDemandList",
+                    json!({"features": [{"identity": "x"}]}),
+                ),
+                (
+                    "Microsoft.Windows/WindowsFeatureList",
+                    json!({"features": [{"unknown": true}]}),
+                ),
+                (
+                    "Microsoft.Windows/WindowsFeatureList",
+                    json!({"features": [
+                    {"featureName": "A", "state": "Installed"}, {"featureName": "B"}]}),
+                ),
+                (
+                    "Microsoft.Windows/OptionalFeatureList",
+                    json!({"features": [
+                    {"featureName": "A", "state": "Installed"}, {"featureName": "B", "state": "Staged"}]}),
+                ),
+                (
+                    "Microsoft.Windows/FeatureOnDemandList",
+                    json!({"capabilities": [
+                    {"identity": "A", "state": "Removed"}]}),
+                ),
+                (
+                    "Microsoft.Windows/FeatureOnDemandList",
+                    json!({"capabilities": [{"state": "Installed"}]}),
+                ),
             ] {
                 let params = json!({"operation": "set", "executionType": "actual",
                     "resourceType": resource_type, "properties": properties});
@@ -402,11 +484,17 @@ mod tests {
 
     #[test]
     fn invoke_errors_are_returned_and_server_continues() {
-        let input = [initialize(), request(2, json!({})), request(3, json!({})), shutdown(), exit()]
-            .iter()
-            .map(Value::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let input = [
+            initialize(),
+            request(2, json!({})),
+            request(3, json!({})),
+            shutdown(),
+            exit(),
+        ]
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
         let mut calls = 0;
         let mut output = Vec::new();
         serve(io::Cursor::new(input), &mut output, |_| {
@@ -488,9 +576,21 @@ mod tests {
 
     #[test]
     fn requires_shutdown_and_exit() {
-        assert!(serve(io::Cursor::new(format!("{}\n", exit())), &mut Vec::new(), echo).is_err());
         assert!(
-            serve(io::Cursor::new(format!("{}\n", initialize())), &mut Vec::new(), echo).is_err()
+            serve(
+                io::Cursor::new(format!("{}\n", exit())),
+                &mut Vec::new(),
+                echo
+            )
+            .is_err()
+        );
+        assert!(
+            serve(
+                io::Cursor::new(format!("{}\n", initialize())),
+                &mut Vec::new(),
+                echo
+            )
+            .is_err()
         );
     }
 }

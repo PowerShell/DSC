@@ -161,7 +161,10 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
     BeforeAll {
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         $env:DSC_RESOURCE_REUSE = $Reuse
+        # DSC_RESTRICTED_PATH overrides DSC_RESOURCE_PATH, which would hide the test manifests.
+        $env:DSC_RESTRICTED_PATH = $null
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
         # The installed manifests are always discovered, so pin a unique version to target these copies.
@@ -186,6 +189,7 @@ Describe 'DISM DSC transport integration with reuse <Reuse>' -Skip:(!$IsWindows)
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
     }
 
     It 'supports get, export, and set what-if for WindowsFeatureList' -Skip:(!$isElevated) {

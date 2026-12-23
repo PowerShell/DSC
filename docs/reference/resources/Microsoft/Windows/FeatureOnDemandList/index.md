@@ -14,7 +14,7 @@ Manage Windows features on demand (capabilities) using the DISM API.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, dism, capability, featureondemand, fod]
 Author     : Microsoft
