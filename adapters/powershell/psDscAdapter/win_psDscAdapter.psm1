@@ -3,7 +3,10 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 8
+$script:CurrentCacheSchemaVersion = 9
+# The cache that Invoke-DscCacheRefresh last loaded or built, and the file it belongs to.
+$script:ResourceCache = $null
+$script:ResourceCacheFilePath = $null
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -117,7 +120,8 @@ function Invoke-DscCacheRefresh {
         if (Test-Path $cacheFilePath) {
             Write-Verbose -Verbose -Message "Reading from Get-DscResource cache file $cacheFilePath"
 
-            $cache = Get-Content -Raw $cacheFilePath | ConvertFrom-Json
+            # The cache is written as UTF-8 without a byte order mark, which Windows PowerShell doesn't detect.
+            $cache = Get-Content -Raw -Encoding UTF8 $cacheFilePath | ConvertFrom-Json
             if ($cache.CacheSchemaVersion -ne $script:CurrentCacheSchemaVersion) {
                 $refreshCache = $true
                 $msg = "Incompatible version of cache in file '{0}' (expected '{1}')" -f @(
@@ -358,16 +362,40 @@ function Invoke-DscCacheRefresh {
             $m = $env:PSModulePath.Split([IO.Path]::PathSeparator, [System.StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { Get-ChildItem -Directory -Path $_ -Depth 1 -ErrorAction Ignore }
             $cache.PSModulePaths = $m.FullName
             $cache.CacheSchemaVersion = $script:CurrentCacheSchemaVersion
+        }
 
+        $script:ResourceCache = $cache
+        $script:ResourceCacheFilePath = $cacheFilePath
+        if ($refreshCache) {
             # save cache for future use
-            # TODO: replace this with a high-performance serializer
-            Write-Debug -Debug -Message "Saving Get-DscResource cache to '$cacheFilePath'"
-            $jsonCache = $cache | ConvertTo-Json -Depth 90
-            New-Item -Force -Path $cacheFilePath -Value $jsonCache -Type File | Out-Null
+            Save-DscResourceCache
         }
 
         return $dscResourceCacheEntries
     }
+}
+
+<#
+.SYNOPSIS
+    Writes the cache that Invoke-DscCacheRefresh last loaded or built to the cache file.
+
+.DESCRIPTION
+    The entries that Invoke-DscCacheRefresh returns are the entries of that cache, so a caller
+    can add data to them, such as a generated schema, and call this function to persist it.
+    Does nothing when no cache was loaded or built.
+#>
+function Save-DscResourceCache {
+    [CmdletBinding()]
+    param()
+
+    if ($null -eq $script:ResourceCache -or [string]::IsNullOrEmpty($script:ResourceCacheFilePath)) {
+        return
+    }
+
+    # TODO: replace this with a high-performance serializer
+    Write-Debug -Debug -Message "Saving Get-DscResource cache to '$($script:ResourceCacheFilePath)'"
+    $jsonCache = $script:ResourceCache | ConvertTo-Json -Depth 90
+    New-Item -Force -Path $script:ResourceCacheFilePath -Value $jsonCache -Type File | Out-Null
 }
 
 # Convert the INPUT to a dscResourceObject object so configuration and resource are standardized as much as possible
@@ -1022,6 +1050,10 @@ class dscResourceCacheEntry {
     [string] $Type
     [psobject] $DscResourceInfo
     [PSCustomObject] $LastWriteTimes
+    # The resource schema as compressed JSON. The List operation generates it on first use.
+    [string] $SchemaJson
+    # Identifies the adapter script that generated SchemaJson.
+    [string] $SchemaGenerator
 }
 
 class dscResourceCache {

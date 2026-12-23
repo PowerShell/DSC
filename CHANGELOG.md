@@ -130,6 +130,21 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   Related PR: [#1775](https://github.com/PowerShell/DSC/pull/1775)
 
+- Listing resources through the `Microsoft.Adapter/PowerShell` and
+  `Microsoft.Adapter/WindowsPowerShell` adapters is faster when the adapter cache exists. The
+  adapters now store the JSON Schema they generate for a resource with its cache entry and reuse it
+  for later listings. They also look up each module once per listing, where they previously looked
+  it up once per resource. The adapters generate a stored schema again when they refresh the cache
+  or when the adapter script changes. The cache versions are now `11` and `9`, so the first listing
+  after an update rebuilds the cache.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1812][#1812]
+  - PRs: _None_
+
+  </details>
+
 - **Breaking change for adapter authors:** DSC now validates get/set/test/export state for all
   single-input adapters against the adapted target's schema, not just for PowerShell adapters.
   Previously these outputs could bypass validation. Ensure returned instances match their
@@ -153,6 +168,20 @@ changes since the last release, see the [diff on GitHub][unreleased].
   <details><summary>Related work items</summary>
 
   - Issues: [#1729][#1729]
+  - PRs: _None_
+
+  </details>
+
+### Fixed
+
+- Fixed the `Microsoft.Adapter/WindowsPowerShell` adapter corrupting non-ASCII characters when it
+  read its cache. A `ValidateSet` value such as `Ünïcode` was listed correctly while the adapter
+  built the cache and as `ÃœnÃ¯code` in every later listing, so the schema rejected the valid
+  value. The adapter now reads the cache as UTF-8, which is the encoding it writes.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1812][#1812]
   - PRs: _None_
 
   </details>
@@ -2059,3 +2088,4 @@ Version `3.0.0` is the first generally available release of DSC.
 [#1755]: https://github.com/PowerShell/DSC/issues/1755
 [#1758]: https://github.com/PowerShell/DSC/issues/1758
 [#1759]: https://github.com/PowerShell/DSC/issues/1759
+[#1812]: https://github.com/PowerShell/DSC/issues/1812

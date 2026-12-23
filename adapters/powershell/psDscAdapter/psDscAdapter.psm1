@@ -1,7 +1,10 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 10
+$script:CurrentCacheSchemaVersion = 11
+# The cache that Invoke-DscCacheRefresh last loaded or built, and the file it belongs to.
+$script:ResourceCache = $null
+$script:ResourceCacheFilePath = $null
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -313,6 +316,10 @@ function Invoke-DscCacheRefresh {
     )
 
     process {
+        # Entries from the imported-module fast path below don't belong to the cache file.
+        $script:ResourceCache = $null
+        $script:ResourceCacheFilePath = $null
+
         # if the module is already imported and has DSC resources, we can skip refreshing the cache and return the resources directly
         if ($Module -and $Module.Count -eq 1) {
             $importedModule = Get-Module -Name $Module -ErrorAction Ignore
@@ -479,16 +486,40 @@ function Invoke-DscCacheRefresh {
             $m = $env:PSModulePath.Split([IO.Path]::PathSeparator, [System.StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { Get-ChildItem -Directory -LiteralPath $_ -Depth 1 -ErrorAction Ignore }
             $cache.PSModulePaths = $m.FullName
             $cache.CacheSchemaVersion = $script:CurrentCacheSchemaVersion
+        }
 
+        $script:ResourceCache = $cache
+        $script:ResourceCacheFilePath = $cacheFilePath
+        if ($refreshCache) {
             # save cache for future use
-            # TODO: replace this with a high-performance serializer
-            Write-Debug -Debug -Message "Saving Get-DscResource cache to '$cacheFilePath'"
-            $jsonCache = $cache | ConvertTo-Json -Depth 90
-            New-Item -Force -Path $cacheFilePath -Value $jsonCache -Type File | Out-Null
+            Save-DscResourceCache
         }
 
         return $dscResourceCacheEntries
     }
+}
+
+<#
+.SYNOPSIS
+    Writes the cache that Invoke-DscCacheRefresh last loaded or built to the cache file.
+
+.DESCRIPTION
+    The entries that Invoke-DscCacheRefresh returns are the entries of that cache, so a caller
+    can add data to them, such as a generated schema, and call this function to persist it.
+    Does nothing when the entries didn't come from the cache file.
+#>
+function Save-DscResourceCache {
+    [CmdletBinding()]
+    param()
+
+    if ($null -eq $script:ResourceCache -or [string]::IsNullOrEmpty($script:ResourceCacheFilePath)) {
+        return
+    }
+
+    # TODO: replace this with a high-performance serializer
+    Write-Debug -Debug -Message "Saving Get-DscResource cache to '$($script:ResourceCacheFilePath)'"
+    $jsonCache = $script:ResourceCache | ConvertTo-Json -Depth 90
+    New-Item -Force -Path $script:ResourceCacheFilePath -Value $jsonCache -Type File | Out-Null
 }
 
 # Convert the INPUT to a dscResourceObject object so configuration and resource are standardized as much as possible
@@ -764,6 +795,10 @@ class dscResourceCacheEntry {
     [string] $Type
     [psobject] $DscResourceInfo
     [PSCustomObject] $LastWriteTimes
+    # The resource schema as compressed JSON. The List operation generates it on first use.
+    [string] $SchemaJson
+    # Identifies the adapter script that generated SchemaJson.
+    [string] $SchemaGenerator
 }
 
 class dscResourceCache {

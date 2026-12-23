@@ -841,6 +841,305 @@ GetClassBasedProperties -filePath ($Path -replace '\.psm1$', '.psd1') -className
         $cached.schema.properties.Ensure.anyOf[0].enum | Should -Be @('Present', 'Absent')
     }
 
+    Context 'Schema caching' {
+        BeforeAll {
+            $cacheModuleRoot = Join-Path $TestDrive 'CacheModules'
+            $cacheModulePath = Join-Path $cacheModuleRoot 'CachedSchemaModule'
+            New-Item -Path $cacheModulePath -ItemType Directory -Force | Out-Null
+            @'
+@{
+    RootModule = 'CachedSchemaModule.psm1'
+    ModuleVersion = '1.0.0'
+    Description = 'Module for schema cache tests.'
+    DscResourcesToExport = @('CachedResource', 'WarningResource')
+}
+'@ | Set-Content -Path (Join-Path $cacheModulePath 'CachedSchemaModule.psd1')
+            @'
+[DscResource()]
+class CachedResource {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [ValidateSet('One', 'Two')]
+    [string] $Choice
+
+    [CachedResource] Get() { return $this }
+    [void] Set() {}
+    [bool] Test() { return $true }
+}
+
+[DscResource()]
+class WarningResource {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty()]
+    [ValidateSet('low', 'high')]
+    [int] $Level
+
+    [WarningResource] Get() { return $this }
+    [void] Set() {}
+    [bool] Test() { return $true }
+}
+'@ | Set-Content -Path (Join-Path $cacheModulePath 'CachedSchemaModule.psm1')
+
+            # Runs the adapter in a new process with its own cache location and module path.
+            function Invoke-CachedAdapter {
+                param(
+                    [string]$CacheRoot,
+                    [string]$ModuleRoot,
+                    [string]$Executable = 'pwsh',
+                    [string[]]$Arguments = @('-Operation', 'List', '-ResourceType', 'Single')
+                )
+
+                $previous = @{
+                    LocalAppData = $env:LOCALAPPDATA; Home = $env:HOME
+                    ModulePath = $env:PSModulePath; TraceLevel = $env:DSC_TRACE_LEVEL
+                }
+                try {
+                    New-Item -Path $CacheRoot -ItemType Directory -Force | Out-Null
+                    $env:LOCALAPPDATA = $CacheRoot
+                    $env:HOME = $CacheRoot
+                    $env:PSModulePath = $ModuleRoot
+                    $env:DSC_TRACE_LEVEL = 'debug'
+                    $traceFile = Join-Path $CacheRoot 'adapter-trace.log'
+                    $lines = & $Executable -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath @Arguments 2> $traceFile
+                    $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $traceFile)
+                    return @($lines)
+                } finally {
+                    $env:LOCALAPPDATA = $previous.LocalAppData
+                    $env:HOME = $previous.Home
+                    $env:PSModulePath = $previous.ModulePath
+                    $env:DSC_TRACE_LEVEL = $previous.TraceLevel
+                }
+            }
+
+            function Get-AdapterCacheFile {
+                param([string]$CacheRoot, [switch]$WindowsPowerShell)
+
+                if ($WindowsPowerShell) { return Join-Path $CacheRoot 'dsc' 'WindowsPSAdapterCache.json' }
+                if ($IsWindows) { return Join-Path $CacheRoot 'dsc' 'PSAdapterCache.json' }
+                return Join-Path $CacheRoot '.dsc' 'PSAdapterCache.json'
+            }
+
+            function Get-CacheEntry {
+                param([string]$CacheFile, [string]$Type)
+
+                $cache = Get-Content -Raw -Encoding utf8 -Path $CacheFile | ConvertFrom-Json
+                return $cache.ResourceCache | Where-Object -Property Type -EQ $Type
+            }
+
+            # Replaces the stored schema of one resource and writes the cache back.
+            function Set-CachedSchema {
+                param([string]$CacheFile, [string]$Type, [string]$SchemaJson, [string]$SchemaGenerator)
+
+                $cache = Get-Content -Raw -Encoding utf8 -Path $CacheFile | ConvertFrom-Json
+                $entry = $cache.ResourceCache | Where-Object -Property Type -EQ $Type
+                $entry.SchemaJson = $SchemaJson
+                if ($SchemaGenerator) { $entry.SchemaGenerator = $SchemaGenerator }
+                $cache | ConvertTo-Json -Depth 90 | Set-Content -Path $CacheFile -Encoding utf8NoBOM
+            }
+
+            # Returns the schema of a listed resource as the adapter wrote it, without parsing it.
+            function Get-ListedSchemaText {
+                param([string[]]$Lines, [string]$Type)
+
+                $line = $Lines | Where-Object { ($_ | ConvertFrom-Json).type -eq $Type } | Select-Object -First 1
+                $line | Should -Not -BeNullOrEmpty -Because "the listing must contain '$Type'"
+                $start = $line.IndexOf(',"schema":') + ',"schema":'.Length
+                return $line.Substring($start, $line.Length - $start - 1)
+            }
+
+            # Writes JSON with sorted members. A generated schema has a different member order in every process.
+            function ConvertTo-CanonicalJson {
+                param([string]$Json)
+
+                function Format-JsonNode {
+                    param($Node)
+
+                    if ($Node -is [System.Collections.IDictionary]) {
+                        $members = foreach ($key in ($Node.Keys | Sort-Object -CaseSensitive)) {
+                            (ConvertTo-Json -InputObject ([string]$key)) + ':' + (Format-JsonNode -Node $Node[$key])
+                        }
+                        return '{' + ($members -join ',') + '}'
+                    }
+                    if ($Node -is [System.Collections.IEnumerable] -and $Node -isnot [string]) {
+                        return '[' + (@(foreach ($item in $Node) { Format-JsonNode -Node $item }) -join ',') + ']'
+                    }
+                    return ConvertTo-Json -InputObject $Node -Compress
+                }
+
+                return Format-JsonNode -Node ($Json | ConvertFrom-Json -AsHashtable -NoEnumerate)
+            }
+
+            $sentinelSchema = '{"type":"object","title":"stored-in-cache"}'
+            $generatorId = (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash
+            $sharedCacheRoot = Join-Path $TestDrive 'cache-shared'
+            $sharedCacheFile = Get-AdapterCacheFile -CacheRoot $sharedCacheRoot
+            $liveLines = Invoke-CachedAdapter -CacheRoot $sharedCacheRoot -ModuleRoot $cacheModuleRoot
+            $liveTrace = Get-Content -Raw (Join-Path $sharedCacheRoot 'adapter-trace.log')
+            $cachedLines = Invoke-CachedAdapter -CacheRoot $sharedCacheRoot -ModuleRoot $cacheModuleRoot
+            $cachedTrace = Get-Content -Raw (Join-Path $sharedCacheRoot 'adapter-trace.log')
+        }
+
+        It 'Stores the generated schema with the cache entry of the resource' {
+            $entry = Get-CacheEntry -CacheFile $sharedCacheFile -Type 'CachedSchemaModule/CachedResource'
+            $entry.SchemaJson | Should -BeExactly (Get-ListedSchemaText -Lines $liveLines -Type 'CachedSchemaModule/CachedResource')
+            $entry.SchemaGenerator | Should -BeExactly $generatorId
+            ($entry.SchemaJson | ConvertFrom-Json).properties.choice.anyOf[0].enum | Should -Be @('One', 'Two')
+        }
+
+        It 'Lists the same schema text from live and cached metadata' {
+            $liveTrace | Should -Match 'Constructing Get-DscResource cache'
+            $cachedTrace | Should -Not -Match 'Constructing Get-DscResource cache'
+            $liveTypes = @($liveLines | ForEach-Object { ($_ | ConvertFrom-Json).type })
+            $liveTypes | Should -Contain 'CachedSchemaModule/CachedResource'
+            @($cachedLines).Count | Should -Be $liveTypes.Count
+            foreach ($type in $liveTypes) {
+                $liveSchema = Get-ListedSchemaText -Lines $liveLines -Type $type
+                $cachedSchema = Get-ListedSchemaText -Lines $cachedLines -Type $type
+                if ((Get-CacheEntry -CacheFile $sharedCacheFile -Type $type).SchemaJson) {
+                    $cachedSchema | Should -BeExactly $liveSchema -Because "the stored schema of '$type' must be listed as it was generated"
+                } else {
+                    # A schema that isn't stored is generated for every listing.
+                    ConvertTo-CanonicalJson -Json $cachedSchema |
+                        Should -BeExactly (ConvertTo-CanonicalJson -Json $liveSchema) -Because "the schema of '$type' must not depend on the cache"
+                }
+            }
+        }
+
+        It 'Keeps the module description and capabilities for every resource of a module' {
+            foreach ($lines in @($liveLines, $cachedLines)) {
+                $listed = $lines | ConvertFrom-Json | Where-Object { $_.type -like 'CachedSchemaModule/*' }
+                $listed | Should -HaveCount 2
+                $listed.description | Should -Be @('Module for schema cache tests.', 'Module for schema cache tests.')
+                foreach ($resource in $listed) {
+                    $resource.capabilities | Should -Be @('get', 'set', 'test')
+                    $resource.requireAdapter | Should -BeExactly 'Microsoft.Adapter/PowerShell'
+                }
+            }
+        }
+
+        It 'Repeats the warning and does not store a schema that was generated with warnings' {
+            $liveTrace | Should -Match 'Ignoring nonnumeric value map'
+            $cachedTrace | Should -Match 'Ignoring nonnumeric value map'
+            $entry = Get-CacheEntry -CacheFile $sharedCacheFile -Type 'CachedSchemaModule/WarningResource'
+            $entry.SchemaJson | Should -BeNullOrEmpty
+            $entry.SchemaGenerator | Should -BeNullOrEmpty
+            $schema = Get-ListedSchemaText -Lines $cachedLines -Type 'CachedSchemaModule/WarningResource' | ConvertFrom-Json
+            $schema.properties.level.type | Should -BeExactly 'integer'
+            $schema.properties.level.PSObject.Properties.Name | Should -Not -Contain 'enum'
+        }
+
+        It 'Lists the stored schema without generating it' {
+            $cacheRoot = Join-Path $TestDrive 'cache-stored'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot
+            $null = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot
+            Set-CachedSchema -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource' -SchemaJson $sentinelSchema
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            Get-ListedSchemaText -Lines $lines -Type 'CachedSchemaModule/CachedResource' | Should -BeExactly $sentinelSchema
+        }
+
+        It 'Generates the schema again when another adapter version stored it' {
+            $cacheRoot = Join-Path $TestDrive 'cache-generator'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot
+            $expected = Get-ListedSchemaText -Lines (Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot) -Type 'CachedSchemaModule/CachedResource'
+            Set-CachedSchema -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource' -SchemaJson $sentinelSchema -SchemaGenerator 'another-adapter-version'
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            $schemaText = Get-ListedSchemaText -Lines $lines -Type 'CachedSchemaModule/CachedResource'
+            ConvertTo-CanonicalJson -Json $schemaText | Should -BeExactly (ConvertTo-CanonicalJson -Json $expected)
+            $entry = Get-CacheEntry -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource'
+            $entry.SchemaJson | Should -BeExactly $schemaText
+            $entry.SchemaGenerator | Should -BeExactly $generatorId
+        }
+
+        It 'Generates the schema again when a module file changes' {
+            $cacheRoot = Join-Path $TestDrive 'cache-changed'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot
+            $changedModuleRoot = Join-Path $TestDrive 'ChangedCacheModules'
+            New-Item -Path $changedModuleRoot -ItemType Directory | Out-Null
+            Copy-Item -Path $cacheModulePath -Destination $changedModuleRoot -Recurse
+            $moduleFile = Join-Path $changedModuleRoot 'CachedSchemaModule' 'CachedSchemaModule.psm1'
+            $null = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $changedModuleRoot
+            Set-CachedSchema -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource' -SchemaJson $sentinelSchema
+            (Get-Content -Raw $moduleFile).Replace('[string] $Choice', "[string] `$Choice`n`n    [DscProperty()]`n    [int] `$Added") |
+                Set-Content -Path $moduleFile
+            # The adapter compares write times in whole seconds.
+            (Get-Item $moduleFile).LastWriteTime = (Get-Date).AddSeconds(30)
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $changedModuleRoot
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Match 'Constructing Get-DscResource cache'
+            $schemaText = Get-ListedSchemaText -Lines $lines -Type 'CachedSchemaModule/CachedResource'
+            ($schemaText | ConvertFrom-Json).properties.added.type | Should -BeExactly 'integer'
+            (Get-CacheEntry -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource').SchemaJson | Should -BeExactly $schemaText
+        }
+
+        It 'Stores schemas in a cache that another operation built' {
+            $cacheRoot = Join-Path $TestDrive 'cache-get'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot
+            $state = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot -Arguments @(
+                '-Operation', 'Get', '-ResourceType', 'CachedSchemaModule/CachedResource', '-jsonInput', '{"name":"cached"}'
+            )
+            ($state | ConvertFrom-Json).name | Should -BeExactly 'cached'
+            (Get-CacheEntry -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource').SchemaJson | Should -BeNullOrEmpty
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            $schemaText = Get-ListedSchemaText -Lines $lines -Type 'CachedSchemaModule/CachedResource'
+            (Get-CacheEntry -CacheFile $cacheFile -Type 'CachedSchemaModule/CachedResource').SchemaJson | Should -BeExactly $schemaText
+            $storedCache = (Get-FileHash -LiteralPath $cacheFile).Hash
+            $lines = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $cacheModuleRoot
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            Get-ListedSchemaText -Lines $lines -Type 'CachedSchemaModule/CachedResource' | Should -BeExactly $schemaText
+            (Get-FileHash -LiteralPath $cacheFile).Hash | Should -BeExactly $storedCache -Because 'a listing that stores no schema must not write the cache'
+        }
+
+        It 'Keeps non-ASCII schema values in the Windows PowerShell cache' -Skip:(!$IsWindows) {
+            $unicodeModuleRoot = Join-Path $TestDrive 'UnicodeCacheModules'
+            $unicodeModulePath = Join-Path $unicodeModuleRoot 'UnicodeSchemaModule'
+            New-Item -Path $unicodeModulePath -ItemType Directory -Force | Out-Null
+            "@{ RootModule = 'UnicodeSchemaModule.psm1'; ModuleVersion = '1.0.0'; DscResourcesToExport = @('UnicodeResource') }" |
+                Set-Content -Path (Join-Path $unicodeModulePath 'UnicodeSchemaModule.psd1')
+            $unicodeValue = [string][char]0xDC + 'n' + [char]0xEF + 'code'
+            # Windows PowerShell reads a script without a byte order mark in the system code page.
+            @"
+[DscResource()]
+class UnicodeResource {
+    [DscProperty(Key)]
+    [string] `$Name
+
+    [DscProperty()]
+    [ValidateSet('$unicodeValue', 'plain')]
+    [string] `$Choice
+
+    [UnicodeResource] Get() { return `$this }
+    [void] Set() {}
+    [bool] Test() { return `$true }
+}
+"@ | Set-Content -Path (Join-Path $unicodeModulePath 'UnicodeSchemaModule.psm1') -Encoding utf8BOM
+            $cacheRoot = Join-Path $TestDrive 'cache-unicode'
+            $cacheFile = Get-AdapterCacheFile -CacheRoot $cacheRoot -WindowsPowerShell
+            $live = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $unicodeModuleRoot -Executable 'powershell'
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Match 'Constructing Get-DscResource cache'
+            $cached = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $unicodeModuleRoot -Executable 'powershell'
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            Get-ListedSchemaText -Lines $cached -Type 'UnicodeSchemaModule/UnicodeResource' |
+                Should -BeExactly (Get-ListedSchemaText -Lines $live -Type 'UnicodeSchemaModule/UnicodeResource')
+            $entry = Get-CacheEntry -CacheFile $cacheFile -Type 'UnicodeSchemaModule/UnicodeResource'
+            ($entry.SchemaJson | ConvertFrom-Json).properties.choice.anyOf[0].enum | Should -Be @($unicodeValue, 'plain')
+            $entry.DscResourceInfo.Properties.Where({ $_.Name -eq 'Choice' }).Values | Should -Be @($unicodeValue, 'plain')
+
+            # A schema generated from metadata that was read back from the cache has the same values.
+            Set-CachedSchema -CacheFile $cacheFile -Type 'UnicodeSchemaModule/UnicodeResource' -SchemaJson $sentinelSchema -SchemaGenerator 'another-adapter-version'
+            $null = Invoke-CachedAdapter -CacheRoot $cacheRoot -ModuleRoot $unicodeModuleRoot -Executable 'powershell'
+            Get-Content -Raw (Join-Path $cacheRoot 'adapter-trace.log') | Should -Not -Match 'Constructing Get-DscResource cache'
+            $regenerated = Get-CacheEntry -CacheFile $cacheFile -Type 'UnicodeSchemaModule/UnicodeResource'
+            $regenerated.SchemaGenerator | Should -BeExactly $generatorId
+            ConvertTo-CanonicalJson -Json $regenerated.SchemaJson | Should -BeExactly (ConvertTo-CanonicalJson -Json $entry.SchemaJson)
+        }
+    }
+
     It 'Embeds schemas for both deprecated and single-resource adapters' {
         $legacy = & $scriptPath -Operation List | ConvertFrom-Json |
             Where-Object -Property type -EQ 'TestSchemaResource/TestSchemaResource'
