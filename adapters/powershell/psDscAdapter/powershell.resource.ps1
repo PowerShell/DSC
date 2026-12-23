@@ -208,6 +208,11 @@ $ps = [PowerShell]::Create().AddScript({
                 if ($null -eq $value -and -not $property.IsMandatory -and -not (Test-PropertyAllowsNull -Property $property)) {
                     continue
                 }
+                if ($ForExport -and $null -eq $value -and -not $property.IsMandatory -and
+                    -not (Test-ConstraintAllowsNull -PropertyType $property.PropertyType -Values $property.Values -IsEnum ([bool]$property.IsEnum) -IgnoreCase ($null -eq $property.IgnoreCase -or $property.IgnoreCase) -HasValidateSet ([bool]$property.HasValidateSet) -Validation $property.Validation)) {
+                    # The resource never set the property, and its desired-state schema rejects null.
+                    continue
+                }
                 if ($ForExport -and $property.Validation -and -not $property.IsMandatory -and
                     $value -is [System.ValueType] -and $value -is [System.IConvertible] -and
                     $value -isnot [bool] -and $value -isnot [char] -and $value -isnot [datetime] -and $value -isnot [System.Enum] -and
@@ -248,7 +253,9 @@ $ps = [PowerShell]::Create().AddScript({
 
                 The function returns nothing when the pattern uses a construct it can't translate, such
                 as a backreference, a lookbehind, a negative lookahead, `\b`, an inline option or
-                RegexOptions that change the meaning of the pattern. PowerShell still validates the
+                RegexOptions that change the meaning of the pattern. That includes a negated set with
+                cased characters in a case-insensitive pattern: the case fold that DSC uses excludes
+                more characters than .NET, such as U+017F for `[^s]`. PowerShell still validates the
                 value.
 
             .PARAMETER Pattern
@@ -372,12 +379,15 @@ $ps = [PowerShell]::Create().AddScript({
                     $next += $Matches[0].Length
                     $items = '\p{' + $category + '}'
                     $negated = $escaped -ceq 'P'
+                    # Letters and marks have case variants in another category, such as U+0345 and U+03B9.
+                    $isCased = $category -cmatch '^[LM]'
+                    if ($ignoreCase -and $negated -and $isCased) { return }
                     if ($ignoreCase -and -not $negated -and $category -in @('Lu', 'Ll', 'Lt')) {
                         # .NET ignores the case of a cased letter category, which a case fold doesn't.
                         $items = '\p{Lu}\p{Ll}\p{Lt}'
                     }
                     $cost = if ($negated) { 400 } elseif ($category -ceq 'Nd') { 10 } else { 200 }
-                    return @{ Next = $next; Items = $items; Negated = $negated; Cost = $cost }
+                    return @{ Next = $next; Items = $items; Negated = $negated; Cost = $cost; IsCased = $isCased }
                 }
                 $code = [int][char]$escaped
                 if ($code -lt 128 -and -not [char]::IsLetterOrDigit($escaped, 0)) {
@@ -572,6 +582,9 @@ $ps = [PowerShell]::Create().AddScript({
                                     }
                                     $position = $escape.Next
                                     if ($escape.ContainsKey('Items')) {
+                                        if ($ignoreCase -and $negated -and $escape.IsCased) {
+                                            return
+                                        }
                                         [void]$items.Append($escape.Items)
                                         $hasCategory = $true
                                         break
@@ -597,6 +610,11 @@ $ps = [PowerShell]::Create().AddScript({
                             $low = $ends[0]
                             $high = $ends[-1]
                             if ($low -eq 45 -and $ends.Count -eq 1 -and $position -lt $length -and $Pattern[$position] -eq '[') {
+                                return
+                            }
+                            # Only ASCII characters other than letters are certain to have no case variants.
+                            if ($ignoreCase -and $negated -and
+                                ($high -gt 127 -or ($low -le 90 -and $high -ge 65) -or ($low -le 122 -and $high -ge 97))) {
                                 return
                             }
                             $spansSurrogates = $spansSurrogates -or ($low -le 0xDFFF -and $high -ge 0xD800)
@@ -692,13 +710,13 @@ $ps = [PowerShell]::Create().AddScript({
                     if ($arguments.Count -eq 1 -and $arguments[0] -in @('Positive', 'Negative')) {
                         return $false
                     }
-                    $minimum = [decimal]0
-                    $maximum = [decimal]0
-                    if ($arguments.Count -eq 2 -and
-                        [decimal]::TryParse($arguments[0], [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$minimum) -and
-                        [decimal]::TryParse($arguments[1], [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$maximum) -and
-                        ($minimum -gt 0 -or $maximum -lt 0)) {
-                        return $false
+                    # Only the sign of a bound matters, and a double holds the sign of every numeric bound.
+                    for ($index = 0; $arguments.Count -eq 2 -and $index -lt 2; $index++) {
+                        $bound = [double]0
+                        if ([double]::TryParse($arguments[$index], [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$bound) -and
+                            (($index -eq 0 -and $bound -gt 0) -or ($index -eq 1 -and $bound -lt 0))) {
+                            return $false
+                        }
                     }
                 } elseif ($item.Kind -eq 'Length' -and $name -eq 'string') {
                     if ($arguments.Count -eq 2 -and ($arguments[0] -as [int]) -gt 0) {
@@ -720,6 +738,92 @@ $ps = [PowerShell]::Create().AddScript({
                 }
             }
             return $true
+        }
+
+        function Test-ConstraintAllowsNull {
+            <#
+            .SYNOPSIS
+                Tests whether the constraints of a property that allows null still accept null.
+
+            .DESCRIPTION
+                PowerShell applies ValidateSet and the validation attributes to the value that null
+                converts to. The desired-state schema and the export operation both use this decision,
+                so an exported instance never holds a null that its schema rejects.
+
+            .PARAMETER PropertyType
+                The name of the property type.
+
+            .PARAMETER Values
+                The valid values of the property.
+
+            .PARAMETER IsEnum
+                The property type is an enumeration.
+
+            .PARAMETER IgnoreCase
+                The valid values are compared without case.
+
+            .PARAMETER HasValidateSet
+                The valid values come from a ValidateSet attribute.
+
+            .PARAMETER Validation
+                The validation attributes of the property.
+            #>
+            [CmdletBinding()]
+            [OutputType([bool])]
+            param(
+                [string]$PropertyType,
+                [string[]]$Values,
+                [bool]$IsEnum,
+                [bool]$IgnoreCase = $true,
+                [bool]$HasValidateSet = $true,
+                $Validation
+            )
+
+            $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
+            $isArray = $typeName.EndsWith('[]')
+            $isNullable = -not $isArray -and $typeName -match '^(?:System\.)?Nullable\['
+            if ($HasValidateSet -and $Values.Count -gt 0) {
+                if ($isArray -or $isNullable) {
+                    return $false
+                }
+                $nullType = [System.Management.Automation.PSTypeName]::new($typeName).Type
+                if ($null -eq $nullType -and $IsEnum) {
+                    Write-Warning -Message "Cannot resolve null conversion for enum '$PropertyType'. PowerShell will validate this constraint."
+                } else {
+                    if ($null -eq $nullType -or -not ($nullType.IsPrimitive -or $nullType.IsEnum -or
+                        $nullType -in @([string], [decimal], [datetime], [datetimeoffset], [guid], [timespan]))) {
+                        return $false
+                    }
+                    try {
+                        $convertedNull = [System.Management.Automation.LanguagePrimitives]::ConvertTo($null, $nullType)
+                    } catch [System.Management.Automation.PSInvalidCastException] {
+                        # Some value types reject null before validation runs.
+                        return $false
+                    }
+                    if ($null -eq $convertedNull) {
+                        return $false
+                    }
+                    $isValidValue = if ($IgnoreCase) { $Values -contains [string]$convertedNull } else { $Values -ccontains [string]$convertedNull }
+                    if (-not $isValidValue) {
+                        return $false
+                    }
+                }
+            }
+            if (-not $Validation) {
+                return $true
+            }
+            if ($isArray) {
+                # ValidateCount treats null as an empty array. The other attributes reject a null array.
+                foreach ($item in $Validation) {
+                    $count = @($item.Arguments)
+                    if ($item.Kind -ne 'Count' -or $count.Count -ne 2 -or ($count[0] -as [int]) -ne 0) {
+                        return $false
+                    }
+                }
+                return $true
+            }
+            # A nullable value with a validation attribute rejects null.
+            return -not $isNullable -and (Test-NullSatisfiesValidation -TypeName $typeName -Validation $Validation)
         }
 
         function Add-ValidationKeyword {
@@ -903,35 +1007,8 @@ $ps = [PowerShell]::Create().AddScript({
 
             # Windows PowerShell metadata can wrap type names in brackets.
             $typeName = $PropertyType -replace '^\[(.*)\]$', '$1'
-            if ($AllowNull -and -not $ForOutput -and $HasValidateSet -and $Values.Count -gt 0) {
-                if ($typeName.EndsWith('[]') -or $typeName -match '^(?:System\.)?Nullable\[') {
-                    $AllowNull = $false
-                } else {
-                    $nullType = [System.Management.Automation.PSTypeName]::new($typeName).Type
-                    if ($null -eq $nullType -and $IsEnum) {
-                        Write-Warning -Message "Cannot resolve null conversion for enum '$PropertyType'. PowerShell will validate this constraint."
-                    } else {
-                        $AllowNull = $false
-                        if ($nullType -and ($nullType.IsPrimitive -or $nullType.IsEnum -or
-                            $nullType -in @([string], [decimal], [datetime], [datetimeoffset], [guid], [timespan]))) {
-                            try {
-                                $convertedNull = [System.Management.Automation.LanguagePrimitives]::ConvertTo($null, $nullType)
-                                if ($null -ne $convertedNull) {
-                                    $AllowNull = if ($IgnoreCase) { $Values -contains [string]$convertedNull } else { $Values -ccontains [string]$convertedNull }
-                                }
-                            } catch [System.Management.Automation.PSInvalidCastException] {
-                                # Some value types reject null before validation runs.
-                                $AllowNull = $false
-                            }
-                        }
-                    }
-                }
-            }
-            if ($AllowNull -and -not $ForOutput -and $Validation) {
-                # PowerShell rejects null for an array or a nullable value with a validation attribute.
-                # For other types it validates the value that null converts to.
-                $AllowNull = -not ($typeName.EndsWith('[]') -or $typeName -match '^(?:System\.)?Nullable\[') -and
-                    (Test-NullSatisfiesValidation -TypeName $typeName -Validation $Validation)
+            if ($AllowNull -and -not $ForOutput) {
+                $AllowNull = Test-ConstraintAllowsNull -PropertyType $PropertyType -Values $Values -IsEnum $IsEnum -IgnoreCase $IgnoreCase -HasValidateSet $HasValidateSet -Validation $Validation
             }
             if ($typeName.EndsWith('[]')) {
                 $elementType = $typeName.Substring(0, $typeName.Length - 2)

@@ -235,8 +235,10 @@ configuration document with the following exceptions:
      outside the Basic Multilingual Plane passes the schema when the pattern has an element that
      could match half of a surrogate pair. The pattern isn't mapped when it uses a backreference,
      a lookbehind, a negative lookahead, `\b`, an inline option, an atomic group, character class
-     subtraction, a Unicode block name, or repetition counts too large for the validator. It also
-     isn't mapped when
+     subtraction, a Unicode block name, or repetition counts too large for the validator. A
+     case-insensitive pattern isn't mapped either when it has a negated class or category with
+     letters, marks, or characters outside ASCII, such as `[^a-z]` or `\P{L}`, because .NET and DSC
+     exclude different case variants. It also isn't mapped when
      `Options` includes a value other than `IgnoreCase`, `CultureInvariant`, `ExplicitCapture`,
      `Compiled`, or `NonBacktracking`, or when a case-insensitive pattern is used in a Turkish or
      Azerbaijani culture.
@@ -244,11 +246,13 @@ configuration document with the following exceptions:
    An attribute argument that isn't a constant, such as a method call, produces a warning and is
    validated by PowerShell. Members such as `[int]::MaxValue` are supported. Null follows the same
    rule as for `ValidateSet`: it's accepted only when the property allows null and zero or the
-   empty string satisfies the attributes. Schemas don't add a `format` for `guid`, `datetime`, or
+   empty string satisfies the attributes. An array property that allows null accepts it when
+   `ValidateCount` with a minimum of zero is its only validation attribute. Schemas don't add a `format` for `guid`, `datetime`, or
    `uri` properties, because PowerShell accepts more input forms than those formats allow.
    An exported instance omits an optional numeric property that is still zero when its
-   `ValidateRange` excludes zero. PowerShell validates every assignment, so the resource never set
-   that property.
+   `ValidateRange` excludes zero, and an optional property that is still null when its validation
+   attributes reject null. PowerShell validates every assignment, so the resource never set that
+   property.
    MOF-based resources get the integer type bounds only, because their metadata has no validation
    attributes.
    SecureString input accepts strings rather than serialized `Length` objects. Credential and

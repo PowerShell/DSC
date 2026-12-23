@@ -152,13 +152,14 @@ changes since the last release, see the [diff on GitHub][unreleased].
   constraint exactly, the schema is more lenient or leaves the constraint out, and PowerShell
   validates the value when DSC invokes the resource. This applies to ranges on `single`, `decimal`,
   and string properties, to patterns that use constructs without an equivalent, such as
-  backreferences and lookbehind, and to `guid`, `datetime`, and `uri` properties, which don't get a
+  backreferences, lookbehind, and case-insensitive negated letters, and to `guid`, `datetime`, and `uri` properties, which don't get a
   `format`. MOF-based resources get the integer type bounds only. The adapter reference pages list
   every mapping and exception.
 
   `dsc resource export` now omits an optional numeric property that is still `0` when its
-  `ValidateRange` excludes `0`. The resource never set that property, and the exported instance
-  would otherwise fail validation against the schema.
+  `ValidateRange` excludes `0`, and an optional `[AllowNull()]` property that is still null when its
+  validation attributes reject null. The resource never set those properties, and the exported
+  instance would otherwise fail validation against the schema.
 
   <details><summary>Related work items</summary>
 
