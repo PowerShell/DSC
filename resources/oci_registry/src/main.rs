@@ -81,7 +81,8 @@ async fn main() -> ExitCode {
     };
     let result = match args.operation {
         Operation::Discover | Operation::Install => rpc::serve(&mut io::stdin().lock(), &mut io::stdout().lock()).await,
-        Operation::JsonRpc => jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock()),
+        Operation::JsonRpc => dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params))
+            .map_err(|error| error.to_string()),
         Operation::Schema => print_json(&schemars::schema_for!(settings::RegistryList)),
         operation => {
             let export = matches!(&operation, Operation::Export { .. });

@@ -7,7 +7,9 @@
   "description": "Manage OCI registry discovery preferences and machine policy.",
   "jsonrpc": {
     "executable": "oci_registry",
-    "args": ["jsonrpc"]
+    "args": ["jsonrpc"],
+    "initializeTimeoutMS": 5000,
+    "shutdownTimeoutMS": 5000
   },
   "get": {
     "executable": "oci_registry",

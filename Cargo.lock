@@ -2764,6 +2764,7 @@ version = "0.3.0"
 dependencies = [
  "clap",
  "dsc-lib",
+ "dsc-lib-jsonrpc",
  "dsc-lib-security_context",
  "http-auth",
  "oci-client",

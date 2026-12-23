@@ -9,6 +9,7 @@ winresource = { workspace = true }
 [dependencies]
 clap = { workspace = true }
 dsc-lib = { workspace = true }
+dsc-lib-jsonrpc = { workspace = true }
 http-auth = { workspace = true }
 oci-client = { workspace = true }
 reqwest = { workspace = true }
