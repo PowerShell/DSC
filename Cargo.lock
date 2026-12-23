@@ -1205,10 +1205,11 @@ dependencies = [
 
 [[package]]
 name = "dsc_cache"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "dsc-lib",
+ "dsc-lib-jsonrpc",
  "rust-i18n",
  "schemars",
  "serde",
