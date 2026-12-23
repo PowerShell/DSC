@@ -12,6 +12,7 @@ missingIdentity = "Specify a process pid or name."
 exactlyOneIdentity = "Specify exactly one of pid or name to terminate processes."
 wildcardOnlyExport = "The '*' wildcard is supported only by export, not by get or terminate."
 invalidFilter = "Invalid process name filter: %{error}"
+nullProperty = "The '%{property}' property must not be null."
 
 [process]
 enumerationFailed = "Failed to enumerate processes: %{error}"

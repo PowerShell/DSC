@@ -30,6 +30,10 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
             return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedOperation", operation = operation.as_str())));
         },
     };
+    // Option fields would otherwise treat an explicit null as an omitted filter.
+    if let Some((property, _)) = properties.iter().find(|(_, value)| value.is_null()) {
+        return Err(RpcError::invalid_params(t!("input.nullProperty", property = property)));
+    }
     let input: ProcessInfo = serde_json::from_value(Value::Object(properties))
         .map_err(|error| RpcError::invalid_params(t!("input.invalidJson", error = error)))?;
     let result = if params.operation == Operation::Get {
@@ -91,6 +95,9 @@ mod tests {
             (params(Operation::Get, Some(json!({"pid": -1}))), -32602),
             (params(Operation::Get, Some(json!({"unknown": true}))), -32602),
             (params(Operation::Export, Some(json!({"name": ""}))), -32602),
+            (params(Operation::Export, Some(json!({"pid": null}))), -32602),
+            (params(Operation::Export, Some(json!({"name": null}))), -32602),
+            (params(Operation::Get, Some(json!({"pid": 1, "cmdline": null}))), -32602),
             (params(Operation::Set, Some(json!({"pid": 1}))), -32602),
             (params(Operation::Schema, None), -32602),
             (other_type, -32602),

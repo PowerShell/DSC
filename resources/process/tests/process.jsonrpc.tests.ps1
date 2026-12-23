@@ -61,6 +61,70 @@ Describe 'Process JSON-RPC operations' {
         $responses[2].result.pid | Should -Contain $PID
     }
 
+    It 'observes processes started and stopped during one session' {
+        $serverInfo = [System.Diagnostics.ProcessStartInfo]::new((Get-Command process).Source)
+        $serverInfo.UseShellExecute = $false
+        $serverInfo.RedirectStandardInput = $true
+        $serverInfo.RedirectStandardOutput = $true
+        $serverInfo.RedirectStandardError = $true
+        $serverInfo.ArgumentList.Add('jsonrpc')
+        $server = [System.Diagnostics.Process]::Start($serverInfo)
+        $child = $null
+        try {
+            $script:requestId = 0
+            function Send-Request([string]$Method, [hashtable]$Params) {
+                $request = @{ jsonrpc = '2.0'; id = ++$script:requestId; method = $Method }
+                if ($Params) { $request.params = $Params }
+                $server.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 10 -Compress))
+                $server.StandardInput.Flush()
+                $response = $server.StandardOutput.ReadLine() | ConvertFrom-Json -Depth 20
+                $response.id | Should -Be $script:requestId
+                $response
+            }
+            function Get-ChildState([int]$ProcessId) {
+                Send-Request 'dsc_invoke' @{
+                    operation = 'export'
+                    executionType = 'actual'
+                    resourceType = 'Microsoft.System/Process'
+                    properties = @{ pid = $ProcessId }
+                }
+            }
+
+            (Send-Request 'initialize' @{ protocolVersions = @(1) }).result.protocolVersion | Should -Be 1
+
+            $childInfo = [System.Diagnostics.ProcessStartInfo]::new((Get-Command dsctest).Source)
+            $childInfo.UseShellExecute = $false
+            $childInfo.ArgumentList.Add('sleep')
+            $childInfo.ArgumentList.Add('--input')
+            $childInfo.ArgumentList.Add('{"seconds":120}')
+            $child = [System.Diagnostics.Process]::Start($childInfo)
+            $childPid = $child.Id
+
+            $running = Get-ChildState $childPid
+            $running.error | Should -BeNullOrEmpty
+            @($running.result) | Should -HaveCount 1
+            $running.result[0].pid | Should -Be $childPid
+
+            $child.Kill()
+            $child.WaitForExit()
+
+            $stopped = Get-ChildState $childPid
+            $stopped.error | Should -BeNullOrEmpty
+            @($stopped.result) | Should -HaveCount 0
+
+            $null = Send-Request 'shutdown'
+            $server.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"exit"}')
+            $server.StandardInput.Close()
+            $server.WaitForExit(10000) | Should -BeTrue
+            $server.ExitCode | Should -Be 0 -Because $server.StandardError.ReadToEnd()
+        } finally {
+            if ($child -and -not $child.HasExited) { $child.Kill() }
+            if (-not $server.HasExited) { $server.Kill() }
+            if ($child) { $child.Dispose() }
+            $server.Dispose()
+        }
+    }
+
     It 'returns operation errors without corrupting subsequent responses' {
         $responses = @(Invoke-ProcessRpc -Operation @(
             @{ operation = 'get'; properties = @{ name = 'dsc-no-such-process-cf04a8a2' } }
@@ -68,6 +132,7 @@ Describe 'Process JSON-RPC operations' {
             @{ operation = 'set'; properties = @{ pid = $PID } }
             @{ operation = 'export'; properties = @{ name = 'dsc-no-such-process-cf04a8a2*' } }
             @{ operation = 'get'; properties = @{ pid = $PID } }
+            @{ operation = 'export'; properties = @{ pid = $null } }
         ))
 
         $responses[0].error.code | Should -Be -32000
@@ -77,6 +142,8 @@ Describe 'Process JSON-RPC operations' {
         $responses[3].PSObject.Properties.Name | Should -Contain 'result'
         @($responses[3].result) | Should -HaveCount 0
         $responses[4].result.pid | Should -Be $PID
+        $responses[5].error.code | Should -Be -32602
+        $responses[5].error.message | Should -Match "'pid'"
     }
 }
 
