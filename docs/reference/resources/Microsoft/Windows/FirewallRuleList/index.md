@@ -14,7 +14,7 @@ Manage Windows Firewall rules using the netfw.h APIs.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.4.0
 Kind       : resource
 Tags       : [Windows, Firewall]
 Author     : Microsoft

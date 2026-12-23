@@ -86,7 +86,7 @@ fn to_value(value: &impl serde::Serialize) -> Result<Value, RpcError> {
 
 fn invoke(params: Value) -> Result<Value, RpcError> {
     let params: InvokeParams = serde_json::from_value(params).map_err(RpcError::invalid_params)?;
-    if params.resource_type != RESOURCE_TYPE {
+    if !params.resource_type.eq_ignore_ascii_case(RESOURCE_TYPE) {
         return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedResource", resource = params.resource_type)));
     }
     match params.operation.as_str() {
@@ -262,6 +262,13 @@ mod tests {
             assert!(response["error"]["message"].is_string());
         }
         assert_eq!(responses[responses.len() - 1]["result"], Value::Null);
+    }
+
+    #[test]
+    fn matches_resource_type_case_insensitively() {
+        let result = invoke(json!({"operation": "unsupported", "executionType": "actual",
+            "resourceType": RESOURCE_TYPE.to_lowercase()}));
+        assert!(result.err().is_some_and(|err| err.message.contains("operation")));
     }
 
     #[test]

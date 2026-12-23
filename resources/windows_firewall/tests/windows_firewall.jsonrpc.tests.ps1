@@ -18,7 +18,7 @@ BeforeDiscovery {
 Describe 'FirewallRuleList JSON-RPC operations' -Skip:(!$IsWindows) {
     BeforeAll {
         $resourceType = 'Microsoft.Windows/FirewallRuleList'
-        $testRuleName = 'DSC-WindowsFirewall-JsonRpc-Test'
+        $testRuleName = "DSC-WindowsFirewall-JsonRpc-Test-$([guid]::NewGuid())"
 
         function Invoke-FirewallRpc {
             param([hashtable[]]$Operation)
@@ -65,7 +65,7 @@ Describe 'FirewallRuleList JSON-RPC operations' -Skip:(!$IsWindows) {
 
     AfterAll {
         if (Get-Command Remove-NetFirewallRule -ErrorAction SilentlyContinue) {
-            Remove-NetFirewallRule -Name $testRuleName -ErrorAction SilentlyContinue
+            Remove-NetFirewallRule -DisplayName $testRuleName -ErrorAction SilentlyContinue
         }
     }
 
@@ -118,7 +118,7 @@ Describe 'FirewallRuleList JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[3].result.rules[0].PSObject.Properties.Name | Should -Not -Contain '_exist'
         $responses[4].result.rules[0]._exist | Should -BeFalse
         $responses[5].result.rules[0]._exist | Should -BeFalse
-        Get-NetFirewallRule -Name $testRuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Get-NetFirewallRule -DisplayName $testRuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
 }
 
@@ -128,9 +128,12 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
 ) {
     BeforeAll {
         $resourceType = 'Microsoft.Windows/FirewallRuleList'
-        $testRuleName = 'DSC-WindowsFirewall-JsonRpc-Transport-Test'
+        $testRuleName = "DSC-WindowsFirewall-JsonRpc-Transport-Test-$([guid]::NewGuid())"
         $previousReuse = $env:DSC_RESOURCE_REUSE
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        # The restricted path takes precedence over DSC_RESOURCE_PATH and would hide the fixture.
+        $env:DSC_RESTRICTED_PATH = $null
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
@@ -154,8 +157,9 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
     AfterAll {
         $env:DSC_RESOURCE_REUSE = $previousReuse
         $env:DSC_RESOURCE_PATH = $previousResourcePath
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         if (Get-Command Remove-NetFirewallRule -ErrorAction SilentlyContinue) {
-            Remove-NetFirewallRule -Name $testRuleName -ErrorAction SilentlyContinue
+            Remove-NetFirewallRule -DisplayName $testRuleName -ErrorAction SilentlyContinue
         }
     }
 
@@ -184,12 +188,12 @@ Describe 'FirewallRuleList DSC transport integration with reuse <Reuse>' -Skip:(
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $preview.hadErrors | Should -BeFalse
         $preview.results[0].result.afterState.rules[0].name | Should -BeExactly $testRuleName
-        Get-NetFirewallRule -Name $testRuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Get-NetFirewallRule -DisplayName $testRuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
 
         $set = dsc config set -i $configuration 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $set.hadErrors | Should -BeFalse
         $set.results[0].result.afterState.rules[0].localPorts | Should -BeExactly '32790'
-        Get-NetFirewallRule -Name $testRuleName | Should -Not -BeNullOrEmpty
+        Get-NetFirewallRule -DisplayName $testRuleName | Should -Not -BeNullOrEmpty
     }
 }

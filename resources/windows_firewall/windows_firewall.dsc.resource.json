@@ -7,7 +7,7 @@
         "Windows",
         "Firewall"
     ],
-    "version": "0.3.0",
+    "version": "0.4.0",
     "jsonrpc": {
         "executable": "windows_firewall",
         "args": [
