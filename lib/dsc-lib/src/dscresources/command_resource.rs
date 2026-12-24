@@ -1623,9 +1623,9 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     };
     let compiled = context.schema_validators.get_or_compile(schema, variant)?;
     let json: Value = serde_json::from_str(json)?;
-    let diagnostic_schemas = std::iter::once(&compiled.schema).chain(compiled.input_schema.iter());
+    let diagnostic_schemas = [&compiled.schema];
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
-        json = redact_with_schemas(&json, diagnostic_schemas.clone()) : {:?}));
+        json = redact_with_schemas(&json, diagnostic_schemas) : {:?}));
     if let Err(err) = compiled.validator.validate(&json) {
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }

@@ -814,15 +814,43 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
                 }
             }
-            if let Value::Object(properties) = value
-                && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
-                    for (name, value) in properties {
+            if let Value::Object(properties) = value {
+                let named = schema.get("properties").and_then(Value::as_object);
+                let patterns = schema.get("patternProperties").and_then(Value::as_object);
+                let additional = schema.get("additionalProperties").filter(|schema| schema.is_object());
+                // Use the validator's ECMA-262 matcher and distinguish an uncertain match from a miss.
+                let patterns: Vec<_> = patterns.into_iter().flatten().map(|(pattern, schema)| {
+                    (jsonschema::validator_for(&serde_json::json!({"pattern": pattern})), schema)
+                }).collect();
+                for (name, value) in properties {
+                    if let Some(schemas) = named {
                         for (_, property_schema) in schemas.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
                             redact_node(value, property_schema, root, scope, visited);
                         }
                     }
+                    let mut covered = named.is_some_and(|schemas| schemas.contains_key(name));
+                    if !patterns.is_empty() {
+                        let key = Value::String(name.clone());
+                        for (matcher, property_schema) in &patterns {
+                            match matcher.as_ref().map(|matcher| matcher.validate(&key)) {
+                                Ok(Ok(())) => {
+                                    covered = true;
+                                    redact_node(value, property_schema, root, scope, visited);
+                                }
+                                Ok(Err(err)) if matches!(err.kind(), ValidationErrorKind::Pattern { .. }) => {}
+                                _ => {
+                                    *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if !covered && let Some(additional) = additional {
+                        redact_node(value, additional, root, scope, visited);
+                    }
+                }
             }
             if let Value::Array(items) = value {
                 let (prefix, remaining) = match schema.get("items") {
@@ -1593,6 +1621,36 @@ fn schema_validation_errors_redact_referenced_sensitive_values() {
         let error = validate_json("test", &schema, &input).unwrap_err().to_string();
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("validation-canary"), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_applies_dynamic_properties_without_masking_public_matches() {
+    let schema = serde_json::json!({
+        "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+        "properties": {"known": {}, "secretToken": {}},
+        "patternProperties": {
+            "Token$": {},
+            "^(?=secret)": {"$ref": "#/$defs/secret"}
+        },
+        "additionalProperties": {"$ref": "#/$defs/secret"}
+    });
+    let input = serde_json::json!({
+        "known": "public-1",
+        "publicToken": "public-2",
+        "secretToken": "overlap-canary",
+        "KNOWN": "additional-canary"
+    });
+    assert_eq!(redact_with_schema(&input, &schema), serde_json::json!({
+        "known": "public-1",
+        "publicToken": "public-2",
+        "secretToken": SECURE_VALUE_REDACTED,
+        "KNOWN": SECURE_VALUE_REDACTED
+    }));
+    for (property, canary) in [("secretToken", "overlap-canary"), ("KNOWN", "additional-canary")] {
+        let error = validate_json("test", &schema, &serde_json::json!({property: canary})).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains(canary), "{error}");
     }
 }
 

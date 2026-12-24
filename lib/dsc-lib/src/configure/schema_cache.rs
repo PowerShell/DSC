@@ -2,8 +2,8 @@
 // Licensed under the MIT License.
 
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, LazyLock, Mutex, RwLock}};
-use jsonschema::Validator;
-use serde_json::Value;
+use jsonschema::{Draft, Registry, Validator, uri};
+use serde_json::{Value, json};
 
 use crate::{dscerror::DscError, types::{FullyQualifiedTypeName, ResourceVersion}};
 
@@ -29,7 +29,86 @@ pub(crate) enum SchemaVariant {
 pub(crate) struct CompiledSchema {
     pub(crate) validator: Validator,
     pub(crate) schema: Value,
-    pub(crate) input_schema: Option<Value>,
+}
+
+const OUTPUT_SCHEMA: &str = "x-dsc-outputSchema";
+
+fn schema_error(error: impl std::fmt::Display) -> DscError {
+    DscError::Schema(error.to_string())
+}
+
+fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Validator, DscError> {
+    fn rebase_local_pointers(schema: &mut schemars::Schema, output: &Value, entry: &str, draft: Draft) {
+        let draft = draft.detect(schema.as_value());
+        if schema.get(draft.id_keyword()).is_some() {
+            return;
+        }
+        if let Some(fragment) = schema.get("$ref").and_then(Value::as_str).and_then(|reference| reference.strip_prefix('#'))
+            && let Ok(pointer) = urlencoding::decode(fragment)
+            && pointer.starts_with('/')
+            && output.pointer(&pointer).is_some() {
+            let reference = format!("{entry}{fragment}");
+            schema.insert("$ref".into(), Value::String(reference));
+        }
+        schemars::transform::transform_subschemas(
+            &mut |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft),
+            schema,
+        );
+    }
+
+    let draft = Draft::default().detect(document);
+    let base = uri::from_str("json-schema:///").map_err(schema_error)?;
+    let root = document.get(draft.id_keyword()).and_then(Value::as_str)
+        .map_or(Ok(base.clone()), |id| uri::resolve_against(&base.borrow(), id))
+        .map_err(schema_error)?;
+    let root_uri = root.as_str().split('#').next().unwrap_or(root.as_str());
+
+    // Index the annotation as a subschema so its own identifier and dialect are recognized.
+    let mut definitions: serde_json::Map<String, Value> = document.get("definitions").cloned()
+        .map_or_else(|| Ok(serde_json::Map::new()), serde_json::from_value)
+        .map_err(schema_error)?;
+    let mut name = OUTPUT_SCHEMA.to_string();
+    while definitions.contains_key(&name) {
+        name.push('_');
+    }
+    let entry = format!("#/definitions/{name}");
+    let mut original = output.clone();
+    if original.is_object() && original.get("$schema").is_none()
+        && let Some(dialect) = document.get("$schema") {
+        original["$schema"] = dialect.clone();
+    }
+    if !original.is_boolean() {
+        jsonschema::meta::validate(&original).map_err(schema_error)?;
+    }
+    if let Ok(schema) = <&mut schemars::Schema>::try_from(&mut output) {
+        // Older standalone output schemas could refer to their own definitions.
+        rebase_local_pointers(schema, &original, &entry, draft);
+    }
+    definitions.insert(name, output);
+    document["definitions"] = Value::Object(definitions);
+
+    let validator = {
+        let registry = Registry::new().add(root_uri, &*document).map_err(schema_error)?
+            .prepare().map_err(schema_error)?;
+        let mut selector = json!({"$ref": format!("{root_uri}{entry}")});
+        if let Some(dialect) = document.get("$schema") {
+            selector["$schema"] = dialect.clone();
+        }
+        let mut selector_uri = "json-schema:///dsc-observed".to_string();
+        while registry.contains_resource(&selector_uri) {
+            selector_uri.push('_');
+        }
+        Validator::options().with_registry(&registry).with_base_uri(selector_uri)
+            .build(&selector).map_err(schema_error)?
+    };
+
+    // For diagnostics only, walk both desired and observed constraints in the same document.
+    if let Some(all_of) = document.get_mut("allOf").and_then(Value::as_array_mut) {
+        all_of.push(json!({"$ref": entry}));
+    } else {
+        document["allOf"] = json!([{"$ref": entry}]);
+    }
+    Ok(validator)
 }
 
 #[derive(Default)]
@@ -50,22 +129,17 @@ impl ValidatorCache {
         }
 
         let mut schema: Value = serde_json::from_str(&key.0)?;
-        let mut input_schema = None;
-        match variant {
-            SchemaVariant::Original => {},
-            SchemaVariant::AdapterGetFilter => {
-                if let Some(required) = schema.get("x-dsc-getRequired").and_then(Value::as_array).cloned() {
-                    schema["required"] = Value::Array(required);
-                }
-            },
-            SchemaVariant::AdapterOutput => {
-                if let Some(output_schema) = schema.get("x-dsc-outputSchema").cloned() {
-                    input_schema = Some(std::mem::replace(&mut schema, output_schema));
-                }
-            },
+        if variant == SchemaVariant::AdapterGetFilter
+            && let Some(required) = schema.get("x-dsc-getRequired").and_then(Value::as_array).cloned() {
+            schema["required"] = Value::Array(required);
         }
-        let validator = Validator::new(&schema).map_err(|error| DscError::Schema(error.to_string()))?;
-        let compiled = Arc::new(CompiledSchema { validator, schema, input_schema });
+        let validator = if variant == SchemaVariant::AdapterOutput
+            && let Some(output) = schema.get(OUTPUT_SCHEMA).cloned() {
+            compile_adapter_output(&mut schema, output)?
+        } else {
+            Validator::new(&schema).map_err(schema_error)?
+        };
+        let compiled = Arc::new(CompiledSchema { validator, schema });
         entries.insert(key, Arc::clone(&compiled));
         Ok(compiled)
     }
@@ -95,5 +169,52 @@ mod tests {
         assert!(output.validator.is_valid(&json!({"observed": 1})));
         let different = cache.get_or_compile(r#"{"type":"boolean"}"#.into(), SchemaVariant::Original).unwrap();
         assert!(!different.validator.is_valid(&json!({"name": "echo", "value": 1})));
+    }
+
+    #[test]
+    fn adapter_output_schema_inherits_parent_dialect_and_reference_base() {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$id": "https://example.test/resource.json",
+            "required": ["desiredOnly"],
+            "definitions": {
+                "observed": {
+                    "$id": "observed.json",
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {"name": {"$ref": "resource.json#/definitions/name"}}
+                },
+                "name": {"type": "string"}
+            },
+            "x-dsc-outputSchema": {
+                "$ref": "observed.json",
+                "not": {}
+            }
+        }).to_string();
+        let cache = ValidatorCache::default();
+        let output = cache.get_or_compile(schema.clone(), SchemaVariant::AdapterOutput).unwrap();
+        let input = cache.get_or_compile(schema, SchemaVariant::Original).unwrap();
+        assert!(output.validator.is_valid(&json!({"name": "example"})));
+        assert!(!output.validator.is_valid(&json!({"name": 1})));
+        assert!(!input.validator.is_valid(&json!({"name": "example"})));
+    }
+
+    #[test]
+    fn adapter_output_schema_can_declare_its_own_dialect_and_id() {
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$id": "https://example.test/resource.json",
+            "x-dsc-outputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "observed.json",
+                "$defs": {"value": {"type": "string"}},
+                "prefixItems": [{"$ref": "#/$defs/value"}],
+                "items": false
+            }
+        }).to_string();
+        let output = ValidatorCache::default().get_or_compile(schema, SchemaVariant::AdapterOutput).unwrap();
+        assert!(output.validator.is_valid(&json!(["example"])));
+        assert!(!output.validator.is_valid(&json!([1])));
+        assert!(!output.validator.is_valid(&json!(["example", "extra"])));
     }
 }

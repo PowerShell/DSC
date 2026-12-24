@@ -1357,16 +1357,26 @@ if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-sta
     It 'Redacts <SensitiveSchema> sensitivity when validating returned state at trace level' -ForEach @(
         @{ SensitiveSchema = 'input' }
         @{ SensitiveSchema = 'output' }
+        @{ SensitiveSchema = 'additionalProperties' }
+        @{ SensitiveSchema = 'patternProperties' }
     ) {
         $targetFile = Join-Path $resourcePath 'target.json'
         $originalTarget = Get-Content -Raw $targetFile
         try {
             $target = $originalTarget | ConvertFrom-Json -AsHashtable
-            if ($SensitiveSchema -eq 'input') {
-                $target.schema.properties.count.writeOnly = $true
-            } else {
-                $target.schema.'x-dsc-outputSchema'.properties.count.writeOnly = $true
+            $observed = $target.schema.'x-dsc-outputSchema'
+            switch ($SensitiveSchema) {
+                'input' { $target.schema.properties.count.writeOnly = $true }
+                'output' { $observed.properties.count.writeOnly = $true }
+                'additionalProperties' {
+                    $observed.properties.Remove('count')
+                    $observed.additionalProperties = @{ '$ref' = '#/$defs/secret' }
+                }
+                'patternProperties' {
+                    $observed.patternProperties = @{ '^c' = @{}; 'count$' = @{ '$ref' = '#/$defs/secret' } }
+                }
             }
+            $target.schema.'$defs' = @{ secret = @{ type = 'integer'; writeOnly = $true } }
             $target | ConvertTo-Json -Depth 20 -Compress | Set-Content $targetFile
             @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
@@ -1381,6 +1391,51 @@ if ($Operation -eq 'get' -and -not (Test-Path (Join-Path $PSScriptRoot 'diff-sta
             $diagnostic | Should -Match 'redacted'
             $diagnostic | Should -Match "instance path '/count'"
             $diagnostic | Should -Not -Match 'output-sensitivity-canary'
+        } finally {
+            $originalTarget | Set-Content $targetFile
+        }
+    }
+
+    It 'Uses parent definitions for get, set, and test output without requiring desired-only properties' {
+        $targetFile = Join-Path $resourcePath 'target.json'
+        $originalTarget = Get-Content -Raw $targetFile
+        try {
+            $target = $originalTarget | ConvertFrom-Json -AsHashtable
+            $target.schema.'$schema' = 'https://json-schema.org/draft/2020-12/schema'
+            $target.schema.'$defs' = @{ observed = $target.schema.'x-dsc-outputSchema' }
+            $target.schema.'x-dsc-outputSchema' = @{ '$ref' = '#/$defs/observed' }
+            $target | ConvertTo-Json -Depth 20 -Compress | Set-Content $targetFile
+            $commands = @{}
+            foreach ($method in 'get', 'set', 'test', 'list') {
+                $commands[$method] = @{
+                    executable = 'pwsh'
+                    args = @('-NoLogo', '-NoProfile', '-File', $fixture, '-Operation', $method, '-MissingDesiredProperty')
+                }
+            }
+            $commands.set.return = 'state'
+            $commands.test.return = 'state'
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/StateAdapter'; kind = 'adapter'; version = '1.0.0'
+                adapter = @{ inputKind = 'single'; list = $commands.list }
+                get = $commands.get; set = $commands.set; test = $commands.test
+                schema = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $resourcePath 'adapter.dsc.resource.json')
+            $log = Join-Path $TestDrive 'authored-output.log'
+            foreach ($method in 'get', 'set', 'test') {
+                $output = dsc resource $method -r Test/StateTarget -i '{"name":"test","requiredValue":"value"}' 2> $log
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $log)
+                $result = $output | ConvertFrom-Json
+                $observed = $method -eq 'set' ? $result.afterState : $result.actualState
+                $observed.name | Should -BeExactly 'test'
+                $observed.PSObject.Properties.Name | Should -Not -Contain 'requiredValue'
+            }
+            $null = dsc resource set -r Test/StateTarget -i '{"name":"test"}' 2> $log
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -Raw $log | Should -Match 'requiredValue'
+            $null = dsc resource export -r Test/StateTarget -i '{"name":"test"}' 2> $log
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -Raw $log | Should -Match 'requiredValue'
         } finally {
             $originalTarget | Set-Content $targetFile
         }
