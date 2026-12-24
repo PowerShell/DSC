@@ -600,6 +600,37 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn install_retries_throttled_downloads_within_the_registry_budget() {
+        let zip = test_archive("implementation");
+        let routes = install_routes(zip.clone());
+        let child = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+        let zip_blob = format!("/v2/dsc/resource/test.oci/blobs/sha256:{}", hex(&Sha256::digest(&zip)));
+        let blobs: Vec<_> = routes.keys().filter(|path| path.contains("/blobs/")).cloned().collect();
+        let count = |server: &RegistryServer, path: &str| server.requests.lock().unwrap().iter().filter(|request| *request == path).count();
+
+        let server = RegistryServer::new(routes.clone(), None);
+        for path in blobs.iter().chain([&child]) {
+            server.throttled.lock().unwrap().insert(path.clone(), 1);
+        }
+        let cache = tempfile::tempdir().unwrap();
+        let installed = install(&server.url, None, 1, &request(), cache.path()).await.unwrap();
+        assert!(installed.manifest_path.is_file());
+        for path in blobs.iter().chain([&child]) {
+            assert_eq!(count(&server, path), 2, "{path}");
+        }
+
+        for (retries, path, throttled) in [(0, &child, 1), (1, &zip_blob, 2)] {
+            let server = RegistryServer::new(routes.clone(), None);
+            server.throttled.lock().unwrap().insert(path.clone(), throttled);
+            let cache = tempfile::tempdir().unwrap();
+            let error = install(&server.url, None, retries, &request(), cache.path()).await.unwrap_err();
+            assert_eq!(error, t!("oci.rateLimited", retries = retries).to_string());
+            assert_eq!(count(&server, path), retries as usize + 1);
+            assert!(!cache.path().join("resource").exists());
+        }
+    }
+
+    #[tokio::test]
     async fn install_downloads_verified_layers_and_preserves_existing_versions() {
         for token in [None, Some("private-registry-token")] {
             let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), token);
