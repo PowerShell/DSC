@@ -336,6 +336,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn discovery_applies_each_registry_retry_budget() {
+        let catalog = "/v2/_catalog?n=100";
+        let disabled = RegistryServer::new(routes(false), None);
+        let enabled = RegistryServer::new(routes(false), None);
+        for server in [&disabled, &enabled] {
+            server.throttled.lock().unwrap().insert(catalog.into(), 1);
+        }
+        let registries = BTreeMap::from([
+            ("disabled".into(), Registry { location: disabled.url.clone(), authentication: None, retries: Some(0) }),
+            ("enabled".into(), Registry { location: enabled.url.clone(), authentication: None, retries: Some(1) }),
+        ]);
+        let requests = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ];
+        let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+        let mut output = Vec::new();
+        let mut diagnostics = Vec::new();
+        serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+        let response: Value = String::from_utf8(output).unwrap().lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|response| response["id"] == 2).unwrap();
+        let results = response["result"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["registry"], "enabled");
+        assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.rateLimited", retries = 0).to_string()));
+        for (server, expected) in [(&disabled, 1), (&enabled, 2)] {
+            assert_eq!(server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count(), expected);
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_valid_annotations_that_reflect_credentials_before_publishing() {
         let token = "reflected$credential";
         for annotation in ["org.opencontainers.image.description", "com.microsoft.dsc.publisher"] {
