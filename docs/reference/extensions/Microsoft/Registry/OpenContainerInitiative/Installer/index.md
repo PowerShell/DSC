@@ -50,9 +50,9 @@ Before publication, DSC's shared manifest loader validates the complete resource
 definition without evaluating conditions or resolving executable paths. Invalid definitions aren't
 published and don't prevent a later installation of a corrected artifact.
 An adapter definition must include its `adapter` configuration.
-Registry requests that return HTTP `429 Too Many Requests` are retried according to the effective
-`retries` setting of the Registry resource, which defaults to `5`. Other HTTP errors fail
-immediately.
+Registry requests that return HTTP `429 Too Many Requests` are retried according to the
+registry's `retries` setting in the Registry resource, which defaults to `5`. Other HTTP errors
+fail immediately.
 
 ## Cache
 

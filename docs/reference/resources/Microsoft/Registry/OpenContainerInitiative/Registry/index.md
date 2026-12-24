@@ -37,8 +37,8 @@ resources:
           authentication:
             secretName: registry-access-token
             secretVault: registry-vault
-      # Optional; HTTP 429 retries. Defaults to 5 when omitted.
-      retries: 5
+          # Optional; HTTP 429 retries for this registry. Defaults to 5.
+          retries: 3
       # Optional selectors.
       scope: currentUser
       policy: false
@@ -77,9 +77,6 @@ change that set must apply. Omitting `registries` tests only the selected scope 
 without requesting a list change.
 Set reports `registries` in `changedProperties` for any map change, including removing entries
 or clearing the map, and returns an empty changed-properties array when already compliant.
-Because set replaces the selected file, a desired state that includes `registries` also manages
-`retries`: omitting `retries` removes a previously configured value, and set reports `retries` in
-`changedProperties`. Test compares `retries` when either `registries` or `retries` is specified.
 
 Export adds the top-level, read-only `_name` property with the value `OCI Registries`.
 DSC uses this value as the exported configuration instance's name and removes it from the
@@ -87,8 +84,8 @@ instance properties. Get and set don't return `_name`, and it isn't persisted in
 
 Preference files are named `Microsoft.Registry.OpenContainerInitaitive.settings.json`.
 The spelling `Initaitive` in the filename is intentional. Policy files are named
-`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain the `registries`
-property and the optional `retries` property, not the `scope` or `policy` selectors.
+`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain only the
+`registries` property, not the `scope` or `policy` selectors.
 
 Current-user files reside in `%LOCALAPPDATA%\dsc` on Windows and `~/.dsc` elsewhere.
 All-users files reside in `%ProgramData%\dsc` on Windows,
@@ -121,9 +118,9 @@ A policy entry cannot be overridden by user or machine preferences. Policy does 
 adding other friendly names. Current-user preferences can override machine preferences or add
 additional registries.
 
-The effective `retries` value uses the same precedence: the highest-precedence file that sets
-`retries` wins, and the value defaults to `5` when no file sets it. Discover and Installer apply it
-to every registry request. Only HTTP `429 Too Many Requests` responses are retried; other failures
+Each registry's `retries` value applies to every Discover and Installer request sent to that
+registry and defaults to `5`. Because entries are merged by friendly name, `retries` comes from the
+winning entry. Only HTTP `429 Too Many Requests` responses are retried; other failures
 are reported immediately. The first retry waits a random delay from 500 ms to 1 second, and each
 additional retry doubles the previous delay. Each retry emits a debug message with the delay and
 the number of retries remaining. When the registry still returns HTTP 429 after all retries, the
@@ -220,7 +217,7 @@ For more information, see [DSC resource capabilities][01].
 
 The resource has no key properties. `registries` is required for set and optional for get, test,
 and export.
-The optional instance properties are `scope`, `policy`, `registries`, and `retries`.
+The optional instance properties are `scope`, `policy`, and `registries`.
 The read-only `_name` property is returned only by export.
 
 ### _name
@@ -310,6 +307,28 @@ IsWriteOnly : false
 A registry hostname with optional port and `https://` prefix. Paths, user information, queries,
 and fragments are not permitted.
 
+#### retries
+
+<details><summary>Expand for <code>retries</code> property metadata</summary>
+
+```yaml
+Type         : [integer, 'null']
+IsRequired   : false
+IsKey        : false
+IsReadOnly   : false
+IsWriteOnly  : false
+Minimum      : 0
+DefaultValue : 5
+```
+
+</details>
+
+The maximum number of times Discover and Installer retry a request to this registry that returns
+HTTP `429 Too Many Requests`. `0` disables retries. Other HTTP errors are never retried. When
+omitted, the registry uses 5 retries, and get doesn't return the property. Test compares
+`retries` as part of the registry entry, so adding, changing, or removing it is a `registries`
+change.
+
 #### authentication
 
 <details><summary>Expand for <code>authentication</code> property metadata</summary>
@@ -358,26 +377,6 @@ IsWriteOnly : false
 
 The optional nonempty vault name. If omitted, the host resolves the secret without a vault filter.
 
-### retries
-
-<details><summary>Expand for <code>retries</code> property metadata</summary>
-
-```yaml
-Type         : [integer, 'null']
-IsRequired   : false
-IsKey        : false
-IsReadOnly   : false
-IsWriteOnly  : false
-Minimum      : 0
-DefaultValue : 5 (when omitted from every settings file)
-```
-
-</details>
-
-The maximum number of times Discover and Installer retry a registry request that returns HTTP
-`429 Too Many Requests`. `0` disables retries. Get returns the value stored in the selected file
-and omits the property when the file doesn't set it. Other HTTP errors are never retried.
-
 ## Instance validating schema
 
 The resource provides its schema through its manifest's schema command. Retrieve the full schema
@@ -400,6 +399,7 @@ The following equivalent structure omits descriptive schema metadata:
         "required": ["location"],
         "properties": {
           "location": {"type": "string"},
+          "retries": {"type": ["integer", "null"], "format": "uint32", "minimum": 0},
           "authentication": {
             "type": ["object", "null"],
             "additionalProperties": false,
@@ -411,8 +411,7 @@ The following equivalent structure omits descriptive schema metadata:
           }
         }
       }
-    },
-    "retries": {"type": ["integer", "null"], "format": "uint32", "minimum": 0}
+    }
   }
 }
 ```

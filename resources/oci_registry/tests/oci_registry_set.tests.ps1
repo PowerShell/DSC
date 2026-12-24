@@ -34,29 +34,30 @@ Describe 'OCI Registry set' {
         @($file.PSObject.Properties.Name) | Should -HaveCount 1
         @($file.registries.PSObject.Properties.Name) | Should -HaveCount 2
     }
-    It 'persists, tests, and removes the retries setting' {
+    It 'persists, tests, and removes a per-registry retries setting' {
         $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
         $settingsPath = Join-Path $root "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json"
-        $output = '{"registries":{},"retries":0}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
+        $desired = '{"registries":{"public":{"location":"example.com","retries":0}}}'
+        $output = $desired | dsc resource set -r $resource -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         $result = $output | ConvertFrom-Json
-        $result.changedProperties | Should -Contain 'retries'
-        $result.afterState.retries | Should -Be 0
-        (Get-Content -Raw $settingsPath | ConvertFrom-Json).retries | Should -Be 0
+        $result.changedProperties | Should -BeExactly @('registries')
+        $result.afterState.registries.public.retries | Should -Be 0
+        (Get-Content -Raw $settingsPath | ConvertFrom-Json).registries.public.retries | Should -Be 0
 
-        $output = '{"retries":0}' | dsc resource test -r $resource -f - 2>$TestDrive\error.log
+        $output = $desired | dsc resource test -r $resource -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
         ($output | ConvertFrom-Json).inDesiredState | Should -BeTrue
 
-        $output = '{"registries":{}}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
+        $output = '{"registries":{"public":{"location":"example.com"}}}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive\error.log)
-        $result = $output | ConvertFrom-Json
-        $result.changedProperties | Should -BeExactly @('retries')
-        $result.afterState.PSObject.Properties.Name | Should -Not -Contain 'retries'
-        (Get-Content -Raw $settingsPath | ConvertFrom-Json).PSObject.Properties.Name | Should -Not -Contain 'retries'
+        ($output | ConvertFrom-Json).changedProperties | Should -BeExactly @('registries')
+        (Get-Content -Raw $settingsPath | ConvertFrom-Json).registries.public.PSObject.Properties.Name |
+            Should -Not -Contain 'retries'
     }
     It 'rejects a negative retries value' {
-        '{"registries":{},"retries":-1}' | dsc resource set -r $resource -f - 2>$TestDrive\error.log
+        '{"registries":{"public":{"location":"example.com","retries":-1}}}' |
+            dsc resource set -r $resource -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
     }
     It 'reports registry <Change> through <Operation> set' -ForEach @(
