@@ -121,7 +121,7 @@ struct ListedResource {
     properties: Vec<String>,
     require_adapter: &'static str,
     description: String,
-    schema: Map<String, Value>,
+    schema: Value,
 }
 
 pub fn list_resources() -> Result<Vec<String>, AdapterError> {
@@ -478,11 +478,10 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             "title": t!("schema.stateTitle"),
             "enum": ["Enabled", "Disabled", "NotConfigured"]
         });
-        let property = if policy.elements.is_empty() {
+        let mut property = if policy.elements.is_empty() {
             json!({
                 "type": "string",
                 "title": policy.display_name,
-                "description": policy.description,
                 "enum": ["enabled", "disabled", "notConfigured"]
             })
         } else {
@@ -494,11 +493,13 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             json!({
                 "type": "object",
                 "title": policy.display_name,
-                "description": policy.description,
                 "additionalProperties": false,
                 "properties": element_properties
             })
         };
+        if let Some(description) = &policy.description {
+            property["description"] = json!(description);
+        }
         properties.insert(policy.name.clone(), property);
     }
 
@@ -1004,6 +1005,10 @@ mod tests {
             1
         );
         assert_eq!(
+            listed.schema["properties"]["ComplexPolicy"]["description"],
+            "Localized policy help"
+        );
+        assert_eq!(
             listed.schema["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"][1]["title"],
             "Second choice"
         );
@@ -1019,6 +1024,11 @@ mod tests {
         assert_eq!(
             listed.schema["properties"]["SimplePolicy"]["enum"],
             json!(["enabled", "disabled", "notConfigured"])
+        );
+        assert!(
+            listed.schema["properties"]["SimplePolicy"]
+                .get("description")
+                .is_none()
         );
     }
 
