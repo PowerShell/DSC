@@ -829,7 +829,7 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                 let text = text.trim_start();
                 text.starts_with('[') && !text.starts_with("[[")
             })
-                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties", "unevaluatedProperties", "dependentSchemas", "dependencies"]
+                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "dependentSchemas", "dependencies"]
                     .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
@@ -889,6 +889,9 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                     }
                     if let Some(contains_schema) = schema.get("contains") {
                         redact_node(item, contains_schema, root, scope, visited, expressions);
+                    }
+                    if let Some(unevaluated) = schema.get("unevaluatedItems") {
+                        redact_node(item, unevaluated, root, scope, visited, expressions);
                     }
                 }
             }
@@ -1622,6 +1625,29 @@ fn schema_redaction_masks_unevaluated_properties_and_object_expressions() {
     assert_eq!(redact_expression_inputs(&literal, &schema), redacted);
     let expression = serde_json::json!("[createObject('credential', 'private-canary')]");
     assert_eq!(redact_expression_inputs(&expression, &schema), SECURE_VALUE_REDACTED);
+}
+
+#[test]
+fn schema_redaction_masks_unevaluated_items_and_dependency_expressions() {
+    use serde_json::json;
+    for (schema, literal, expected, expression) in [
+        (
+            json!({"unevaluatedItems": {"writeOnly": true}}),
+            json!(["private-canary"]),
+            json!([SECURE_VALUE_REDACTED]),
+            "[createArray('private-canary')]",
+        ),
+        (
+            json!({"dependentSchemas": {"trigger": {"properties": {"token": {"writeOnly": true}}}}}),
+            json!({"trigger": true, "token": "private-canary"}),
+            json!({"trigger": true, "token": SECURE_VALUE_REDACTED}),
+            "[createObject('trigger', true, 'token', 'private-canary')]",
+        ),
+    ] {
+        assert_eq!(redact_with_schema(&literal, &schema), expected);
+        assert_eq!(redact_expression_inputs(&literal, &schema), expected);
+        assert_eq!(redact_expression_inputs(&json!(expression), &schema), SECURE_VALUE_REDACTED);
+    }
 }
 
 #[test]

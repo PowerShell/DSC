@@ -270,6 +270,24 @@ resources:
         $diagnostics | Should -Not -Match 'resolve-private-default'
     }
 
+    It 'Redacts secure output bodies in unused user functions' {
+        $config = @{
+            '$schema' = $schema
+            resources = @()
+            functions = @(
+                @{ namespace = 'example'; members = @{
+                    secret = @{ parameters = @(); output = @{
+                        type = 'secureString'; value = "[concat('resolve-private-function','-body')]"
+                    } }
+                } }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).resources | Should -BeNullOrEmpty
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'resolve-private-function'
+    }
+
     It 'Redacts a failed nested resource input expression without discovering the resource' {
         $config = @{
             '$schema' = $schema

@@ -89,20 +89,42 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
         }
     }
 
+    fn redact_declaration(declaration: &mut Value, field: &str, hidden: &Value) {
+        match declaration.get("type").and_then(Value::as_str) {
+            Some("secureString" | "secureObject") => {
+                if let Some(value) = declaration.get_mut(field) {
+                    *value = hidden.clone();
+                }
+            },
+            None => *declaration = hidden.clone(),
+            _ => {},
+        }
+    }
+
     fn redact_declarations(value: &mut Value, field: &str, hidden: &Value) {
-        let Some(declarations) = value.as_object_mut() else {
+        if let Some(declarations) = value.as_object_mut() {
+            for declaration in declarations.values_mut() {
+                redact_declaration(declaration, field, hidden);
+            }
+        } else {
+            *value = hidden.clone();
+        }
+    }
+
+    fn redact_function_outputs(value: &mut Value, hidden: &Value) {
+        let Some(functions) = value.as_array_mut() else {
             *value = hidden.clone();
             return;
         };
-        for declaration in declarations.values_mut() {
-            match declaration.get("type").and_then(Value::as_str) {
-                Some("secureString" | "secureObject") => {
-                    if let Some(value) = declaration.get_mut(field) {
-                        *value = hidden.clone();
-                    }
-                },
-                None => *declaration = hidden.clone(),
-                _ => {},
+        for function in functions {
+            let Some(members) = function.get_mut("members").and_then(Value::as_object_mut) else {
+                *function = hidden.clone();
+                continue;
+            };
+            for member in members.values_mut() {
+                if let Some(output) = member.get_mut("output") {
+                    redact_declaration(output, "value", hidden);
+                }
             }
         }
     }
@@ -115,6 +137,9 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
         }
         if let Some(outputs) = diagnostic.get_mut("outputs") {
             redact_declarations(outputs, "value", &hidden);
+        }
+        if let Some(functions) = diagnostic.get_mut("functions") {
+            redact_function_outputs(functions, &hidden);
         }
         if let Some(resources) = diagnostic.get_mut("resources") {
             redact_resource_inputs(resources, &hidden);
