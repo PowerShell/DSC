@@ -101,7 +101,9 @@ string payloads must follow the selected CSP's documented format. Provider error
 Operations are not transactional across resources.
 
 DSC uses JSON-RPC for **Get**, **Set**, **Test**, and **Export** when resource process reuse is
-enabled. When reuse is disabled, DSC uses the original executable commands. Discovery always uses
+enabled. When reuse is disabled, DSC uses the original executable commands. DSC also uses the
+executable command when reuse is enabled but the serialized JSON-RPC request would exceed 16 MiB.
+Discovery always uses
 the `list` command. Both transports accept operation input over standard input, avoiding the Windows
 command-line length limit for large CSP XML and string payloads. The executable's `--input -`
 option reads JSON from standard input; direct JSON arguments remain supported. Export without input
@@ -245,7 +247,8 @@ allows partial key filters. Schemas describe WMI data types, not every CSP-speci
 ## Exit codes
 
 Executable commands write a JSON error object to stderr on failure. JSON-RPC reports operation
-errors in the response without ending the session.
+errors in the response without ending the session. JSON-RPC error code `-32602` corresponds to exit
+code 2, and `-32000` corresponds to exit code 3; use the same remediation for each pair.
 
 - [0](#exit-code-0) - Success.
 - [1](#exit-code-1) - Invalid command-line arguments.
