@@ -370,6 +370,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn install_applies_the_registry_retry_budget() {
+        use crate::install::tests::{install_routes, test_archive};
+        for retries in [0, 1] {
+            let routes = install_routes(test_archive("implementation"));
+            let child = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+            let server = RegistryServer::new(routes, None);
+            server.throttled.lock().unwrap().insert(child.clone(), 1);
+            let cache = tempfile::tempdir().unwrap();
+            let registry = Registry { location: server.url.clone(), authentication: None, retries: Some(retries) };
+            let requests = [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{
+                    "operation":"install", "cache":cache.path(),
+                    "input":{"type":"Test.Oci/Example","version":"1.0.0","registry":"production"}
+                }}),
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ];
+            let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            serve_with_settings(&mut input, &mut output, &mut Vec::new(),
+                || Ok(BTreeMap::from([("production".into(), registry.clone())]))).await.unwrap();
+            let response = String::from_utf8(output).unwrap().lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|response| response["id"] == 2).unwrap();
+            if retries == 0 {
+                assert_eq!(response["error"]["message"], t!("oci.rateLimited", retries = 0).to_string());
+            } else {
+                assert!(response["result"]["manifestPath"].is_string(), "{response}");
+            }
+            assert_eq!(server.requests.lock().unwrap().iter().filter(|path| **path == child).count(), retries as usize + 1);
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_valid_annotations_that_reflect_credentials_before_publishing() {
         let token = "reflected$credential";
         for annotation in ["org.opencontainers.image.description", "com.microsoft.dsc.publisher"] {

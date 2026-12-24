@@ -311,12 +311,12 @@ async fn list_tags(
         return Err(transport_error(response.status()));
     }
     match limited_json(response).await?.get("tags") {
-        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(tags)) => tags
             .iter()
             .map(|tag| tag.as_str().map(str::to_string).ok_or_else(invalid))
             .collect(),
-        Some(_) => Err(invalid()),
+        _ => Err(invalid()),
     }
 }
 
@@ -811,6 +811,19 @@ pub(crate) mod tests {
             }
         }
         take_retry_messages();
+    }
+
+    #[tokio::test]
+    async fn tag_lists_require_a_tags_member() {
+        for (body, expected) in [(json!({"errors":[]}), Err(invalid())), (json!({"tags":null}), Ok(Vec::new()))] {
+            let mut routes = routes(false);
+            routes.get_mut("/v2/dsc/resource/test.oci/tags/list?n=100").unwrap().1 = serde_json::to_vec(&body).unwrap();
+            let server = RegistryServer::new(routes, None);
+            let base = registry_url(&server.url).unwrap();
+            let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
+            let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
+            assert_eq!(list_tags(&http_client(0).unwrap(), &base, &reference, None, None).await, expected, "{body}");
+        }
     }
 
     #[tokio::test]
