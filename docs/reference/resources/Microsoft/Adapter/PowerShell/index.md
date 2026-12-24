@@ -258,9 +258,6 @@ configuration document with the following exceptions:
    shared definitions without applying desired-state constraints to observed state. Validation
    diagnostics redact `writeOnly` values from every matching `patternProperties` schema and, for
    keys not covered by `properties` or `patternProperties`, the `additionalProperties` schema.
-   Authored schemas using `$dynamicRef`, `dependentSchemas`, or schema-valued `dependencies` can
-   still expose sensitive values in validation diagnostics. That separate work is tracked in
-   [#1889](https://github.com/PowerShell/DSC/issues/1889).
 
 ## Migrating existing configurations
 

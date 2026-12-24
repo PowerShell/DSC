@@ -1,6 +1,6 @@
 ---
 description: Microsoft.OpenSSH.SSHD/Windows resource reference documentation
-ms.date:     12/22/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.OpenSSH.SSHD/Windows
 ---
@@ -14,10 +14,11 @@ Manage SSH server global configuration settings on Windows.
 ## Metadata
 
 ```yaml
-Version    : 0.2.0
-Kind       : resource
-Tags       : [OpenSSH, Windows]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [OpenSSH, Windows]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -58,6 +59,9 @@ existing executable commands instead. The resource can:
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource requires OpenSSH server and client to be installed on the Windows system.
 - The resource must run in a process context that has permissions to manage the SSH server

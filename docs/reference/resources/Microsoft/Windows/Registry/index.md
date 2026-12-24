@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/Registry resource reference documentation
-ms.date:     10/27/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/Registry
 ---
@@ -18,10 +18,11 @@ Manage Windows Registry keys and values.
 ## Metadata
 
 ```yaml
-Version    : 1.0.1
-Kind       : resource
-Tags       : [Windows]
-Author     : Microsoft
+Version           : 1.0.1
+Kind              : resource
+Tags              : [Windows]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -66,6 +67,9 @@ busy systems doesn't fail an otherwise successful operation.
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - The resource must run in a process context that has permissions to manage the keys in the hive

@@ -810,7 +810,8 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
         if !visited.insert(pair) {
             return;
         }
-        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
+        // The redactor does not track the dynamic scope needed to resolve `$dynamicRef`.
+        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) || schema.get("$dynamicRef").is_some() {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
@@ -856,6 +857,16 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                     }
                     if !covered && let Some(additional) = additional {
                         redact_node(value, additional, root, scope, draft, visited);
+                    }
+                }
+            }
+            if value.is_object() {
+                for keyword in ["dependentSchemas", "dependencies"] {
+                    if let Some(dependencies) = schema.get(keyword).and_then(Value::as_object) {
+                        // Apply schema dependencies even if their trigger is absent.
+                        for dependency in dependencies.values().filter(|dependency| dependency.is_object()) {
+                            redact_node(value, dependency, root, scope, draft, visited);
+                        }
                     }
                 }
             }
@@ -1660,6 +1671,65 @@ fn schema_redaction_applies_dynamic_properties_without_masking_public_matches() 
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains(canary), "{error}");
     }
+}
+
+#[test]
+fn authored_schema_trace_payload_redacts_dynamic_references_and_dependencies() {
+    use serde_json::json;
+    for (schema, input) in authored_schema_redaction_cases() {
+        let mut expected = input.clone();
+        expected["token"] = json!(SECURE_VALUE_REDACTED);
+        assert_eq!(redact_with_schema(&input, &schema), expected, "{schema}");
+    }
+
+    let schema = json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "dependencies": {"trigger": ["token"]}
+    });
+    let input = json!({"trigger": true, "token": "public-value"});
+    assert_eq!(redact_with_schema(&input, &schema), input);
+    assert!(validate_json("test", &schema, &json!({"trigger": true})).is_err());
+}
+
+#[test]
+fn authored_schema_validation_errors_redact_dynamic_references_and_dependencies() {
+    use serde_json::json;
+    for (schema, input) in authored_schema_redaction_cases() {
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("instance path '/token'"), "{error}");
+        assert!(error.contains("/type"), "{error}");
+        assert!(!error.contains("private-canary"), "{error}");
+
+        let mut input = input;
+        input["token"] = json!(42);
+        validate_json("test", &schema, &input).unwrap();
+    }
+}
+
+#[cfg(test)]
+fn authored_schema_redaction_cases() -> [(Value, Value); 4] {
+    use serde_json::json;
+    let sensitive = json!({"properties": {"token": {"type": "integer", "writeOnly": true}}});
+    [
+        (json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {"secret": {"$dynamicAnchor": "secret", "type": "integer", "writeOnly": true}},
+            "properties": {"token": {"$dynamicRef": "#secret"}}
+        }), json!({"token": "private-canary", "name": "public-value"})),
+        (json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "dependentSchemas": {"trigger": sensitive}
+        }), json!({"trigger": true, "token": "private-canary", "name": "public-value"})),
+        (json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {"token": {"type": "integer"}},
+            "dependentSchemas": {"absentTrigger": sensitive}
+        }), json!({"token": "private-canary", "name": "public-value"})),
+        (json!({
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "dependencies": {"trigger": sensitive, "name": ["trigger"]}
+        }), json!({"trigger": true, "token": "private-canary", "name": "public-value"})),
+    ]
 }
 
 #[test]
