@@ -100,7 +100,7 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
     document["definitions"] = Value::Object(definitions);
 
     let validator = {
-        let registry = Registry::new().add(root_uri, &*document).map_err(schema_error)?
+        let registry = Registry::new().add(base.as_str(), &*document).map_err(schema_error)?
             .prepare().map_err(schema_error)?;
         let mut selector = json!({"$ref": format!("{root_uri}{entry}")});
         if let Some(dialect) = document.get("$schema") {
@@ -295,12 +295,23 @@ mod tests {
 
     #[test]
     fn adapter_output_redaction_does_not_use_modern_ids_for_draft4_references() {
+        assert_legacy_reference_is_redacted("http://json-schema.org/draft-04/schema#", "id");
+    }
+
+    #[test]
+    fn adapter_output_redaction_does_not_use_modern_definitions_for_draft6_or_draft7_references() {
+        for draft in ["http://json-schema.org/draft-06/schema#", "http://json-schema.org/draft-07/schema#"] {
+            assert_legacy_reference_is_redacted(draft, "$id");
+        }
+    }
+
+    fn assert_legacy_reference_is_redacted(draft: &str, id_keyword: &str) {
         use crate::dscresources::dscresource::{redact_with_schema, schema_error_message};
         let schema = json!({
-            "$schema": "http://json-schema.org/draft-04/schema#",
-            "id": "https://example.test/resource",
+            "$schema": draft,
+            id_keyword: "https://example.test/resource",
             "$defs": {"public": {"$id": "https://example.test/secret", "type": "integer"}},
-            "definitions": {"secret": {"id": "secret", "type": "integer", "writeOnly": true}},
+            "definitions": {"secret": {id_keyword: "secret", "type": "integer", "writeOnly": true}},
             "x-dsc-outputSchema": {
                 "properties": {"credential": {"$ref": "secret"}}
             }
@@ -314,5 +325,17 @@ mod tests {
         let message = schema_error_message(&error, &value, [&output.schema]);
         assert!(!message.contains("shadowed-canary"), "{message}");
         assert!(message.contains("/credential"), "{message}");
+    }
+
+    #[test]
+    fn adapter_output_schema_applies_relative_root_id_once() {
+        let schema = json!({
+            "$id": "dir/resource.json",
+            "$defs": {"name": {"$id": "name.json", "type": "string"}},
+            "x-dsc-outputSchema": {"$ref": "/dir/name.json"}
+        });
+        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+        assert!(output.validator.is_valid(&json!("example")));
+        assert!(!output.validator.is_valid(&json!(1)));
     }
 }

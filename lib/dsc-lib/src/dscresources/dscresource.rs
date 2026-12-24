@@ -761,6 +761,10 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
     type Scope<'a> = (&'a Value, Draft);
 
+    fn uses_legacy_definitions(draft: Draft) -> bool {
+        matches!(draft, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
+    }
+
     fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: Scope<'a>) -> Option<(&'a Value, Draft, Scope<'a>)> {
         if reference.split_once('#').is_some_and(|(_, fragment)| fragment.contains('%')) {
             return None;
@@ -781,8 +785,8 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
             }
             return Some((referenced, draft, referenced_scope));
         }
-        // The bundled-ID lookup only understands `$defs` and `$id`, not draft-04 IDs.
-        if draft == Draft::Draft4 || Draft::default().detect(document) == Draft::Draft4 {
+        // The bundled-ID lookup only understands modern `$defs` and `$id`.
+        if uses_legacy_definitions(draft) || uses_legacy_definitions(Draft::default().detect(document)) {
             return None;
         }
         let scope_schema: &schemars::Schema = root.try_into().ok()?;
@@ -814,8 +818,10 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
         if !visited.insert(pair) {
             return;
         }
-        // The redactor does not track the dynamic scope needed to resolve `$dynamicRef`.
-        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) || schema.get("$dynamicRef").is_some() {
+        // The redactor does not track dynamic reference scope.
+        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
+            || schema.get("$dynamicRef").is_some()
+            || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some()) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
@@ -1675,6 +1681,22 @@ fn schema_redaction_applies_dynamic_properties_without_masking_public_matches() 
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains(canary), "{error}");
     }
+}
+
+#[test]
+fn schema_redaction_masks_recursive_references_in_dynamic_properties() {
+    use serde_json::json;
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "$recursiveAnchor": true,
+        "properties": {"secret": {"type": "integer", "writeOnly": true}, "name": {}},
+        "patternProperties": {"^child": {"$recursiveRef": "#"}}
+    });
+    let input = json!({"name": "public", "child1": {"secret": "nested-canary"}});
+    assert_eq!(redact_with_schema(&input, &schema), json!({"name": "public", "child1": SECURE_VALUE_REDACTED}));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(!error.contains("nested-canary"), "{error}");
+    assert!(error.contains("/child1"), "{error}");
 }
 
 #[test]
