@@ -10,12 +10,12 @@ use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
 use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
-    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context, validate_configuration_document},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
     DscManager,
-    dscresources::dscresource::{validate_json, validate_properties},
+    dscresources::dscresource::validate_properties,
     extensions::dscextension::Capability as ExtensionCapability,
     functions::{FunctionCategory, FunctionDispatcher},
     progress::ProgressFormat,
@@ -547,7 +547,7 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
     debug!("{}", t!("subcommand.validatingConfiguration"));
     let schema = serde_json::to_value(get_schema(SchemaType::Configuration))?;
     let config_value = serde_json::to_value(config)?;
-    validate_json("Configuration", &schema, &config_value)?;
+    validate_configuration_document(&schema, &config_value)?;
     let mut dsc = DscManager::new();
 
     // then validate each resource

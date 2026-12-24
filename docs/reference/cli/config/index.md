@@ -22,6 +22,11 @@ dsc config [Options] <COMMAND>
 The `dsc config` command includes subcommands for managing the resource instances defined in a DSC
 configuration document. To manage resources directly, see the [dsc resource][01] command.
 
+DSC masks defaults declared as `secureString` or `secureObject` in configuration diagnostics.
+Property expression diagnostics also mask values marked `writeOnly` in the resource's input schema.
+If DSC doesn't already have the schema when evaluating properties, it omits the values from those
+diagnostics. Redaction doesn't change the values evaluated, validated, or passed to the resource.
+
 ## Commands
 
 ### export

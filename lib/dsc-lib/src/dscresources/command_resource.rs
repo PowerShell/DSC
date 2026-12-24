@@ -7,7 +7,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, parameters::SECURE_VALUE_REDACTED, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
@@ -670,7 +670,7 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 /// Error is returned if the underlying command returns a non-zero exit code.
 pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
     trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name,
-        config = serde_json::from_str::<serde_json::Value>(config).map(|value| redact(&value)) : {:?}));
+        config = validation_input_diagnostics(resource, config) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -1590,6 +1590,13 @@ pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Conte
             .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
 }
 
+fn validation_input_diagnostics(resource: &DscResource, input: &str) -> serde_json::Result<Value> {
+    if resource.kind == Kind::Group {
+        return Ok(Value::String(SECURE_VALUE_REDACTED.to_string()));
+    }
+    serde_json::from_str(input).map(|value| redact(&value))
+}
+
 fn verify_json(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind) -> Result<(), DscError> {
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
@@ -1600,7 +1607,7 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
         && matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
     if manifest.validate.is_some() && !adapter_output {
         trace!("{}", t!("dscresources.commandResource.validateJson",
-            json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
+            json = validation_input_diagnostics(resource, json) : {:?}));
         let result = invoke_validate(resource, json, context)?;
         if result.valid {
             return Ok(());

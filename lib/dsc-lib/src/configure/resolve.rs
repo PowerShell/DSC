@@ -11,11 +11,11 @@ use super::{
     context::{Context, ProcessMode},
     depends_on::get_type_and_name,
     include::{self, Include, IncludeKind},
+    validate_configuration_document,
 };
 use crate::{
     discovery::Discovery,
     dscerror::DscError,
-    dscresources::dscresource::validate_json,
     parser::Statement,
     progress::ProgressFormat,
     schemas::dsc_repo::{DscRepoSchema, RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix},
@@ -450,10 +450,7 @@ fn validate_document(value: &Value) -> Result<(), DscError> {
         SchemaForm::Bundled,
         SchemaUriPrefix::AkaDotMs,
     );
-    // Secure defaults have not been wrapped yet, so don't trace the input document.
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        validate_json("Configuration", &serde_json::to_value(schema)?, value)
-    })
+    validate_configuration_document(&serde_json::to_value(schema)?, value)
 }
 
 pub(super) fn evaluate_value(

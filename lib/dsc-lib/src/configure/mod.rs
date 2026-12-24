@@ -9,9 +9,9 @@ use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
-    dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
+    dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact, redact_expression_inputs, redact_with_schema, validate_json_with_diagnostics},
     config_resource::ConfigResource,
-    resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
+    resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering, SchemaKind},
 };
 use crate::discovery::{Discovery, ResourceKind};
 use crate::parser::Statement;
@@ -46,6 +46,64 @@ pub mod include;
 pub mod resolve;
 mod export_filter;
 pub(crate) mod schema_cache;
+
+fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<Value> {
+    if resource.is_group() {
+        return None;
+    }
+    if let Some(schema) = resource.schema_as_map() {
+        return Some(Value::Object(schema));
+    }
+    let resource = resource.as_dsc_resource()?;
+    if let Some(SchemaKind::Embedded(schema)) = resource.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref()) {
+        return Some(schema.clone());
+    }
+    schema_cache::get_resource_schema(&resource.type_name, &resource.version)
+}
+
+fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str) -> Value {
+    match (input_diagnostic_schema(resource), serde_json::from_str::<Value>(state)) {
+        (Some(schema), Ok(value)) => redact_with_schema(&value, &schema),
+        _ => Value::String(parameters::SECURE_VALUE_REDACTED.to_string()),
+    }
+}
+
+/// Validate the original configuration document without exposing unclassified inputs.
+///
+/// # Errors
+///
+/// Returns an error if the schema cannot be compiled or the configuration is invalid.
+pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<(), DscError> {
+    fn redact_resource_inputs(resources: &mut Value, hidden: &Value) {
+        if let Some(resources) = resources.as_array_mut() {
+            for resource in resources {
+                if let Some(properties) = resource.get_mut("properties") {
+                    *properties = hidden.clone();
+                }
+                if let Some(children) = resource.get_mut("resources") {
+                    redact_resource_inputs(children, hidden);
+                }
+            }
+        }
+    }
+
+    validate_json_with_diagnostics("Configuration", schema, value, |value| {
+        let mut diagnostic = redact_with_schema(value, schema);
+        let hidden = Value::String(parameters::SECURE_VALUE_REDACTED.to_string());
+        if let Some(parameters) = diagnostic.get_mut("parameters").and_then(Value::as_object_mut) {
+            for parameter in parameters.values_mut() {
+                if matches!(parameter.get("type").and_then(Value::as_str), Some("secureString" | "secureObject"))
+                    && let Some(default) = parameter.get_mut("defaultValue") {
+                    *default = hidden.clone();
+                }
+            }
+        }
+        if let Some(resources) = diagnostic.get_mut("resources") {
+            redact_resource_inputs(resources, &hidden);
+        }
+        diagnostic
+    })
+}
 
 fn local_now() -> OffsetDateTime {
     OffsetDateTime::now_local().unwrap_or_else(|err| {
@@ -707,7 +765,10 @@ impl Configurator {
             && let Some(config_resource) = resource_definition.as_config_resource()? {
             config_resource.evaluate_properties(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         } else {
-            invoke_property_expressions(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
+            invoke_resource_property_expressions(
+                &mut self.statement_parser, &self.context, resource.properties.as_ref(),
+                input_diagnostic_schema(dsc_resource).as_ref(),
+            )?
         };
 
         self.context.properties = result.clone();
@@ -881,7 +942,7 @@ impl Configurator {
             let desired = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             let desired = default_to_empty_object(&*dsc_resource, desired);
             trace!("{}", t!("configure.mod.desired", state =
-                serde_json::from_str::<serde_json::Value>(&desired).map(|value| redact(&value)) : {:?}));
+                diagnostic_state(&*dsc_resource, &desired) : {:?}));
 
             let end_datetime;
             let mut set_result;
@@ -1082,7 +1143,7 @@ impl Configurator {
             let expected = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             let expected = default_to_empty_object(&*dsc_resource, expected);
             trace!("{}", t!("configure.mod.expectedState", state =
-                serde_json::from_str::<serde_json::Value>(&expected).map(|value| redact(&value)) : {:?}));
+                diagnostic_state(&*dsc_resource, &expected) : {:?}));
             let mut test_result = match dsc_resource.test(&expected, &self.context) {
                 Ok(result) => result,
                 Err(e) => {
@@ -1786,75 +1847,64 @@ impl Configurator {
     }
 }
 
-pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
-    debug!("{}", t!("configure.mod.invokePropertyExpressions"));
-    if properties.is_none() {
-        return Ok(None);
-    }
+fn invoke_resource_property_expressions(
+    parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>, schema: Option<&Value>,
+) -> Result<Option<Map<String, Value>>, DscError> {
+    let Some(properties) = properties else { return Ok(None); };
+    let diagnostics = schema.map(|schema| redact_expression_inputs(&Value::Object(properties.clone()), schema));
+    evaluate_property_map(parser, context, properties, diagnostics.as_ref().and_then(Value::as_object))
+        .map(Some)
+}
 
+pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
+    let Some(properties) = properties else { return Ok(None); };
+    let diagnostics = redact(&Value::Object(properties.clone()));
+    evaluate_property_map(parser, context, properties, diagnostics.as_object()).map(Some)
+}
+
+fn evaluate_property_map(
+    parser: &mut Statement, context: &Context, properties: &Map<String, Value>, diagnostics: Option<&Map<String, Value>>,
+) -> Result<Map<String, Value>, DscError> {
+    debug!("{}", t!("configure.mod.invokePropertyExpressions"));
     let mut result: Map<String, Value> = Map::new();
-    if let Some(properties) = properties {
-        for (name, value) in properties {
-            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = redact(value)));
-            match value {
-                Value::Object(_) if is_secure_value(value) => {
-                    result.insert(name.clone(), value.clone());
-                },
-                Value::Object(object) => {
-                    let value = invoke_property_expressions(parser, context, Some(object))?;
-                    result.insert(name.clone(), serde_json::to_value(value)?);
-                },
-                Value::Array(array) => {
-                    let mut result_array: Vec<Value> = Vec::new();
-                    for element in array {
-                        match element {
-                            Value::Object(_) if is_secure_value(element) => {
-                                result_array.push(element.clone());
-                            },
-                            Value::Object(object) => {
-                                let value = invoke_property_expressions(parser, context, Some(object))?;
-                                result_array.push(serde_json::to_value(value)?);
-                            },
-                            Value::Array(_) => {
-                                return Err(DscError::Parser(t!("configure.mod.nestedArraysNotSupported").to_string()));
-                            },
-                            Value::String(_) => {
-                                // use as_str() so that the enclosing quotes are not included for strings
-                                let Some(statement) = element.as_str() else {
-                                    return Err(DscError::Parser(t!("configure.mod.arrayElementCouldNotTransformAsString").to_string()));
-                                };
-                                let statement_result = parser.parse_and_execute(statement, context)?;
-                                let Some(string_result) = statement_result.as_str() else {
-                                    return Err(DscError::Parser(t!("configure.mod.arrayElementCouldNotTransformAsString").to_string()));
-                                };
-                                result_array.push(Value::String(string_result.to_string()));
-                            }
-                            _ => {
-                                result_array.push(element.clone());
-                            }
-                        }
-                    }
-                    result.insert(name.clone(), serde_json::to_value(result_array)?);
-                },
-                Value::String(_) => {
-                    // use as_str() so that the enclosing quotes are not included for strings
-                    let Some(statement) = value.as_str() else {
-                        return Err(DscError::Parser(t!("configure.mod.valueCouldNotBeTransformedAsString", value = value).to_string()));
-                    };
-                    let statement_result = parser.parse_and_execute(statement, context)?;
-                    if let Some(string_result) = statement_result.as_str() {
-                        result.insert(name.clone(), Value::String(string_result.to_string()));
-                    } else {
-                        result.insert(name.clone(), statement_result);
-                    }
-                },
-                _ => {
-                    result.insert(name.clone(), value.clone());
-                },
-            }
+    for (name, value) in properties {
+        let diagnostic = diagnostics.and_then(|values| values.get(name));
+        if let Some(diagnostic) = diagnostic {
+            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = diagnostic));
+        } else {
+            trace!("{}", t!("configure.mod.invokeExpression", name = name, value = parameters::SECURE_VALUE_REDACTED));
         }
+        let mut evaluate = || evaluate_property_value(parser, context, value);
+        let evaluated = if diagnostic == Some(value) {
+            evaluate()?
+        } else {
+            tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
+                .map_err(|_| DscError::Parser(t!("configure.mod.sensitivePropertyEvaluationFailed", name = name).to_string()))?
+        };
+        result.insert(name.clone(), evaluated);
     }
-    Ok(Some(result))
+    Ok(result)
+}
+
+fn evaluate_property_value(parser: &mut Statement, context: &Context, value: &Value) -> Result<Value, DscError> {
+    match value {
+        Value::Object(_) if is_secure_value(value) => Ok(value.clone()),
+        Value::Object(object) => invoke_property_expressions(parser, context, Some(object))
+            .and_then(|value| serde_json::to_value(value).map_err(DscError::from)),
+        Value::Array(elements) => elements.iter().map(|element| match element {
+            Value::Array(_) => Err(DscError::Parser(t!("configure.mod.nestedArraysNotSupported").to_string())),
+            Value::String(statement) => {
+                let result = parser.parse_and_execute(statement, context)?;
+                if !result.is_string() {
+                    return Err(DscError::Parser(t!("configure.mod.arrayElementCouldNotTransformAsString").to_string()));
+                }
+                Ok(result)
+            },
+            _ => evaluate_property_value(parser, context, element),
+        }).collect(),
+        Value::String(statement) => parser.parse_and_execute(statement, context),
+        _ => Ok(value.clone()),
+    }
 }
 
 
@@ -1923,6 +1973,49 @@ mod tests {
     use crate::schemas::dsc_repo::DscRepoSchema;
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn resource_expression_diagnostics_account_for_nested_schema_and_missing_schema() {
+        let schema = json!({
+            "$defs": {"secret": {"writeOnly": true}},
+            "properties": {
+                "account": {"items": {"properties": {"token": {"$ref": "#/$defs/secret"}}}},
+                "public": {"type": "string"}
+            }
+        });
+        let mut properties = json!({"account": [{"token": "[concat('private-canary',)]"}]});
+        let mut parser = Statement::new().unwrap();
+        let context = Context::new();
+        for schema in [Some(&schema), None] {
+            let error = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), schema)
+                .unwrap_err().to_string();
+            assert!(error.contains("Failed to evaluate property 'account'"), "{error}");
+            assert!(!error.contains("private-canary"), "{error}");
+        }
+
+        properties["account"] = json!("[createArray(createObject('token', 'private-canary'))]");
+        properties["public"] = json!("[concat('public','-value')]");
+        let diagnostics = redact_expression_inputs(&properties, &schema);
+        assert_eq!(diagnostics["account"], parameters::SECURE_VALUE_REDACTED);
+        assert_eq!(diagnostics["public"], properties["public"]);
+        let result = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), Some(&schema))
+            .unwrap().unwrap();
+        assert_eq!(result["account"], json!([{"token": "private-canary"}]));
+        assert_eq!(result["public"], "public-value");
+    }
+
+    #[test]
+    fn configuration_schema_errors_do_not_echo_plaintext_secure_defaults() {
+        let schema = json!({"properties": {"parameters": {"properties": {"credential": {
+            "properties": {"defaultValue": {"type": "integer"}}
+        }}}}});
+        let document = json!({"parameters": {"credential": {"type": "secureObject", "defaultValue": {
+            "token": "default-error-canary"
+        }}}});
+        let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
+        assert!(error.contains("/parameters/credential/defaultValue"), "{error}");
+        assert!(!error.contains("default-error-canary"), "{error}");
+    }
 
     #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06 UTC), "2026-02-03T04:05:06+00:00"; "whole seconds")]
     #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06.010 UTC), "2026-02-03T04:05:06.010+00:00"; "milliseconds")]

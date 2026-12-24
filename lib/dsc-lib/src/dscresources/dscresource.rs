@@ -759,6 +759,24 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 }
 
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
+    redact_schema_values(value, schemas, false)
+}
+
+pub(crate) fn redact_expression_inputs(value: &Value, schema: &Value) -> Value {
+    redact_schema_values(value, [schema], true)
+}
+
+fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>, expressions: bool) -> Value {
+    fn may_be_sensitive(schema: &Value) -> bool {
+        match schema {
+            Value::Object(object) => object.contains_key("$ref")
+                || object.get("writeOnly").and_then(Value::as_bool) == Some(true)
+                || object.values().any(may_be_sensitive),
+            Value::Array(values) => values.iter().any(may_be_sensitive),
+            _ => false,
+        }
+    }
+
     fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
         if reference.split_once('#').is_some_and(|(_, fragment)| fragment.contains('%')) {
             return None;
@@ -796,6 +814,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
     fn redact_node(
         value: &mut Value, schema: &Value, root: &Value, scope: &Value,
         visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
+        expressions: bool,
     ) {
         let scope = if schema.get("$id").is_some() { schema } else { scope };
         // Recursive schemas can revisit a schema for a different child value.
@@ -803,26 +822,45 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
         if !visited.insert(pair) {
             return;
         }
-        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true) {
+        if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
+            || (expressions && value.as_str().is_some_and(|text| {
+                let text = text.trim_start();
+                text.starts_with('[') && !text.starts_with("[[")
+            })
+                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties"]
+                    .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
                 if let Some((referenced, referenced_scope)) = resolve_reference(reference, root, scope) {
-                    redact_node(value, referenced, root, referenced_scope, visited);
+                    redact_node(value, referenced, root, referenced_scope, visited, expressions);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
                 }
             }
-            if let Value::Object(properties) = value
-                && let Some(schemas) = schema.get("properties").and_then(Value::as_object) {
-                    for (name, value) in properties {
-                        for (_, property_schema) in schemas.iter().filter(|(key, _)| {
+            if let Value::Object(properties) = value {
+                let named = schema.get("properties").and_then(Value::as_object);
+                let patterns = schema.get("patternProperties").and_then(Value::as_object);
+                for (name, value) in properties {
+                    if let Some(named) = named {
+                        for (_, property_schema) in named.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
-                            redact_node(value, property_schema, root, scope, visited);
+                            redact_node(value, property_schema, root, scope, visited, expressions);
                         }
                     }
+                    // Consider all pattern schemas when deciding what can safely be logged.
+                    if let Some(patterns) = patterns {
+                        for property_schema in patterns.values() {
+                            redact_node(value, property_schema, root, scope, visited, expressions);
+                        }
+                    }
+                    if !named.is_some_and(|named| named.contains_key(name))
+                        && let Some(additional) = schema.get("additionalProperties") {
+                        redact_node(value, additional, root, scope, visited, expressions);
+                    }
+                }
             }
             if let Value::Array(items) = value {
                 let (prefix, remaining) = match schema.get("items") {
@@ -831,23 +869,23 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                 };
                 for (index, item) in items.iter_mut().enumerate() {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
-                        redact_node(item, item_schema, root, scope, visited);
+                        redact_node(item, item_schema, root, scope, visited, expressions);
                     }
                     if let Some(contains_schema) = schema.get("contains") {
-                        redact_node(item, contains_schema, root, scope, visited);
+                        redact_node(item, contains_schema, root, scope, visited, expressions);
                     }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
                     for branch in branches {
-                        redact_node(value, branch, root, scope, visited);
+                        redact_node(value, branch, root, scope, visited, expressions);
                     }
                 }
             }
             for keyword in ["if", "then", "else"] {
                 if let Some(branch) = schema.get(keyword) {
-                    redact_node(value, branch, root, scope, visited);
+                    redact_node(value, branch, root, scope, visited, expressions);
                 }
             }
         }
@@ -857,14 +895,18 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
     for schema in schemas {
-        redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new());
+        redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new(), expressions);
     }
     redacted
 }
 
 pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> String {
     let redacted = redact_with_schemas(value, schemas);
-    if redacted == *value {
+    schema_error_with_diagnostic_view(error, value, &redacted)
+}
+
+fn schema_error_with_diagnostic_view(error: &ValidationError<'_>, value: &Value, redacted: &Value) -> String {
+    if redacted == value {
         return error.to_string();
     }
     let mut instance_path = error.instance_path().to_string();
@@ -1185,8 +1227,14 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 ///
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
+    validate_json_with_diagnostics(source, schema, json, |value| redact_with_schema(value, schema))
+}
+
+pub(crate) fn validate_json_with_diagnostics(
+    source: &str, schema: &Value, json: &Value, diagnostic_view: impl Fn(&Value) -> Value,
+) -> Result<(), DscError> {
     debug!("{}: {source}", t!("dscresources.dscresource.validatingSchema"));
-    trace!("{}", t!("dscresources.dscresource.json", json = redact_with_schema(json, schema)));
+    trace!("{}", t!("dscresources.dscresource.json", json = diagnostic_view(json)));
     trace!("{}", t!("dscresources.dscresource.schema", schema = schema));
     let compiled_schema = match Validator::new(schema) {
         Ok(compiled_schema) => compiled_schema,
@@ -1197,7 +1245,7 @@ pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), D
 
     if let Err(err) = compiled_schema.validate(json) {
         return Err(DscError::Validation(format!("{}: '{source}' {}", t!("dscresources.dscresource.validationFailed"),
-            schema_error_message(&err, json, [schema]))));
+            schema_error_with_diagnostic_view(&err, json, &diagnostic_view(json)))));
     }
 
     Ok(())
