@@ -929,8 +929,13 @@ fn schema_error_with_diagnostic_view(error: &ValidationError<'_>, value: &Value,
         return error.to_string();
     }
     let mut instance_path = error.instance_path().to_string();
-    let message = if matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
-        && redacted.pointer(&instance_path).is_some_and(Value::is_object) {
+    let diagnostic_instance = redacted.pointer(&instance_path);
+    let unchanged_instance = diagnostic_instance.is_some_and(|instance| {
+        value.pointer(&instance_path) == Some(instance) && error.instance().as_ref() == instance
+    });
+    let message = if unchanged_instance
+        || (matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
+            && diagnostic_instance.is_some_and(Value::is_object)) {
             error.to_string().into()
     } else if is_secure_value(error.instance())
         && matches!(error.kind(), ValidationErrorKind::Type { .. }) {

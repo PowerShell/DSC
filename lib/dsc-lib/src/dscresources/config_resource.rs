@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     DscError,
     configure::{
-        Configurator, invoke_property_expressions, validate_parameter_type,
+        Configurator, invoke_resource_property_expressions, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, Output, ValueOrCopy},
         config_result::ResourceSetResult,
         constraints::{check_allowed_values, check_length, check_number_limits},
@@ -306,16 +306,7 @@ impl ConfigResource {
 
     pub(crate) fn evaluate_properties(&self, parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
         let parameters = self.configuration.parameters.as_ref();
-        let sensitive = properties.is_some_and(|properties| properties.keys().any(|name|
-            parameters.and_then(|parameters| parameters.get(name))
-                .is_some_and(|parameter| secure_parameter_key(&parameter.parameter_type).is_some())));
-        let mut evaluate = || invoke_property_expressions(parser, context, properties);
-        let mut result = if sensitive {
-            tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
-                .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = self.manifest.type_name).to_string()))?
-        } else {
-            evaluate()?
-        };
+        let mut result = invoke_resource_property_expressions(parser, context, properties, Some(&self.resource_schema()?))?;
         if let Some(properties) = &mut result {
             for (name, value) in properties {
                 if let Some(key) = parameters.and_then(|parameters| parameters.get(name))
@@ -806,6 +797,25 @@ mod tests {
         let restored: DscResource = serde_json::from_value(serde_json::to_value(&resource).unwrap()).unwrap();
         assert_eq!(restored.implemented_as, Some(ImplementedAs::Configuration));
         assert!(restored.get("", &Context::new()).is_ok());
+    }
+
+    #[test]
+    fn config_resource_evaluation_masks_input_only_errors_and_wraps_secure_values() {
+        let mut document = definition();
+        document["outputs"] = json!({"public": {"type": "string", "value": "public"}});
+        document["parameters"]["credential"] = json!({"type": "secureString"});
+        let resource = resource(document).unwrap();
+        let config = resource.as_config_resource().unwrap().unwrap();
+        let mut parser = Statement::new().unwrap();
+        let context = Context::new();
+        let invalid = json!({"text": "[concat('private-canary', , 'other')]"});
+        let error = config.evaluate_properties(&mut parser, &context, invalid.as_object()).unwrap_err().to_string();
+        assert!(!error.contains("private-canary"), "{error}");
+
+        let valid = json!({"text": "[concat('input', '-only')]", "credential": "private-canary"});
+        let evaluated = config.evaluate_properties(&mut parser, &context, valid.as_object()).unwrap().unwrap();
+        assert_eq!(evaluated["text"], "input-only");
+        assert_eq!(evaluated["credential"], json!({"secureString": "private-canary"}));
     }
 
     #[test]
