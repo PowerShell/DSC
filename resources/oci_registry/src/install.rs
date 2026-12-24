@@ -310,9 +310,12 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, request:
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
+    let rate_limited_error = t!("oci.rateLimited", retries = retries).to_string();
+    let mut rate_limited = false;
     let mut artifacts = oci::discover_artifacts(location, token, retries, Some((&request.type_name, &request.version)),
         |_, tag, error| {
             if tag.is_empty() {
+                rate_limited |= error == rate_limited_error;
                 eprintln!("{}", serde_json::json!({"warn": error}));
                 Ok(())
             } else {
@@ -322,7 +325,11 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, request:
         .into_iter().filter(|artifact|
             artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
                 && artifact.metadata["version"] == request.version);
-    let artifact = artifacts.next().ok_or_else(|| t!("install.notFound").to_string())?;
+    let artifact = artifacts.next().ok_or_else(|| if rate_limited {
+        rate_limited_error.clone()
+    } else {
+        t!("install.notFound").to_string()
+    })?;
     if artifacts.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
@@ -619,7 +626,8 @@ pub(crate) mod tests {
             assert_eq!(count(&server, path), 2, "{path}");
         }
 
-        for (retries, path, throttled) in [(0, &child, 1), (1, &zip_blob, 2)] {
+        let catalog = "/v2/_catalog?n=100".to_string();
+        for (retries, path, throttled) in [(0, &child, 1), (1, &zip_blob, 2), (0, &catalog, 1)] {
             let server = RegistryServer::new(routes.clone(), None);
             server.throttled.lock().unwrap().insert(path.clone(), throttled);
             let cache = tempfile::tempdir().unwrap();

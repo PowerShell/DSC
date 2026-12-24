@@ -56,9 +56,13 @@ Describe 'OCI Registry set' {
             Should -Not -Contain 'retries'
     }
     It 'rejects a negative retries value' {
+        $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
+        $settingsPath = Join-Path $root "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json"
         '{"registries":{"public":{"location":"example.com","retries":-1}}}' |
-            dsc resource set -r $resource -f - 2>$TestDrive\error.log
+            dsc resource set -r $resource -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -Raw $TestDrive/error.log | Should -Match '-1 is less than the minimum of 0'
+        $settingsPath | Should -Not -Exist
     }
     It 'reports registry <Change> through <Operation> set' -ForEach @(
         @{ Change = 'removal'; Operation = 'resource'; Desired = '{"registries":{"public":{"location":"example.com"}}}' }

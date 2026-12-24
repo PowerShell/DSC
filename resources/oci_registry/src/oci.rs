@@ -262,8 +262,12 @@ pub(crate) async fn pull_token(
     }
     let url = base.join("v2/").map_err(transport_error)?;
     let response = http.send(|client| client.get(url.clone())).await?;
-    if response.status() != StatusCode::UNAUTHORIZED || !response.headers().contains_key(WWW_AUTHENTICATE) {
+    let status = response.status();
+    if status.is_success() || (status == StatusCode::UNAUTHORIZED && !response.headers().contains_key(WWW_AUTHENTICATE)) {
         return Ok(None);
+    }
+    if status != StatusCode::UNAUTHORIZED {
+        return Err(transport_error(status));
     }
     let scope = format!("repository:{}:pull", reference.repository());
     anonymous_token(http, base, &response, Some(&scope)).await.map(Some)
@@ -778,6 +782,33 @@ pub(crate) mod tests {
             assert_eq!(server.requests.lock().unwrap().len(), retries as usize + 1);
             assert_eq!(take_retry_messages().len(), retries as usize);
         }
+    }
+
+    #[tokio::test]
+    async fn pull_token_retries_throttled_probe_and_grant_with_repository_scope() {
+        let mut routes = routes(false);
+        routes.insert("/oauth2/token".into(), (String::new(), serde_json::to_vec(&json!({"token": "pull-token"})).unwrap()));
+        let grant = "/oauth2/token?service=test&scope=repository%3Adsc%2Fresource%2Ftest.oci%3Apull";
+        for (retries, throttled) in [(1, 1), (0, 1)] {
+            for path in ["/v2/", grant] {
+                let server = RegistryServer::new(routes.clone(), Some("pull-token"));
+                server.throttled.lock().unwrap().insert(path.into(), throttled);
+                let base = registry_url(&server.url).unwrap();
+                let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
+                let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
+                let http = Http { debug: capture_retry, ..http_client(retries).unwrap() };
+                let result = pull_token(&http, &base, &reference, None).await;
+                let requests = server.requests.lock().unwrap();
+                assert_eq!(requests.iter().filter(|request| *request == path).count(), retries as usize + 1, "{path}");
+                if retries == 0 {
+                    assert_eq!(result.unwrap_err(), t!("oci.rateLimited", retries = 0).to_string(), "{path}");
+                } else {
+                    assert_eq!(result.unwrap().as_deref(), Some("pull-token"), "{path}");
+                    assert!(requests.iter().any(|request| request == grant));
+                }
+            }
+        }
+        take_retry_messages();
     }
 
     #[tokio::test]
