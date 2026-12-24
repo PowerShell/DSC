@@ -40,25 +40,34 @@ fn schema_error(error: impl std::fmt::Display) -> DscError {
 fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Validator, DscError> {
     fn rebase_local_pointers(schema: &mut schemars::Schema, output: &Value, entry: &str, draft: Draft) {
         let draft = draft.detect(schema.as_value());
-        if schema.get(draft.id_keyword()).is_some() {
+        if draft.create_resource_ref(schema.as_value()).id().is_some() {
             return;
         }
         if let Some(fragment) = schema.get("$ref").and_then(Value::as_str).and_then(|reference| reference.strip_prefix('#'))
             && let Ok(pointer) = urlencoding::decode(fragment)
-            && pointer.starts_with('/')
             && output.pointer(&pointer).is_some() {
             let reference = format!("{entry}{fragment}");
             schema.insert("$ref".into(), Value::String(reference));
         }
-        schemars::transform::transform_subschemas(
-            &mut |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft),
-            schema,
-        );
+        let mut rebase = |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft);
+        schemars::transform::transform_subschemas(&mut rebase, schema);
+        for keyword in ["unevaluatedProperties", "unevaluatedItems"] {
+            if let Some(child) = schema.get_mut(keyword).and_then(|value| value.try_into().ok()) {
+                rebase(child);
+            }
+        }
+        for keyword in ["dependentSchemas", "dependencies"] {
+            if let Some(children) = schema.get_mut(keyword).and_then(Value::as_object_mut) {
+                for child in children.values_mut().filter_map(|value| value.try_into().ok()) {
+                    rebase(child);
+                }
+            }
+        }
     }
 
     let draft = Draft::default().detect(document);
     let base = uri::from_str("json-schema:///").map_err(schema_error)?;
-    let root = document.get(draft.id_keyword()).and_then(Value::as_str)
+    let root = draft.create_resource_ref(document).id()
         .map_or(Ok(base.clone()), |id| uri::resolve_against(&base.borrow(), id))
         .map_err(schema_error)?;
     let root_uri = root.as_str().split('#').next().unwrap_or(root.as_str());
@@ -216,5 +225,65 @@ mod tests {
         assert!(output.validator.is_valid(&json!(["example"])));
         assert!(!output.validator.is_valid(&json!([1])));
         assert!(!output.validator.is_valid(&json!(["example", "extra"])));
+    }
+
+    #[test]
+    fn relocated_output_schema_preserves_recursive_self_references() {
+        let schema = json!({
+            "required": ["desiredOnly"],
+            "x-dsc-outputSchema": {
+                "required": ["name"],
+                "properties": {"child": {"$ref": "#"}}
+            }
+        });
+        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+        assert!(output.validator.is_valid(&json!({"name": "outer", "child": {"name": "inner"}})));
+        assert!(!output.validator.is_valid(&json!({"name": "outer", "child": {"desiredOnly": true}})));
+    }
+
+    #[test]
+    fn relocated_output_schema_preserves_references_under_additional_subschema_keywords() {
+        for (dialect, keyword, subschema, valid, invalid) in [
+            ("https://json-schema.org/draft/2020-12/schema", "unevaluatedProperties",
+                json!({"$ref": "#/definitions/check"}), json!({"key": "name"}), json!({"key": 1})),
+            ("https://json-schema.org/draft/2020-12/schema", "unevaluatedItems",
+                json!({"$ref": "#/definitions/check"}), json!(["name"]), json!([1])),
+            ("https://json-schema.org/draft/2020-12/schema", "dependentSchemas",
+                json!({"key": {"$ref": "#/definitions/check"}}), json!({"other": 1}), json!({"key": 1})),
+            ("http://json-schema.org/draft-07/schema#", "dependencies",
+                json!({"key": {"$ref": "#/definitions/check"}}), json!({"other": 1}), json!({"key": 1})),
+        ] {
+            let schema = json!({
+                "$schema": dialect,
+                "x-dsc-outputSchema": {"definitions": {"check": {"type": "string"}}, keyword: subschema}
+            });
+            let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+            assert!(output.validator.is_valid(&valid), "{keyword}");
+            assert!(!output.validator.is_valid(&invalid), "{keyword}");
+        }
+    }
+
+    #[test]
+    fn adapter_output_redaction_resolves_draft4_resource_ids() {
+        use crate::dscresources::dscresource::{redact_with_schema, schema_error_message};
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "id": "https://example.test/resource",
+            "definitions": {"secret": {"type": "integer"}},
+            "x-dsc-outputSchema": {
+                "id": "observed",
+                "definitions": {"secret": {"type": "integer", "writeOnly": true}},
+                "properties": {"credential": {"$ref": "#/definitions/secret"}}
+            }
+        });
+        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+        let value = json!({"credential": "draft4-canary", "name": "public"});
+        let redacted = redact_with_schema(&value, &output.schema);
+        assert_ne!(redacted["credential"], value["credential"]);
+        assert_eq!(redacted["name"], "public");
+        let error = output.validator.validate(&value).unwrap_err();
+        let message = schema_error_message(&error, &value, [&output.schema]);
+        assert!(!message.contains("draft4-canary"), "{message}");
+        assert!(message.contains("/credential"), "{message}");
     }
 }
