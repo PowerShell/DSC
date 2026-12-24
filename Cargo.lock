@@ -1131,8 +1131,9 @@ dependencies = [
 
 [[package]]
 name = "dsc-resource-process"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "regex",
  "rust-i18n",
  "serde",

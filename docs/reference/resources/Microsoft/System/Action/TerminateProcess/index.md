@@ -14,7 +14,7 @@ Terminates a process by PID or every process with an exact name on Windows, Linu
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : action
 Tags       : [Windows, Linux, macOS, Process]
 Author     : Microsoft
