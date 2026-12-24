@@ -781,6 +781,10 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
             }
             return Some((referenced, draft, referenced_scope));
         }
+        // The bundled-ID lookup only understands `$defs` and `$id`, not draft-04 IDs.
+        if draft == Draft::Draft4 || Draft::default().detect(document) == Draft::Draft4 {
+            return None;
+        }
         let scope_schema: &schemars::Schema = root.try_into().ok()?;
         let document_schema: &schemars::Schema = document.try_into().ok()?;
         let base = draft.create_resource_ref(root).id().and_then(|id| url::Url::parse(id).ok());

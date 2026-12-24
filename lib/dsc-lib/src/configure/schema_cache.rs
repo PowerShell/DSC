@@ -43,11 +43,14 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
         if draft.create_resource_ref(schema.as_value()).id().is_some() {
             return;
         }
-        if let Some(fragment) = schema.get("$ref").and_then(Value::as_str).and_then(|reference| reference.strip_prefix('#'))
-            && let Ok(pointer) = urlencoding::decode(fragment)
-            && output.pointer(&pointer).is_some() {
-            let reference = format!("{entry}{fragment}");
-            schema.insert("$ref".into(), Value::String(reference));
+        let reference_keywords: &[&str] = if draft == Draft::Draft202012 { &["$ref", "$dynamicRef"] } else { &["$ref"] };
+        for &keyword in reference_keywords {
+            if let Some(fragment) = schema.get(keyword).and_then(Value::as_str).and_then(|reference| reference.strip_prefix('#'))
+                && let Ok(pointer) = urlencoding::decode(fragment)
+                && output.pointer(&pointer).is_some() {
+                let reference = format!("{entry}{fragment}");
+                schema.insert(keyword.into(), Value::String(reference));
+            }
         }
         let mut rebase = |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft);
         schemars::transform::transform_subschemas(&mut rebase, schema);
@@ -229,16 +232,19 @@ mod tests {
 
     #[test]
     fn relocated_output_schema_preserves_recursive_self_references() {
-        let schema = json!({
-            "required": ["desiredOnly"],
-            "x-dsc-outputSchema": {
-                "required": ["name"],
-                "properties": {"child": {"$ref": "#"}}
-            }
-        });
-        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
-        assert!(output.validator.is_valid(&json!({"name": "outer", "child": {"name": "inner"}})));
-        assert!(!output.validator.is_valid(&json!({"name": "outer", "child": {"desiredOnly": true}})));
+        for keyword in ["$ref", "$dynamicRef"] {
+            let schema = json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "required": ["desiredOnly"],
+                "x-dsc-outputSchema": {
+                    "required": ["name"],
+                    "properties": {"child": {keyword: "#"}}
+                }
+            });
+            let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+            assert!(output.validator.is_valid(&json!({"name": "outer", "child": {"name": "inner"}})), "{keyword}");
+            assert!(!output.validator.is_valid(&json!({"name": "outer", "child": {"desiredOnly": true}})), "{keyword}");
+        }
     }
 
     #[test]
@@ -284,6 +290,29 @@ mod tests {
         let error = output.validator.validate(&value).unwrap_err();
         let message = schema_error_message(&error, &value, [&output.schema]);
         assert!(!message.contains("draft4-canary"), "{message}");
+        assert!(message.contains("/credential"), "{message}");
+    }
+
+    #[test]
+    fn adapter_output_redaction_does_not_use_modern_ids_for_draft4_references() {
+        use crate::dscresources::dscresource::{redact_with_schema, schema_error_message};
+        let schema = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "id": "https://example.test/resource",
+            "$defs": {"public": {"$id": "https://example.test/secret", "type": "integer"}},
+            "definitions": {"secret": {"id": "secret", "type": "integer", "writeOnly": true}},
+            "x-dsc-outputSchema": {
+                "properties": {"credential": {"$ref": "secret"}}
+            }
+        });
+        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+        let value = json!({"credential": "shadowed-canary", "name": "public"});
+        let redacted = redact_with_schema(&value, &output.schema);
+        assert_ne!(redacted["credential"], value["credential"]);
+        assert_eq!(redacted["name"], "public");
+        let error = output.validator.validate(&value).unwrap_err();
+        let message = schema_error_message(&error, &value, [&output.schema]);
+        assert!(!message.contains("shadowed-canary"), "{message}");
         assert!(message.contains("/credential"), "{message}");
     }
 }
