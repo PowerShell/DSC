@@ -11,8 +11,8 @@ use crate::types::RegistryList;
 
 pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
     let list = match params.resource_type.as_str() {
-        "Microsoft.Windows/Registry" => false,
-        "Microsoft.Windows/RegistryList" => true,
+        name if name.eq_ignore_ascii_case("Microsoft.Windows/Registry") => false,
+        name if name.eq_ignore_ascii_case("Microsoft.Windows/RegistryList") => true,
         _ => {
             return Err(RpcError::invalid_params(t!(
                 "jsonrpc.unsupportedResource",
@@ -123,14 +123,32 @@ mod tests {
     }
 
     #[test]
-    fn selects_schema_for_each_resource_type() {
-        for (resource_type, schema) in [
-            ("Microsoft.Windows/Registry", schema_for!(Registry)),
-            ("Microsoft.Windows/RegistryList", schema_for!(RegistryList)),
+    fn selects_schema_for_each_resource_type_case_insensitively() {
+        for (resource_types, schema) in [
+            (
+                ["Microsoft.Windows/Registry", "microsoft.windows/registry"],
+                schema_for!(Registry),
+            ),
+            (
+                [
+                    "Microsoft.Windows/RegistryList",
+                    "MICROSOFT.Windows/REGISTRYLIST",
+                ],
+                schema_for!(RegistryList),
+            ),
         ] {
-            let result = invoke(params(Operation::Schema, resource_type, Value::Null)).unwrap();
-            assert_eq!(result, serde_json::to_value(schema).unwrap());
+            let expected = serde_json::to_value(schema).unwrap();
+            for resource_type in resource_types {
+                let result = invoke(params(Operation::Schema, resource_type, Value::Null)).unwrap();
+                assert_eq!(result, expected, "{resource_type}");
+            }
         }
+    }
+
+    #[test]
+    fn rejects_unsupported_resource_type() {
+        let error = invoke(params(Operation::Schema, "Other/Registry", Value::Null)).unwrap_err();
+        assert_eq!(error.code, -32602);
     }
 
     #[test]
@@ -185,21 +203,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_resources_and_invalid_properties() {
-        for (resource_type, properties) in [
-            ("Other/Registry", json!({"keyPath": "HKCU"})),
-            ("Microsoft.Windows/Registry", Value::Null),
-            ("Microsoft.Windows/Registry", json!({})),
-            (
-                "Microsoft.Windows/Registry",
-                json!({"keyPath": "INVALID\\Key"}),
-            ),
-            (
-                "Microsoft.Windows/Registry",
-                json!({"keyPath": "HKCU", "unknown": true}),
-            ),
+    fn rejects_invalid_properties() {
+        for properties in [
+            Value::Null,
+            json!({}),
+            json!({"keyPath": "INVALID\\Key"}),
+            json!({"keyPath": "HKCU", "unknown": true}),
         ] {
-            let error = invoke(params(Operation::Get, resource_type, properties)).unwrap_err();
+            let error = invoke(params(
+                Operation::Get,
+                "Microsoft.Windows/Registry",
+                properties,
+            ))
+            .unwrap_err();
             assert_eq!(error.code, -32602);
         }
     }
