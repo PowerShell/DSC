@@ -243,8 +243,14 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
 
     It 'previews access control list changes through configuration what-if' -Skip:(!$IsWindows) {
         New-Item -ItemType File -Path $filePath -Force | Out-Null
-        $originalSddl = (Get-Acl -LiteralPath $filePath).Sddl
         $anonymousSid = 'S-1-5-7'
+        # An explicit pre-existing entry distinguishes a native merge preview from a synthetic echo of the request.
+        $existingSid = 'S-1-1-0'
+        $acl = Get-Acl -LiteralPath $filePath
+        $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+            [System.Security.Principal.SecurityIdentifier]::new($existingSid), 'Read', 'Allow'))
+        Set-Acl -LiteralPath $filePath -AclObject $acl
+        $originalSddl = (Get-Acl -LiteralPath $filePath).Sddl
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(
@@ -269,8 +275,14 @@ Describe 'file_dsc DSC transport integration with reuse <Reuse>' -ForEach @(
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         $preview.hadErrors | Should -BeFalse
         $preview.results | Should -HaveCount 1
-        $projected = $preview.results[0].result.afterState.accessControlList.discretionary
-        $projected.principal | Should -Contain $anonymousSid
+        $result = $preview.results[0].result
+        $existing = @($result.beforeState.accessControlList.discretionary.principal)
+        $existing | Should -Contain $existingSid
+        $projected = @($result.afterState.accessControlList.discretionary.principal)
+        $projected | Should -Contain $anonymousSid
+        foreach ($principal in $existing) {
+            $projected | Should -Contain $principal
+        }
         (Get-Acl -LiteralPath $filePath).Sddl | Should -BeExactly $originalSddl
     }
 }
