@@ -827,7 +827,7 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                 let text = text.trim_start();
                 text.starts_with('[') && !text.starts_with("[[")
             })
-                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties"]
+                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties", "unevaluatedProperties"]
                     .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
@@ -859,6 +859,10 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                     if !named.is_some_and(|named| named.contains_key(name))
                         && let Some(additional) = schema.get("additionalProperties") {
                         redact_node(value, additional, root, scope, visited, expressions);
+                    }
+                    // Evaluation annotations can depend on other branches; mask conservatively.
+                    if let Some(unevaluated) = schema.get("unevaluatedProperties") {
+                        redact_node(value, unevaluated, root, scope, visited, expressions);
                     }
                 }
             }
@@ -1595,6 +1599,17 @@ fn diff_without_schema_reports_missing_property() {
     let actual = json!({"name": "test"});
     let diff = get_diff_with_schema(&expected, &actual, None);
     assert_eq!(diff, vec!["enabled".to_string()]);
+}
+
+#[test]
+fn schema_redaction_masks_unevaluated_properties_and_object_expressions() {
+    let schema = serde_json::json!({"unevaluatedProperties": {"writeOnly": true}});
+    let literal = serde_json::json!({"credential": "private-canary"});
+    let redacted = serde_json::json!({"credential": SECURE_VALUE_REDACTED});
+    assert_eq!(redact_with_schema(&literal, &schema), redacted);
+    assert_eq!(redact_expression_inputs(&literal, &schema), redacted);
+    let expression = serde_json::json!("[createObject('credential', 'private-canary')]");
+    assert_eq!(redact_expression_inputs(&expression, &schema), SECURE_VALUE_REDACTED);
 }
 
 #[test]

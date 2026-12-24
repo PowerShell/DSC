@@ -74,8 +74,8 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str) -> Value {
 ///
 /// Returns an error if the schema cannot be compiled or the configuration is invalid.
 pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<(), DscError> {
-    fn redact_resource_inputs(resources: &mut Value, hidden: &Value) {
-        if let Some(resources) = resources.as_array_mut() {
+    fn redact_resource_inputs(value: &mut Value, hidden: &Value) {
+        if let Some(resources) = value.as_array_mut() {
             for resource in resources {
                 if let Some(properties) = resource.get_mut("properties") {
                     *properties = hidden.clone();
@@ -84,19 +84,37 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
                     redact_resource_inputs(children, hidden);
                 }
             }
+        } else {
+            *value = hidden.clone();
+        }
+    }
+
+    fn redact_declarations(value: &mut Value, field: &str, hidden: &Value) {
+        let Some(declarations) = value.as_object_mut() else {
+            *value = hidden.clone();
+            return;
+        };
+        for declaration in declarations.values_mut() {
+            match declaration.get("type").and_then(Value::as_str) {
+                Some("secureString" | "secureObject") => {
+                    if let Some(value) = declaration.get_mut(field) {
+                        *value = hidden.clone();
+                    }
+                },
+                None => *declaration = hidden.clone(),
+                _ => {},
+            }
         }
     }
 
     validate_json_with_diagnostics("Configuration", schema, value, |value| {
         let mut diagnostic = redact_with_schema(value, schema);
         let hidden = Value::String(parameters::SECURE_VALUE_REDACTED.to_string());
-        if let Some(parameters) = diagnostic.get_mut("parameters").and_then(Value::as_object_mut) {
-            for parameter in parameters.values_mut() {
-                if matches!(parameter.get("type").and_then(Value::as_str), Some("secureString" | "secureObject"))
-                    && let Some(default) = parameter.get_mut("defaultValue") {
-                    *default = hidden.clone();
-                }
-            }
+        if let Some(parameters) = diagnostic.get_mut("parameters") {
+            redact_declarations(parameters, "defaultValue", &hidden);
+        }
+        if let Some(outputs) = diagnostic.get_mut("outputs") {
+            redact_declarations(outputs, "value", &hidden);
         }
         if let Some(resources) = diagnostic.get_mut("resources") {
             redact_resource_inputs(resources, &hidden);
@@ -2005,7 +2023,7 @@ mod tests {
     }
 
     #[test]
-    fn configuration_schema_errors_do_not_echo_plaintext_secure_defaults() {
+    fn configuration_schema_errors_do_not_echo_sensitive_inputs() {
         let schema = json!({"properties": {"parameters": {"properties": {"credential": {
             "properties": {"defaultValue": {"type": "integer"}}
         }}}}});
@@ -2015,6 +2033,17 @@ mod tests {
         let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
         assert!(error.contains("/parameters/credential/defaultValue"), "{error}");
         assert!(!error.contains("default-error-canary"), "{error}");
+        for (field, input) in [
+            ("parameters", json!([{"type": "secureString", "defaultValue": "private-canary"}])),
+            ("resources", json!({"properties": {"password": "private-canary"}})),
+            ("outputs", json!({"token": {"type": "secureString", "value": "private-canary"}})),
+        ] {
+            let document = json!({(field): input});
+            let schema = json!({"properties": {(field): {"type": "string"}}});
+            let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
+            assert!(error.contains(&format!("/{field}")), "{error}");
+            assert!(!error.contains("private-canary"), "{error}");
+        }
     }
 
     #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06 UTC), "2026-02-03T04:05:06+00:00"; "whole seconds")]

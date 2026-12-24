@@ -172,6 +172,7 @@ impl Configurator {
         if let Some(outputs) = &mut config.outputs {
             let mut resolved = HashMap::new();
             for (name, output) in outputs.iter() {
+                let secure = matches!(output.r#type, DataType::SecureString | DataType::SecureObject);
                 if let Some(condition) = &output.condition
                     && self
                         .statement_parser
@@ -185,14 +186,15 @@ impl Configurator {
                         t!("configure.mod.copyNotSupported", name = name).to_string(),
                     ));
                 };
-                let value = self
-                    .statement_parser
-                    .parse_and_execute(expression, &self.context)?;
+                let evaluate = || self.statement_parser.parse_and_execute(expression, &self.context);
+                let value = if secure {
+                    evaluate_without_input_diagnostics(evaluate)?
+                } else {
+                    let mut evaluate = evaluate;
+                    evaluate()?
+                };
                 // Secure outputs are suppressed by deployment, not validated as parameter wrappers.
-                if !matches!(
-                    output.r#type,
-                    DataType::SecureString | DataType::SecureObject
-                ) {
+                if !secure {
                     super::validate_parameter_type(name, &value, &output.r#type)?;
                 }
                 let mut output = output.clone();
@@ -345,7 +347,9 @@ impl Configurator {
             let mut descriptor = properties.unwrap_or_default();
             // Includes are ordinary resources: inline configurations receive a parent pass.
             for value in descriptor.values_mut() {
-                *value = evaluate_value(&mut self.statement_parser, property_context, value)?;
+                *value = evaluate_without_input_diagnostics(|| {
+                    evaluate_value(&mut self.statement_parser, property_context, value)
+                })?;
             }
             let input = serde_json::to_string(&descriptor)?;
             let include: Include = serde_json::from_str(&input)?;
@@ -406,11 +410,13 @@ impl Configurator {
             properties
                 .as_ref()
                 .map(|properties| {
-                    let value = evaluate_value(
-                        &mut self.statement_parser,
-                        property_context,
-                        &Value::Object(properties.clone()),
-                    )?;
+                    let value = evaluate_without_input_diagnostics(|| {
+                        evaluate_value(
+                            &mut self.statement_parser,
+                            property_context,
+                            &Value::Object(properties.clone()),
+                        )
+                    })?;
                     Ok::<_, DscError>(
                         escape_literals(value)?
                             .as_object()
@@ -451,6 +457,14 @@ fn validate_document(value: &Value) -> Result<(), DscError> {
         SchemaUriPrefix::AkaDotMs,
     );
     validate_configuration_document(&serde_json::to_value(schema)?, value)
+}
+
+fn evaluate_without_input_diagnostics(evaluate: impl FnOnce() -> Result<Value, DscError>) -> Result<Value, DscError> {
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
+        .map_err(|error| match error {
+            error @ DscError::RuntimeFunctionDuringResolve { .. } => error,
+            _ => DscError::Parser(t!("configure.resolve.inputEvaluationFailed").to_string()),
+        })
 }
 
 pub(super) fn evaluate_value(

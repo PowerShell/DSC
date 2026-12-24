@@ -270,6 +270,23 @@ resources:
         $diagnostics | Should -Not -Match 'resolve-private-default'
     }
 
+    It 'Redacts a failed nested resource input expression without discovering the resource' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(
+                @{ name = 'test'; type = 'NotInstalled/Resource'; properties = @{
+                    credential = @{ password = "[int('resolve-private-input')]" }
+                } }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $diagnostics = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostics | Should -Match 'Failed to evaluate configuration input'
+        $diagnostics | Should -Not -Match 'resolve-private-input'
+    }
+
     It 'Uses the mounted system root when binding the hidden Include envelope' {
         $mountedRoot = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'mounted-root')
         $config = @{
@@ -374,10 +391,12 @@ resources:
         } | ConvertTo-Json -Depth 30 -Compress
         $original = dsc config get -i $config 2>$errorLog | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
-        $resolvedJson = dsc config resolve -i $config
+        $resolvedJson = dsc --trace-level trace config resolve -i $config 2> $errorLog
         $LASTEXITCODE | Should -Be 0
         $resolved = $resolvedJson | ConvertFrom-Json
         $resolved.outputs.text.type | Should -BeExactly 'secureString'
+        $resolved.outputs.text.value | Should -Match 'example-only'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'example-only'
         $resolved.outputs.object.type | Should -BeExactly 'secureObject'
         $resolved.outputs.wrapped.type | Should -BeExactly 'secureString'
         $actual = dsc config get -i $resolvedJson 2>$errorLog | ConvertFrom-Json

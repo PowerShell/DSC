@@ -1210,6 +1210,7 @@ invalidPath = "Include path '%{path}' must not contain '..'"
 noParameters = "No parameters specified"
 
 [configure.resolve]
+inputEvaluationFailed = "Failed to evaluate configuration input; expression details are redacted"
 staticContextRequired = "Configuration resolution requires a context created with new_for_resolve."
 resourceError = "Failed to resolve resource '%{name}': %{error}"
 requiredParameter = "Configuration parameter '%{name}' requires a value."

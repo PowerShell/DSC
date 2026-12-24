@@ -127,6 +127,9 @@ pub enum DscError {
     #[error("{t}: {0}", t = t!("dscerror.parser"))]
     Parser(String),
 
+    #[error("{t}: {message}", t = t!("dscerror.parser"))]
+    RuntimeFunctionDuringResolve { message: String },
+
     #[error("{t}: {0}", t = t!("dscerror.progress"))]
     Progress(#[from] TemplateError),
 
