@@ -279,12 +279,11 @@ mod tests {
 
     #[test]
     fn preserve_noop_state_strips_in_desired_state_marker() {
-        let mut result: SetResult = TestResult::Resource(ResourceTestResponse {
-            desired_state: json!({ "value": "desired" }),
-            actual_state: json!({ "value": "observed", "extra": "kept", "_inDesiredState": true }),
-            in_desired_state: true,
-            diff_properties: vec!["value".to_string()],
-        }).into();
+        let mut result = SetResult::Resource(ResourceSetResponse {
+            before_state: json!({ "value": "observed", "extra": "kept", "_inDesiredState": true }),
+            after_state: json!({ "value": "desired" }),
+            changed_properties: Some(vec!["value".to_string()]),
+        });
 
         result.preserve_noop_state();
 
