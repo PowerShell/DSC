@@ -78,7 +78,9 @@ Describe 'Process JSON-RPC operations' {
                 $server.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 10 -Compress))
                 $server.StandardInput.Flush()
                 $read = $server.StandardOutput.ReadLineAsync()
-                $read.Wait(30000) | Should -BeTrue -Because "the server must answer '$Method' within 30 seconds"
+                if (-not $read.Wait(30000)) {
+                    throw "The JSON-RPC server didn't answer '$Method' within 30 seconds."
+                }
                 $response = $read.Result | ConvertFrom-Json -Depth 20
                 $response.id | Should -Be $script:requestId
                 $response
@@ -163,9 +165,15 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $env:DSC_RESOURCE_REUSE = $Reuse
         $resourceDirectory = Join-Path $TestDrive 'resources'
         New-Item -Path $resourceDirectory -ItemType Directory | Out-Null
+        # A test-unique server executable keeps unrelated DSC servers out of the reuse assertions.
+        $serverName = "process-rpc-$([guid]::NewGuid().ToString('N'))"
+        $processSource = (Get-Command process).Source
+        Copy-Item -LiteralPath $processSource -Destination (
+            Join-Path $resourceDirectory ($serverName + [System.IO.Path]::GetExtension($processSource)))
         $manifestPath = Join-Path $PSScriptRoot '..\process.dsc.manifests.json'
         $manifests = @((Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable).resources)
         foreach ($manifest in $manifests) {
+            $manifest.jsonrpc.executable = $serverName
             # A unique version keeps DSC from selecting the manifest installed beside dsc.
             $manifest.version = '99.0.0'
             if ($Reuse -eq 'true') {
@@ -239,7 +247,7 @@ Describe 'Process DSC transport integration with reuse <Reuse>' -ForEach @(
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
         $servers = @($result.resources.properties | Where-Object {
             $_.cmdline.Count -eq 2 -and $_.cmdline[1] -eq 'jsonrpc' -and
-                [System.IO.Path]::GetFileNameWithoutExtension($_.cmdline[0]) -eq 'process'
+                [System.IO.Path]::GetFileNameWithoutExtension($_.cmdline[0]) -eq $serverName
         })
         if ($Reuse -eq 'true') {
             $servers | Should -HaveCount 2 -Because 'each instance should observe the server'
