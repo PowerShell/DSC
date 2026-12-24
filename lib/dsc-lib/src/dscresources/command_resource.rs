@@ -14,7 +14,7 @@ use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_with_schema, redact_with_schemas, schema_error_message, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -1600,7 +1600,7 @@ fn validation_input_diagnostics(resource: &DscResource, input: &str, context: &C
         None
     };
     match target.and_then(|target| input_diagnostic_schema(target)) {
-        Some(schema) => serde_json::from_str(input).map(|value| redact_with_schema(&value, &schema)),
+        Some(schema) => serde_json::from_str(input).map(|value| redact_expression_inputs(&value, &schema)),
         None => Ok(Value::String(SECURE_VALUE_REDACTED.to_string())),
     }
 }

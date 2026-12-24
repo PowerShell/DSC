@@ -1177,7 +1177,7 @@ Get-Content -LiteralPath $ResponsePath
         $LASTEXITCODE | Should -Not -Be 0
         $errors = Get-Content -LiteralPath $errorFile -Raw
         $errors.Contains($secret) | Should -BeFalse
-        $errors | Should -Match 'Invalid parameters for configuration resource'
+        $errors | Should -Match "Failed to evaluate property 'secret'; expression details are redacted"
         Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 

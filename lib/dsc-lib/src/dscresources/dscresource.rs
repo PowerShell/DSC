@@ -1251,7 +1251,19 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 ///
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
-    validate_json_with_diagnostics(source, schema, json, |value| redact_with_schema(value, schema))
+    validate_json_with_diagnostics(source, schema, json, |value| redact_expression_inputs(value, schema))
+}
+
+#[test]
+fn configuration_validation_masks_object_expressions_with_sensitive_fields() {
+    use serde_json::json;
+    let schema = json!({"properties": {"settings": {
+        "type": "object", "properties": {"token": {"writeOnly": true}}
+    }}});
+    let input = json!({"settings": "[createObject('token', 'private-canary')]"});
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("/settings"), "{error}");
+    assert!(!error.contains("private-canary"), "{error}");
 }
 
 pub(crate) fn validate_json_with_diagnostics(

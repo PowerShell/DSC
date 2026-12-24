@@ -49,7 +49,8 @@ mod export_filter;
 pub(crate) mod schema_cache;
 
 pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<Value> {
-    if resource.is_group() || resource.as_dsc_resource().is_some_and(|resource| resource.kind == Kind::Importer) {
+    if resource.is_group() || resource.as_dsc_resource()
+        .is_some_and(|resource| matches!(resource.kind, Kind::Adapter | Kind::Importer)) {
         return None;
     }
     if let Some(schema) = resource.schema_as_map() {
@@ -78,6 +79,10 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
     fn redact_resource_inputs(value: &mut Value, hidden: &Value) {
         if let Some(resources) = value.as_array_mut() {
             for resource in resources {
+                if !resource.is_object() {
+                    *resource = hidden.clone();
+                    continue;
+                }
                 if let Some(properties) = resource.get_mut("properties") {
                     *properties = hidden.clone();
                 }
@@ -127,19 +132,24 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
             for member in members.values_mut() {
                 if let Some(output) = member.get_mut("output") {
                     redact_declaration(output, &["value"], hidden);
+                } else {
+                    *member = hidden.clone();
                 }
             }
         }
     }
 
     validate_json_with_diagnostics("Configuration", schema, value, |value| {
-        let mut diagnostic = redact_with_schema(value, schema);
         let hidden = Value::String(parameters::SECURE_VALUE_REDACTED.to_string());
+        if !value.is_object() {
+            return hidden;
+        }
+        let mut diagnostic = redact_with_schema(value, schema);
         if let Some(parameters) = diagnostic.get_mut("parameters") {
             redact_declarations(parameters, &["defaultValue", "allowedValues"], &hidden);
         }
         if let Some(outputs) = diagnostic.get_mut("outputs") {
-            redact_declarations(outputs, &["value"], &hidden);
+            redact_declarations(outputs, &["value", "condition"], &hidden);
         }
         if let Some(functions) = diagnostic.get_mut("functions") {
             redact_function_outputs(functions, &hidden);
@@ -1898,6 +1908,14 @@ pub(crate) fn invoke_resource_property_expressions(
 ) -> Result<Option<Map<String, Value>>, DscError> {
     let Some(properties) = properties else { return Ok(None); };
     let diagnostics = schema.map(|schema| redact_expression_inputs(&Value::Object(properties.clone()), schema));
+    if diagnostics.as_ref().is_some_and(|value| !value.is_object()) {
+        return tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+            evaluate_property_map(parser, context, properties, None).map(Some)
+        }).map_err(|error| match error {
+            DscError::SecureValueTransformation => error,
+            _ => DscError::Parser(t!("configure.mod.sensitivePropertiesEvaluationFailed").to_string()),
+        });
+    }
     evaluate_property_map(parser, context, properties, diagnostics.as_ref().and_then(Value::as_object))
         .map(Some)
 }
@@ -1925,7 +1943,10 @@ fn evaluate_property_map(
             evaluate()?
         } else {
             tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
-                .map_err(|_| DscError::Parser(t!("configure.mod.sensitivePropertyEvaluationFailed", name = name).to_string()))?
+                .map_err(|error| match error {
+                    DscError::SecureValueTransformation => error,
+                    _ => DscError::Parser(t!("configure.mod.sensitivePropertyEvaluationFailed", name = name).to_string()),
+                })?
         };
         result.insert(name.clone(), evaluated);
     }
@@ -2066,7 +2087,10 @@ mod tests {
             ("parameters", json!({"token": {"type": "securestring", "defaultValue": "private-canary"}})),
             ("parameters", json!({"token": {"type": "secureString", "allowedValues": ["private-canary"]}})),
             ("resources", json!({"properties": {"password": "private-canary"}})),
+            ("resources", json!([[{"properties": {"password": "private-canary"}}]])),
+            ("functions", json!([{"members": {"secret": [{"output": {"type": "secureString", "value": "private-canary"}}]}}])),
             ("outputs", json!({"token": {"type": "secureString", "value": "private-canary"}})),
+            ("outputs", json!({"token": {"type": "secureString", "condition": "private-canary"}})),
         ] {
             let document = json!({(field): input});
             let schema = json!({"properties": {(field): {"type": "string"}}});
@@ -2074,6 +2098,28 @@ mod tests {
             assert!(error.contains(&format!("/{field}")), "{error}");
             assert!(!error.contains("private-canary"), "{error}");
         }
+        let document = json!([{"parameters": {"secret": {"type": "secureString", "defaultValue": "private-canary"}}}]);
+        let error = validate_configuration_document(&json!({"type": "object"}), &document).unwrap_err().to_string();
+        assert!(!error.contains("private-canary"), "{error}");
+    }
+
+    #[test]
+    fn configuration_root_write_only_masks_property_names() {
+        let mut parser = Statement::new().unwrap();
+        let properties = json!({"private-key-canary": "[int('invalid')]"});
+        let error = invoke_resource_property_expressions(&mut parser, &Context::new(), properties.as_object(),
+            Some(&json!({"writeOnly": true}))).unwrap_err().to_string();
+        assert!(error.contains("expression details are redacted"), "{error}");
+        assert!(!error.contains("private-key-canary"), "{error}");
+    }
+
+    #[test]
+    fn configuration_generic_adapter_schema_does_not_classify_nested_inputs() {
+        let mut resource = crate::dscresources::dscresource::DscResource::new();
+        resource.kind = Kind::Adapter;
+        resource.schema = json!({"type": "object"}).as_object().cloned();
+        let input = r#"{"resources":[{"properties":{"token":"private-canary"}}]}"#;
+        assert_eq!(diagnostic_state(&resource, input), parameters::SECURE_VALUE_REDACTED);
     }
 
     #[test]

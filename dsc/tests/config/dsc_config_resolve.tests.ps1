@@ -401,7 +401,11 @@ resources:
             parameters = @{ text = @{ type = 'secureString'; defaultValue = 'example-only' } }
             resources = @()
             outputs = @{
-                text = @{ type = 'secureString'; value = 'example-only' }
+                text = @{
+                    type = 'secureString'
+                    condition = "[equals('private-condition', 'private-condition')]"
+                    value = 'example-only'
+                }
                 object = @{ type = 'secureObject'; value = '[json(''{"example":1}'')]' }
                 wrapped = @{ type = 'secureString'; value = "[parameters('text')]" }
                 number = @{ type = 'int'; value = '[add(1,2)]' }
@@ -414,7 +418,7 @@ resources:
         $resolved = $resolvedJson | ConvertFrom-Json
         $resolved.outputs.text.type | Should -BeExactly 'secureString'
         $resolved.outputs.text.value | Should -Match 'example-only'
-        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'example-only'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'example-only|private-condition'
         $resolved.outputs.object.type | Should -BeExactly 'secureObject'
         $resolved.outputs.wrapped.type | Should -BeExactly 'secureString'
         $actual = dsc config get -i $resolvedJson 2>$errorLog | ConvertFrom-Json

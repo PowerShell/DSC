@@ -205,6 +205,9 @@ pub enum DscError {
     #[error("{t}: {0}", t = t!("dscerror.validation"))]
     Validation(String),
 
+    #[error("{t}: {reason}", t = t!("dscerror.validation"), reason = t!("parser.secureValueTransformation"))]
+    SecureValueTransformation,
+
     #[error(transparent)]
     WildcardTypeName(#[from] crate::types::WildcardTypeNameError),
 

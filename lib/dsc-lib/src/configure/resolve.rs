@@ -173,13 +173,12 @@ impl Configurator {
             let mut resolved = HashMap::new();
             for (name, output) in outputs.iter() {
                 let secure = matches!(output.r#type, DataType::SecureString | DataType::SecureObject);
-                if let Some(condition) = &output.condition
-                    && self
-                        .statement_parser
-                        .parse_and_execute(condition, &self.context)?
-                        != Value::Bool(true)
-                {
-                    continue;
+                if let Some(condition) = &output.condition {
+                    let mut evaluate = || self.statement_parser.parse_and_execute(condition, &self.context);
+                    let condition = if secure { evaluate_without_input_diagnostics(evaluate)? } else { evaluate()? };
+                    if condition != Value::Bool(true) {
+                        continue;
+                    }
                 }
                 let ValueOrCopy::Value(expression) = &output.value_or_copy else {
                     return Err(DscError::NotSupported(
