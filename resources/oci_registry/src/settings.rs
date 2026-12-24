@@ -17,6 +17,7 @@ pub const POLICY_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.policy
 
 const DEFAULT_REGISTRY_NAME: &str = "Microsoft";
 const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
+pub const DEFAULT_RETRIES: u32 = 5;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +47,15 @@ pub struct Registry {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub registries: BTreeMap<String, Registry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<u32>,
+}
+
+/// The merged settings used by the Discover and Installer extensions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Effective {
+    pub registries: BTreeMap<String, Registry>,
+    pub retries: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -60,6 +70,8 @@ pub struct RegistryList {
     pub policy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registries: Option<BTreeMap<String, Registry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retries: Option<u32>,
 }
 
 impl Settings {
@@ -154,6 +166,7 @@ fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Re
             } else {
                 BTreeMap::new()
             },
+            retries: None,
         });
     };
     if scope == Scope::AllUsers {
@@ -171,15 +184,18 @@ fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Re
     Ok(settings)
 }
 
-pub fn merge(paths: &[(PathBuf, Scope)]) -> Result<BTreeMap<String, Registry>, String> {
+pub fn merge(paths: &[(PathBuf, Scope)]) -> Result<Effective, String> {
     let mut registries = BTreeMap::new();
+    let mut retries = None;
     for (path, scope) in paths {
-        registries.extend(read_scoped(path, *scope)?.entries()?);
+        let settings = read_scoped(path, *scope)?;
+        registries.extend(settings.entries()?);
+        retries = settings.retries.or(retries);
     }
-    Ok(registries)
+    Ok(Effective { registries, retries: retries.unwrap_or(DEFAULT_RETRIES) })
 }
 
-pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
+pub fn effective() -> Result<Effective, String> {
     let machine = settings_path(Scope::AllUsers, false)?;
     let policy = settings_path(Scope::AllUsers, true)?;
     merge(&[
@@ -196,7 +212,7 @@ pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
 /// Returns an error when registries are invalid, policy targets a non-`allUsers` scope, or `set` omits registries.
 pub fn validate_input(input: &RegistryList, set: bool) -> Result<(), String> {
     if let Some(registries) = &input.registries {
-        Settings { registries: registries.clone() }.entries()?;
+        Settings { registries: registries.clone(), retries: input.retries }.entries()?;
     }
     if input.policy && input.scope != Scope::AllUsers {
         return Err(t!("settings.scope").to_string());
@@ -213,6 +229,7 @@ pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
     Ok(RegistryList {
         name: None,
         registries: Some(settings.registries),
+        retries: settings.retries,
         ..input.clone()
     })
 }
@@ -224,6 +241,7 @@ fn validate_set_input(input: &RegistryList) -> Result<(PathBuf, Settings), Strin
             .registries
             .clone()
             .ok_or_else(|| t!("settings.required").to_string())?,
+        retries: input.retries,
     };
     settings.entries()?;
     if input.scope == Scope::AllUsers && get_security_context() != SecurityContext::Admin {
@@ -247,22 +265,30 @@ pub fn set(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> 
 
 pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let state = get(input)?;
-    let differences = if input
+    let differences = differences(input, &state);
+    Ok((state, differences))
+}
+
+fn differences(input: &RegistryList, state: &RegistryList) -> Vec<String> {
+    let mut differences = Vec::new();
+    if input
         .registries
         .as_ref()
         .is_some_and(|desired| state.registries.as_ref() != Some(desired))
     {
-        vec!["registries".to_string()]
-    } else {
-        Vec::new()
-    };
-    Ok((state, differences))
+        differences.push("registries".to_string());
+    }
+    // Set replaces the whole file, so a desired registry list also manages an omitted retries value.
+    if (input.registries.is_some() || input.retries.is_some()) && input.retries != state.retries {
+        differences.push("retries".to_string());
+    }
+    differences
 }
 
 pub fn preview(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let (_, settings) = validate_set_input(input)?;
     let (state, differences) = test(input)?;
-    Ok((RegistryList { registries: Some(settings.registries), ..state }, differences))
+    Ok((RegistryList { registries: Some(settings.registries), retries: settings.retries, ..state }, differences))
 }
 
 fn validate_machine_source(path: &Path) -> Result<(), String> {
@@ -363,11 +389,38 @@ mod tests {
             write(path, &settings(value), Scope::CurrentUser).unwrap();
         }
         let sources: Vec<_> = paths.iter().cloned().map(|path| (path, Scope::CurrentUser)).collect();
-        let result = merge(&sources).unwrap();
+        let result = merge(&sources).unwrap().registries;
         assert_eq!(result.len(), 4);
         assert_eq!(result["shared"].location, "policy.example");
         fs::remove_file(&paths[2]).unwrap();
-        assert_eq!(merge(&sources).unwrap()["shared"].location, "user.example");
+        assert_eq!(merge(&sources).unwrap().registries["shared"].location, "user.example");
+    }
+
+    #[test]
+    fn retries_default_and_follow_settings_precedence() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<_> = ["machine", "user", "policy"].iter().map(|name| dir.path().join(name)).collect();
+        let sources: Vec<_> = paths.iter().cloned().map(|path| (path, Scope::CurrentUser)).collect();
+        assert_eq!(merge(&sources).unwrap().retries, DEFAULT_RETRIES);
+        write(&paths[0], &settings(json!({"registries":{},"retries":2})), Scope::CurrentUser).unwrap();
+        write(&paths[1], &settings(json!({"registries":{}})), Scope::CurrentUser).unwrap();
+        assert_eq!(merge(&sources).unwrap().retries, 2);
+        write(&paths[1], &settings(json!({"registries":{},"retries":0})), Scope::CurrentUser).unwrap();
+        assert_eq!(merge(&sources).unwrap().retries, 0);
+        write(&paths[2], &settings(json!({"registries":{},"retries":7})), Scope::CurrentUser).unwrap();
+        assert_eq!(merge(&sources).unwrap().retries, 7);
+        assert!(serde_json::from_value::<Settings>(json!({"registries":{},"retries":-1})).is_err());
+    }
+
+    #[test]
+    fn test_reports_retries_differences_for_replacement_lists() {
+        let state = RegistryList { registries: Some(BTreeMap::new()), retries: Some(3), ..RegistryList::default() };
+        let check = |desired| differences(&serde_json::from_value(desired).unwrap(), &state);
+        assert!(check(json!({})).is_empty());
+        assert!(check(json!({"retries":3,"registries":{}})).is_empty());
+        assert_eq!(check(json!({"retries":5})), ["retries"]);
+        assert_eq!(check(json!({"registries":{}})), ["retries"]);
+        assert_eq!(check(json!({"registries":{"a":{"location":"example.com"}},"retries":0})), ["registries", "retries"]);
     }
 
     #[test]
@@ -398,7 +451,7 @@ mod tests {
         let registries = input.registries.unwrap();
         assert_eq!(registries.len(), 2);
         assert_eq!(registries["public"].location, "example.com");
-        assert_eq!(serde_json::to_value(Settings { registries }).unwrap(), value);
+        assert_eq!(serde_json::to_value(Settings { registries, retries: None }).unwrap(), value);
         let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
         assert_eq!(schema["properties"]["registries"]["type"], json!(["object", "null"]));
         assert_eq!(schema["properties"]["registries"]["additionalProperties"]["$ref"], "#/$defs/Registry");
@@ -570,7 +623,7 @@ mod tests {
             (dir.path().join("user"), Scope::CurrentUser),
             (dir.path().join("policy"), Scope::AllUsers),
         ];
-        let defaults = merge(&paths).unwrap();
+        let defaults = merge(&paths).unwrap().registries;
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[DEFAULT_REGISTRY_NAME].location, DEFAULT_REGISTRY_LOCATION);
         assert!(paths.iter().all(|(path, _)| !path.exists()));
@@ -578,10 +631,10 @@ mod tests {
         let user = &paths[1].0;
         write(user, &settings(json!({"registries":{(DEFAULT_REGISTRY_NAME):{"location":"override.example"}}})),
             Scope::CurrentUser).unwrap();
-        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME].location, "override.example");
+        assert_eq!(merge(&paths).unwrap().registries[DEFAULT_REGISTRY_NAME].location, "override.example");
         write(user, &Settings::default(), Scope::CurrentUser).unwrap();
-        assert!(merge(&paths).unwrap().is_empty());
+        assert!(merge(&paths).unwrap().registries.is_empty());
         fs::remove_file(user).unwrap();
-        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME], defaults[DEFAULT_REGISTRY_NAME]);
+        assert_eq!(merge(&paths).unwrap().registries[DEFAULT_REGISTRY_NAME], defaults[DEFAULT_REGISTRY_NAME]);
     }
 }

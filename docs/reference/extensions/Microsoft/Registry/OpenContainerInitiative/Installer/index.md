@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Registry.OpenContainerInitiative/Installer extension reference
-ms.date: 12/10/2026
+ms.date: 12/24/2026
 ms.topic: reference
 title: Microsoft.Registry.OpenContainerInitiative/Installer
 ---
@@ -11,7 +11,7 @@ The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
-Its version is `0.3.0`.
+Its version is `0.4.0`.
 When no current-user registry preference file exists, both extensions use the built-in
 `Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
@@ -50,6 +50,9 @@ Before publication, DSC's shared manifest loader validates the complete resource
 definition without evaluating conditions or resolving executable paths. Invalid definitions aren't
 published and don't prevent a later installation of a corrected artifact.
 An adapter definition must include its `adapter` configuration.
+Registry requests that return HTTP `429 Too Many Requests` are retried according to the effective
+`retries` setting of the Registry resource, which defaults to `5`. Other HTTP errors fail
+immediately.
 
 ## Cache
 

@@ -2,11 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::oci::{self, ARTIFACT, IMAGE};
-use oci_client::{
-    Client, Reference, RegistryOperation,
-    client::{ClientConfig, ClientProtocol},
-    secrets::RegistryAuth,
-};
+use oci_client::Reference;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,7 +93,7 @@ fn validate_descriptor(descriptor: &Value, limit: u64) -> Result<u64, String> {
 }
 
 async fn download(
-    http: &reqwest::Client,
+    http: &oci::Http,
     base: &reqwest::Url,
     reference: &Reference,
     token: Option<&str>,
@@ -118,16 +114,18 @@ async fn download(
         .push(if blob { "blobs" } else { "manifests" }).push(digest);
     let mut redirects = 0;
     let mut response = loop {
-        let mut request = http.get(url.clone()).timeout(Duration::from_secs(300));
-        if !blob {
-            request = request.header(reqwest::header::ACCEPT, IMAGE);
-        }
-        // Never forward registry credentials to a blob storage redirect.
-        if url.origin() == base.origin()
-            && let Some(token) = token {
-            request = request.bearer_auth(token);
-        }
-        let response = request.send().await.map_err(|_| t!("oci.transport").to_string())?;
+        let response = http.send(|client| {
+            let mut request = client.get(url.clone()).timeout(Duration::from_secs(300));
+            if !blob {
+                request = request.header(reqwest::header::ACCEPT, IMAGE);
+            }
+            // Never forward registry credentials to a blob storage redirect.
+            if url.origin() == base.origin()
+                && let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            request
+        }).await?;
         if blob && response.status().is_redirection() && redirects < 5 {
             let location = response.headers().get(reqwest::header::LOCATION)
                 .and_then(|location| location.to_str().ok()).ok_or_else(invalid)?;
@@ -306,13 +304,13 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
     Ok(Some(Installed { manifest_path: path }))
 }
 
-pub async fn install(location: &str, token: Option<&str>, request: &Request, cache: &Path) -> Result<Installed, String> {
+pub async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
     let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
     if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
-    let mut artifacts = oci::discover_artifacts(location, token, Some((&request.type_name, &request.version)),
+    let mut artifacts = oci::discover_artifacts(location, token, retries, Some((&request.type_name, &request.version)),
         |_, tag, error| {
             if tag.is_empty() {
                 eprintln!("{}", serde_json::json!({"warn": error}));
@@ -329,16 +327,8 @@ pub async fn install(location: &str, token: Option<&str>, request: &Request, cac
         return Err(t!("install.ambiguous").to_string());
     }
     let base = oci::registry_url(location)?;
-    let http = oci::http_client()?;
-    let client = Client::new(ClientConfig {
-        protocol: if base.scheme() == "http" { ClientProtocol::Http } else { ClientProtocol::Https },
-        read_timeout: Some(Duration::from_secs(30)),
-        connect_timeout: Some(Duration::from_secs(10)),
-        ..Default::default()
-    });
-    let auth = token.map_or(RegistryAuth::Anonymous, |token| RegistryAuth::Bearer(token.to_string()));
-    let repository_token = client.auth(&artifact.reference, &auth, RegistryOperation::Pull).await
-        .map_err(|_| t!("oci.transport").to_string())?;
+    let http = oci::http_client(retries)?;
+    let repository_token = oci::pull_token(&http, &base, &artifact.reference, token).await?;
     let mut bytes = std::io::Cursor::new(Vec::new());
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
         &artifact.descriptor, &mut bytes).await?;
@@ -543,7 +533,7 @@ pub(crate) mod tests {
         for name in ["package/__init__.py", ".config/settings.json", "data/my file.txt", "data/\u{e9}.txt"] {
             let server = RegistryServer::new(install_routes(test_archive(name)), None);
             let cache = tempfile::tempdir().unwrap();
-            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            let installed = install(&server.url, None, 0, &request(), cache.path()).await.unwrap();
             assert!(installed.manifest_path.parent().unwrap().join(name).is_file());
         }
         assert!(filesystem_component("_Contoso"));
@@ -566,14 +556,14 @@ pub(crate) mod tests {
         let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
         let cache = link.join("cache");
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(install(&server.url, None, &request(), &cache).await.is_err());
+        assert!(install(&server.url, None, 0, &request(), &cache).await.is_err());
         assert!(!cache.exists());
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(install(&server.url, None, &request(), &cache).await.is_ok());
+        assert!(install(&server.url, None, 0, &request(), &cache).await.is_ok());
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(install(&server.url, None, &request(), &cache).await.is_err());
+        assert!(install(&server.url, None, 0, &request(), &cache).await.is_err());
         fs::set_permissions(&backing, fs::Permissions::from_mode(0o1777)).unwrap();
-        assert!(install(&server.url, None, &request(), &cache).await.is_ok());
+        assert!(install(&server.url, None, 0, &request(), &cache).await.is_ok());
         assert!(check_path(&link, &link).is_err());
     }
 
@@ -596,7 +586,7 @@ pub(crate) mod tests {
             let server = RegistryServer::new(install_routes_with_manifest(
                 test_archive("implementation"), serde_json::to_vec(&manifest).unwrap()), None);
             let cache = tempfile::tempdir().unwrap();
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{field}");
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err(), "{field}");
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{field}");
             let mut corrected = valid.clone();
             if field == "kind" {
@@ -605,7 +595,7 @@ pub(crate) mod tests {
             }
             let server = RegistryServer::new(install_routes_with_manifest(
                 test_archive("implementation"), serde_json::to_vec(&corrected).unwrap()), None);
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_ok(), "{field}");
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_ok(), "{field}");
         }
     }
 
@@ -614,7 +604,7 @@ pub(crate) mod tests {
         for token in [None, Some("private-registry-token")] {
             let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), token);
             let cache = tempfile::tempdir().unwrap();
-            let installed = install(&server.url, token, &request(), cache.path()).await.unwrap();
+            let installed = install(&server.url, token, 0, &request(), cache.path()).await.unwrap();
             assert!(installed.manifest_path.starts_with(cache.path().join("resource")));
             let directory = installed.manifest_path.parent().unwrap();
             assert!(directory.ends_with(Path::new("Test.Oci").join("Example").join("1.0.0")));
@@ -630,7 +620,7 @@ pub(crate) mod tests {
             fs::create_dir(directory.parent().unwrap().join("2.0.0")).unwrap();
             let blobs = server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count();
             assert_eq!(blobs, 2);
-            let repeated = install(&server.url, token, &request(), cache.path()).await.unwrap();
+            let repeated = install(&server.url, token, 0, &request(), cache.path()).await.unwrap();
             assert_eq!(repeated.manifest_path, installed.manifest_path);
             assert!(directory.parent().unwrap().join("2.0.0").is_dir());
             assert_eq!(server.requests.lock().unwrap().iter().filter(|path| path.contains("/blobs/")).count(), blobs + 1);
@@ -650,7 +640,7 @@ pub(crate) mod tests {
                 ("Content-Type: application/json\r\n".into(), b"not-json".to_vec()));
             let server = RegistryServer::new(routes, None);
             let cache = tempfile::tempdir().unwrap();
-            let result = install(&server.url, None, &request(), cache.path()).await;
+            let result = install(&server.url, None, 0, &request(), cache.path()).await;
             assert_eq!(result.is_err(), requested_tag, "{:?}; requests: {:?}", result.as_ref().err(), server.requests.lock().unwrap());
         }
     }
@@ -664,7 +654,7 @@ pub(crate) mod tests {
         *catalog = serde_json::to_vec(&document).unwrap();
         let server = RegistryServer::new(routes, None);
         let cache = tempfile::tempdir().unwrap();
-        assert!(install(&server.url, None, &request(), cache.path()).await.is_ok());
+        assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_ok());
     }
 
     #[tokio::test]
@@ -677,7 +667,7 @@ pub(crate) mod tests {
             bytes[0] ^= 1;
             let server = RegistryServer::new(routes, None);
             let cache = tempfile::tempdir().unwrap();
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err());
             assert!(!cache.path().join("resource").exists());
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
         }
@@ -691,7 +681,7 @@ pub(crate) mod tests {
             ".dsc-rejected", ".DSC-REJECTED/payload"] {
             let server = RegistryServer::new(install_routes(test_archive(name)), None);
             let cache = tempfile::tempdir().unwrap();
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{name}");
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err(), "{name}");
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0, "{name}");
         }
     }
@@ -713,7 +703,7 @@ pub(crate) mod tests {
             let manifest = manifest.to_string().replace(token, r"\u0070rivate-registry-token").into_bytes();
             let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), Some(token));
             let cache = tempfile::tempdir().unwrap();
-            assert!(install(&server.url, Some(token), &request(), cache.path()).await.is_err());
+            assert!(install(&server.url, Some(token), 0, &request(), cache.path()).await.is_err());
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
         }
     }
@@ -747,7 +737,7 @@ pub(crate) mod tests {
             routes.insert("/oauth2/token".into(), (String::new(), json!({"token":token}).to_string().into_bytes()));
             let server = RegistryServer::new(routes, Some(token));
             let cache = tempfile::tempdir().unwrap();
-            let error = install(&server.url, None, &request(), cache.path()).await.unwrap_err();
+            let error = install(&server.url, None, 0, &request(), cache.path()).await.unwrap_err();
             assert_eq!(error, t!("oci.credentialMetadata").to_string());
             assert!(!error.contains(token));
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
@@ -761,11 +751,11 @@ pub(crate) mod tests {
         for nested_directory in [false, true] {
             let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), None);
             let cache = tempfile::tempdir().unwrap();
-            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            let installed = install(&server.url, None, 0, &request(), cache.path()).await.unwrap();
             let bin = installed.manifest_path.parent().unwrap().join("bin");
             let target = if nested_directory { bin } else { bin.join("implementation") };
             fs::set_permissions(&target, fs::Permissions::from_mode(if nested_directory { 0o777 } else { 0o666 })).unwrap();
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err());
         }
         let cache = tempfile::tempdir().unwrap();
         let staging = tempfile::tempdir_in(cache.path()).unwrap();
@@ -786,7 +776,7 @@ pub(crate) mod tests {
         })).unwrap();
         let server = RegistryServer::new(install_routes_with_manifest(test_archive("implementation"), manifest), None);
         let cache = tempfile::tempdir().unwrap();
-        assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+        assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err());
         assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
     }
 
@@ -796,7 +786,7 @@ pub(crate) mod tests {
         for target in ["root", "version", "nested", "payload"] {
             let server = RegistryServer::new(install_routes(test_archive("bin/implementation")), None);
             let cache = tempfile::tempdir().unwrap();
-            let installed = install(&server.url, None, &request(), cache.path()).await.unwrap();
+            let installed = install(&server.url, None, 0, &request(), cache.path()).await.unwrap();
             let directory = installed.manifest_path.parent().unwrap();
             let nested = directory.join("bin");
             let payload = nested.join("implementation");
@@ -809,7 +799,7 @@ pub(crate) mod tests {
             let output = std::process::Command::new("icacls.exe")
                 .arg(path).args(["/grant", "*S-1-1-0:M", "/Q"]).output().unwrap();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err(), "{target}");
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err(), "{target}");
         }
         let cache = tempfile::tempdir().unwrap();
         let staging = tempfile::tempdir_in(cache.path()).unwrap();
@@ -892,7 +882,7 @@ pub(crate) mod tests {
                 (format!("Content-Type: {IMAGE}\r\n"), bytes));
             let server = RegistryServer::new(routes, None);
             let cache = tempfile::tempdir().unwrap();
-            assert!(install(&server.url, None, &request(), cache.path()).await.is_err());
+            assert!(install(&server.url, None, 0, &request(), cache.path()).await.is_err());
             assert!(!server.requests.lock().unwrap().iter().any(|path| path.contains("/blobs/")));
             assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 0);
         }

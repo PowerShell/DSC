@@ -1,13 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use oci_client::{
-    Client, Reference, RegistryOperation,
-    client::{ClientConfig, ClientProtocol},
-    secrets::RegistryAuth,
-};
+use oci_client::Reference;
 use reqwest::{
-    Url,
+    StatusCode, Url,
     header::{ACCEPT, LINK, WWW_AUTHENTICATE},
 };
 use rust_i18n::t;
@@ -60,14 +56,61 @@ fn transport_error<T>(_: T) -> String {
     t!("oci.transport").to_string()
 }
 
-pub(crate) fn http_client() -> Result<reqwest::Client, String> {
+/// An HTTP client that retries registry requests throttled with HTTP 429.
+pub(crate) struct Http {
+    client: reqwest::Client,
+    retries: u32,
+    debug: fn(&str),
+}
+
+fn emit_debug(message: &str) {
+    eprintln!("{}", json!({"debug": message}));
+}
+
+fn initial_retry_delay() -> Duration {
+    use std::hash::{BuildHasher, Hasher};
+    // Each RandomState is seeded with fresh random keys, which is sufficient for jitter.
+    let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    Duration::from_millis(500 + random % 501)
+}
+
+impl Http {
+    /// Sends a request built by `request`, retrying only HTTP 429 responses with exponential backoff.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the request fails or the registry is still throttling after all retries.
+    pub(crate) async fn send(
+        &self,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, String> {
+        let mut delay: Option<Duration> = None;
+        for remaining in (0..=self.retries).rev() {
+            let response = request(&self.client).send().await.map_err(transport_error)?;
+            if response.status() != StatusCode::TOO_MANY_REQUESTS {
+                return Ok(response);
+            }
+            if remaining == 0 {
+                break;
+            }
+            let next = delay.map_or_else(initial_retry_delay, |delay| delay.saturating_mul(2));
+            (self.debug)(&t!("oci.retry", delay = next.as_millis(), remaining = remaining - 1));
+            tokio::time::sleep(next).await;
+            delay = Some(next);
+        }
+        Err(t!("oci.rateLimited", retries = self.retries).to_string())
+    }
+}
+
+pub(crate) fn http_client(retries: u32) -> Result<Http, String> {
     #[cfg(not(windows))]
     TLS_PROVIDER.as_ref().map_err(Clone::clone)?;
-    reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(transport_error)
+        .map_err(transport_error)?;
+    Ok(Http { client, retries, debug: emit_debug })
 }
 
 fn invalid() -> String {
@@ -150,9 +193,10 @@ fn select_child<'a>(index: &'a Value, platform: (&str, &str)) -> Result<Option<&
 }
 
 async fn anonymous_token(
-    http: &reqwest::Client,
+    http: &Http,
     base: &Url,
     response: &reqwest::Response,
+    scope: Option<&str>,
 ) -> Result<String, String> {
     let header = response
         .headers()
@@ -183,13 +227,14 @@ async fn anonymous_token(
         }
         {
             let mut query = realm.query_pairs_mut();
-            for key in ["service", "scope"] {
-                if let Some(value) = parameter(key) {
-                    query.append_pair(key, &value);
-                }
+            if let Some(value) = parameter("service") {
+                query.append_pair("service", &value);
+            }
+            if let Some(value) = scope.map(str::to_string).or_else(|| parameter("scope")) {
+                query.append_pair("scope", &value);
             }
         }
-        let grant = http.get(realm).send().await.map_err(transport_error)?;
+        let grant = http.send(|client| client.get(realm.clone())).await?;
         if !grant.status().is_success() {
             return Err(t!("oci.token").to_string());
         }
@@ -205,8 +250,74 @@ async fn anonymous_token(
     Err(t!("oci.token").to_string())
 }
 
+/// Returns the bearer token used to pull from a repository, negotiating an anonymous token when required.
+pub(crate) async fn pull_token(
+    http: &Http,
+    base: &Url,
+    reference: &Reference,
+    token: Option<&str>,
+) -> Result<Option<String>, String> {
+    if let Some(token) = token {
+        return Ok(Some(token.to_string()));
+    }
+    let url = base.join("v2/").map_err(transport_error)?;
+    let response = http.send(|client| client.get(url.clone())).await?;
+    if response.status() != StatusCode::UNAUTHORIZED || !response.headers().contains_key(WWW_AUTHENTICATE) {
+        return Ok(None);
+    }
+    let scope = format!("repository:{}:pull", reference.repository());
+    anonymous_token(http, base, &response, Some(&scope)).await.map(Some)
+}
+
+fn bearer(request: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
+    match token {
+        Some(token) => request.bearer_auth(token),
+        None => request,
+    }
+}
+
+fn repository_url(base: &Url, reference: &Reference, path: &[&str]) -> Result<Url, String> {
+    let mut url = base.clone();
+    url.path_segments_mut()
+        .map_err(|()| invalid())?
+        .clear()
+        .push("v2")
+        .extend(reference.repository().split('/'))
+        .extend(path);
+    Ok(url)
+}
+
+async fn list_tags(
+    http: &Http,
+    base: &Url,
+    reference: &Reference,
+    token: Option<&str>,
+    last: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut url = repository_url(base, reference, &["tags", "list"])?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("n", "100");
+        if let Some(last) = last {
+            query.append_pair("last", last);
+        }
+    }
+    let response = http.send(|client| bearer(client.get(url.clone()), token)).await?;
+    if !response.status().is_success() {
+        return Err(transport_error(response.status()));
+    }
+    match limited_json(response).await?.get("tags") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(tags)) => tags
+            .iter()
+            .map(|tag| tag.as_str().map(str::to_string).ok_or_else(invalid))
+            .collect(),
+        Some(_) => Err(invalid()),
+    }
+}
+
 async fn catalog(
-    http: &reqwest::Client,
+    http: &Http,
     base: &Url,
     token: Option<&str>,
     mut warn: impl FnMut(&str) -> Result<(), String>,
@@ -223,19 +334,14 @@ async fn catalog(
             {
                 return Err(t!("oci.pagination").to_string());
             }
-            let mut request = http.get(url.clone());
-            if let Some(token) = &catalog_token {
-                request = request.bearer_auth(token);
-            }
-            let mut response = request.send().await.map_err(transport_error)?;
-            if response.status() == reqwest::StatusCode::UNAUTHORIZED && catalog_token.is_none() {
-                let token = anonymous_token(http, base, &response).await?;
+            let mut response = http
+                .send(|client| bearer(client.get(url.clone()), catalog_token.as_deref()))
+                .await?;
+            if response.status() == StatusCode::UNAUTHORIZED && catalog_token.is_none() {
+                let token = anonymous_token(http, base, &response, None).await?;
                 response = http
-                    .get(url.clone())
-                    .bearer_auth(&token)
-                    .send()
-                    .await
-                    .map_err(transport_error)?;
+                    .send(|client| client.get(url.clone()).bearer_auth(&token))
+                    .await?;
                 catalog_token = Some(token);
             }
             if !response.status().is_success() {
@@ -299,29 +405,16 @@ async fn limited_json(response: reqwest::Response) -> Result<Value, String> {
 }
 
 async fn manifest(
-    http: &reqwest::Client,
+    http: &Http,
     base: &Url,
     reference: &Reference,
     token: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    let mut url = base.clone();
-    url.path_segments_mut()
-        .map_err(|()| invalid())?
-        .clear()
-        .push("v2")
-        .extend(reference.repository().split('/'))
-        .push("manifests")
-        .push(
-            reference
-                .digest()
-                .or_else(|| reference.tag())
-                .ok_or_else(invalid)?,
-        );
-    let mut request = http.get(url).header(ACCEPT, format!("{INDEX}, {IMAGE}"));
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
-    }
-    let response = request.send().await.map_err(transport_error)?;
+    let selector = reference.digest().or_else(|| reference.tag()).ok_or_else(invalid)?;
+    let url = repository_url(base, reference, &["manifests", selector])?;
+    let response = http
+        .send(|client| bearer(client.get(url.clone()).header(ACCEPT, format!("{INDEX}, {IMAGE}")), token))
+        .await?;
     if !response.status().is_success() {
         return Err(transport_error(response.status()));
     }
@@ -329,7 +422,7 @@ async fn manifest(
 }
 
 async fn discover_tag(
-    http: &reqwest::Client,
+    http: &Http,
     base: &Url,
     reference: &Reference,
     token: Option<&str>,
@@ -384,34 +477,23 @@ pub(crate) struct Artifact {
 pub async fn discover(
     location: &str,
     token: Option<&str>,
+    retries: u32,
     warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
-    Ok(discover_artifacts(location, token, None, warn).await?
+    Ok(discover_artifacts(location, token, retries, None, warn).await?
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
 pub(crate) async fn discover_artifacts(
     location: &str,
     token: Option<&str>,
+    retries: u32,
     requested: Option<(&str, &str)>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
-    let http = http_client()?;
-    let client = Client::new(ClientConfig {
-        protocol: if base.scheme() == "http" {
-            ClientProtocol::Http
-        } else {
-            ClientProtocol::Https
-        },
-        read_timeout: Some(Duration::from_secs(30)),
-        connect_timeout: Some(Duration::from_secs(10)),
-        ..Default::default()
-    });
-    let auth = token.map_or(RegistryAuth::Anonymous, |token| {
-        RegistryAuth::Bearer(token.to_string())
-    });
+    let http = http_client(retries)?;
     let platform = host_platform()?;
     let mut resources = Vec::new();
     for repository in catalog(&http, &base, token, |error| warn("_catalog", "", error)).await? {
@@ -422,11 +504,7 @@ pub(crate) async fn discover_artifacts(
                 continue;
             }
         };
-        let repository_token = match client
-            .auth(&reference, &auth, RegistryOperation::Pull)
-            .await
-            .map_err(transport_error)
-        {
+        let repository_token = match pull_token(&http, &base, &reference, token).await {
             Ok(token) => token,
             Err(error) => {
                 warn(&repository, "", &error)?;
@@ -436,26 +514,22 @@ pub(crate) async fn discover_artifacts(
         let mut tags = BTreeSet::new();
         let mut last = None;
         loop {
-            let page = match client
-                .list_tags(&reference, &auth, Some(100), last.as_deref())
-                .await
-                .map_err(transport_error)
-            {
+            let page = match list_tags(&http, &base, &reference, repository_token.as_deref(), last.as_deref()).await {
                 Ok(page) => page,
                 Err(error) => {
                     warn(&repository, "", &error)?;
                     break;
                 }
             };
-            if page.tags.is_empty() {
+            if page.is_empty() {
                 break;
             }
-            let cursor = page.tags.last().cloned().ok_or_else(invalid)?;
-            if last.as_ref() == Some(&cursor) || page.tags.iter().all(|tag| tags.contains(tag)) {
+            let cursor = page.last().cloned().ok_or_else(invalid)?;
+            if last.as_ref() == Some(&cursor) || page.iter().all(|tag| tags.contains(tag)) {
                 warn(&repository, "", &t!("oci.pagination"))?;
                 break;
             }
-            tags.extend(page.tags);
+            tags.extend(page);
             last = Some(cursor);
         }
         for tag in tags {
@@ -522,6 +596,8 @@ pub(crate) mod tests {
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
+        /// Number of HTTP 429 responses to return for a path before serving it normally.
+        pub(crate) throttled: Arc<Mutex<BTreeMap<String, usize>>>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
     }
@@ -538,6 +614,8 @@ pub(crate) mod tests {
             let requests = Arc::new(Mutex::new(Vec::new()));
             let worker_stop = stop.clone();
             let worker_requests = requests.clone();
+            let throttled = Arc::new(Mutex::new(BTreeMap::<String, usize>::new()));
+            let worker_throttled = throttled.clone();
             let token = token.map(str::to_string);
             let worker = thread::spawn(move || {
                 while !worker_stop.load(Ordering::Relaxed) {
@@ -573,7 +651,13 @@ pub(crate) mod tests {
                     let grant = routes
                         .get("/oauth2/token")
                         .filter(|_| path.starts_with("/oauth2/token?"));
-                    let (status, headers, body) = if let Some((headers, body)) = grant {
+                    let throttle = worker_throttled.lock().unwrap().get_mut(&path)
+                        .filter(|remaining| **remaining > 0)
+                        .map(|remaining| *remaining -= 1)
+                        .is_some();
+                    let (status, headers, body) = if throttle {
+                        ("429 Too Many Requests", String::new(), Vec::new())
+                    } else if let Some((headers, body)) = grant {
                         ("200 OK", headers.clone(), body.clone())
                     } else if !authorized {
                         let challenge = if routes.contains_key("/oauth2/token") {
@@ -621,6 +705,7 @@ pub(crate) mod tests {
             Self {
                 url: format!("http://{address}"),
                 requests,
+                throttled,
                 stop,
                 worker: Some(worker),
             }
@@ -635,6 +720,75 @@ pub(crate) mod tests {
                 result.unwrap();
             }
         }
+    }
+
+    thread_local! {
+        static RETRY_MESSAGES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn capture_retry(message: &str) {
+        RETRY_MESSAGES.with(|messages| messages.borrow_mut().push(message.to_string()));
+    }
+
+    fn take_retry_messages() -> Vec<String> {
+        RETRY_MESSAGES.with(|messages| messages.take())
+    }
+
+    fn retry_delay(message: &str) -> u64 {
+        message.split("retrying in ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn retries_only_throttled_requests_with_exponential_backoff() {
+        let server = RegistryServer::new(routes(false), None);
+        let path = "/v2/_catalog?n=100";
+        let url = format!("{}{path}", server.url);
+        server.throttled.lock().unwrap().insert(path.into(), 2);
+        let http = Http { retries: 2, debug: capture_retry, ..http_client(0).unwrap() };
+        take_retry_messages();
+        let response = http.send(|client| client.get(&url)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(server.requests.lock().unwrap().len(), 3);
+        let messages = take_retry_messages();
+        assert_eq!(messages.len(), 2);
+        assert!(messages[0].contains("1 retries remaining"), "{}", messages[0]);
+        assert!(messages[1].contains("0 retries remaining"), "{}", messages[1]);
+        let first = retry_delay(&messages[0]);
+        assert!((500..=1000).contains(&first), "{first}");
+        assert_eq!(retry_delay(&messages[1]), first * 2);
+
+        let missing = format!("{}/missing", server.url);
+        let response = http.send(|client| client.get(&missing)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(server.requests.lock().unwrap().len(), 4);
+        assert!(take_retry_messages().is_empty());
+    }
+
+    #[tokio::test]
+    async fn exhausted_or_disabled_retries_fail_with_rate_limit_error() {
+        for retries in [0, 1] {
+            let server = RegistryServer::new(routes(false), None);
+            let path = "/v2/_catalog?n=100";
+            let url = format!("{}{path}", server.url);
+            server.throttled.lock().unwrap().insert(path.into(), 5);
+            let http = Http { retries, debug: capture_retry, ..http_client(0).unwrap() };
+            take_retry_messages();
+            let error = http.send(|client| client.get(&url)).await.unwrap_err();
+            assert_eq!(error, t!("oci.rateLimited", retries = retries).to_string());
+            assert_eq!(server.requests.lock().unwrap().len(), retries as usize + 1);
+            assert_eq!(take_retry_messages().len(), retries as usize);
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_retries_throttled_tag_and_manifest_requests() {
+        let server = RegistryServer::new(routes(false), None);
+        for path in ["/v2/dsc/resource/test.oci/tags/list?n=100", "/v2/dsc/resource/test.oci/manifests/example-1.0.0"] {
+            server.throttled.lock().unwrap().insert(path.into(), 1);
+        }
+        let resources = discover(&server.url, None, 1, |_, _, error| panic!("{error}")).await.unwrap();
+        assert_eq!(resources.len(), 1);
+        assert!(server.throttled.lock().unwrap().values().all(|remaining| *remaining == 0));
     }
 
     #[test]
@@ -739,7 +893,7 @@ pub(crate) mod tests {
     async fn paginated_discovery_reads_only_index_annotations_for_both_auth_modes() {
         for token in [None, Some("test-token")] {
             let server = RegistryServer::new(routes(false), token);
-            let resources = discover(&server.url, token, |_, _, error| panic!("{error}"))
+            let resources = discover(&server.url, token, 0, |_, _, error| panic!("{error}"))
                 .await
                 .unwrap();
             assert_eq!(resources.len(), 1);
@@ -779,7 +933,7 @@ pub(crate) mod tests {
             }
             routes.get_mut(path).unwrap().1 = serde_json::to_vec(&index).unwrap();
             let server = RegistryServer::new(routes, None);
-            let resources = discover(&server.url, None, |_, _, error| panic!("{error}"))
+            let resources = discover(&server.url, None, 0, |_, _, error| panic!("{error}"))
                 .await.unwrap();
             if compatible {
                 assert_eq!(resources[0]["requireAdapter"], "Test/Adapter");
@@ -807,7 +961,7 @@ pub(crate) mod tests {
             routes.get_mut(path).unwrap().1 = serde_json::to_vec(&index).unwrap();
             let server = RegistryServer::new(routes, None);
             let mut warnings = Vec::new();
-            let resources = discover(&server.url, None, |_, _, error| {
+            let resources = discover(&server.url, None, 0, |_, _, error| {
                 warnings.push(error.to_string());
                 Ok(())
             }).await.unwrap();
@@ -828,7 +982,7 @@ pub(crate) mod tests {
                 ),
             );
             let server = RegistryServer::new(routes, Some("catalog-token"));
-            let http = http_client().unwrap();
+            let http = http_client(0).unwrap();
             let repositories = catalog(&http, &registry_url(&server.url).unwrap(), None, |error| {
                 panic!("{error}")
             })
@@ -864,7 +1018,7 @@ pub(crate) mod tests {
         let server = RegistryServer::new(routes, Some("catalog-token"));
         let mut warnings = Vec::new();
         let repositories = catalog(
-            &http_client().unwrap(),
+            &http_client(0).unwrap(),
             &registry_url(&server.url).unwrap(),
             None,
             |error| {
@@ -884,7 +1038,7 @@ pub(crate) mod tests {
         let server = RegistryServer::new(routes(false), Some("required-token"));
         let mut warnings = Vec::new();
         assert!(
-            discover(&server.url, None, |_, _, error| {
+            discover(&server.url, None, 0, |_, _, error| {
                 warnings.push(error.to_string());
                 Ok(())
             })
@@ -897,7 +1051,7 @@ pub(crate) mod tests {
         let server = RegistryServer::new(routes(true), None);
         let mut warnings = Vec::new();
         assert!(
-            discover(&server.url, None, |_, _, error| {
+            discover(&server.url, None, 0, |_, _, error| {
                 warnings.push(error.to_string());
                 Ok(())
             })
@@ -967,7 +1121,7 @@ pub(crate) mod tests {
             }
             let server = RegistryServer::new(routes, None);
             let mut warnings = Vec::new();
-            let resources = discover(&server.url, None, |repository, _, error| {
+            let resources = discover(&server.url, None, 0, |repository, _, error| {
                 warnings.push((repository.to_string(), error.to_string()));
                 Ok(())
             })
@@ -1022,7 +1176,7 @@ pub(crate) mod tests {
             serde_json::to_vec(&json!({"name": "dsc/resource/test.oci", "tags": (1..=6).map(|version| format!("example-{version}.0.0")).collect::<Vec<_>>()})).unwrap();
         let server = RegistryServer::new(all_routes, None);
         let mut warnings = Vec::new();
-        let resources = discover(&server.url, None, |repository, tag, error| {
+        let resources = discover(&server.url, None, 0, |repository, tag, error| {
             warnings.push((repository.to_string(), tag.to_string(), error.to_string()));
             Ok(())
         })
@@ -1060,7 +1214,7 @@ pub(crate) mod tests {
                 .parse()
                 .unwrap();
             let result = manifest(
-                &http_client().unwrap(),
+                &http_client(0).unwrap(),
                 &base,
                 &reference,
                 Some("test-token"),
@@ -1122,7 +1276,7 @@ pub(crate) mod tests {
                     .unwrap();
             let result = tokio::time::timeout(
                 Duration::from_secs(5),
-                manifest(&http_client().unwrap(), &base, &reference, None),
+                manifest(&http_client(0).unwrap(), &base, &reference, None),
             )
             .await;
             release.send(()).unwrap();
