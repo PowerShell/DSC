@@ -227,6 +227,9 @@ if ($Operation -eq 'fail-get') {
 }
 $configuration = $input | Out-String | ConvertFrom-Json
 $resource = $configuration.resources[0]
+if ($resource.properties.logPath) {
+    Add-Content -LiteralPath $resource.properties.logPath -Value $Operation
+}
 $properties = @{ value = 'current'; id = 'generated' }
 if ($Operation -eq 'set') {
     if ($resource.properties.value -eq 'current') {
@@ -265,7 +268,7 @@ $state | ConvertTo-Json -Depth 10 -Compress
                 content = @{}
                 schema = @{
                     type = 'object'
-                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true } }
+                    properties = @{ value = @{ type = 'string' }; id = @{ type = 'string'; readOnly = $true }; logPath = @{ type = 'string' } }
                 }
             } | ConvertTo-Json -Depth 10 |
                 Set-Content -LiteralPath (Join-Path $TestDrive 'pretest-adapted.dsc.adaptedresource.json')
@@ -309,6 +312,65 @@ $state | ConvertTo-Json -Depth 10 -Compress
             }
         }
 
+        It 'preserves observed properties and normalizes beforeState for compliant what-if with <TestState> test results' -ForEach @(
+            @{ TestState = 'full' }
+            @{ TestState = 'compliance-only' }
+        ) {
+            $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            $manifest.get.args[-1] = 'get'
+            $manifest.test.args[-1] = $TestState
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+
+            $adaptedLog = Join-Path $TestDrive "pretest-adapter-whatif-adapted-$TestState.log"
+            $adaptedConfig = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'current'; logPath = $adaptedLog } })
+            }
+            $errorPath = Join-Path $TestDrive "pretest-adapter-whatif-adapted-$TestState-err.log"
+            $out = dsc config set --what-if -i ($adaptedConfig | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            @(Get-Content -LiteralPath $adaptedLog) | Should -Be @('test', 'get')
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $result.afterState.value | Should -BeExactly 'current'
+            $result.afterState.id | Should -BeExactly 'generated'
+            $result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $result.changedProperties | Should -BeNullOrEmpty
+
+            $directLog = Join-Path $TestDrive "pretest-adapter-whatif-direct-$TestState.log"
+            $directConfig = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'fullAdapter'
+                        type       = 'Test/PretestAdapter'
+                        properties = @{
+                            resources = @(@{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'current'; logPath = $directLog } })
+                        }
+                    }
+                )
+            }
+            $directErrorPath = Join-Path $TestDrive "pretest-adapter-whatif-direct-$TestState-err.log"
+            $directOut = dsc config set --what-if -i ($directConfig | ConvertTo-Json -Depth 10) 2> $directErrorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $directErrorPath -Raw)
+            $directOut.hadErrors | Should -BeFalse
+            @(Get-Content -LiteralPath $directLog) | Should -Be @('test', 'get')
+            $directResult = $directOut.results[0].result
+            $directResult.beforeState.PSObject.Properties.Name | Should -Contain 'resources'
+            $directResult.beforeState.PSObject.Properties.Name | Should -Not -Contain 'result'
+            $directResult.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $directResult.beforeState.resources[0].properties.value | Should -BeExactly 'current'
+            $directResult.beforeState.resources[0].properties.id | Should -BeExactly 'generated'
+            $directResult.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $directResult.afterState.result[0].properties.value | Should -BeExactly 'current'
+            $directResult.afterState.result[0].properties.id | Should -BeExactly 'generated'
+            $directResult.changedProperties | Should -BeNullOrEmpty
+        }
+
         It 'propagates get failures after a compliant adapter pretest' {
             $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
             $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
@@ -324,6 +386,164 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $LASTEXITCODE | Should -Not -Be 0
             $out | Should -BeNullOrEmpty
             Get-Content -LiteralPath $errorPath -Raw | Should -Match 'adapter get failed'
+        }
+
+        It 'reuses synthetic test get state without duplicate adapter get for <Mode>' -ForEach @(
+            @{ Mode = 'actual'; WhatIf = $false }
+            @{ Mode = 'what-if'; WhatIf = $true }
+        ) {
+            $scriptPath = Join-Path $TestDrive 'synthetic-test-adapter.ps1'
+            @'
+param([string]$Operation)
+$ErrorActionPreference = 'Stop'
+$props = $input | Out-String | ConvertFrom-Json
+if ($props.logPath) {
+    Add-Content -LiteralPath $props.logPath -Value $Operation
+}
+if ($Operation -eq 'set') {
+    throw 'compliant adapter set should be skipped'
+}
+@{ value = 'current'; id = 'generated'; logPath = $props.logPath } | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type      = 'Test/SyntheticTestAdapter'
+                version   = '1.0.0'
+                kind      = 'adapter'
+                adapter   = @{ inputKind = 'single' }
+                get       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'get'); input = 'stdin' }
+                set       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'set'); input = 'stdin'; return = 'state'; implementsPretest = $false }
+                schema    = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'synthetic-test-adapter.dsc.resource.json')
+            @{
+                '$schema'      = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+                type           = 'Test/SyntheticTestAdapted'
+                version        = '1.0.0'
+                kind           = 'resource'
+                requireAdapter = 'Test/SyntheticTestAdapter'
+                capabilities   = @('get', 'set')
+                content        = @{}
+                schema         = @{
+                    type       = 'object'
+                    properties = @{
+                        value   = @{ type = 'string' }
+                        id      = @{ type = 'string'; readOnly = $true }
+                        logPath = @{ type = 'string' }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'synthetic-test-adapted.dsc.adaptedresource.json')
+
+            $logPath = Join-Path $TestDrive "synthetic-adapter-$Mode.log"
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'adapted'
+                        type       = 'Test/SyntheticTestAdapted'
+                        properties = @{ value = 'current'; logPath = $logPath }
+                    }
+                )
+            }
+            $errorPath = Join-Path $TestDrive "synthetic-adapter-$Mode-err.log"
+            $dscArgs = @('config', 'set')
+            if ($WhatIf) {
+                $dscArgs += '--what-if'
+            }
+            $dscArgs += @('-i', ($configuration | ConvertTo-Json -Depth 10))
+            $out = & dsc @dscArgs 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            $calls = @(Get-Content -LiteralPath $logPath)
+            $calls | Should -Be @('get')
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.afterState.value | Should -BeExactly 'current'
+            $result.afterState.id | Should -BeExactly 'generated'
+            $result.changedProperties | Should -BeNullOrEmpty
+        }
+
+        It 'reuses get state without duplicate adapter get when adapter test has no return for <Mode>' -ForEach @(
+            @{ Mode = 'actual'; WhatIf = $false }
+            @{ Mode = 'what-if'; WhatIf = $true }
+        ) {
+            $scriptPath = Join-Path $TestDrive 'no-return-test-adapter.ps1'
+            @'
+param([string]$Operation)
+$ErrorActionPreference = 'Stop'
+$props = $input | Out-String | ConvertFrom-Json
+if ($props.logPath) {
+    Add-Content -LiteralPath $props.logPath -Value $Operation
+}
+if ($Operation -eq 'set') {
+    throw 'compliant adapter set should be skipped'
+}
+if ($Operation -eq 'test') {
+    exit 0
+}
+@{ value = 'current'; id = 'generated'; logPath = $props.logPath } | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type      = 'Test/NoReturnTestAdapter'
+                version   = '1.0.0'
+                kind      = 'adapter'
+                adapter   = @{ inputKind = 'single' }
+                get       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'get'); input = 'stdin' }
+                test      = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'test'); input = 'stdin' }
+                set       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $scriptPath, 'set'); input = 'stdin'; return = 'state'; implementsPretest = $false }
+                schema    = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'no-return-test-adapter.dsc.resource.json')
+            @{
+                '$schema'      = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+                type           = 'Test/NoReturnTestAdapted'
+                version        = '1.0.0'
+                kind           = 'resource'
+                requireAdapter = 'Test/NoReturnTestAdapter'
+                capabilities   = @('get', 'set', 'test')
+                content        = @{}
+                schema         = @{
+                    type       = 'object'
+                    properties = @{
+                        value   = @{ type = 'string' }
+                        id      = @{ type = 'string'; readOnly = $true }
+                        logPath = @{ type = 'string' }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'no-return-test-adapted.dsc.adaptedresource.json')
+
+            $logPath = Join-Path $TestDrive "no-return-adapter-$Mode.log"
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'adapted'
+                        type       = 'Test/NoReturnTestAdapted'
+                        properties = @{ value = 'current'; logPath = $logPath }
+                    }
+                )
+            }
+            $errorPath = Join-Path $TestDrive "no-return-adapter-$Mode-err.log"
+            $dscArgs = @('config', 'set')
+            if ($WhatIf) {
+                $dscArgs += '--what-if'
+            }
+            $dscArgs += @('-i', ($configuration | ConvertTo-Json -Depth 10))
+            $out = & dsc @dscArgs 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            $calls = @(Get-Content -LiteralPath $logPath)
+            $calls | Should -Be @('test', 'get')
+            $result = $out.results[0].result
+            $result.beforeState.value | Should -BeExactly 'current'
+            $result.beforeState.id | Should -BeExactly 'generated'
+            $result.afterState.value | Should -BeExactly 'current'
+            $result.afterState.id | Should -BeExactly 'generated'
+            $result.changedProperties | Should -BeNullOrEmpty
         }
     }
 

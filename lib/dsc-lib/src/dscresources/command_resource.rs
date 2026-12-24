@@ -199,12 +199,14 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         let test_result = invoke_test(resource, desired, context)?;
         if is_synthetic_what_if {
             context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
-            return Ok(test_result.into());
         }
-        if get_in_desired_state(&test_result) && context.execution_type == ExecutionKind::Actual {
+        if get_in_desired_state(&test_result) && (context.execution_type == ExecutionKind::Actual || is_synthetic_what_if) {
             let mut result: SetResult = test_result.into();
-            if resource.kind == Kind::Adapter && let SetResult::Resource(response) = &mut result {
-                // Adapter tests can return only compliance flags rather than the observed resource properties.
+            let adapter_needs_get = resource.kind == Kind::Adapter
+                && !is_single_resource_adapter(resource, context)
+                && manifest.test.as_ref().and_then(|test| test.returns.as_ref()).is_some();
+            if adapter_needs_get && let SetResult::Resource(response) = &mut result {
+                // Full/sequence adapter tests can return only compliance flags rather than the observed resource properties.
                 let GetResult::Resource(observed) = invoke_get(resource, desired, context)? else {
                     return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult",
                         operation = "get", resource = resource.type_name).to_string()));
@@ -216,6 +218,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 normalize_adapter_before_state(resource, &mut response.before_state);
             }
             return Ok(result);
+        }
+        if is_synthetic_what_if {
+            return Ok(test_result.into());
         }
     }
 
