@@ -11,8 +11,8 @@ uses its executable command. JSON-RPC adapters must declare `inputKind: single`.
 
 ## Checklist
 
-- [ ] The manifest declares a `jsonrpc` launcher with explicit `initializeTimeoutMS` and
-      `shutdownTimeoutMS` (for example `5000`).
+- [ ] The manifest declares a `jsonrpc` launcher and sets explicit lifecycle timeouts when
+      the resource needs longer or supports older engines with shorter defaults.
 - [ ] Each operation the resource supports is served through `dsc_invoke` with the same output
       shape the manifest declares for it.
 - [ ] Set and delete operations that support preview declare `supportsWhatIf: true` and handle
@@ -52,9 +52,9 @@ command-line fallback:
 }
 ```
 
-- Always set `initializeTimeoutMS` and `shutdownTimeoutMS`. The engine defaults are 250 ms, which
-  causes timeouts on first launch and in CI. Increase `shutdownTimeoutMS` further when native
-  cleanup is slow, and set `requestTimeoutMS` only for intentionally long operations.
+- DSC defaults `initializeTimeoutMS` and `shutdownTimeoutMS` to 1000 ms. Set a higher manifest
+  value when startup or native cleanup needs longer, or to support older engines with shorter
+  defaults. Set `requestTimeoutMS` only for intentionally long operations.
 - An operation can be JSON-RPC-only (`"get": {}`), but then it must not declare `executable`,
   `args`, or `input`; manifest validation rejects leftovers. A hybrid operation keeps all three.
 - DSC sends requests over 16 MiB to the executable fallback, and fails JSON-RPC-only operations.

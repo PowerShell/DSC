@@ -6,6 +6,12 @@ Describe 'JSON-RPC resource lifecycle' {
         . "$PSScriptRoot\..\..\..\schemas\test.helpers.ps1"
         $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
 
+        $lifecycleSettingsDirectory = (New-Item -ItemType Directory -Path (
+            Join-Path $TestDrive 'lifecycle-settings'
+        )).FullName
+        @{ resourceTimeouts = @{ initializeTimeoutMS = 5000; shutdownTimeoutMS = 5000 } } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $lifecycleSettingsDirectory 'dsc.settings.json')
+
         $lifecycleDirectory = (New-Item -ItemType Directory -Path (
             Join-Path $TestDrive 'lifecycle-resource'
         )).FullName
@@ -97,6 +103,11 @@ Describe 'JSON-RPC resource lifecycle' {
         foreach ($manifest in $manifests.resources | Where-Object jsonrpc) {
             $manifest | ConvertTo-Json -Depth 30 | Test-Json -SchemaFile $schemaPath | Should -BeTrue
         }
+        $manifestWithDefaults = $manifests.resources | Where-Object type -CEQ 'Test/JsonRpc'
+        $manifestWithDefaults.jsonrpc.Remove('initializeTimeoutMS')
+        $manifestWithDefaults.jsonrpc.Remove('shutdownTimeoutMS')
+        $manifestWithDefaults | ConvertTo-Json -Depth 30 | Test-Json -SchemaFile $schemaPath | Should -BeTrue
+
         $invalid = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
             type = 'Test/MissingTransport'
@@ -277,8 +288,13 @@ Describe 'JSON-RPC resource lifecycle' {
     ) {
         $configuration = New-RpcConfiguration -ResourceType 'Adapted/JsonRpcOne' -Properties @{ value = 5 }
         $configuration.resources[1].type = 'Adapted/JsonRpcTwo'
-        $result = dsc config $Operation -i ($configuration | ConvertTo-Json -Depth 20) | ConvertFrom-Json -Depth 30
-        $LASTEXITCODE | Should -Be 0
+        Push-Location -LiteralPath $lifecycleSettingsDirectory
+        try {
+            $result = dsc config $Operation -i ($configuration | ConvertTo-Json -Depth 20) | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0
+        } finally {
+            Pop-Location
+        }
         $events = @(Get-RpcEvent)
         @($events | Where-Object event -EQ initialize) | Should -HaveCount 1
         $invocations = @($events | Where-Object event -EQ dsc_invoke)
@@ -620,6 +636,21 @@ Describe 'JSON-RPC resource lifecycle' {
         $output = dsc resource get -r Test/JsonRpc -i '{"fault":"error"}' 2>&1 | Out-String
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -Match 'Requested test error'
+    }
+
+    It 'uses the test settings timeout instead of the manifest timeout' {
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        Push-Location -LiteralPath $lifecycleSettingsDirectory
+        try {
+            $env:DSC_RESTRICTED_PATH = $lifecycleDirectory
+            $env:DSC_TEST_JSONRPC_FAULT = 'shutdownTimeout'
+            $output = dsc resource get -r Test/JsonRpc 2>&1
+            $LASTEXITCODE | Should -Not -Be 0
+            $output | Out-String | Should -Match "timed out waiting for 'shutdown' after 5000ms"
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+            Pop-Location
+        }
     }
 
     It 'rejects invalid progress <Case>' -ForEach @(
