@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/UpdateList resource reference documentation
-ms.date:     09/25/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/UpdateList
 ---
@@ -14,10 +14,11 @@ Query and install Windows Updates by using the Windows Update Agent APIs.
 ## Metadata
 
 ```yaml
-Version    : 0.2.0
-Kind       : resource
-Tags       : [windows, update, patch, security]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [windows, update, patch, security]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -65,6 +66,9 @@ existing `wu_dsc get`, `wu_dsc set`, and `wu_dsc export` commands instead.
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - The Windows Update Agent and Windows Update service must be available.
