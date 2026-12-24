@@ -25,7 +25,7 @@ pub fn invoke(params: InvokeParams) -> Result<Value, RpcError> {
     let properties = match (params.operation, params.properties) {
         (Operation::Get | Operation::Export, Some(properties)) => properties,
         (Operation::Export, None) => serde_json::Map::new(),
-        (Operation::Get, None) => return Err(RpcError::invalid_params(t!("jsonrpc.invalidParams"))),
+        (Operation::Get, None) => return Err(RpcError::invalid_params(t!("input.missingIdentity"))),
         (operation, _) => {
             return Err(RpcError::invalid_params(t!("jsonrpc.unsupportedOperation", operation = operation.as_str())));
         },
@@ -69,6 +69,13 @@ mod tests {
         assert_eq!(filtered[0]["pid"], pid);
         let all = invoke(params(Operation::Export, None)).unwrap();
         assert!(all.as_array().unwrap().iter().any(|process| process["pid"] == pid));
+    }
+
+    #[test]
+    fn get_without_properties_reports_missing_identity() {
+        let error = invoke(params(Operation::Get, None)).unwrap_err();
+        assert_eq!(error.code, -32602);
+        assert_eq!(error.message, t!("input.missingIdentity"));
     }
 
     #[test]

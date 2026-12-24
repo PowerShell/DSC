@@ -31,9 +31,29 @@ Describe 'Process JSON-RPC operations' {
                 @{ jsonrpc = '2.0'; id = $Operation.Count + 1; method = 'shutdown' }
                 @{ jsonrpc = '2.0'; method = 'exit' }
             )
-            $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } |
-                process jsonrpc 2>$TestDrive\error.log | ConvertFrom-Json -Depth 30
-            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+            $serverInfo = [System.Diagnostics.ProcessStartInfo]::new((Get-Command process).Source)
+            $serverInfo.UseShellExecute = $false
+            $serverInfo.RedirectStandardInput = $true
+            $serverInfo.RedirectStandardOutput = $true
+            $serverInfo.RedirectStandardError = $true
+            $serverInfo.ArgumentList.Add('jsonrpc')
+            $server = [System.Diagnostics.Process]::Start($serverInfo)
+            try {
+                $stdout = $server.StandardOutput.ReadToEndAsync()
+                $stderr = $server.StandardError.ReadToEndAsync()
+                foreach ($request in $requests) {
+                    $server.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 20 -Compress))
+                }
+                $server.StandardInput.Close()
+                if (-not $server.WaitForExit(30000) -or -not $stdout.Wait(5000) -or -not $stderr.Wait(5000)) {
+                    throw 'The JSON-RPC server did not finish within 30 seconds.'
+                }
+                $server.ExitCode | Should -Be 0 -Because $stderr.Result
+                $responses = $stdout.Result -split '\r?\n' | Where-Object { $_ } | ConvertFrom-Json -Depth 30
+            } finally {
+                if (-not $server.HasExited) { $server.Kill() }
+                $server.Dispose()
+            }
             $responses | Should -HaveCount ($Operation.Count + 2)
             for ($index = 0; $index -lt $responses.Count; $index++) {
                 $responses[$index].jsonrpc | Should -BeExactly '2.0'
@@ -137,6 +157,7 @@ Describe 'Process JSON-RPC operations' {
             @{ operation = 'export'; properties = @{ name = 'dsc-no-such-process-cf04a8a2*' } }
             @{ operation = 'get'; properties = @{ pid = $PID } }
             @{ operation = 'export'; properties = @{ pid = $null } }
+            @{ operation = 'get' }
         ))
 
         $responses[0].error.code | Should -Be -32000
@@ -148,6 +169,8 @@ Describe 'Process JSON-RPC operations' {
         $responses[4].result.pid | Should -Be $PID
         $responses[5].error.code | Should -Be -32602
         $responses[5].error.message | Should -Match "'pid'"
+        $responses[6].error.code | Should -Be -32602
+        $responses[6].error.message | Should -BeExactly 'Specify a process pid or name.'
     }
 }
 

@@ -24,6 +24,5 @@ unsafeTarget = "Cannot terminate process 0 or the process executing this action.
 failed = "Failed to terminate processes with these PIDs: %{pids}. Check permissions and whether they are still running. Other matching processes may already have been terminated."
 
 [jsonrpc]
-invalidParams = "Invalid JSON-RPC parameters."
 unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
 unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
