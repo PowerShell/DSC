@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/UserRightsAssignment resource reference documentation
-ms.date:     12/22/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/UserRightsAssignment
 ---
@@ -14,10 +14,11 @@ Manage which accounts hold a Windows user right or privilege.
 ## Metadata
 
 ```yaml
-Version    : 0.2.0
-Kind       : resource
-Tags       : [Windows, Security, UserRights]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows, Security, UserRights]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -119,6 +120,9 @@ Windows defines the following user rights:
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - All operations, including **Get**, **Test** and **Export**, require an elevated (administrator)
