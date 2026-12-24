@@ -5521,8 +5521,9 @@ dependencies = [
 
 [[package]]
 name = "windows_firewall"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
+ "dsc-lib-jsonrpc",
  "rust-i18n",
  "serde",
  "serde_json",
