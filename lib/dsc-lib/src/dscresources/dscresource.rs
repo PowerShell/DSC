@@ -760,6 +760,7 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
     type Scope<'a> = (&'a Value, Draft);
+    type PatternMatchers<'a> = HashMap<&'a str, Option<Validator>>;
 
     fn uses_legacy_definitions(draft: Draft) -> bool {
         matches!(draft, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
@@ -786,7 +787,8 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
             return Some((referenced, draft, referenced_scope));
         }
         // The bundled-ID lookup only understands modern `$defs` and `$id`.
-        if uses_legacy_definitions(draft) || uses_legacy_definitions(Draft::default().detect(document)) {
+        let document_draft = Draft::default().detect(document);
+        if uses_legacy_definitions(draft) || uses_legacy_definitions(document_draft) {
             return None;
         }
         let scope_schema: &schemars::Schema = root.try_into().ok()?;
@@ -801,18 +803,21 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
             None if reference.starts_with("https://") => reference,
             None => return None,
         };
-        let referenced = scope_schema.get_defs_subschema_from_id(id)
-            .or_else(|| document_schema.get_defs_subschema_from_id(id))?.as_value();
-        let draft = draft.detect(referenced);
+        let (referenced, containing_draft) = scope_schema.get_defs_subschema_from_id(id)
+            .map(|referenced| (referenced.as_value(), draft))
+            .or_else(|| document_schema.get_defs_subschema_from_id(id)
+                .map(|referenced| (referenced.as_value(), document_draft)))?;
+        let draft = containing_draft.detect(referenced);
         if uses_legacy_definitions(draft) {
             return None;
         }
         Some((referenced, draft, (referenced, draft)))
     }
 
-    fn redact_node(
-        value: &mut Value, schema: &Value, root: &Value, scope: Scope<'_>, draft: Draft,
+    fn redact_node<'a>(
+        value: &mut Value, schema: &'a Value, root: &'a Value, scope: Scope<'a>, draft: Draft,
         visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
+        matchers: &mut PatternMatchers<'a>,
     ) {
         let draft = draft.detect(schema);
         let scope = if draft.create_resource_ref(schema).id().is_some() { (schema, draft) } else { scope };
@@ -829,7 +834,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
                 if let Some((referenced, referenced_draft, referenced_scope)) = resolve_reference(reference, root, scope) {
-                    redact_node(value, referenced, root, referenced_scope, referenced_draft, visited);
+                    redact_node(value, referenced, root, referenced_scope, referenced_draft, visited, matchers);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -839,28 +844,28 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                 let named = schema.get("properties").and_then(Value::as_object);
                 let patterns = schema.get("patternProperties").and_then(Value::as_object);
                 let additional = schema.get("additionalProperties").filter(|schema| schema.is_object());
-                // Use the validator's ECMA-262 matcher and distinguish an uncertain match from a miss.
-                let patterns: Vec<_> = patterns.into_iter().flatten().map(|(pattern, schema)| {
-                    (jsonschema::validator_for(&serde_json::json!({"pattern": pattern})), schema)
-                }).collect();
                 for (name, value) in properties {
                     if let Some(schemas) = named {
                         for (_, property_schema) in schemas.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
-                            redact_node(value, property_schema, root, scope, draft, visited);
+                            redact_node(value, property_schema, root, scope, draft, visited, matchers);
                         }
                     }
                     let mut covered = named.is_some_and(|schemas| schemas.contains_key(name));
-                    if !patterns.is_empty() {
+                    if let Some(patterns) = patterns.filter(|patterns| !patterns.is_empty()) {
                         let key = Value::String(name.clone());
-                        for (matcher, property_schema) in &patterns {
+                        for (pattern, property_schema) in patterns {
+                            // Use the validator's ECMA-262 matcher; an uncertain match is not a miss.
+                            let matcher = matchers.entry(pattern).or_insert_with(|| {
+                                jsonschema::validator_for(&serde_json::json!({"pattern": pattern})).ok()
+                            });
                             match matcher.as_ref().map(|matcher| matcher.validate(&key)) {
-                                Ok(Ok(())) => {
+                                Some(Ok(())) => {
                                     covered = true;
-                                    redact_node(value, property_schema, root, scope, draft, visited);
+                                    redact_node(value, property_schema, root, scope, draft, visited, matchers);
                                 }
-                                Ok(Err(err)) if matches!(err.kind(), ValidationErrorKind::Pattern { .. }) => {}
+                                Some(Err(err)) if matches!(err.kind(), ValidationErrorKind::Pattern { .. }) => {}
                                 _ => {
                                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
                                     break;
@@ -869,7 +874,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                         }
                     }
                     if !covered && let Some(additional) = additional {
-                        redact_node(value, additional, root, scope, draft, visited);
+                        redact_node(value, additional, root, scope, draft, visited, matchers);
                     }
                 }
             }
@@ -878,7 +883,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                     if let Some(dependencies) = schema.get(keyword).and_then(Value::as_object) {
                         // Apply schema dependencies even if their trigger is absent.
                         for dependency in dependencies.values().filter(|dependency| dependency.is_object()) {
-                            redact_node(value, dependency, root, scope, draft, visited);
+                            redact_node(value, dependency, root, scope, draft, visited, matchers);
                         }
                     }
                 }
@@ -890,23 +895,23 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                 };
                 for (index, item) in items.iter_mut().enumerate() {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
-                        redact_node(item, item_schema, root, scope, draft, visited);
+                        redact_node(item, item_schema, root, scope, draft, visited, matchers);
                     }
                     if let Some(contains_schema) = schema.get("contains") {
-                        redact_node(item, contains_schema, root, scope, draft, visited);
+                        redact_node(item, contains_schema, root, scope, draft, visited, matchers);
                     }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
                     for branch in branches {
-                        redact_node(value, branch, root, scope, draft, visited);
+                        redact_node(value, branch, root, scope, draft, visited, matchers);
                     }
                 }
             }
             for keyword in ["if", "then", "else"] {
                 if let Some(branch) = schema.get(keyword) {
-                    redact_node(value, branch, root, scope, draft, visited);
+                    redact_node(value, branch, root, scope, draft, visited, matchers);
                 }
             }
         }
@@ -915,9 +920,10 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
+    let mut matchers = HashMap::new();
     for schema in schemas {
         let draft = Draft::default().detect(schema);
-        redact_node(&mut redacted, schema, schema, (schema, draft), draft, &mut HashSet::new());
+        redact_node(&mut redacted, schema, schema, (schema, draft), draft, &mut HashSet::new(), &mut matchers);
     }
     redacted
 }

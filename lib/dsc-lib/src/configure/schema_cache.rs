@@ -28,6 +28,7 @@ pub(crate) enum SchemaVariant {
 
 pub(crate) struct CompiledSchema {
     pub(crate) validator: Validator,
+    /// For adapter output, this is the combined diagnostic schema, not the validator's input.
     pub(crate) schema: Value,
 }
 
@@ -49,7 +50,7 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
         let mut parent_ref = None;
         for &keyword in reference_keywords {
             if let Some(fragment) = schema.get(keyword).and_then(Value::as_str).and_then(|reference| {
-                if keyword == "$ref" && reference.is_empty() { Some("") } else { reference.strip_prefix('#') }
+                if reference.is_empty() { Some("") } else { reference.strip_prefix('#') }
             })
                 && let Ok(pointer) = urlencoding::decode(fragment)
                 && output.pointer(&pointer).is_some() {
@@ -254,7 +255,7 @@ mod tests {
 
     #[test]
     fn relocated_output_schema_preserves_recursive_self_references() {
-        for (keyword, reference) in [("$ref", ""), ("$ref", "#"), ("$dynamicRef", "#")] {
+        for (keyword, reference) in [("$ref", ""), ("$ref", "#"), ("$dynamicRef", ""), ("$dynamicRef", "#")] {
             let schema = json!({
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "required": ["desiredOnly"],
@@ -372,6 +373,38 @@ mod tests {
         let message = schema_error_message(&error, &value, [&output.schema]);
         assert!(!message.contains("shadowed-canary"), "{message}");
         assert!(message.contains("/credential"), "{message}");
+    }
+
+    #[test]
+    fn adapter_output_redaction_inherits_the_referenced_parent_draft() {
+        use crate::dscresources::dscresource::{redact_with_schema, schema_error_message};
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "$id": "https://example.test/resource",
+            "$defs": {"node": {
+                "$id": "https://example.test/node",
+                "$recursiveAnchor": true,
+                "properties": {
+                    "secret": {"type": "integer", "writeOnly": true},
+                    "child": {"$recursiveRef": "#"}
+                }
+            }},
+            "x-dsc-outputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "https://example.test/output",
+                "patternProperties": {"^node": {"$ref": "https://example.test/node"}}
+            }
+        });
+        let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+        let value = json!({"node1": {"child": {"secret": "inherited-draft-canary"}}, "name": "public"});
+        let redacted = redact_with_schema(&value, &output.schema);
+        assert_ne!(redacted["node1"]["child"], value["node1"]["child"]);
+        assert_eq!(redacted["name"], "public");
+        let error = output.validator.validate(&value).unwrap_err();
+        assert_eq!(error.instance_path().to_string(), "/node1/child/secret");
+        let message = schema_error_message(&error, &value, [&output.schema]);
+        assert!(!message.contains("inherited-draft-canary"), "{message}");
+        assert!(message.contains("/node1/child"), "{message}");
     }
 
     #[test]
