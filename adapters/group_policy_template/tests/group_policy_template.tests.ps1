@@ -48,6 +48,58 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
         }
     }
 
+    It 'Rejects returned policy state that exceeds the ADMX maximum' {
+        $category = 'DscSchema_' + [guid]::NewGuid().ToString('N')
+        $resourceType = "GPO.DscSchema/$category"
+        $registryKey = "Software\$category"
+        $registryPath = "HKCU:\$registryKey"
+        $fixtureRoot = Join-Path $TestDrive $category
+        $localeDirectory = Join-Path $fixtureRoot 'PolicyDefinitions/en-US'
+        New-Item -Path $localeDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        @"
+<policyDefinitions>
+  <categories>
+    <category name="$category" displayName="Schema fixture">
+      <parentCategory ref="DscSchema" />
+    </category>
+  </categories>
+  <policies>
+    <policy name="BoundedPolicy" class="User" displayName="Bounded policy" key="$registryKey" valueName="State">
+      <parentCategory ref="$category" />
+      <elements>
+        <decimal id="NumberValue" valueName="Number" minValue="1" maxValue="10" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>
+"@ | Set-Content -LiteralPath (Join-Path $fixtureRoot 'PolicyDefinitions/Fixture.admx') -ErrorAction Stop
+        '<policyDefinitionResources />' |
+            Set-Content -LiteralPath (Join-Path $localeDirectory 'Fixture.adml') -ErrorAction Stop
+
+        $previousSystemRoot = $env:SystemRoot
+        $errorLog = Join-Path $TestDrive 'schema-error.log'
+        New-Item -Path $registryPath -ErrorAction Stop | Out-Null
+        try {
+            $env:SystemRoot = $fixtureRoot
+            New-ItemProperty -LiteralPath $registryPath -Name 'Number' -PropertyType DWord -Value 5 -ErrorAction Stop |
+                Out-Null
+
+            $out = dsc resource get -r $resourceType 2>$errorLog
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+            ($out | ConvertFrom-Json).actualState.BoundedPolicy.NumberValue | Should -Be 5
+
+            Set-ItemProperty -LiteralPath $registryPath -Name 'Number' -Value 11 -ErrorAction Stop
+            $out = dsc resource get -r $resourceType 2>$errorLog
+            $LASTEXITCODE | Should -Be 2
+            $out | Should -BeNullOrEmpty
+            Get-Content -LiteralPath $errorLog -Raw | Should -Match 'Schema:.*11.*maximum.*10'
+        }
+        finally {
+            $env:SystemRoot = $previousSystemRoot
+            Remove-Item -LiteralPath $registryPath -ErrorAction Stop
+        }
+    }
+
     It 'Gets all current user values without input' {
         $resources = @(dsc resource list 'GPO.WindowsComponents/PowerShell' --adapter $adapterType | ConvertFrom-Json)
         if ($resources.Count -eq 0) {

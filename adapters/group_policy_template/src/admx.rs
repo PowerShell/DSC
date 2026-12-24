@@ -502,7 +502,7 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
         properties.insert(policy.name.clone(), property);
     }
 
-    let embedded = json!({
+    let schema = json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
         "title": resource.display_name,
         "description": resource.description,
@@ -510,8 +510,6 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
         "additionalProperties": false,
         "properties": properties
     });
-    let mut schema = Map::new();
-    schema.insert("embedded".to_string(), embedded);
 
     ListedResource {
         type_name: resource.type_name.clone(),
@@ -998,20 +996,19 @@ mod tests {
         assert_eq!(listed.require_adapter, super::ADAPTER_TYPE);
         assert_eq!(listed.capabilities, ["get", "set"]);
         assert_eq!(
-            listed.schema["embedded"]["properties"]["scope"]["default"],
+            listed.schema["properties"]["scope"]["default"],
             "currentUser"
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["NumberValue"]["minimum"],
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["NumberValue"]["minimum"],
             1
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"]
-                [1]["title"],
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"][1]["title"],
             "Second choice"
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["ComplexPolicy"]["properties"]["ListValue"],
+            listed.schema["properties"]["ComplexPolicy"]["properties"]["ListValue"],
             json!({
                 "type": "array",
                 "title": "ListValue",
@@ -1020,7 +1017,7 @@ mod tests {
             })
         );
         assert_eq!(
-            listed.schema["embedded"]["properties"]["SimplePolicy"]["enum"],
+            listed.schema["properties"]["SimplePolicy"]["enum"],
             json!(["enabled", "disabled", "notConfigured"])
         );
     }
@@ -1049,6 +1046,11 @@ mod tests {
             resource["requireAdapter"],
             "Microsoft.Adapter/GroupPolicyTemplate"
         );
+        let schema = &resource["schema"];
+        assert_eq!(schema["$schema"], "http://json-schema.org/draft-07/schema#");
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(schema.get("embedded").is_none());
     }
 
     #[test]
