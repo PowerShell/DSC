@@ -301,7 +301,14 @@ impl DismSessionHandle {
             unsafe { load_fn(self.api.lib, b"DismOpenSession\0")? };
         let image_path = to_wide_null(DISM_ONLINE_IMAGE);
         let mut session: u32 = 0;
-        unsafe { (self.api.close_session)(self.handle) };
+        let hr = unsafe { (self.api.close_session)(self.handle) };
+        if hr < 0 {
+            return Err(t!(
+                "dism.closeSessionFailed",
+                hr = format!("0x{:08X}", hr as u32)
+            )
+            .to_string());
+        }
         self.handle = CLOSED_SESSION;
         let hr = unsafe {
             dism_open_session(
