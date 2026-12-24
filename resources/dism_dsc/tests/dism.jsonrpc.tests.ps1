@@ -86,6 +86,31 @@ Describe 'DISM JSON-RPC operations' -Skip:(!$IsWindows) {
         $responses[3].result[0].features | Should -Not -BeNullOrEmpty
     }
 
+    It 'supports get and export for FeatureOnDemandList' -Skip:(!$isElevated) {
+        $export = dism_dsc export feature-on-demand | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $capability = $export.capabilities | Select-Object -First 1
+        if (-not $capability) {
+            Set-ItResult -Skipped -Because 'The image has no capabilities'
+            return
+        }
+
+        $responses = @(Invoke-DismRpc -Operation @(
+            @{
+                operation = 'get'
+                resourceType = 'Microsoft.Windows/FeatureOnDemandList'
+                properties = @{ capabilities = @(@{ identity = $capability.identity }) }
+            }
+            @{ operation = 'export'; resourceType = 'Microsoft.Windows/FeatureOnDemandList' }
+        ))
+
+        $responses | Where-Object error | Should -BeNullOrEmpty
+        $responses[0].result.capabilities[0].identity | Should -BeExactly $capability.identity
+        $responses[0].result.capabilities[0].state | Should -BeExactly $capability.state
+        $responses[1].result | Should -HaveCount 1
+        $responses[1].result[0].capabilities.identity | Should -Contain $capability.identity
+    }
+
     It 'previews WindowsFeatureList set without changing state' -Skip:(!$isElevated) {
         $export = dism_dsc export windows-feature | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0

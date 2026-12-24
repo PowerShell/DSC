@@ -16,7 +16,9 @@ pub fn handle_set(session: &mut DismSession, input: &str) -> Result<String, Stri
         return Err(t!("fod_set.capabilitiesArrayEmpty").to_string());
     }
 
-    let session = session.get()?;
+    // Reacquire the session before each DISM call so a servicing operation that
+    // requires a reload is applied before the next read or entry.
+    session.get()?;
     let mut results = Vec::new();
     let mut reboot_required = false;
 
@@ -31,7 +33,7 @@ pub fn handle_set(session: &mut DismSession, input: &str) -> Result<String, Stri
             .as_ref()
             .ok_or_else(|| t!("fod_set.stateRequired").to_string())?;
 
-        let current = session.get_capability_info(identity)?;
+        let current = session.get()?.get_capability_info(identity)?;
 
         if current.unknown {
             return Err(t!("fod_set.capabilityNotFound", identity = identity).to_string());
@@ -43,13 +45,13 @@ pub fn handle_set(session: &mut DismSession, input: &str) -> Result<String, Stri
             CapabilityState::Installed => {
                 match current_state {
                     Some(CapabilityState::Installed) => false,
-                    _ => session.add_capability(identity)?,
+                    _ => session.get()?.add_capability(identity)?,
                 }
             }
             CapabilityState::NotPresent => {
                 match current_state {
                     Some(CapabilityState::NotPresent) | Some(CapabilityState::Removed) => false,
-                    _ => session.remove_capability(identity)?,
+                    _ => session.get()?.remove_capability(identity)?,
                 }
             }
             _ => {
@@ -63,7 +65,7 @@ pub fn handle_set(session: &mut DismSession, input: &str) -> Result<String, Stri
 
         reboot_required = reboot_required || needs_reboot;
 
-        let raw = session.get_capability_info(identity)?;
+        let raw = session.get()?.get_capability_info(identity)?;
         let info = FeatureOnDemandInfo {
             identity: Some(raw.name),
             state: CapabilityState::from_dism(raw.state),

@@ -221,6 +221,9 @@ impl Drop for DismApi {
     }
 }
 
+/// `DISM_SESSION_DEFAULT`; never a live session handle, so it marks a closed session.
+const CLOSED_SESSION: u32 = 0;
+
 pub struct DismSessionHandle {
     handle: u32,
     api: DismApi,
@@ -298,8 +301,9 @@ impl DismSessionHandle {
             unsafe { load_fn(self.api.lib, b"DismOpenSession\0")? };
         let image_path = to_wide_null(DISM_ONLINE_IMAGE);
         let mut session: u32 = 0;
+        unsafe { (self.api.close_session)(self.handle) };
+        self.handle = CLOSED_SESSION;
         let hr = unsafe {
-            (self.api.close_session)(self.handle);
             dism_open_session(
                 image_path.as_ptr(),
                 std::ptr::null(),
@@ -720,7 +724,9 @@ impl DismSession {
 impl Drop for DismSessionHandle {
     fn drop(&mut self) {
         unsafe {
-            (self.api.close_session)(self.handle);
+            if self.handle != CLOSED_SESSION {
+                (self.api.close_session)(self.handle);
+            }
             (self.api.shutdown)();
         }
     }

@@ -18,7 +18,9 @@ pub fn handle_set(session: &mut DismSession, input: &str, what_if: bool) -> Resu
         return Err(t!("set.featuresArrayEmpty").to_string());
     }
 
-    let session = session.get()?;
+    // Reacquire the session before each DISM call so a servicing operation that
+    // requires a reload is applied before the next read or entry.
+    session.get()?;
     let mut results: Vec<WindowsFeatureInfo> = Vec::new();
     let mut reboot_required = false;
 
@@ -50,7 +52,7 @@ pub fn handle_set(session: &mut DismSession, input: &str, what_if: bool) -> Resu
                     );
                     false
                 } else {
-                    session.enable_feature_with_options(
+                    session.get()?.enable_feature_with_options(
                         feature_name,
                         source_paths,
                         limit_access,
@@ -69,7 +71,7 @@ pub fn handle_set(session: &mut DismSession, input: &str, what_if: bool) -> Resu
                     );
                     false
                 } else {
-                    session.disable_feature(feature_name, false)?
+                    session.get()?.disable_feature(feature_name, false)?
                 }
             }
             FeatureState::Removed => {
@@ -83,7 +85,7 @@ pub fn handle_set(session: &mut DismSession, input: &str, what_if: bool) -> Resu
                     );
                     false
                 } else {
-                    session.disable_feature(feature_name, true)?
+                    session.get()?.disable_feature(feature_name, true)?
                 }
             }
             _ => {
@@ -113,7 +115,7 @@ pub fn handle_set(session: &mut DismSession, input: &str, what_if: bool) -> Resu
             });
         } else {
             reboot_required = reboot_required || needs_reboot;
-            let info = session.get_windows_feature_info(feature_name)?;
+            let info = session.get()?.get_windows_feature_info(feature_name)?;
             results.push(info);
         }
     }
