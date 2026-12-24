@@ -804,6 +804,9 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
         let referenced = scope_schema.get_defs_subschema_from_id(id)
             .or_else(|| document_schema.get_defs_subschema_from_id(id))?.as_value();
         let draft = draft.detect(referenced);
+        if uses_legacy_definitions(draft) {
+            return None;
+        }
         Some((referenced, draft, (referenced, draft)))
     }
 
@@ -1877,6 +1880,36 @@ fn bundled_configuration_redaction_preserves_public_errors_and_sensitive_paths()
     let error = validate_json("test", &schema, &input).unwrap_err().to_string();
     assert!(error.contains("instance path '/resources/0/name'"), "{error}");
     assert!(!error.contains("bundled-sibling-canary"), "{error}");
+}
+
+#[test]
+fn schema_redaction_does_not_trust_legacy_ids_in_modern_definitions() {
+    use serde_json::json;
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+            "public": {
+                "$schema": "http://json-schema.org/draft-04/schema#",
+                "id": "https://example.test/public",
+                "$id": "https://example.test/secret",
+                "type": "string"
+            },
+            "secret": {
+                "$schema": "http://json-schema.org/draft-04/schema#",
+                "id": "https://example.test/secret",
+                "type": "integer",
+                "writeOnly": true
+            }
+        },
+        "patternProperties": {"^credential": {"$ref": "https://example.test/secret"}}
+    });
+    let input = json!({"credential1": "mixed-draft-canary", "name": "public"});
+    assert_eq!(redact_with_schema(&input, &schema), json!({
+        "credential1": SECURE_VALUE_REDACTED, "name": "public"
+    }));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("/credential1"), "{error}");
+    assert!(!error.contains("mixed-draft-canary"), "{error}");
 }
 
 #[test]
