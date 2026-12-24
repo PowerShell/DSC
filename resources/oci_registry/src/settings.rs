@@ -18,6 +18,7 @@ pub const POLICY_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.policy
 const DEFAULT_REGISTRY_NAME: &str = "Microsoft";
 const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
 pub const DEFAULT_RETRIES: u32 = 5;
+pub const MAX_RETRIES: u32 = 10;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +43,7 @@ pub struct Registry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authentication: Option<Authentication>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 10))]
     pub retries: Option<u32>,
 }
 
@@ -89,6 +91,9 @@ impl Settings {
                 })
             {
                 return Err(t!("settings.invalid").to_string());
+            }
+            if registry.retries.is_some_and(|retries| retries > MAX_RETRIES) {
+                return Err(t!("settings.retries", name = name, max = MAX_RETRIES).to_string());
             }
             crate::oci::registry_url(&registry.location)?;
         }
@@ -395,6 +400,10 @@ mod tests {
         assert_ne!(parsed.registries["default"], Registry { retries: Some(DEFAULT_RETRIES), ..parsed.registries["default"].clone() });
         assert!(serde_json::from_value::<Settings>(json!({"registries":{"a":{"location":"example.com","retries":-1}}})).is_err());
         assert!(serde_json::from_value::<Settings>(json!({"registries":{},"retries":1})).is_err());
+        assert!(settings(json!({"registries":{"a":{"location":"example.com","retries":MAX_RETRIES}}})).entries().is_ok());
+        assert!(settings(json!({"registries":{"a":{"location":"example.com","retries":MAX_RETRIES + 1}}})).entries().is_err());
+        let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
+        assert_eq!(schema["$defs"]["Registry"]["properties"]["retries"]["maximum"], MAX_RETRIES);
     }
 
     #[test]

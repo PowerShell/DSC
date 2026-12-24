@@ -681,9 +681,11 @@ pub(crate) mod tests {
                     };
                     write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n", body.len()).unwrap();
                     let mut remaining = body.as_slice();
-                    // write_all can restart the socket timeout after each partial write.
+                    // write_all can restart the socket timeout after each partial write, and a single
+                    // large write can keep blocking while the peer's buffer grows; write bounded
+                    // chunks so the stop flag is observed promptly.
                     while !remaining.is_empty() && !worker_stop.load(Ordering::Relaxed) {
-                        match socket.write(remaining) {
+                        match socket.write(&remaining[..remaining.len().min(64 * 1024)]) {
                             Ok(written) => {
                                 assert!(written > 0, "registry response write made no progress");
                                 remaining = &remaining[written..];

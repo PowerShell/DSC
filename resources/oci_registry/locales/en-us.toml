@@ -15,6 +15,7 @@ unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 
 [settings]
 invalid = "Each registry must have a nonempty friendly name other than 'local', a valid location, and valid optional secret references"
+retries = "Registry '%{name}' retries must be at most %{max}"
 reservedName = "Registry friendly name '%{name}' is reserved for locally discovered resources; choose a different friendly name"
 scope = "Policy requires scope 'allUsers'"
 missingPath = "Cannot determine the settings directory: environment variable %{name} is unavailable"

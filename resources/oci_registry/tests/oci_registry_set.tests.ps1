@@ -55,13 +55,16 @@ Describe 'OCI Registry set' {
         (Get-Content -Raw $settingsPath | ConvertFrom-Json).registries.public.PSObject.Properties.Name |
             Should -Not -Contain 'retries'
     }
-    It 'rejects a negative retries value' {
+    It 'rejects out-of-range retries value <Retries>' -ForEach @(
+        @{ Retries = -1; Message = '-1 is less than the minimum of 0' }
+        @{ Retries = 11; Message = '11 is greater than the maximum of 10' }
+    ) {
         $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
         $settingsPath = Join-Path $root "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json"
-        '{"registries":{"public":{"location":"example.com","retries":-1}}}' |
+        "{`"registries`":{`"public`":{`"location`":`"example.com`",`"retries`":$Retries}}}" |
             dsc resource set -r $resource -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match '-1 is less than the minimum of 0'
+        Get-Content -Raw $TestDrive/error.log | Should -Match $Message
         $settingsPath | Should -Not -Exist
     }
     It 'reports registry <Change> through <Operation> set' -ForEach @(
