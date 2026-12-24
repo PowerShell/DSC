@@ -38,21 +38,30 @@ fn schema_error(error: impl std::fmt::Display) -> DscError {
 }
 
 fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Validator, DscError> {
-    fn rebase_local_pointers(schema: &mut schemars::Schema, output: &Value, entry: &str, draft: Draft) {
+    fn rebase_local_pointers(
+        schema: &mut schemars::Schema, output: &Value, entry: &str, draft: Draft, diagnostic_parent: Option<&Value>,
+    ) {
         let draft = draft.detect(schema.as_value());
         if draft.create_resource_ref(schema.as_value()).id().is_some() {
             return;
         }
         let reference_keywords: &[&str] = if draft == Draft::Draft202012 { &["$ref", "$dynamicRef"] } else { &["$ref"] };
+        let mut parent_ref = None;
         for &keyword in reference_keywords {
-            if let Some(fragment) = schema.get(keyword).and_then(Value::as_str).and_then(|reference| reference.strip_prefix('#'))
+            if let Some(fragment) = schema.get(keyword).and_then(Value::as_str).and_then(|reference| {
+                if keyword == "$ref" && reference.is_empty() { Some("") } else { reference.strip_prefix('#') }
+            })
                 && let Ok(pointer) = urlencoding::decode(fragment)
                 && output.pointer(&pointer).is_some() {
+                if keyword == "$ref" && !pointer.is_empty()
+                    && diagnostic_parent.is_some_and(|parent| parent.pointer(&pointer).is_some()) {
+                    parent_ref = Some(json!({"$ref": format!("#{fragment}")}));
+                }
                 let reference = format!("{entry}{fragment}");
                 schema.insert(keyword.into(), Value::String(reference));
             }
         }
-        let mut rebase = |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft);
+        let mut rebase = |child: &mut schemars::Schema| rebase_local_pointers(child, output, entry, draft, diagnostic_parent);
         schemars::transform::transform_subschemas(&mut rebase, schema);
         for keyword in ["unevaluatedProperties", "unevaluatedItems"] {
             if let Some(child) = schema.get_mut(keyword).and_then(|value| value.try_into().ok()) {
@@ -64,6 +73,14 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
                 for child in children.values_mut().filter_map(|value| value.try_into().ok()) {
                     rebase(child);
                 }
+            }
+        }
+        // Keep standalone validation precedence, but honor sensitivity from either target.
+        if let Some(reference) = parent_ref {
+            if let Some(all_of) = schema.get_mut("allOf").and_then(Value::as_array_mut) {
+                all_of.push(reference);
+            } else {
+                schema.insert("allOf".into(), json!([reference]));
             }
         }
     }
@@ -94,9 +111,9 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
     }
     if let Ok(schema) = <&mut schemars::Schema>::try_from(&mut output) {
         // Older standalone output schemas could refer to their own definitions.
-        rebase_local_pointers(schema, &original, &entry, draft);
+        rebase_local_pointers(schema, &original, &entry, draft, None);
     }
-    definitions.insert(name, output);
+    definitions.insert(name.clone(), output);
     document["definitions"] = Value::Object(definitions);
 
     let validator = {
@@ -115,6 +132,11 @@ fn compile_adapter_output(document: &mut Value, mut output: Value) -> Result<Val
     };
 
     // For diagnostics only, walk both desired and observed constraints in the same document.
+    let mut diagnostic_output = original.clone();
+    if let Ok(schema) = <&mut schemars::Schema>::try_from(&mut diagnostic_output) {
+        rebase_local_pointers(schema, &original, &entry, draft, Some(document));
+        document["definitions"][name] = diagnostic_output;
+    }
     if let Some(all_of) = document.get_mut("allOf").and_then(Value::as_array_mut) {
         all_of.push(json!({"$ref": entry}));
     } else {
@@ -232,18 +254,43 @@ mod tests {
 
     #[test]
     fn relocated_output_schema_preserves_recursive_self_references() {
-        for keyword in ["$ref", "$dynamicRef"] {
+        for (keyword, reference) in [("$ref", ""), ("$ref", "#"), ("$dynamicRef", "#")] {
             let schema = json!({
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "required": ["desiredOnly"],
                 "x-dsc-outputSchema": {
                     "required": ["name"],
-                    "properties": {"child": {keyword: "#"}}
+                    "properties": {"child": {keyword: reference}}
                 }
             });
             let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
-            assert!(output.validator.is_valid(&json!({"name": "outer", "child": {"name": "inner"}})), "{keyword}");
-            assert!(!output.validator.is_valid(&json!({"name": "outer", "child": {"desiredOnly": true}})), "{keyword}");
+            assert!(output.validator.is_valid(&json!({"name": "outer", "child": {"name": "inner"}})), "{keyword}: {reference}");
+            assert!(!output.validator.is_valid(&json!({"name": "outer", "child": {"desiredOnly": true}})), "{keyword}: {reference}");
+        }
+    }
+
+    #[test]
+    fn colliding_output_definition_keeps_local_constraints_and_both_targets_sensitive() {
+        use crate::dscresources::dscresource::{redact_with_schema, schema_error_message};
+        for parent_is_sensitive in [true, false] {
+            let schema = json!({
+                "$defs": {"secret": {"type": "boolean", "writeOnly": parent_is_sensitive}},
+                "x-dsc-outputSchema": {
+                    "$defs": {"secret": {"type": "integer", "writeOnly": !parent_is_sensitive}},
+                    "patternProperties": {"^credential": {"$ref": "#/$defs/secret"}}
+                }
+            });
+            let output = ValidatorCache::default().get_or_compile(schema.to_string(), SchemaVariant::AdapterOutput).unwrap();
+            assert!(output.validator.is_valid(&json!({"credential1": 1})));
+            assert!(!output.validator.is_valid(&json!({"credential1": true})));
+            let value = json!({"credential1": "collision-canary", "name": "public"});
+            let redacted = redact_with_schema(&value, &output.schema);
+            assert_ne!(redacted["credential1"], value["credential1"]);
+            assert_eq!(redacted["name"], "public");
+            let error = output.validator.validate(&value).unwrap_err();
+            let message = schema_error_message(&error, &value, [&output.schema]);
+            assert!(!message.contains("collision-canary"), "{message}");
+            assert!(message.contains("/credential1"), "{message}");
         }
     }
 

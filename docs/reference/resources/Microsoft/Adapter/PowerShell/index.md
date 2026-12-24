@@ -255,7 +255,9 @@ configuration document with the following exceptions:
 
    Generated observed-state schemas are self-contained and use explicit property schemas.
    Authored `x-dsc-outputSchema` subschemas inherit the resource schema's dialect and can reference
-   shared definitions without applying desired-state constraints to observed state. Validation
+   shared definitions without applying desired-state constraints to observed state. If a fragment
+   pointer matches both an output-local and parent definition, validation uses the output-local
+   definition and diagnostics honor sensitivity from both. Validation
    diagnostics redact `writeOnly` values from every matching `patternProperties` schema and, for
    keys not covered by `properties` or `patternProperties`, the `additionalProperties` schema.
 
