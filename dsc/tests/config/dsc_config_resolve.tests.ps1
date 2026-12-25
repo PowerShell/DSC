@@ -300,11 +300,16 @@ resources:
                 } }
             )
             variables = @{ size = "[length(example.secret())]" }
-            outputs = @{ size = @{ type = 'int'; value = "[variables('size')]" } }
+            outputs = @{
+                size = @{ type = 'int'; value = "[variables('size')]" }
+                public = @{ type = 'string'; value = '[example.secret()]' }
+            }
         } | ConvertTo-Json -Depth 20 -Compress
         $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
-        ($output | ConvertFrom-Json).outputs.size.value | Should -Be "[json('29')]"
+        $resolved = $output | ConvertFrom-Json
+        $resolved.outputs.size.value | Should -Be "[json('29')]"
+        $resolved.outputs.public.value | Should -Be '[json(''"resolve-private-function-body"'')]'
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'resolve-private-function'
     }
 

@@ -980,7 +980,7 @@ class Schema_ObservedResource : OMI_BaseResource
         $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-export.log')
         if ($Invalid) {
             $LASTEXITCODE | Should -Not -Be 0
-            $diagnostic | Should -Match 'redacted'
+            $diagnostic | Should -Match "instance path '/count'"
         } else {
             $LASTEXITCODE | Should -Be 0 -Because $diagnostic
             ($out | ConvertFrom-Json).resources[0].properties.secret | Should -BeExactly 'returned-export-canary'

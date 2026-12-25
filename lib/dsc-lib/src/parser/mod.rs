@@ -47,7 +47,7 @@ impl Statement {
     /// This function will return an error if the statement fails to parse or execute.
     pub fn parse_and_execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
         if !input_tracing_is_redacted() && statement.trim_start().starts_with('[')
-            && context.has_sensitive_expression_inputs() {
+            && (context.properties.is_some() || context.has_sensitive_expression_inputs()) {
             return evaluate_with_redacted_diagnostics(|| self.execute(statement, context), || {
                 t!("parser.sensitiveExpressionFailed").to_string()
             });

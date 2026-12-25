@@ -2,6 +2,19 @@
 # Licensed under the MIT License.
 
 Describe 'user function tests' {
+    BeforeAll {
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        Import-Module (Join-Path $PSScriptRoot '../helpers/DscTestPublicEcho.psm1')
+        New-DscPublicEchoManifest -Directory $TestDrive
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:DSC_RESOURCE_PATH = (@($TestDrive, $originalResourcePath) -ne $null) -join [System.IO.Path]::PathSeparator
+    }
+
+    AfterAll {
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+    }
     It 'user function working with expression: <expression>' -TestCases @(
         @{ expression = "[__MyFunction.ComboFunction('test', 42, true)]"; expected = 'test-42-True' }
         @{ expression = "[MyOtherNamespace.ArrayFunction(createArray('a','b','c','d'))]"; expected = @('["b","c","d"]-a') }

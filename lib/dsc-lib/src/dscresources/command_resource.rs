@@ -1592,6 +1592,9 @@ pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Conte
 }
 
 fn validation_input_diagnostics(resource: &DscResource, input: &str, context: &Context) -> serde_json::Result<Value> {
+    if context.has_sensitive_expression_inputs() {
+        return Ok(Value::String(SECURE_VALUE_REDACTED.to_string()));
+    }
     let target = if is_single_resource_adapter(resource, context) {
         context.target_resource.as_ref()
     } else if resource.kind == Kind::Resource {
@@ -1619,6 +1622,9 @@ fn configuration_validation_traces_mask_sensitive_and_unclassified_inputs() {
     resource.schema = json!({"properties": {"token": {"writeOnly": true}}}).as_object().cloned();
     assert_eq!(validation_input_diagnostics(&resource, input, &context).unwrap(),
         json!({"token": SECURE_VALUE_REDACTED, "name": "public"}));
+    let mut sensitive_context = context.clone();
+    sensitive_context.references.insert("prior".to_string(), json!({"token": {"secureString": "private-canary"}}));
+    assert_eq!(validation_input_diagnostics(&resource, input, &sensitive_context).unwrap(), hidden);
     for kind in [Kind::Group, Kind::Importer] {
         resource.kind = kind;
         assert_eq!(validation_input_diagnostics(&resource, input, &context).unwrap(), hidden);
@@ -1659,7 +1665,9 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     let compiled = context.schema_validators.get_or_compile(schema, variant)?;
     let json: Value = serde_json::from_str(json)?;
     let diagnostic = || {
-        if matches!(validation_kind, ValidationKind::Output | ValidationKind::Export) {
+        if context.has_sensitive_expression_inputs() {
+            Value::String(SECURE_VALUE_REDACTED.to_string())
+        } else if matches!(validation_kind, ValidationKind::Output | ValidationKind::Export) {
             redact_with_schemas(&json, [&compiled.schema])
         } else if !is_single_resource_adapter(resource, context)
             && crate::configure::has_unclassified_input_envelope(resource) {

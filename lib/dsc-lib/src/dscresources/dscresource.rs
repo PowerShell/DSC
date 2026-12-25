@@ -1248,7 +1248,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
     let type_name = resource.type_name();
     let validate = |schema: &Value| {
         validate_json_with_diagnostics(&type_name, schema, properties, |value| {
-            if crate::configure::has_unclassified_input_envelope(resource) {
+            if context.has_sensitive_expression_inputs() || crate::configure::has_unclassified_input_envelope(resource) {
                 Value::String(SECURE_VALUE_REDACTED.to_string())
             } else {
                 redact_expression_inputs(value, schema)

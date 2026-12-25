@@ -11,7 +11,7 @@ use super::{
     context::{Context, ProcessMode},
     depends_on::get_type_and_name,
     include::{self, Include, IncludeKind},
-    validate_configuration_document,
+    validate_configuration_document_with_diagnostics,
 };
 use crate::{
     discovery::Discovery,
@@ -53,7 +53,7 @@ impl Configurator {
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_include(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
         let value: Value = serde_json::from_str(json)?;
-        validate_document(&value)?;
+        validate_document(&value, false)?;
         let config: Configuration = serde_json::from_value(value)?;
         if let Some(required) = config.directives.as_ref().and_then(|d| d.version.as_ref())
             && !required.matches(&dsc_version)
@@ -207,7 +207,7 @@ impl Configurator {
         config.parameters = None;
         config.variables = None;
         config.functions = None;
-        validate_document(&serde_json::to_value(&config)?)?;
+        validate_document(&serde_json::to_value(&config)?, self.context.has_sensitive_expression_inputs())?;
         Ok(config)
     }
 
@@ -450,13 +450,13 @@ impl Configurator {
     }
 }
 
-fn validate_document(value: &Value) -> Result<(), DscError> {
+fn validate_document(value: &Value, hide_outputs: bool) -> Result<(), DscError> {
     let schema = Configuration::generate_schema(
         RecognizedSchemaVersion::default(),
         SchemaForm::Bundled,
         SchemaUriPrefix::AkaDotMs,
     );
-    validate_configuration_document(&serde_json::to_value(schema)?, value)
+    validate_configuration_document_with_diagnostics(&serde_json::to_value(schema)?, value, hide_outputs)
 }
 
 fn evaluate_without_input_diagnostics(evaluate: impl FnOnce() -> Result<Value, DscError>) -> Result<Value, DscError> {

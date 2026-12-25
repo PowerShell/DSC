@@ -6,16 +6,8 @@ Describe 'tests for function expressions' {
     $originalResourcePath = $env:DSC_RESOURCE_PATH
     $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
 
-    # Use a known schema so these tests can assert detailed function errors for public inputs.
-    $echo = Get-Command dscecho -ErrorAction Stop
-    $manifestPath = Join-Path (Split-Path $echo.Source -Parent) 'echo.dsc.resource.json'
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-    $schema = & $echo.Source | Out-String | ConvertFrom-Json -AsHashtable
-    if ($LASTEXITCODE -ne 0) {
-      throw 'Failed to read the Echo test resource schema.'
-    }
-    $manifest.schema = @{ embedded = $schema }
-    $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath (Join-Path $TestDrive 'echo.dsc.resource.json')
+    Import-Module (Join-Path $PSScriptRoot '../helpers/DscTestPublicEcho.psm1')
+    New-DscPublicEchoManifest -Directory $TestDrive
     $env:DSC_RESTRICTED_PATH = $null
     $env:DSC_RESOURCE_PATH = (@($TestDrive, $originalResourcePath) -ne $null) -join [System.IO.Path]::PathSeparator
   }

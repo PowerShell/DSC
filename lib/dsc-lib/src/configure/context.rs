@@ -102,6 +102,10 @@ impl Context {
         self.parameters.values().any(|(value, kind)| {
             matches!(kind, DataType::SecureString | DataType::SecureObject) || crate::util::contains_secure_value(value)
         }) || self.variables.values().any(crate::util::contains_secure_value)
+            || self.references.values().any(crate::util::contains_secure_value)
+            || self.extensions.iter().any(|extension| {
+                extension.capabilities.contains(&crate::extensions::dscextension::Capability::Secret)
+            })
             || self.user_functions.values().any(|function| {
                 matches!(function.output.r#type, DataType::SecureString | DataType::SecureObject)
             })
