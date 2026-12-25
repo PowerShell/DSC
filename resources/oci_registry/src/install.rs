@@ -316,11 +316,13 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_de
     }
     let http = oci::http_client(retries, retry_deadline)?;
     let rate_limited_error = t!("oci.rateLimited", retries = retries).to_string();
-    let mut rate_limited = false;
+    let mut rate_limited = None;
     let mut artifacts = oci::discover_artifacts(&http, location, token, Some((&request.type_name, &request.version)),
         |_, tag, error| {
             if tag.is_empty() {
-                rate_limited |= error == rate_limited_error;
+                if error == rate_limited_error || error == t!("oci.retryDeadline") {
+                    rate_limited = Some(error.to_string());
+                }
                 eprintln!("{}", serde_json::json!({"warn": error}));
                 Ok(())
             } else {
@@ -330,11 +332,8 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_de
         .into_iter().filter(|artifact|
             artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
                 && artifact.metadata["version"] == request.version);
-    let artifact = artifacts.next().ok_or_else(|| if rate_limited {
-        rate_limited_error.clone()
-    } else {
-        t!("install.notFound").to_string()
-    })?;
+    let artifact = artifacts.next()
+        .ok_or_else(|| rate_limited.unwrap_or_else(|| t!("install.notFound").to_string()))?;
     if artifacts.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
@@ -661,12 +660,23 @@ pub(crate) mod tests {
         let error = RETRY_DELAY.scope(Duration::from_millis(500),
             super::install(&server.url, None, 2, started + budget, &request, cache.path()))
             .await.unwrap_err();
-        assert_eq!(error, t!("oci.rateLimited", retries = 2).to_string());
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
         assert!(started.elapsed() < budget, "elapsed: {:?}", started.elapsed());
         let requests = server.requests.lock().unwrap();
         assert_eq!(requests.iter().filter(|path| *path == catalog).count(), 2);
         assert!((1..=2).contains(&requests.iter().filter(|path| *path == &blob).count()));
         assert!(!cache.path().join("resource").exists());
+    }
+
+    #[tokio::test]
+    async fn install_preserves_catalog_retry_deadline_error() {
+        let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+        server.throttled.lock().unwrap().insert("/v2/_catalog?n=100".into(), 1);
+        let cache = tempfile::tempdir().unwrap();
+        let error = super::install(&server.url, None, 1, Instant::now(), &request(), cache.path())
+            .await.unwrap_err();
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
+        assert_eq!(*server.requests.lock().unwrap(), ["/v2/_catalog?n=100"]);
     }
 
     #[tokio::test]

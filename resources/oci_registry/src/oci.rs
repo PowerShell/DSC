@@ -123,8 +123,9 @@ fn initial_retry_delay() -> Duration {
 
 impl Http {
     fn retry_deadline_error(&self) -> String {
-        (self.debug)(&t!("oci.retryDeadline"));
-        t!("oci.rateLimited", retries = self.retries).to_string()
+        let error = t!("oci.retryDeadline");
+        (self.debug)(&error);
+        error.to_string()
     }
 
     /// Sends a request built by `request`, retrying only HTTP 429 responses with exponential backoff.
@@ -900,7 +901,7 @@ pub(crate) mod tests {
             ..super::http_client(2, retry_deadline(Instant::now(), Duration::ZERO)).unwrap()
         };
         let error = http.send(|client| client.get(&url)).await.unwrap_err();
-        assert_eq!(error, t!("oci.rateLimited", retries = 2).to_string());
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
         assert_eq!(take_retry_messages(), [t!("oci.retryDeadline").to_string()]);
         assert_eq!(server.requests.lock().unwrap().len(), 1);
         assert_eq!(http.send(|client| client.get(&url)).await.unwrap().status(), StatusCode::OK);
@@ -1498,14 +1499,20 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn retry_deadline_applies_after_successful_headers() {
+        assert_stalled_retry_expires(true).await;
+    }
+
+    #[tokio::test]
+    async fn retry_deadline_applies_before_headers() {
+        assert_stalled_retry_expires(false).await;
+    }
+
+    async fn assert_stalled_retry_expires(send_retry_headers: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (release, wait) = std::sync::mpsc::channel();
         let worker = thread::spawn(move || {
-            for headers in [
-                "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n",
-            ] {
+            for retry in [false, true] {
                 let (mut socket, _) = listener.accept().unwrap();
                 socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 let mut reader = BufReader::new(&socket);
@@ -1517,9 +1524,13 @@ pub(crate) mod tests {
                         break;
                     }
                 }
-                socket.write_all(headers.as_bytes()).unwrap();
-                if headers.starts_with("HTTP/1.1 200") {
+                if retry {
+                    if send_retry_headers {
+                        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n").unwrap();
+                    }
                     let _ = wait.recv_timeout(Duration::from_secs(5));
+                } else {
+                    socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                 }
             }
         });
@@ -1527,13 +1538,17 @@ pub(crate) mod tests {
             debug: capture_retry,
             ..super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap()
         };
-        let response = RETRY_DELAY.scope(Duration::from_millis(10),
-            http.send(|client| client.get(format!("http://{address}/")))).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let result = tokio::time::timeout(Duration::from_secs(3), limited_bytes(response)).await;
+        let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+            Duration::from_millis(10), async {
+                let response = http.send(|client| client.get(format!("http://{address}/"))).await?;
+                assert!(send_retry_headers);
+                assert_eq!(response.status(), StatusCode::OK);
+                limited_bytes(response).await
+            },
+        )).await;
         release.send(()).unwrap();
         worker.join().unwrap();
-        assert_eq!(result.unwrap().unwrap_err(), t!("oci.rateLimited", retries = 1).to_string());
+        assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
         assert_eq!(take_retry_messages().last(), Some(&t!("oci.retryDeadline").to_string()));
     }
 

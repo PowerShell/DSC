@@ -415,7 +415,7 @@ mod tests {
             .map(|result| result["registry"].as_str().unwrap()).collect::<Vec<_>>();
         assert_eq!(registries_in(1), ["first", "unthrottled"]);
         assert_eq!(registries_in(2), ["first", "throttled", "unthrottled"]);
-        assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.rateLimited", retries = 2).to_string()));
+        assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.retryDeadline").to_string()));
         let count = |server: &RegistryServer| server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count();
         assert_eq!(count(&first), 3);
         assert_eq!(count(&throttled), 3);

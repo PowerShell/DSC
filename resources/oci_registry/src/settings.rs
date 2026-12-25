@@ -58,15 +58,15 @@ impl Registry {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub registries: BTreeMap<String, Registry>,
-    #[serde(rename = "discoverTotalRetryTimeoutSeconds", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub discover_total_retry_timeout_seconds: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegistryList {
     #[serde(rename = "_name", skip_serializing_if = "Option::is_none")]
     #[schemars(extend("readOnly" = true))]
@@ -77,7 +77,7 @@ pub struct RegistryList {
     pub policy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registries: Option<BTreeMap<String, Registry>>,
-    #[serde(rename = "discoverTotalRetryTimeoutSeconds", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 300))]
     pub discover_total_retry_timeout_seconds: Option<u32>,
 }

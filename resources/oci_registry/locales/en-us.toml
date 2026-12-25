@@ -45,7 +45,7 @@ platform = "The host operating system or architecture is not supported"
 limit = "Registry metadata exceeds the 8 MiB discovery limit"
 token = "Anonymous registry authentication failed"
 retry = "Registry returned HTTP 429 (Too Many Requests); retrying in %{delay} ms with %{remaining} retries remaining"
-retryDeadline = "Registry returned HTTP 429 (Too Many Requests); the operation's retry time budget does not allow another attempt"
+retryDeadline = "Registry returned HTTP 429 (Too Many Requests); the operation's retry time budget prevented completion"
 rateLimited = "Registry returned HTTP 429 (Too Many Requests) after %{retries} retries"
 
 [install]
