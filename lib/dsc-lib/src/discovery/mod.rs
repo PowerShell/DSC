@@ -37,7 +37,8 @@ pub struct Discovery {
     pub refresh_cache: bool,
     pub discovery_completed: bool,
     pub execution_type: crate::configure::config_doc::ExecutionKind,
-    invalidation_generation: u64,
+    #[doc(hidden)]
+    pub invalidation_generation: u64,
 }
 
 impl Discovery {

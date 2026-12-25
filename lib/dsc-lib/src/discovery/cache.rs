@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::DscError;
+use dsc_lib_security_context::{SecurityContext, get_security_context};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::value::{RawValue, to_raw_value};
@@ -9,11 +10,12 @@ use std::{
     collections::HashMap,
     env,
     fs::{File, TryLockError},
-    io::{BufWriter, ErrorKind, Read, Write},
+    io::{BufWriter, ErrorKind, Read, Seek, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tracing::warn;
+use uuid::Uuid;
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 1024 * 1024;
@@ -41,13 +43,16 @@ pub enum Invalidation<'a> {
 ///
 /// Returns an error if the persistent cache cannot be safely updated.
 pub fn invalidate(scope: Invalidation<'_>) -> Result<(), DscError> {
-    if !matches!(scope, Invalidation::Extension(_))
-        && let Some(mut cache) = ManifestCache::open(false)?
-    {
-        cache.invalidate(&scope)?;
-    }
+    let disk_result = (|| {
+        if !matches!(scope, Invalidation::Extension(_))
+            && let Some((mut cache, lock)) = ManifestCache::open(false)?
+        {
+            cache.invalidate(&scope, &lock)?;
+        }
+        Ok(())
+    })();
     super::command_discovery::invalidate(&scope);
-    Ok(())
+    disk_result
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -127,7 +132,7 @@ struct DiskCache<T, E> {
 pub(crate) struct ManifestCache {
     entries: HashMap<PathBuf, Entry>,
     file: PathBuf,
-    _lock: File,
+    revision: Vec<u8>,
     dirty: bool,
     day: u64,
     new_bytes: usize,
@@ -135,18 +140,24 @@ pub(crate) struct ManifestCache {
 
 impl ManifestCache {
     pub(crate) fn for_discovery() -> Option<Self> {
-        if crate::settings::global::get_or_init()
-            .resolved()
-            .resource_path
-            .restricted
-            .value
+        // An unelevated process with the same identity can modify per-user cache data.
+        if get_security_context() == SecurityContext::Admin
+            || crate::settings::global::get_or_init()
+                .resolved()
+                .resource_path
+                .restricted
+                .value
         {
             return None;
         }
-        Self::open(true).map_err(report_error).ok().flatten()
+        Self::open(true)
+            .map_err(report_error)
+            .ok()
+            .flatten()
+            .map(|(cache, _lock)| cache)
     }
 
-    fn open(create: bool) -> Result<Option<Self>, DscError> {
+    fn open(create: bool) -> Result<Option<(Self, File)>, DscError> {
         let (variable, folder) = if cfg!(windows) {
             ("LOCALAPPDATA", "dsc")
         } else {
@@ -164,7 +175,7 @@ impl ManifestCache {
         Self::open_at(&directory, create)
     }
 
-    fn open_at(directory: &Path, create: bool) -> Result<Option<Self>, DscError> {
+    fn open_at(directory: &Path, create: bool) -> Result<Option<(Self, File)>, DscError> {
         if create {
             crate::cache::check_directory(directory, directory)?;
             crate::cache::create_directory(directory)?;
@@ -172,17 +183,10 @@ impl ManifestCache {
             return Ok(None);
         }
         crate::cache::check_directory(directory, directory)?;
-        let lock = crate::cache::open_lock(&directory.join("lock"))?;
-        // A manifest may run a helper that starts another DSC discovery.
-        if create {
-            match lock.try_lock() {
-                Ok(()) => (),
-                Err(TryLockError::WouldBlock) => return Ok(None),
-                Err(TryLockError::Error(error)) => return Err(error.into()),
-            }
-        } else {
-            lock.lock()?;
-        }
+        let Some(lock) = Self::lock(directory, !create)? else {
+            return Ok(None);
+        };
+        let revision = Self::read_revision(&lock)?;
         let file = directory.join("manifests.json");
         let (mut entries, mut dirty) = match std::fs::symlink_metadata(&file) {
             Ok(metadata)
@@ -222,14 +226,37 @@ impl ManifestCache {
         let original_count = entries.len();
         entries.retain(|_, entry| day.saturating_sub(entry.used_day) < EXPIRY_DAYS);
         dirty |= entries.len() != original_count;
-        Ok(Some(Self {
-            entries,
-            file,
-            _lock: lock,
-            dirty,
-            day,
-            new_bytes: 0,
-        }))
+        Ok(Some((
+            Self {
+                entries,
+                file,
+                revision,
+                dirty,
+                day,
+                new_bytes: 0,
+            },
+            lock,
+        )))
+    }
+
+    fn lock(directory: &Path, wait: bool) -> Result<Option<File>, DscError> {
+        let lock = crate::cache::open_lock(&directory.join("lock"))?;
+        if wait {
+            lock.lock()?;
+        } else {
+            match lock.try_lock() {
+                Ok(()) => (),
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        Ok(Some(lock))
+    }
+
+    fn read_revision(lock: &File) -> std::io::Result<Vec<u8>> {
+        let mut revision = Vec::new();
+        lock.take(16).read_to_end(&mut revision)?;
+        Ok(revision)
     }
 
     pub(crate) fn parse<T: DeserializeOwned + Serialize>(
@@ -287,14 +314,26 @@ impl ManifestCache {
         Ok(parsed)
     }
 
-    pub(crate) fn finish(mut self) {
+    pub(crate) fn finish(self) {
         if self.dirty {
-            let _ = self.save().map_err(report_error);
+            let _ = self.publish().map_err(report_error);
         }
     }
 
-    fn invalidate(&mut self, scope: &Invalidation<'_>) -> Result<(), DscError> {
-        let previous_count = self.entries.len();
+    fn publish(&self) -> Result<(), DscError> {
+        let directory = self.file.parent().expect("cache file has a parent");
+        crate::cache::check_directory(directory, directory)?;
+        // Manifest import can execute schema helpers, so no lock is held between
+        // reading and publishing the snapshot. Discard writes after invalidation.
+        if let Some(lock) = Self::lock(directory, false)?
+            && Self::read_revision(&lock)? == self.revision
+        {
+            self.save(&lock)?;
+        }
+        Ok(())
+    }
+
+    fn invalidate(&mut self, scope: &Invalidation<'_>, lock: &File) -> Result<(), DscError> {
         match scope {
             Invalidation::All => self.entries.clear(),
             Invalidation::Path(path) => {
@@ -311,10 +350,7 @@ impl ManifestCache {
             }
             Invalidation::Extension(_) => return Ok(()),
         }
-        if self.dirty || self.entries.len() != previous_count {
-            self.save()?;
-        }
-        Ok(())
+        self.save(lock)
     }
 
     fn path_starts_with(path: &Path, prefix: &Path) -> bool {
@@ -331,7 +367,7 @@ impl ManifestCache {
         path.starts_with(prefix)
     }
 
-    fn save(&mut self) -> Result<(), DscError> {
+    fn save(&self, mut lock: &File) -> Result<(), DscError> {
         let mut entries: Vec<_> = self.entries.iter().collect();
         entries.sort_unstable_by_key(|(path, entry)| (std::cmp::Reverse(entry.used_day), *path));
         let mut size = 128 + ENGINE_VERSION.len();
@@ -357,6 +393,10 @@ impl ManifestCache {
         serde_json::to_writer(&mut writer, &snapshot)?;
         writer.flush()?;
         drop(writer);
+        // Advance the lock file's revision before publishing, including for an
+        // empty invalidation, so an older scan cannot recreate removed entries.
+        lock.rewind()?;
+        lock.write_all(Uuid::new_v4().as_bytes())?;
         temporary.persist(&self.file).map_err(|error| error.error)?;
         Ok(())
     }
@@ -373,6 +413,10 @@ fn report_error(error: impl std::fmt::Display) {
 mod tests {
     use super::*;
 
+    fn read_cache(directory: &Path) -> ManifestCache {
+        ManifestCache::open_at(directory, true).unwrap().unwrap().0
+    }
+
     #[test]
     fn persists_manifest_entries_and_invalidates_only_the_selected_directory() {
         let root = tempfile::tempdir().unwrap();
@@ -386,7 +430,7 @@ mod tests {
         std::fs::write(&first, "first").unwrap();
         std::fs::write(&second, "second").unwrap();
 
-        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let mut cache = read_cache(&directory);
         assert_eq!(
             cache.parse(&first, || Ok(String::from("first"))).unwrap(),
             "first"
@@ -397,17 +441,19 @@ mod tests {
         );
         cache.finish();
 
-        let mut cache = ManifestCache::open_at(&directory, false).unwrap().unwrap();
+        let (mut cache, lock) = ManifestCache::open_at(&directory, false).unwrap().unwrap();
         assert_eq!(
             cache
                 .parse::<String>(&first, || panic!("expected a cache hit"))
                 .unwrap(),
             "first"
         );
-        cache.invalidate(&Invalidation::Path(&first_dir)).unwrap();
-        drop(cache);
+        cache
+            .invalidate(&Invalidation::Path(&first_dir), &lock)
+            .unwrap();
+        drop(lock);
 
-        let mut cache = ManifestCache::open_at(&directory, false).unwrap().unwrap();
+        let mut cache = read_cache(&directory);
         assert_eq!(
             cache
                 .parse(&first, || Ok(String::from("reparsed")))
@@ -433,7 +479,7 @@ mod tests {
     fn another_discovery_bypasses_a_busy_cache() {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("cache");
-        let cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let (_, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
         let other_directory = directory.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         let other = std::thread::spawn(move || {
@@ -442,10 +488,30 @@ mod tests {
                 .unwrap();
         });
         let result = receiver.recv_timeout(std::time::Duration::from_secs(5));
-        drop(cache);
+        drop(lock);
         other.join().unwrap();
         assert!(result.unwrap().unwrap());
         assert!(ManifestCache::open_at(&directory, true).unwrap().is_some());
+    }
+
+    #[test]
+    fn scan_cannot_republish_after_invalidation() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let manifest = root.path().join("manifest.yaml");
+        std::fs::write(&manifest, "manifest").unwrap();
+        let mut scan = read_cache(&directory);
+        scan.parse(&manifest, || Ok(String::from("parsed")))
+            .unwrap();
+
+        let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        cache
+            .invalidate(&Invalidation::Path(&manifest), &lock)
+            .unwrap();
+        drop(lock);
+
+        scan.finish();
+        assert!(read_cache(&directory).entries.is_empty());
     }
 
     #[test]
@@ -455,7 +521,7 @@ mod tests {
         let manifest = root.path().join("manifest.yaml");
         std::fs::write(&manifest, "first").unwrap();
         let modified = std::fs::metadata(&manifest).unwrap().modified().unwrap();
-        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let mut cache = read_cache(&directory);
         cache
             .parse(&manifest, || {
                 std::fs::read_to_string(&manifest).map_err(Into::into)
@@ -494,9 +560,11 @@ mod tests {
         std::os::unix::fs::symlink(&target, &alias).unwrap();
         std::fs::write(target.join("manifest.yaml"), "manifest").unwrap();
         let key = alias.join("manifest.yaml");
-        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
         cache.parse(&key, || Ok(String::from("cached"))).unwrap();
-        cache.invalidate(&Invalidation::Path(&target)).unwrap();
+        cache
+            .invalidate(&Invalidation::Path(&target), &lock)
+            .unwrap();
         assert_eq!(
             cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
             "reparsed"
@@ -511,10 +579,13 @@ mod tests {
         let manifest = root.path().join("manifest.yaml");
         std::fs::write(&manifest, "manifest").unwrap();
         let key = manifest.canonicalize().unwrap();
-        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
         cache.parse(&key, || Ok(String::from("cached"))).unwrap();
         cache
-            .invalidate(&Invalidation::Path(&root.path().join("MANIFEST.yaml")))
+            .invalidate(
+                &Invalidation::Path(&root.path().join("MANIFEST.yaml")),
+                &lock,
+            )
             .unwrap();
         assert_eq!(
             cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
@@ -528,14 +599,14 @@ mod tests {
         let directory = root.path().join("cache");
         let manifest = root.path().join("manifest.yaml");
         std::fs::write(&manifest, "manifest").unwrap();
-        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let mut cache = read_cache(&directory);
         cache
             .parse(&manifest, || Ok(String::from("original")))
             .unwrap();
         cache.finish();
         std::fs::write(directory.join("manifests.json"), "{").unwrap();
 
-        let mut cache = ManifestCache::open_at(&directory, false).unwrap().unwrap();
+        let mut cache = read_cache(&directory);
         let oversized = "a".repeat(MAX_ENTRY_BYTES);
         assert_eq!(
             cache.parse(&manifest, || Ok(oversized.clone())).unwrap(),
@@ -543,7 +614,7 @@ mod tests {
         );
         cache.finish();
 
-        let cache = ManifestCache::open_at(&directory, false).unwrap().unwrap();
+        let cache = read_cache(&directory);
         assert!(!cache.dirty);
         assert!(cache.entries.is_empty());
     }

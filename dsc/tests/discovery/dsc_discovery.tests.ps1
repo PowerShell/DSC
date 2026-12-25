@@ -1,6 +1,115 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+Describe 'Persistent discovery cache' {
+    BeforeDiscovery {
+        $isElevated = if ($IsWindows) {
+            ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+                [Security.Principal.WindowsBuiltInRole]::Administrator)
+        } else {
+            (id -u) -eq 0
+        }
+    }
+
+    BeforeAll {
+        $originalHome = $env:HOME
+        $originalLocalAppData = $env:LOCALAPPDATA
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $originalPath = $env:PATH
+        $source = Get-Item -LiteralPath (Get-Command dsc -CommandType Application -ErrorAction Stop).Source
+        $source = $source.ResolveLinkTarget($true) ?? $source
+        $dscPath = Join-Path $TestDrive $source.Name
+        Copy-Item -LiteralPath $source.FullName -Destination $dscPath
+
+        function Get-CachedDiscoveryList {
+            $output = & $dscPath -p none resource list 'TestCache/*' --output-format json
+            $LASTEXITCODE | Should -Be 0
+            $output
+        }
+    }
+
+    BeforeEach {
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+        $env:HOME = $fixture
+        $env:LOCALAPPDATA = $fixture
+        $env:DSC_RESOURCE_PATH = $fixture
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:PATH = $fixture
+        $cacheDirectory = Join-Path $fixture $(if ($IsWindows) { 'dsc' } else { '.dsc' }) 'discovery-cache'
+        $snapshotPath = Join-Path $cacheDirectory 'manifests.json'
+    }
+
+    AfterAll {
+        $env:HOME = $originalHome
+        $env:LOCALAPPDATA = $originalLocalAppData
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+        $env:PATH = $originalPath
+    }
+
+    It 'Reopens parsed JSON and YAML manifests and invalidates only the requested entries' -Skip:$isElevated {
+        $jsonPath = Join-Path $fixture 'json.dsc.resource.json'
+        $yamlPath = Join-Path $fixture 'yaml.dsc.resource.yaml'
+        $bundlePath = Join-Path $fixture 'bundle.dsc.manifests.json'
+        $dependency = "discovery-cache-condition$([IO.Path]::GetExtension($dscPath))"
+        $resource = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'TestCache/Json'
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+        }
+        $resource | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+type: TestCache/Yaml
+version: 1.0.0
+get:
+  executable: unused
+'@ | Set-Content -LiteralPath $yamlPath
+        $bundledResource = $resource.Clone()
+        $bundledResource.type = 'TestCache/Bundled'
+        $bundledResource.condition = "[not(equals(tryWhich('$dependency'), null()))]"
+        @{ resources = @($bundledResource) } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+
+        $coldDay = [DateTime]::UtcNow.Date
+        $cold = Get-CachedDiscoveryList
+        ($cold | ConvertFrom-Json).type | Should -HaveCount 2
+        ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 3
+        $lockPath = Join-Path $cacheDirectory 'lock'
+        $coldRevision = (Get-FileHash -LiteralPath $lockPath).Hash
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
+        if ([DateTime]::UtcNow.Date -eq $coldDay) {
+            (Get-FileHash -LiteralPath $lockPath).Hash | Should -BeExactly $coldRevision
+        }
+
+        Copy-Item -LiteralPath $dscPath -Destination (Join-Path $fixture $dependency)
+        ((Get-CachedDiscoveryList) | ConvertFrom-Json).type | Should -Contain 'TestCache/Bundled'
+        $resource.version = '2.0.0'
+        $resource | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        Remove-Item -LiteralPath $yamlPath
+        $updated = Get-CachedDiscoveryList | ConvertFrom-Json
+        ($updated | Where-Object type -eq 'TestCache/Json').version | Should -BeExactly '2.0.0'
+        $updated.type | Should -Not -Contain 'TestCache/Yaml'
+
+        & $dscPath discovery invalidate --path $jsonPath
+        $LASTEXITCODE | Should -Be 0
+        $remaining = (Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries
+        @($remaining.Keys -like '*json.dsc.resource.json') | Should -HaveCount 0
+        @($remaining.Keys -like '*bundle.dsc.manifests.json') | Should -HaveCount 1
+        & $dscPath discovery invalidate
+        $LASTEXITCODE | Should -Be 0
+        ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 0
+    }
+
+    It 'Reports an unusable discovery cache directory as an error' {
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cacheDirectory)
+        Set-Content -LiteralPath $cacheDirectory -Value 'not a directory'
+        & $dscPath discovery invalidate 2> (Join-Path $fixture 'error.log')
+        $LASTEXITCODE | Should -Not -Be 0
+    }
+}
+
 Describe 'tests for resource discovery' {
     BeforeAll {
         $script:lookupTableFilePath = if ($IsWindows) {

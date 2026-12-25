@@ -47,7 +47,7 @@ when they return file paths. A discovery scan still checks the current search pa
 manifest conditions. The per-user store is limited to 8 MiB and expires entries unused for 30
 days. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and `~/.dsc/discovery-cache`
 on Linux and macOS, separate from DSC settings and installed resources. It isn't used in restricted
-resource-path mode and doesn't persist network discovery results.
+resource-path mode or by elevated DSC processes, and doesn't persist network discovery results.
 
 ### function
 

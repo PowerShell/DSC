@@ -364,6 +364,13 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     assert!(command_discovery.extensions().unwrap().is_empty());
     assert!(discovery.get_extensions(&Capability::Discover).is_empty());
     assert_eq!(version(&mut manager), "2.0.0");
+
+    let cache_parent = root.join(if cfg!(windows) { "dsc" } else { ".dsc" });
+    fs::create_dir_all(&cache_parent).unwrap();
+    fs::write(cache_parent.join("discovery-cache"), "not a directory").unwrap();
+    write_resource("3.0.0");
+    assert!(invalidate(Invalidation::All).is_err());
+    assert_eq!(version(&mut manager), "3.0.0");
 }
 
     #[test]

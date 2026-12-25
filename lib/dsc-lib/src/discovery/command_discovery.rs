@@ -58,11 +58,11 @@ pub(super) fn invalidation_generation() -> u64 {
 
 pub(super) fn invalidate(scope: &Invalidation<'_>) {
     let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
+    let mut network = NETWORK_DISCOVERY.lock().unwrap();
     *complete = false;
     match scope {
-        Invalidation::All => NETWORK_DISCOVERY.lock().unwrap().clear(),
-        Invalidation::Extension(name) => NETWORK_DISCOVERY.lock().unwrap().retain(|(extension, _)| &extension.type_name != *name),
-        Invalidation::Path(_) => (),
+        Invalidation::All | Invalidation::Path(_) => network.clear(),
+        Invalidation::Extension(name) => network.retain(|(extension, _)| &extension.type_name != *name),
     }
     EXTENSIONS.write().unwrap().clear();
     INVALIDATION_GENERATION.fetch_add(1, Ordering::Release);
