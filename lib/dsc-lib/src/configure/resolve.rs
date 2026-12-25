@@ -16,7 +16,7 @@ use super::{
 use crate::{
     discovery::Discovery,
     dscerror::DscError,
-    parser::Statement,
+    parser::{Statement, evaluate_with_redacted_diagnostics},
     progress::ProgressFormat,
     schemas::dsc_repo::{DscRepoSchema, RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix},
     types::{FullyQualifiedTypeName, SemanticVersion},
@@ -173,9 +173,10 @@ impl Configurator {
             let mut resolved = HashMap::new();
             for (name, output) in outputs.iter() {
                 let secure = matches!(output.r#type, DataType::SecureString | DataType::SecureObject);
+                let secure_output_error = || t!("configure.resolve.secureOutputEvaluationFailed", name = name).to_string();
                 if let Some(condition) = &output.condition {
                     let mut evaluate = || self.statement_parser.parse_and_execute(condition, &self.context);
-                    let condition = if secure { evaluate_without_input_diagnostics(evaluate)? } else { evaluate()? };
+                    let condition = if secure { evaluate_with_redacted_diagnostics(evaluate, secure_output_error)? } else { evaluate()? };
                     if condition != Value::Bool(true) {
                         continue;
                     }
@@ -187,7 +188,7 @@ impl Configurator {
                 };
                 let evaluate = || self.statement_parser.parse_and_execute(expression, &self.context);
                 let value = if secure {
-                    evaluate_without_input_diagnostics(evaluate)?
+                    evaluate_with_redacted_diagnostics(evaluate, secure_output_error)?
                 } else {
                     let mut evaluate = evaluate;
                     evaluate()?
@@ -459,11 +460,7 @@ fn validate_document(value: &Value) -> Result<(), DscError> {
 }
 
 fn evaluate_without_input_diagnostics(evaluate: impl FnOnce() -> Result<Value, DscError>) -> Result<Value, DscError> {
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
-        .map_err(|error| match error {
-            error @ DscError::RuntimeFunctionDuringResolve { .. } => error,
-            _ => DscError::Parser(t!("configure.resolve.inputEvaluationFailed").to_string()),
-        })
+    evaluate_with_redacted_diagnostics(evaluate, || t!("configure.resolve.inputEvaluationFailed").to_string())
 }
 
 pub(super) fn evaluate_value(

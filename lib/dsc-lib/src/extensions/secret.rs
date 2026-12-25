@@ -428,7 +428,11 @@ impl DscExtension {
                 return Err(DscError::UnsupportedCapability(self.type_name.to_string(), Capability::Secret.to_string()));
             };
             if !redact_errors && let Some(deprecation_message) = extension.deprecation_message.as_ref() {
-                warn!("{}", t!("extensions.dscextension.deprecationMessage", extension = self.type_name, message = deprecation_message));
+                if crate::parser::input_tracing_is_redacted() {
+                    crate::parser::emit_value_free_diagnostic(|| warn!("{}", t!("extensions.jsonrpc.deprecatedSecretProvider")));
+                } else {
+                    warn!("{}", t!("extensions.dscextension.deprecationMessage", extension = self.type_name, message = deprecation_message));
+                }
             }
             let secret = match secret {
                 ExtensionMethod::JsonRpc { jsonrpc } => {
@@ -520,8 +524,8 @@ pub(crate) fn resolve_secret(extensions: &[DscExtension], name: &str, vault: Opt
             },
             Ok(None) => {},
             Err(err) => {
-                if redact_errors {
-                    warn!("{}", t!("extensions.jsonrpc.secretFailed"));
+                if redact_errors || crate::parser::input_tracing_is_redacted() {
+                    crate::parser::emit_value_free_diagnostic(|| warn!("{}", t!("extensions.jsonrpc.secretFailed")));
                 } else {
                     warn!("{}", t!("functions.secret.extensionReturnedError", extension = extension.type_name, error = err));
                 }

@@ -98,6 +98,15 @@ pub struct Context {
 }
 
 impl Context {
+    pub(crate) fn has_sensitive_expression_inputs(&self) -> bool {
+        self.parameters.values().any(|(value, kind)| {
+            matches!(kind, DataType::SecureString | DataType::SecureObject) || crate::util::contains_secure_value(value)
+        }) || self.variables.values().any(crate::util::contains_secure_value)
+            || self.user_functions.values().any(|function| {
+                matches!(function.output.r#type, DataType::SecureString | DataType::SecureObject)
+            })
+    }
+
     pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
         for (loop_name, value) in copy_loops {
             if let Some(index) = value.as_i64() {

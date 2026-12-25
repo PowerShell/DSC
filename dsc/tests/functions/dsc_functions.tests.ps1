@@ -2,6 +2,29 @@
 # Licensed under the MIT License.
 
 Describe 'tests for function expressions' {
+  BeforeAll {
+    $originalResourcePath = $env:DSC_RESOURCE_PATH
+    $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+
+    # Use a known schema so these tests can assert detailed function errors for public inputs.
+    $echo = Get-Command dscecho -ErrorAction Stop
+    $manifestPath = Join-Path (Split-Path $echo.Source -Parent) 'echo.dsc.resource.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+    $schema = & $echo.Source | Out-String | ConvertFrom-Json -AsHashtable
+    if ($LASTEXITCODE -ne 0) {
+      throw 'Failed to read the Echo test resource schema.'
+    }
+    $manifest.schema = @{ embedded = $schema }
+    $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath (Join-Path $TestDrive 'echo.dsc.resource.json')
+    $env:DSC_RESTRICTED_PATH = $null
+    $env:DSC_RESOURCE_PATH = (@($TestDrive, $originalResourcePath) -ne $null) -join [System.IO.Path]::PathSeparator
+  }
+
+  AfterAll {
+    $env:DSC_RESOURCE_PATH = $originalResourcePath
+    $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+  }
+
   It 'function works: <text>' -TestCases @(
     @{ text = "[concat('a', 'b')]"; expected = 'ab' }
     @{ text = "[concat('a', 'b', 'c')]"; expected = 'abc' }

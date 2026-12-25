@@ -55,6 +55,10 @@ pub enum DscError {
     #[error("{t} '{0}': {1}", t = t!("dscerror.function"))]
     FunctionArg(String, String),
 
+    /// The reason must not include any input value.
+    #[error("{t} '{0}': {1}", t = t!("dscerror.function"))]
+    ValueFreeFunctionArg(&'static str, String),
+
     #[error("{t}: {0}", t = t!("dscerror.integerConversion"))]
     IntegerConversion(#[from] std::num::ParseIntError),
 

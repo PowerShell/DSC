@@ -253,10 +253,22 @@ pub fn process_expression_arg(processed_args: &mut Vec<String>, expression: &str
     // if mandatory is false, we can ignore errors and continue
     let mut expression_context = context.clone();
     expression_context.process_mode.set(ProcessMode::Normal);
-    let result = match parser.parse_and_execute(expression, &expression_context) {
+    let evaluate = || parser.parse_and_execute(expression, &expression_context);
+    let redact = expression_context.properties.is_some() || expression_context.has_sensitive_expression_inputs();
+    let result = if redact {
+        crate::parser::evaluate_with_redacted_diagnostics(evaluate, || t!("parser.sensitiveExpressionFailed").to_string())
+    } else {
+        let mut evaluate = evaluate;
+        evaluate()
+    };
+    let result = match result {
         Ok(value) => value,
         Err(e) => {
-            debug!("{}", t!("resources.resource_invoke.invalidExpression", expression = expression, error = e));
+            if redact {
+                debug!("{e}");
+            } else {
+                debug!("{}", t!("resources.resource_invoke.invalidExpression", expression = expression, error = e));
+            }
             if mandatory == &Some(true) {
                 return Err(e);
             }

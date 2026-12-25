@@ -769,7 +769,7 @@ pub(crate) fn redact_expression_inputs(value: &Value, schema: &Value) -> Value {
 fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>, expressions: bool) -> Value {
     fn may_be_sensitive(schema: &Value) -> bool {
         match schema {
-            Value::Object(object) => object.contains_key("$ref") || object.contains_key("$dynamicRef")
+            Value::Object(object) => object.contains_key("$ref") || object.contains_key("$dynamicRef") || object.contains_key("$recursiveRef")
                 || object.get("writeOnly").and_then(Value::as_bool) == Some(true)
                 || object.values().any(may_be_sensitive),
             Value::Array(values) => values.iter().any(may_be_sensitive),
@@ -853,11 +853,11 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
         if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
             || schema.get("$dynamicRef").is_some()
             || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some())
-            || (walk.expressions && value.as_str().is_some_and(|text| {
-                let text = text.trim_start();
-                text.starts_with('[') && !text.starts_with("[[")
-            })
-                && ["properties", "items", "prefixItems", "additionalItems", "contains", "patternProperties", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "dependentSchemas", "dependencies"]
+            || ((!value.is_object() && (walk.expressions || schema.get("type").is_some_and(|kind| kind == "object")))
+                && ["properties", "patternProperties", "additionalProperties", "unevaluatedProperties", "dependentSchemas", "dependencies"]
+                    .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive)))
+            || ((!value.is_array() && (walk.expressions || schema.get("type").is_some_and(|kind| kind == "array")))
+                && ["items", "prefixItems", "additionalItems", "contains", "unevaluatedItems"]
                     .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
@@ -969,7 +969,7 @@ pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Valu
     schema_error_with_diagnostic_view(error, value, &redacted)
 }
 
-fn schema_error_with_diagnostic_view(error: &ValidationError<'_>, value: &Value, redacted: &Value) -> String {
+pub(crate) fn schema_error_with_diagnostic_view(error: &ValidationError<'_>, value: &Value, redacted: &Value) -> String {
     if redacted == value {
         return error.to_string();
     }
@@ -1246,10 +1246,19 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
     }
     // if so, see if it implements validate via the resource manifest
     let type_name = resource.type_name();
+    let validate = |schema: &Value| {
+        validate_json_with_diagnostics(&type_name, schema, properties, |value| {
+            if crate::configure::has_unclassified_input_envelope(resource) {
+                Value::String(SECURE_VALUE_REDACTED.to_string())
+            } else {
+                redact_expression_inputs(value, schema)
+            }
+        })
+    };
     if let Some(schema) = &resource.schema_as_map() {
         debug!("{}: {type_name} ", t!("dscresources.dscresource.validatingAgainstSchema"));
         let schema = serde_json::to_value(schema)?;
-        return validate_json(&resource.type_name(), &schema, properties);
+        return validate(&schema);
     }
     if resource.kind() == ResourceKind::Action && properties.is_null() {
         // an action without an input schema expects no input
@@ -1275,7 +1284,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
             Err(err) => return Err(err),
         };
         let schema = serde_json::from_str(&schema)?;
-        return validate_json(&resource.type_name(), &schema, properties)
+        return validate(&schema)
     }
     Err(DscError::Validation(format!("{}: {type_name}", t!("dscresources.dscresource.noManifest"))))
 }
@@ -1305,10 +1314,18 @@ fn configuration_validation_masks_object_expressions_with_sensitive_fields() {
     let schema = json!({"properties": {"settings": {
         "type": "object", "properties": {"token": {"writeOnly": true}}
     }}});
-    let input = json!({"settings": "[createObject('token', 'private-canary')]"});
-    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
-    assert!(error.contains("/settings"), "{error}");
-    assert!(!error.contains("private-canary"), "{error}");
+    for value in [
+        json!("[createObject('token', 'private-canary')]"),
+        json!("[[createObject('token', 'private-canary')]"),
+        json!("private-canary-suffix"),
+        json!([{"token": "private-canary"}]),
+    ] {
+        let input = json!({"settings": value});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("/settings"), "{error}");
+        assert!(!error.contains("private-canary"), "{error}");
+        assert_eq!(redact_expression_inputs(&input, &schema)["settings"], SECURE_VALUE_REDACTED);
+    }
 }
 
 pub(crate) fn validate_json_with_diagnostics(

@@ -288,6 +288,45 @@ resources:
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'resolve-private-function'
     }
 
+    It 'Does not trace secure user function bodies or intermediate results when called' {
+        $config = @{
+            '$schema' = $schema
+            resources = @()
+            functions = @(
+                @{ namespace = 'example'; members = @{
+                    secret = @{ parameters = @(); output = @{
+                        type = 'secureString'; value = "[concat('resolve-private-function','-body')]"
+                    } }
+                } }
+            )
+            variables = @{ size = "[length(example.secret())]" }
+            outputs = @{ size = @{ type = 'int'; value = "[variables('size')]" } }
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        ($output | ConvertFrom-Json).outputs.size.value | Should -Be "[json('29')]"
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'resolve-private-function'
+    }
+
+    It 'Identifies the secure output without logging its failing <field>' -ForEach @(
+        @{ field = 'condition' }
+        @{ field = 'value' }
+    ) {
+        $secureOutput = @{ type = 'secureString'; value = 'unused' }
+        $secureOutput[$field] = "[int('resolve-private-output')]"
+        $config = @{
+            '$schema' = $schema
+            resources = @()
+            outputs = @{ secret = $secureOutput }
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -BeNullOrEmpty
+        $diagnostics = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostics | Should -Match "Failed to evaluate secure output 'secret'"
+        $diagnostics | Should -Not -Match 'resolve-private-output'
+    }
+
     It 'Redacts a failed nested resource input expression without discovering the resource' {
         $config = @{
             '$schema' = $schema

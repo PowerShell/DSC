@@ -42,20 +42,20 @@ impl Function for Range {
 
         // validation checks
         if count < 0 {
-            return Err(DscError::FunctionArg("range".to_string(), t!("functions.range.countNegative").to_string()));
+            return Err(DscError::ValueFreeFunctionArg("range", t!("functions.range.countNegative").to_string()));
         }
 
         if count > 10000 {
-            return Err(DscError::FunctionArg("range".to_string(), t!("functions.range.countTooLarge").to_string()));
+            return Err(DscError::ValueFreeFunctionArg("range", t!("functions.range.countTooLarge").to_string()));
         }
 
         // should not exceed
         if let Some(sum) = start_index.checked_add(count) {
             if sum > 2_147_483_647 {
-                return Err(DscError::FunctionArg("range".to_string(), t!("functions.range.sumTooLarge").to_string()));
+                return Err(DscError::ValueFreeFunctionArg("range", t!("functions.range.sumTooLarge").to_string()));
             }
         } else {
-            return Err(DscError::FunctionArg("range".to_string(), t!("functions.range.sumOverflow").to_string()));
+            return Err(DscError::ValueFreeFunctionArg("range", t!("functions.range.sumOverflow").to_string()));
         }
 
         let mut result = Vec::<Value>::new();
