@@ -65,6 +65,8 @@ they can share process-wide state such as environment variables. Set
 own process. When DSC uses the executable fallback, each invocation already starts a new process.
 Pass script data through [`input`](#input), not standard input. In a reused process, the DSC
 protocol uses standard input, so scripts and native commands must not read it.
+Return results through the PowerShell success stream rather than writing directly to the
+operating system's standard output, which the resource uses for its response.
 
 - If you don't define `getScript`, the `actualState` field in **Get** operation results and
   `beforeState` field in **Set** operation results is always an empty object (`{}`).

@@ -36,6 +36,8 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
             @{ operation = 'get'; properties = @{ getScript = 'if ('; requireProcessIsolation = $true } }
             @{ operation = 'test'; properties = @{ testScript = '"not a boolean"'; requireProcessIsolation = $true } }
             @{ operation = 'get'; properties = @{ getScript = '@{ "" = 1 }'; requireProcessIsolation = $true } }
+            @{ operation = 'get'; properties = @{ getScript = '[string][char]0xD800' } }
+            @{ operation = 'get'; properties = @{ getScript = '[string][char]0xD800'; requireProcessIsolation = $true } }
         )
         $requests = @(
             @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } } | ConvertTo-Json -Compress
@@ -46,7 +48,7 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
             }
             if ($Executable -eq 'pwsh') {
                 $deepInput = ('[' * 105) + '42' + (']' * 105)
-                '{"jsonrpc":"2.0","id":13,"method":"dsc_invoke","params":{"resourceType":"Microsoft.DSC.Transitional/PowerShellScript","executionType":"actual","operation":"get","properties":{"getScript":"param($value) while ($value -is [array]) { $value = $value[0] }; $value","requireProcessIsolation":true,"input":' + $deepInput + '}}}'
+                '{"jsonrpc":"2.0","id":' + ($operations.Count + 1) + ',"method":"dsc_invoke","params":{"resourceType":"Microsoft.DSC.Transitional/PowerShellScript","executionType":"actual","operation":"get","properties":{"getScript":"param($value) while ($value -is [array]) { $value = $value[0] }; $value","requireProcessIsolation":true,"input":' + $deepInput + '}}}'
             }
             @{ jsonrpc = '2.0'; id = ($operations.Count + 1 + [int]($Executable -eq 'pwsh')); method = 'shutdown' } | ConvertTo-Json -Compress
             @{ jsonrpc = '2.0'; method = 'exit' } | ConvertTo-Json -Compress
@@ -86,8 +88,10 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
         $responses[11].error.code | Should -Be -32000
         $errorLog | Should -Match 'Test operation did not return a single boolean value'
         $responses[12].result.output[''] | Should -Be 1
+        $responses[13].result.output | Should -BeExactly ([string][char]0xFFFD)
+        $responses[14].result.output | Should -BeExactly ([string][char]0xFFFD)
         if ($Executable -eq 'pwsh') {
-            $responses[13].result.output | Should -Be 42
+            $responses[$operations.Count + 1].result.output | Should -Be 42
         }
         $responses[-1].Keys | Should -Contain 'result'
         $responses[-1].result | Should -BeNullOrEmpty

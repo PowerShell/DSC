@@ -228,7 +228,7 @@ function Invoke-IsolatedResourceScript {
 function Start-ResourceJsonRpc {
     $encoding = [Text.UTF8Encoding]::new($false, $true)
     $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
+    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
     $writer.NewLine = "`n"
     $writer.AutoFlush = $true
     [Console]::SetIn([IO.TextReader]::Null)
@@ -352,7 +352,7 @@ if ($WorkerParentId) {
     $workerParent = [System.Diagnostics.Process]::GetProcessById($WorkerParentId)
     $encoding = [Text.UTF8Encoding]::new($false, $true)
     $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $encoding)
+    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
     try {
         $JsonInput = $reader.ReadToEnd()
     } finally {
