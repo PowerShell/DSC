@@ -38,6 +38,7 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
             @{ operation = 'get'; properties = @{ getScript = '@{ "" = 1 }'; requireProcessIsolation = $true } }
             @{ operation = 'get'; properties = @{ getScript = '[string][char]0xD800' } }
             @{ operation = 'get'; properties = @{ getScript = '[string][char]0xD800'; requireProcessIsolation = $true } }
+            @{ operation = 'get'; properties = @{ getScript = $null } }
         )
         $requests = @(
             @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } } | ConvertTo-Json -Compress
@@ -90,6 +91,8 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
         $responses[12].result.output[''] | Should -Be 1
         $responses[13].result.output | Should -BeExactly ([string][char]0xFFFD)
         $responses[14].result.output | Should -BeExactly ([string][char]0xFFFD)
+        $responses[15].error.code | Should -Be -32602
+        $responses[15].error.message | Should -Match 'getScript property must be a nonempty string'
         if ($Executable -eq 'pwsh') {
             $responses[$operations.Count + 1].result.output | Should -Be 42
         }
@@ -105,10 +108,12 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
     ) {
         BeforeAll {
             $previousReuse = $env:DSC_RESOURCE_REUSE
+            $previousReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
             $previousResourcePath = $env:DSC_RESOURCE_PATH
             $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
             $env:DSC_RESTRICTED_PATH = $null
             $env:DSC_RESOURCE_REUSE = $Reuse
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
             $resourceDirectory = Join-Path $TestDrive $ResourceName
             $null = New-Item -Path $resourceDirectory -ItemType Directory -Force
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'psscript.ps1') -Destination $resourceDirectory
@@ -127,6 +132,7 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
 
         AfterAll {
             $env:DSC_RESOURCE_REUSE = $previousReuse
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $previousReuseForbidden
             $env:DSC_RESOURCE_PATH = $previousResourcePath
             $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
@@ -147,6 +153,32 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
             }
             $state | Should -BeOfType ([System.Collections.IDictionary])
             $state.Count | Should -Be 0
+        }
+
+        It 'passes complete oversized input to the executable fallback' -Skip:($Reuse -ne 'true') {
+            $resourceType = "Microsoft.DSC.Transitional/$ResourceName"
+            $hybridDirectory = Join-Path $TestDrive 'hybrid'
+            $null = New-Item -Path $hybridDirectory -ItemType Directory
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'psscript.ps1') -Destination $hybridDirectory
+            $hybridManifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot $ManifestName) -Raw | ConvertFrom-Json -AsHashtable
+            $hybridManifest.version = '99.0.1'
+            $hybridManifest | ConvertTo-Json -Depth 20 |
+                Set-Content -LiteralPath (Join-Path $hybridDirectory $ManifestName)
+            $payload = @{
+                getScript = 'param($value) $value -ceq (("x" * 16MB) + "!")'
+                input = ('x' * 16MB) + '!'
+            } | ConvertTo-Json -Compress
+            $payloadPath = Join-Path $TestDrive 'large-input.json'
+            Set-Content -LiteralPath $payloadPath -Value $payload -Encoding utf8NoBOM
+            $errorPath = Join-Path $TestDrive 'dsc-large-input.log'
+            try {
+                $env:DSC_RESOURCE_PATH = $hybridDirectory
+                $result = dsc resource get -r $resourceType -v '=99.0.1' -f $payloadPath 2>$errorPath | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            } finally {
+                $env:DSC_RESOURCE_PATH = $resourceDirectory
+            }
+            $result.actualState.output | Should -BeTrue
         }
 
         It 'runs get and set in <Expected> processes' -ForEach @(

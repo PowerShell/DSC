@@ -51,8 +51,8 @@ function Invoke-ResourceScript {
         [System.Diagnostics.Process]$WorkerParent
     )
 
-    $scriptText = $Properties."${Operation}Script"
-    if ($null -eq $scriptText) {
+    $scriptProperty = $Properties.PSObject.Properties["${Operation}Script"]
+    if ($null -eq $scriptProperty) {
         Write-DscTrace -Level info -Message "No script found for operation '$Operation'."
         if ($Operation -eq 'Test') {
             return @{ _inDesiredState = $true }
@@ -60,6 +60,7 @@ function Invoke-ResourceScript {
         return @{}
     }
 
+    $scriptText = $scriptProperty.Value
     if ($scriptText -isnot [string] -or $scriptText.Length -eq 0) {
         throw [ArgumentException]::new("The ${Operation}Script property must be a nonempty string.")
     }
