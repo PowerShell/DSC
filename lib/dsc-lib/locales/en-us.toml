@@ -172,6 +172,7 @@ invalidParamsFormat = "Invalid parameters format: %{error}"
 
 [discovery]
 manifestCacheUnavailable = "Discovery manifest cache could not be used: %{error}"
+manifestCachePath = "The discovery manifest cache requires an absolute path in %{variable}"
 
 [discovery.commandDiscovery]
 appendingEnvPath = "Appending PATH to resourcePath"
@@ -222,6 +223,7 @@ conditionNotMetManifestContent = "Condition '%{condition}' not met, skipping man
 adaptedResourcePathNotFound = "Adapted resource '%{resource}' path not found: %{path}"
 invalidManifestFileName = "Invalid manifest file name '%{path}'"
 failedLoadManifest = "Failed to load manifest: %{err}"
+failedReadEntry = "Could not read discovery entry '%{path}': %{error}"
 adapterNameFilter = "Using type name filter '%{filter}' as filter for adapter name"
 adapterNameFilterForDiscovery = "Using type name filter '%{filter}' for adapter name"
 resourceNameFilter = "Using type name filter '%{filter}' as filter for resource name"

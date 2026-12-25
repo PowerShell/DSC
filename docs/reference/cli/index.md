@@ -39,11 +39,15 @@ For more information, see [dsc config][02].
 Use `dsc discovery invalidate` to clear DSC's discovery metadata cache, or pass
 `--path <PATH>` to clear entries for one manifest or directory. DSC rebuilds those entries on the
 next discovery. This does not remove installed resources or clear caches owned by extensions.
+For a running DSC MCP server, use `invalidate_dsc_discovery_cache` with the optional `path`
+argument so that the server also refreshes its in-memory discovery results.
 
 DSC caches parsed file manifests from the resource search path and from local Discover extensions
 when they return file paths. A discovery scan still checks the current search paths, files, and
 manifest conditions. The per-user store is limited to 8 MiB and expires entries unused for 30
-days. It isn't used in restricted resource-path mode and doesn't persist network discovery results.
+days. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and `~/.dsc/discovery-cache`
+on Linux and macOS, separate from DSC settings and installed resources. It isn't used in restricted
+resource-path mode and doesn't persist network discovery results.
 
 ### function
 

@@ -21,7 +21,8 @@ impl McpServer {
     pub fn new() -> Self {
         Self {
             tool_router:
-                Self::invoke_dsc_config_router()
+                Self::invalidate_dsc_discovery_cache_router()
+                + Self::invoke_dsc_config_router()
                 + Self::invoke_dsc_action_router()
                 + Self::invoke_dsc_expression_router()
                 + Self::invoke_dsc_function_router()

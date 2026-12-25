@@ -9,6 +9,7 @@ use rmcp::{
 };
 use rust_i18n::t;
 
+pub mod invalidate_dsc_discovery_cache;
 pub mod invoke_dsc_action;
 pub mod invoke_dsc_config;
 pub mod invoke_dsc_expression;

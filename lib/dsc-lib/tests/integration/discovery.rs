@@ -251,6 +251,121 @@ fn filtered_empty_scan_does_not_hide_installed_resources() {
     assert!(resource.as_dsc_resource().unwrap().path.is_some());
 }
 
+#[test]
+fn overlapping_filtered_discovery_keeps_local_candidates() {
+    use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
+
+    const CHILD: &str = "DSC_TEST_FILTERED_OVERLAP_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let pwsh = which::which("pwsh").unwrap();
+        let gate = dir.path().join("gate.ps1");
+        fs::write(&gate, r"
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'network-ready') -Value ready
+$deadline = (Get-Date).AddSeconds(30)
+while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))) {
+    if ((Get-Date) -gt $deadline) { throw 'Discovery test gate timed out' }
+    Start-Sleep -Milliseconds 20
+}
+").unwrap();
+        for name in ["First", "Second"] {
+            fs::write(dir.path().join(format!("{name}.dsc.resource.json")), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type": format!("Test/{name}"), "version": "1.0.0", "get": { "executable": "unused" },
+                "schema": { "embedded": { "type": "object" } }
+            }).to_string()).unwrap();
+        }
+        fs::write(dir.path().join("network.dsc.extension.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+            "type": "Test/Network", "version": "1.0.0",
+            "discover": { "executable": pwsh, "args": ["-NoProfile", "-NonInteractive", "-File", gate], "network": true }
+        }).to_string()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::overlapping_filtered_discovery_keeps_local_candidates", "--nocapture"])
+            .env(CHILD, dir.path())
+            .env("DSC_RESTRICTED_PATH", env::join_paths([dir.path(), pwsh.parent().unwrap()]).unwrap())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    dsc_lib::settings::global::get_or_init().load();
+    let first = thread::spawn(|| {
+        CommandDiscovery::new(ProgressFormat::None)
+            .list_available(&DiscoveryKind::Resource, &TypeNameFilter::parse("Test/First").unwrap(), None)
+    });
+    let ready = root.join("network-ready");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !ready.exists() && !first.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let result = CommandDiscovery::new(ProgressFormat::None)
+        .discover(&DiscoveryKind::Resource, &TypeNameFilter::parse("Test/Second").unwrap());
+    fs::write(root.join("network-release"), "release").unwrap();
+    let found = first.join().unwrap().unwrap();
+    assert!(ready.exists(), "first listing did not reach the network gate");
+    result.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found.contains_key(&"Test/First".parse().unwrap()));
+}
+
+#[test]
+fn invalidation_refreshes_existing_resource_and_extension_lookups() {
+    use dsc_lib::{
+        DscManager,
+        discovery::{Discovery, cache::{Invalidation, invalidate}},
+        extensions::dscextension::Capability,
+    };
+    use std::{env, fs, path::PathBuf, process::Command};
+
+    const CHILD: &str = "DSC_TEST_INVALIDATE_DISCOVERY_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::invalidation_refreshes_existing_resource_and_extension_lookups", "--nocapture"])
+            .env(CHILD, dir.path()).env("DSC_RESTRICTED_PATH", dir.path())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    let resource_path = root.join("tracked.dsc.resource.json");
+    let extension_path = root.join("tracked.dsc.extension.json");
+    let write_resource = |version: &str| {
+        fs::write(&resource_path, serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/Tracked", "version": version, "get": { "executable": "unused" },
+            "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+    };
+    write_resource("1.0.0");
+    fs::write(&extension_path, serde_json::json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+        "type": "Test/Tracked", "version": "1.0.0", "discover": { "executable": "unused" }
+    }).to_string()).unwrap();
+
+    dsc_lib::settings::global::get_or_init().load();
+    let mut discovery = Discovery::new();
+    let mut command_discovery = CommandDiscovery::new(ProgressFormat::None);
+    let resource = "Test/Tracked".parse().unwrap();
+    assert!(command_discovery.extensions().unwrap().contains_key(&resource));
+    assert_eq!(discovery.get_extensions(&Capability::Discover).len(), 1);
+
+    let mut manager = DscManager::new();
+    let filter = DiscoveryFilter::new(&resource, None, None);
+    let version = |manager: &mut DscManager| manager.find_resource(&filter).unwrap().unwrap().version();
+    assert_eq!(version(&mut manager), "1.0.0");
+
+    write_resource("2.0.0");
+    fs::remove_file(&extension_path).unwrap();
+    invalidate(Invalidation::Path(&root)).unwrap();
+    assert!(command_discovery.extensions().unwrap().is_empty());
+    assert!(discovery.get_extensions(&Capability::Discover).is_empty());
+    assert_eq!(version(&mut manager), "2.0.0");
+}
+
     #[test]
     fn filtered_scans_replace_extension_contributions() {
         const CHILD: &str = "DSC_TEST_EXTENSION_RESCAN_ROOT";
@@ -303,6 +418,13 @@ fn filtered_empty_scan_does_not_hide_installed_resources() {
         std::fs::write(std::path::PathBuf::from(std::env::var_os(CHILD).unwrap()).join("A.results.json"), "").unwrap();
         let found = discovery.list_available(&DiscoveryKind::Resource, &filter, None).unwrap();
         assert_eq!(found[&"Test/Installed".parse().unwrap()].len(), 2);
+
+        // A scoped invalidation still re-evaluates contributions from the remaining local providers.
+        discovery.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
+        std::fs::write(std::path::PathBuf::from(std::env::var_os(CHILD).unwrap()).join("B.results.json"), "").unwrap();
+        dsc_lib::discovery::cache::invalidate(dsc_lib::discovery::cache::Invalidation::Extension(&"Test/A".parse().unwrap())).unwrap();
+        let found = discovery.list_available(&DiscoveryKind::Resource, &filter, None).unwrap();
+        assert_eq!(found[&"Test/Installed".parse().unwrap()].len(), 1);
     }
 
     #[test]

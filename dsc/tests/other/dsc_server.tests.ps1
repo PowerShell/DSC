@@ -128,6 +128,7 @@ Describe 'Tests for DSC server' {
         }
 
         $tools = @{
+            'invalidate_dsc_discovery_cache' = $false
             'invoke_dsc_action'     = $false
             'invoke_dsc_config'     = $false
             'invoke_dsc_expression' = $false
@@ -153,6 +154,49 @@ Describe 'Tests for DSC server' {
         }
         foreach ($tool in $tools.GetEnumerator()) {
             $tool.Value | Should -Be $true -Because "Tool '$($tool.Key)' was not found in the list of tools"
+        }
+    }
+
+    It 'Refreshes discovery in the running server after scoped invalidation' {
+        $manifestPath = Join-Path $fixture 'mcp-cache-test.dsc.resource.json'
+        $resourceType = 'Test/McpCacheInvalidation'
+        $manifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = $resourceType
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+            schema = @{ embedded = @{ type = 'object' } }
+        }
+        $invalidateRequest = @{
+            jsonrpc = '2.0'
+            id = 302
+            method = 'tools/call'
+            params = @{ name = 'invalidate_dsc_discovery_cache'; arguments = @{ path = $manifestPath } }
+        }
+        try {
+            $listRequest = @{
+                jsonrpc = '2.0'
+                id = 301
+                method = 'tools/call'
+                params = @{ name = 'list_dsc_resources'; arguments = @{} }
+            }
+            $response = Send-McpRequest -request $listRequest
+            $response.result.isError | Should -Not -BeTrue
+            $response.result.structuredContent.resources.type | Should -Not -Contain $resourceType
+
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -ErrorAction Stop
+            $response = Send-McpRequest -request $invalidateRequest
+            $response.result.structuredContent.invalidated | Should -BeTrue
+
+            $listRequest.id = 303
+            $response = Send-McpRequest -request $listRequest
+            $response.result.structuredContent.resources.type | Should -Contain $resourceType
+        } finally {
+            if (Test-Path -LiteralPath $manifestPath) {
+                Remove-Item -LiteralPath $manifestPath -ErrorAction Stop
+                $invalidateRequest.id = 304
+                $null = Send-McpRequest -request $invalidateRequest
+            }
         }
     }
 

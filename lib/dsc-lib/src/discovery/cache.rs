@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::value::{RawValue, to_raw_value};
 use std::{
     collections::HashMap,
-    fs::{File, Metadata},
+    env,
+    fs::{File, TryLockError},
     io::{BufWriter, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -16,7 +17,9 @@ use tracing::warn;
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 1024 * 1024;
-const FORMAT_VERSION: u32 = 1;
+// Bump when the disk layout or cached manifest parsing/serialization changes,
+// including new accepted fields or defaults, even when the crate version is unchanged.
+const FORMAT_VERSION: u32 = 2;
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPIRY_DAYS: u64 = 30;
 
@@ -26,11 +29,13 @@ pub enum Invalidation<'a> {
     All,
     /// Drop entries under the specified file or directory.
     Path(&'a Path),
-    /// Drop the specified provider's in-process snapshot. Does not clear provider-owned storage.
+    /// Drop the specified provider's in-process snapshot, without touching parsed manifests.
+    /// The next local scan invokes providers again; provider-owned storage is not affected.
     Extension(&'a crate::types::FullyQualifiedTypeName),
 }
 
 /// Invalidate cached discovery data. A path selects a manifest or a directory and its descendants.
+/// Subsequent lookups in the calling process also refresh their selected resources and extensions.
 ///
 /// # Errors
 ///
@@ -52,18 +57,22 @@ struct Fingerprint {
     #[cfg(unix)]
     identity: (u64, u64, i64, i64),
     #[cfg(windows)]
-    created: u64,
+    changed: i64,
 }
 
 impl Fingerprint {
-    fn new(metadata: &Metadata) -> Option<Self> {
+    fn from_path(path: &Path) -> Option<Self> {
+        #[cfg(windows)]
+        let file = File::open(path).ok()?;
+        #[cfg(windows)]
+        let metadata = file.metadata().ok()?;
+        #[cfg(not(windows))]
+        let metadata = std::fs::metadata(path).ok()?;
         if !metadata.is_file() {
             return None;
         }
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
-        #[cfg(windows)]
-        use std::os::windows::fs::MetadataExt;
         Some(Self {
             len: metadata.len(),
             modified: metadata.modified().ok()?,
@@ -75,9 +84,30 @@ impl Fingerprint {
                 metadata.ctime_nsec(),
             ),
             #[cfg(windows)]
-            created: metadata.creation_time(),
+            changed: windows_change_time(&file)?,
         })
     }
+}
+
+#[cfg(windows)]
+fn windows_change_time(file: &File) -> Option<i64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx},
+    };
+    let mut info = FILE_BASIC_INFO::default();
+    // The handle is borrowed from an open File, and the buffer matches FileBasicInfo.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            u32::try_from(std::mem::size_of::<FILE_BASIC_INFO>()).ok()?,
+        )
+    }
+    .ok()?;
+    (info.ChangeTime > 0).then_some(info.ChangeTime)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -117,19 +147,42 @@ impl ManifestCache {
     }
 
     fn open(create: bool) -> Result<Option<Self>, DscError> {
-        let directory = crate::cache::root()?.with_file_name("discovery-cache");
+        let (variable, folder) = if cfg!(windows) {
+            ("LOCALAPPDATA", "dsc")
+        } else {
+            ("HOME", ".dsc")
+        };
+        let base = env::var_os(variable)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| {
+                DscError::Operation(
+                    t!("discovery.manifestCachePath", variable = variable).to_string(),
+                )
+            })?;
+        let directory = base.join(folder).join("discovery-cache");
         Self::open_at(&directory, create)
     }
 
     fn open_at(directory: &Path, create: bool) -> Result<Option<Self>, DscError> {
-        if !create && !directory.try_exists()? {
+        if create {
+            crate::cache::check_directory(directory, directory)?;
+            crate::cache::create_directory(directory)?;
+        } else if !directory.try_exists()? {
             return Ok(None);
         }
         crate::cache::check_directory(directory, directory)?;
-        crate::cache::create_directory(directory)?;
-        crate::cache::check_directory(directory, directory)?;
         let lock = crate::cache::open_lock(&directory.join("lock"))?;
-        lock.lock()?;
+        // A manifest may run a helper that starts another DSC discovery.
+        if create {
+            match lock.try_lock() {
+                Ok(()) => (),
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        } else {
+            lock.lock()?;
+        }
         let file = directory.join("manifests.json");
         let (mut entries, mut dirty) = match std::fs::symlink_metadata(&file) {
             Ok(metadata)
@@ -190,12 +243,7 @@ impl ManifestCache {
         else {
             return parse();
         };
-        let fingerprint = || {
-            std::fs::metadata(path)
-                .ok()
-                .as_ref()
-                .and_then(Fingerprint::new)
-        };
+        let fingerprint = || Fingerprint::from_path(path);
         let Some(before) = fingerprint() else {
             return parse();
         };
@@ -253,8 +301,12 @@ impl ManifestCache {
                 let path = std::path::absolute(path)?;
                 let canonical = path.canonicalize().ok();
                 self.entries.retain(|entry, _| {
-                    !entry.starts_with(&path)
-                        && !canonical.as_ref().is_some_and(|p| entry.starts_with(p))
+                    !Self::path_starts_with(entry, &path)
+                        && !canonical.as_ref().is_some_and(|p| {
+                            entry
+                                .canonicalize()
+                                .is_ok_and(|entry| Self::path_starts_with(&entry, p))
+                        })
                 });
             }
             Invalidation::Extension(_) => return Ok(()),
@@ -263,6 +315,20 @@ impl ManifestCache {
             self.save()?;
         }
         Ok(())
+    }
+
+    fn path_starts_with(path: &Path, prefix: &Path) -> bool {
+        #[cfg(windows)]
+        {
+            let mut components = path.components();
+            prefix.components().all(|component| {
+                components.next().is_some_and(|part| {
+                    part.as_os_str().eq_ignore_ascii_case(component.as_os_str())
+                })
+            })
+        }
+        #[cfg(not(windows))]
+        path.starts_with(prefix)
     }
 
     fn save(&mut self) -> Result<(), DscError> {
@@ -360,6 +426,99 @@ mod tests {
                 .parse(&second, || Ok(std::fs::read_to_string(&second)?))
                 .unwrap(),
             "changed in place"
+        );
+    }
+
+    #[test]
+    fn another_discovery_bypasses_a_busy_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        let other_directory = directory.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            sender
+                .send(ManifestCache::open_at(&other_directory, true).map(|cache| cache.is_none()))
+                .unwrap();
+        });
+        let result = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        drop(cache);
+        other.join().unwrap();
+        assert!(result.unwrap().unwrap());
+        assert!(ManifestCache::open_at(&directory, true).unwrap().is_some());
+    }
+
+    #[test]
+    fn reparses_same_length_edit_with_restored_modification_time() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let manifest = root.path().join("manifest.yaml");
+        std::fs::write(&manifest, "first").unwrap();
+        let modified = std::fs::metadata(&manifest).unwrap().modified().unwrap();
+        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        cache
+            .parse(&manifest, || {
+                std::fs::read_to_string(&manifest).map_err(Into::into)
+            })
+            .unwrap();
+        assert_eq!(
+            cache
+                .parse::<String>(&manifest, || panic!("expected a cache hit"))
+                .unwrap(),
+            "first"
+        );
+        std::fs::write(&manifest, "other").unwrap();
+        File::options()
+            .write(true)
+            .open(&manifest)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(
+            cache
+                .parse(&manifest, || std::fs::read_to_string(&manifest)
+                    .map_err(Into::into))
+                .unwrap(),
+            "other"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn invalidates_entries_cached_through_a_directory_alias() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let target = root.path().join("target");
+        let alias = root.path().join("alias");
+        std::fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &alias).unwrap();
+        std::fs::write(target.join("manifest.yaml"), "manifest").unwrap();
+        let key = alias.join("manifest.yaml");
+        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        cache.parse(&key, || Ok(String::from("cached"))).unwrap();
+        cache.invalidate(&Invalidation::Path(&target)).unwrap();
+        assert_eq!(
+            cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
+            "reparsed"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invalidates_a_verbatim_cache_key_using_a_normal_path() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let manifest = root.path().join("manifest.yaml");
+        std::fs::write(&manifest, "manifest").unwrap();
+        let key = manifest.canonicalize().unwrap();
+        let mut cache = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        cache.parse(&key, || Ok(String::from("cached"))).unwrap();
+        cache
+            .invalidate(&Invalidation::Path(&root.path().join("MANIFEST.yaml")))
+            .unwrap();
+        assert_eq!(
+            cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
+            "reparsed"
         );
     }
 

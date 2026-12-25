@@ -4,7 +4,7 @@
 use crate::{
     actions::{action_manifest::ActionManifest, dscaction::{DscAction, load_action_manifest}}, discovery::{DiscoveryCache, DiscoveryExtensionCache, DiscoveryManifestCache, discovery_trait::{DiscoveryFilter, DiscoveryKind, ResourceDiscovery}, matches_adapter_requirement}, dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, dscresource::ResourceCapability, resource_manifest::SetDeleteArgKind}, parser::Statement, resources::resource_invoke::ResourceInvoke, types::{FullyQualifiedTypeName, TypeNameFilter}
 };
-use crate::{locked_is_empty, locked_extend, locked_clone, locked_get};
+use crate::{locked_is_empty, locked_clone, locked_get};
 use crate::configure::{config_doc::{ExecutionKind, ResourceDiscoveryMode}, context::Context};
 use crate::dscresources::adapted_resource_manifest::AdaptedPathOrContent;
 use crate::dscresources::dscresource::{DscResource, ImplementedAs};
@@ -49,26 +49,23 @@ type ProviderSnapshots = Vec<(DscExtension, Vec<ImportedManifest>)>;
 static NETWORK_DISCOVERY: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
-static LOCAL_EXTENSION_SNAPSHOTS: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
-static LOCAL_INVALIDATION: Mutex<bool> = Mutex::new(false);
 static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
+static INVALIDATION_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn invalidation_generation() -> u64 {
+    INVALIDATION_GENERATION.load(Ordering::Acquire)
+}
 
 pub(super) fn invalidate(scope: &Invalidation<'_>) {
-    {
-        let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
-        *complete = false;
-        let mut local = LOCAL_EXTENSION_SNAPSHOTS.lock().unwrap();
-        match scope {
-            Invalidation::Extension(name) => local.retain(|(extension, _)| &extension.type_name != *name),
-            _ => local.clear(),
-        }
-        *LOCAL_INVALIDATION.lock().unwrap() = matches!(scope, Invalidation::Extension(_));
-    }
+    let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
+    *complete = false;
     match scope {
         Invalidation::All => NETWORK_DISCOVERY.lock().unwrap().clear(),
         Invalidation::Extension(name) => NETWORK_DISCOVERY.lock().unwrap().retain(|(extension, _)| &extension.type_name != *name),
         Invalidation::Path(_) => (),
     }
+    EXTENSIONS.write().unwrap().clear();
+    INVALIDATION_GENERATION.fetch_add(1, Ordering::Release);
 }
 
 /// Snapshot providers without starting discovery again during a reverse request.
@@ -100,7 +97,8 @@ pub enum ImportedManifest {
 pub struct CommandDiscovery {
     progress_format: ProgressFormat,
     discovery_mode: ResourceDiscoveryMode,
-    extensions_discovered: bool,
+    extensions_discovered: Option<u64>,
+    invalidation_generation: u64,
     network_resources: DiscoveryCache,
     adapted_resources: DiscoveryCache,
     install: bool,
@@ -122,7 +120,8 @@ impl CommandDiscovery {
         CommandDiscovery {
             progress_format,
             discovery_mode: ResourceDiscoveryMode::PreDeployment,
-            extensions_discovered: false,
+            extensions_discovered: None,
+            invalidation_generation: invalidation_generation(),
             network_resources: DiscoveryCache::new(),
             adapted_resources: DiscoveryCache::new(),
             install: true,
@@ -195,14 +194,13 @@ impl CommandDiscovery {
 
     fn discover_extensions(
         &mut self,
-        _filter: &TypeNameFilter,
         network: bool,
         required_resources: Option<&[DiscoveryFilter]>,
         matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
     ) -> Result<(), DscError> {
         // Overlapping MCP requests must wait until network results have been published.
         let generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
-        let mut snapshots = if network { NETWORK_DISCOVERY.lock().unwrap() } else { LOCAL_EXTENSION_SNAPSHOTS.lock().unwrap() };
+        let mut snapshots = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
@@ -214,19 +212,15 @@ impl CommandDiscovery {
         let mut context = Context::new();
         context.extensions = loaded_extensions();
         let mut resources = if network { DiscoveryCache::new() } else { locked_clone!(FILESYSTEM_RESOURCES) };
-        let reuse = if network {
-            generation != NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire)
-        } else {
-            std::mem::take(&mut *LOCAL_INVALIDATION.lock().unwrap())
-        };
-        if !reuse || self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
-            snapshots.clear();
-        } else {
-            snapshots.retain(|(provider, _)| context.extensions.iter().any(|extension| {
-                extension.type_name == provider.type_name && extension.version == provider.version
-                    && extension.path == provider.path && extension.manifest == provider.manifest
-            }));
-            if network {
+        if let Some(snapshots) = snapshots.as_mut() {
+            if generation == NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire)
+                || self.discovery_mode == ResourceDiscoveryMode::DuringDeployment {
+                snapshots.clear();
+            } else {
+                snapshots.retain(|(provider, _)| context.extensions.iter().any(|extension| {
+                    extension.type_name == provider.type_name && extension.version == provider.version
+                        && extension.path == provider.path && extension.manifest == provider.manifest
+                }));
                 for (_, manifests) in snapshots.iter() {
                     for manifest in manifests {
                         Self::insert_extension_candidate(&mut resources, manifest);
@@ -248,30 +242,24 @@ impl CommandDiscovery {
             if manifest.discover.as_ref().is_none_or(|discover| discover.network != network) {
                 continue;
             }
-            let existing = snapshots.iter().position(|(provider, _)| provider.type_name == extension.type_name);
-            let discovered_resources = if let Some(index) = existing {
-                if network {
-                    continue;
-                }
-                &snapshots[index].1
-            } else {
-                progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
-                debug!("{}", t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
-                let discovered = match extension.discover_with_context(&context) {
-                    Ok(resources) => resources,
-                    Err(error) => {
-                        warn!("{}", t!("discovery.commandDiscovery.extensionDiscoverFailed", extension = extension.type_name, error = error));
-                        if !network {
-                            continue;
-                        }
-                        Vec::new()
+            if snapshots.as_ref().is_some_and(|snapshots|
+                snapshots.iter().any(|(provider, _)| provider.type_name == extension.type_name)) {
+                continue;
+            }
+            progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
+            debug!("{}", t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
+            let discovered_resources = match extension.discover_with_context(&context) {
+                Ok(resources) => resources,
+                Err(error) => {
+                    warn!("{}", t!("discovery.commandDiscovery.extensionDiscoverFailed", extension = extension.type_name, error = error));
+                    if !network {
+                        continue;
                     }
-                };
-                snapshots.push((extension.clone(), discovered));
-                &snapshots.last().expect("snapshot just inserted").1
+                    Vec::new()
+                }
             };
             debug!("{}", t!("discovery.commandDiscovery.extensionFoundResources", extension = extension.type_name, count = discovered_resources.len()));
-            for manifest in discovered_resources {
+            for manifest in &discovered_resources {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
                         trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
@@ -286,13 +274,14 @@ impl CommandDiscovery {
                 }
                 Self::insert_extension_candidate(&mut resources, manifest);
             }
+            if let Some(snapshots) = snapshots.as_mut() {
+                snapshots.push((extension.clone(), discovered_resources));
+            }
         }
         if network {
             self.network_resources = resources;
             NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
         } else {
-            // Installed resource discovery also performs eviction; never retain its provider output.
-            snapshots.retain(|(extension, _)| !extension.is_installed_cache_provider());
             *RESOURCES.write().unwrap() = resources;
         }
         progress.write_increment(1);
@@ -314,7 +303,7 @@ impl CommandDiscovery {
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         for network in [false, true] {
             if network {
-                self.discover_extensions(&TypeNameFilter::default(), true, Some(std::slice::from_ref(filter)), resource_matches_schema_filter)?;
+                self.discover_extensions(true, Some(std::slice::from_ref(filter)), resource_matches_schema_filter)?;
             }
             let resources = if network {
                 self.network_resources.get(filter.resource_type()).cloned()
@@ -592,24 +581,25 @@ impl ResourceDiscovery for CommandDiscovery {
     #[allow(clippy::too_many_lines)]
     fn discover(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
         // Hold completion state until filesystem and non-network extension results are published.
-        let mut local_discovery_complete = matches!(kind, DiscoveryKind::Resource | DiscoveryKind::Action)
-            .then(|| LOCAL_DISCOVERY_COMPLETE.lock().unwrap());
-        if local_discovery_complete.is_some() {
+        let mut local_discovery_complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
+        let generation = invalidation_generation();
+        if self.invalidation_generation != generation {
+            self.adapted_resources.clear();
+            self.network_resources.clear();
+            self.invalidation_generation = generation;
+        }
+        if !matches!(kind, DiscoveryKind::Extension) {
             let missing = crate::cache::remove_missing_resources(&mut RESOURCES.write().unwrap())?;
             crate::cache::remove_missing_resources(&mut FILESYSTEM_RESOURCES.write().unwrap())?;
             crate::cache::remove_missing_resources(&mut ADAPTERS.write().unwrap())?;
-            if missing && let Some(complete) = local_discovery_complete.as_deref_mut() {
-                *complete = false;
-                LOCAL_EXTENSION_SNAPSHOTS.lock().unwrap().clear();
+            if missing {
+                *local_discovery_complete = false;
             }
-        }
-        if self.discovery_mode == ResourceDiscoveryMode::PreDeployment
-            && local_discovery_complete.as_deref() == Some(&true) {
-            self.extensions_discovered = true;
-            return Ok(());
-        }
-        if let Some(complete) = local_discovery_complete.as_deref_mut() {
-            *complete = false;
+            if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && *local_discovery_complete {
+                self.extensions_discovered = Some(generation);
+                return Ok(());
+            }
+            *local_discovery_complete = false;
         }
         info!("{}", t!("discovery.commandDiscovery.discoverResources", kind = kind : {:?}, filter = filter.to_string()));
 
@@ -639,8 +629,14 @@ impl ResourceDiscovery for CommandDiscovery {
                 for entry in path.read_dir()? {
                     let entry = entry?;
                     let path = entry.path();
-                    let file_type = entry.file_type()?;
-                    if file_type.is_file() || (file_type.is_symlink() && path.is_file()) {
+                    let is_file = match entry.file_type() {
+                        Ok(file_type) => file_type.is_file() || (file_type.is_symlink() && path.is_file()),
+                        Err(error) => {
+                            debug!("{}", t!("discovery.commandDiscovery.failedReadEntry", path = path.to_string_lossy(), error = error));
+                            continue;
+                        }
+                    };
+                    if is_file {
                         let Some(os_file_name) = path.file_name() else {
                             // skip if not a file
                             continue;
@@ -670,42 +666,31 @@ impl ResourceDiscovery for CommandDiscovery {
                             for imported_manifest in imported_manifests {
                                 match imported_manifest {
                                     ImportedManifest::Action(action) => {
-                                        if filter.is_match(&action.type_name) {
-                                            trace!("{}", t!("discovery.commandDiscovery.actionFound", action = action.type_name, version = action.version));
-                                            insert_resource(&mut resources, Box::new(action));
-                                        }
+                                        trace!("{}", t!("discovery.commandDiscovery.actionFound", action = action.type_name, version = action.version));
+                                        insert_resource(&mut resources, Box::new(action));
                                     },
                                     ImportedManifest::Extension(extension) => {
-                                        if *kind != DiscoveryKind::Extension || filter.is_match(&extension.type_name) {
-                                            trace!("{}", t!("discovery.commandDiscovery.extensionFound", extension = extension.type_name, version = extension.version));
-                                            // we only keep newest version of the extension so compare the version and only keep the newest
-                                            if let Some(existing_extension) = extensions.get_mut(&extension.type_name) {
-                                                if extension.version > existing_extension.version {
-                                                    extensions.insert(extension.type_name.clone(), extension.clone());
-                                                }
-                                            } else {
-                                                extensions.insert(extension.type_name.clone(), extension.clone());
-                                            }
+                                        trace!("{}", t!("discovery.commandDiscovery.extensionFound", extension = extension.type_name, version = extension.version));
+                                        if extensions.get(&extension.type_name).is_none_or(|existing| extension.version > existing.version) {
+                                            extensions.insert(extension.type_name.clone(), extension);
                                         }
                                     },
                                     ImportedManifest::Resource(resource) => {
-                                        if filter.is_match(&resource.type_name) {
-                                            if let Some(manifest) = &resource.manifest {
-                                                if manifest.kind == Some(Kind::Adapter) {
-                                                    trace!("{}", t!("discovery.commandDiscovery.adapterFound", adapter = resource.type_name, version = resource.version));
-                                                    insert_resource(&mut adapters, Box::new(resource.clone()));
-                                                }
-                                                // also make sure to add adapters as a resource as well
-                                                trace!("{}", t!("discovery.commandDiscovery.resourceFound", resource = resource.type_name, version = resource.version));
-                                                insert_resource(&mut resources, Box::new(resource.clone()));
+                                        if let Some(manifest) = &resource.manifest {
+                                            if manifest.kind == Some(Kind::Adapter) {
+                                                trace!("{}", t!("discovery.commandDiscovery.adapterFound", adapter = resource.type_name, version = resource.version));
+                                                insert_resource(&mut adapters, Box::new(resource.clone()));
                                             }
-                                            if resource.as_config_resource()?.is_some() {
-                                                insert_resource(&mut resources, Box::new(resource.clone()));
-                                            }
-                                            if let Some(_adapter) = &resource.require_adapter {
-                                                trace!("{}", t!("discovery.commandDiscovery.adaptedResourceFound", resource = resource.type_name, version = resource.version));
-                                                insert_resource(&mut resources, Box::new(resource.clone()));
-                                            }
+                                            // also make sure to add adapters as a resource as well
+                                            trace!("{}", t!("discovery.commandDiscovery.resourceFound", resource = resource.type_name, version = resource.version));
+                                            insert_resource(&mut resources, Box::new(resource.clone()));
+                                        }
+                                        if resource.as_config_resource()?.is_some() {
+                                            insert_resource(&mut resources, Box::new(resource.clone()));
+                                        }
+                                        if resource.require_adapter.is_some() {
+                                            trace!("{}", t!("discovery.commandDiscovery.adaptedResourceFound", resource = resource.type_name, version = resource.version));
+                                            insert_resource(&mut resources, Box::new(resource));
                                         }
                                     }
                                 }
@@ -720,24 +705,16 @@ impl ResourceDiscovery for CommandDiscovery {
             cache.finish();
         }
 
-        match kind {
-            DiscoveryKind::Extension => {
-                locked_extend!(EXTENSIONS, extensions);
-                self.extensions_discovered |= *filter == TypeNameFilter::default();
-            }
-            DiscoveryKind::Resource | DiscoveryKind::Action => {
-                *ADAPTERS.write().unwrap() = adapters;
-                *FILESYSTEM_RESOURCES.write().unwrap() = resources;
-                *EXTENSIONS.write().unwrap() = extensions;
-                self.extensions_discovered = true;
-                self.discover_extensions(filter, false, None, resource_matches_filter)?;
-            },
+        // Publish complete candidate sets; concurrent listings apply their own filters.
+        *EXTENSIONS.write().unwrap() = extensions;
+        self.extensions_discovered = Some(generation);
+        if *kind != DiscoveryKind::Extension {
+            *ADAPTERS.write().unwrap() = adapters;
+            *FILESYSTEM_RESOURCES.write().unwrap() = resources;
+            self.discover_extensions(false, None, resource_matches_filter)?;
+            *local_discovery_complete = *filter == TypeNameFilter::default();
         }
-
         progress.write_increment(1);
-        if let Some(complete) = local_discovery_complete.as_deref_mut() {
-            *complete = *filter == TypeNameFilter::default();
-        }
         Ok(())
     }
 
@@ -855,8 +832,11 @@ impl ResourceDiscovery for CommandDiscovery {
         match *kind {
             DiscoveryKind::Action => {
                 self.discover(kind, type_name_filter)?;
-                self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
+                self.discover_extensions(true, None, resource_matches_filter)?;
                 for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
+                    if !type_name_filter.is_match(&action_name) {
+                        continue;
+                    }
                     let mut imported_manifests = Vec::new();
                     for action in &actions_vec {
                         if let Some(action) = action.as_action()
@@ -882,7 +862,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     if has_matching_adapter {
                         self.discover_adapted_resources(type_name_filter, adapter_name_filter)?;
                     }
-                    self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
+                    self.discover_extensions(true, None, resource_matches_filter)?;
                     let remote_resources: Vec<_> = locked_clone!(RESOURCES).into_values()
                         .chain(self.network_resources.clone().into_values()).flatten()
                         .filter(|resource| is_remote_adapted_resource(resource.as_ref()))
@@ -915,8 +895,11 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
                 } else {
                     self.discover(kind, type_name_filter)?;
-                    self.discover_extensions(type_name_filter, true, None, resource_matches_filter)?;
+                    self.discover_extensions(true, None, resource_matches_filter)?;
                     for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
+                        if !type_name_filter.is_match(&resource_name) {
+                            continue;
+                        }
                         let mut imported_manifests = Vec::new();
                         for r in &resources_vec {
                             if let Some(resource) = r.as_dsc_resource()
@@ -927,6 +910,9 @@ impl ResourceDiscovery for CommandDiscovery {
                         resources.entry(resource_name).or_default().extend(imported_manifests);
                     }
                     for (adapter_name, adapter_vec) in &locked_clone!(ADAPTERS) {
+                        if !type_name_filter.is_match(adapter_name) {
+                            continue;
+                        }
                         let mut imported_manifests = Vec::new();
                         for r in adapter_vec {
                             if let Some(resource) = r.as_dsc_resource()
@@ -954,7 +940,7 @@ impl ResourceDiscovery for CommandDiscovery {
     }
 
     fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
-        if !self.extensions_discovered && locked_is_empty!(EXTENSIONS) {
+        if self.extensions_discovered != Some(invalidation_generation()) && locked_is_empty!(EXTENSIONS) {
             self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
         }
         Ok(locked_clone!(EXTENSIONS))
@@ -1064,7 +1050,7 @@ impl CommandDiscovery {
             .filter(|filter| !required_resources.get(*filter).copied().unwrap_or(false))
             .cloned().collect();
         if !missing_resources.is_empty() {
-            self.discover_extensions(&TypeNameFilter::default(), true, Some(&missing_resources), resource_matches_filter)?;
+            self.discover_extensions(true, Some(&missing_resources), resource_matches_filter)?;
             for filter in &missing_resources {
                 if let Some(resources) = self.network_resources.get(filter.resource_type()) {
                     filter_resources(&mut found_resources, &mut required_resources, resources, filter);
