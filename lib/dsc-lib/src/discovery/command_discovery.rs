@@ -74,7 +74,17 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
 
 /// Snapshot providers without starting discovery again during a reverse request.
 pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
-    EXTENSIONS.read().unwrap().1.values().cloned().collect()
+    loaded_provider_definitions().extensions
+}
+
+struct ProviderDefinitions {
+    generation: Option<u64>,
+    extensions: Vec<DscExtension>,
+}
+
+fn loaded_provider_definitions() -> ProviderDefinitions {
+    let extensions = EXTENSIONS.read().unwrap();
+    ProviderDefinitions { generation: extensions.0, extensions: extensions.1.values().cloned().collect() }
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -139,10 +149,10 @@ impl CommandDiscovery {
         self
     }
 
-    fn install_resources(&self, resources: &mut DiscoveryCache, evicted: &mut bool) -> Result<(), DscError> {
+    fn install_resources(&self, resources: &mut DiscoveryCache, providers: ProviderDefinitions, evicted: &mut bool) -> Result<(), DscError> {
         if !self.install { return Ok(()); }
         let mut context = Context::new();
-        context.extensions = loaded_extensions();
+        context.extensions = providers.extensions;
         for versions in resources.values_mut() {
             for candidate in versions {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
@@ -180,15 +190,17 @@ impl CommandDiscovery {
                     return Err(DscError::Extension(t!("extensions.install.adapterMismatch",
                         resource = resource.type_name, path = path.display()).to_string()));
                 }
-                let mut cached = installed.clone();
-                cached.cache_lease = None;
                 // Publish after any local scan already in progress, without holding its lock
                 // while calling the installer.
                 let _complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
-                if cached.kind == Kind::Adapter {
-                    publish_install(&mut ADAPTERS.write().unwrap(), cached.clone());
+                if installed.discovery_generation == Some(invalidation_generation()) {
+                    let mut cached = installed.clone();
+                    cached.cache_lease = None;
+                    if cached.kind == Kind::Adapter {
+                        publish_install(&mut ADAPTERS.write().unwrap(), cached.clone());
+                    }
+                    publish_install(&mut RESOURCES.write().unwrap(), cached);
                 }
-                publish_install(&mut RESOURCES.write().unwrap(), cached);
                 *candidate = Box::new(installed);
             }
         }
@@ -200,11 +212,12 @@ impl CommandDiscovery {
         local: Option<(&mut DiscoveryCache, &mut DiscoveryCache)>,
         required_resources: Option<&[DiscoveryFilter]>,
         matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
-    ) -> Result<(), DscError> {
+        providers: Option<ProviderDefinitions>,
+    ) -> Result<ProviderDefinitions, DscError> {
         let network = local.is_none();
         // Overlapping MCP requests must wait until network results have been published.
         let generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
-        let mut snapshots = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
+        let mut network_guard = network.then(|| NETWORK_DISCOVERY.lock().unwrap());
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
@@ -214,11 +227,12 @@ impl CommandDiscovery {
         };
         let mut progress = ProgressBar::new(1, self.progress_format)?;
         let mut context = Context::new();
-        let provider_generation = {
-            let extensions = EXTENSIONS.read().unwrap();
-            context.extensions = extensions.1.values().cloned().collect();
-            extensions.0
-        };
+        let ProviderDefinitions { generation: provider_generation, extensions } = providers.unwrap_or_else(loaded_provider_definitions);
+        context.extensions = extensions;
+        // A lookup can keep using its captured providers after invalidation, but its results
+        // must not replace newer shared snapshots.
+        let mut snapshots = network_guard.as_deref_mut()
+            .filter(|_| provider_generation == Some(invalidation_generation()));
         let mut network_resources = DiscoveryCache::new();
         let (resources, mut adapters) = match local {
             Some((resources, adapters)) => (resources, Some(adapters)),
@@ -275,9 +289,7 @@ impl CommandDiscovery {
             for manifest in &mut discovered_resources {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
-                        if let Some(generation) = provider_generation {
-                            resource.discovery_generation = generation;
-                        }
+                        resource.discovery_generation = provider_generation;
                         trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
                         if let Some(adapters) = adapters.as_deref_mut()
                             && resource.kind == Kind::Adapter && resource.path.is_some() {
@@ -297,7 +309,9 @@ impl CommandDiscovery {
         }
         if network {
             self.network_resources = network_resources;
-            NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
+            if snapshots.is_some() {
+                NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
+            }
         } else if let Some(Some(cache)) = manifest_cache {
             cache.finish();
         }
@@ -305,7 +319,7 @@ impl CommandDiscovery {
         if let Some(progress) = &mut discovery_progress {
             progress.write_increment(1);
         }
-        Ok(())
+        Ok(ProviderDefinitions { generation: provider_generation, extensions: context.extensions })
     }
 
     fn insert_extension_candidate(resources: &mut DiscoveryCache, manifest: &ImportedManifest) {
@@ -320,7 +334,7 @@ impl CommandDiscovery {
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
         for network in [false, true] {
             if network {
-                self.discover_extensions(None, Some(std::slice::from_ref(filter)), resource_matches_schema_filter)?;
+                self.discover_extensions(None, Some(std::slice::from_ref(filter)), resource_matches_schema_filter, None)?;
             }
             let resources = if network {
                 self.network_resources.get(filter.resource_type()).cloned()
@@ -722,7 +736,7 @@ impl ResourceDiscovery for CommandDiscovery {
 
         *EXTENSIONS.write().unwrap() = (Some(generation), extensions);
         if *kind != DiscoveryKind::Extension {
-            self.discover_extensions(Some((&mut resources, &mut adapters)), None, resource_matches_filter)?;
+            self.discover_extensions(Some((&mut resources, &mut adapters)), None, resource_matches_filter, None)?;
             // Publish complete candidate sets; concurrent listings apply their own filters.
             *RESOURCES.write().unwrap() = resources;
             *ADAPTERS.write().unwrap() = adapters;
@@ -847,7 +861,7 @@ impl ResourceDiscovery for CommandDiscovery {
         match *kind {
             DiscoveryKind::Action => {
                 self.discover(kind, type_name_filter)?;
-                self.discover_extensions(None, None, resource_matches_filter)?;
+                self.discover_extensions(None, None, resource_matches_filter, None)?;
                 for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
                     if !type_name_filter.is_match(&action_name) {
                         continue;
@@ -877,7 +891,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     if has_matching_adapter {
                         self.discover_adapted_resources(type_name_filter, adapter_name_filter)?;
                     }
-                    self.discover_extensions(None, None, resource_matches_filter)?;
+                    self.discover_extensions(None, None, resource_matches_filter, None)?;
                     let remote_resources: Vec<_> = locked_clone!(RESOURCES).into_values()
                         .chain(self.network_resources.clone().into_values()).flatten()
                         .filter(|resource| is_remote_adapted_resource(resource.as_ref()))
@@ -910,7 +924,7 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
                 } else {
                     self.discover(kind, type_name_filter)?;
-                    self.discover_extensions(None, None, resource_matches_filter)?;
+                    self.discover_extensions(None, None, resource_matches_filter, None)?;
                     for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
                         if !type_name_filter.is_match(&resource_name) {
                             continue;
@@ -977,6 +991,7 @@ impl CommandDiscovery {
             self.adapted_resources.clear();
         }
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
+        let mut providers = loaded_provider_definitions();
         self.discover_registry_resource_adapters(required_resource_types)?;
         let mut found_resources = DiscoveryCache::new();
         let mut required_resources = HashMap::<DiscoveryFilter, bool>::new();
@@ -995,7 +1010,7 @@ impl CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.foundNonAdapterResources", count = found_resources.len()));
 
         if required_resources.values().all(|&v| v) {
-            self.install_resources(&mut found_resources, evicted)?;
+            self.install_resources(&mut found_resources, providers, evicted)?;
             return Ok(found_resources);
         }
 
@@ -1069,7 +1084,7 @@ impl CommandDiscovery {
             .filter(|filter| !required_resources.get(*filter).copied().unwrap_or(false))
             .cloned().collect();
         if !missing_resources.is_empty() {
-            self.discover_extensions(None, Some(&missing_resources), resource_matches_filter)?;
+            providers = self.discover_extensions(None, Some(&missing_resources), resource_matches_filter, Some(providers))?;
             for filter in &missing_resources {
                 if let Some(resources) = self.network_resources.get(filter.resource_type()) {
                     filter_resources(&mut found_resources, &mut required_resources, resources, filter);
@@ -1082,7 +1097,7 @@ impl CommandDiscovery {
             }
         }
 
-        self.install_resources(&mut found_resources, evicted)?;
+        self.install_resources(&mut found_resources, providers, evicted)?;
         Ok(found_resources)
     }
 }
@@ -1328,7 +1343,7 @@ pub(crate) fn load_discovery_manifest(
     let mut manifests = load_manifest_file(path, lookup_cache, if installed { None } else { cache })?;
     for manifest in &mut manifests {
         if let ImportedManifest::Resource(resource) = manifest {
-            resource.discovery_generation = generation;
+            resource.discovery_generation = Some(generation);
             if installed {
                 resource.cache_manifest = Some(path.to_path_buf());
             }

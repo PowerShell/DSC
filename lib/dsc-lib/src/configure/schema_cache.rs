@@ -17,7 +17,8 @@ static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(R
 
 impl ResourceSchemaCache {
     fn is_current(&self, source: &DscResource, target: &DscResource) -> bool {
-        self.generation == source.discovery_generation && self.generation == target.discovery_generation
+        let current = Some(self.generation);
+        source.discovery_generation == current && target.discovery_generation == current
     }
 
     fn insert_if_current(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
@@ -222,7 +223,7 @@ mod tests {
         let mut target = DscResource::new();
         target.type_name = "Test/Resource".parse().unwrap();
         target.version = "1.0.0".parse().unwrap();
-        target.discovery_generation = 0;
+        target.discovery_generation = Some(0);
         let mut source = target.clone();
         source.type_name = "Test/Adapter".parse().unwrap();
         let old_schema = json!({"type": "string"});
@@ -231,9 +232,9 @@ mod tests {
         cache.invalidate(1);
         assert!(!cache.entries.contains_key(&target.type_name));
         let mut current_source = source.clone();
-        current_source.discovery_generation = 1;
+        current_source.discovery_generation = Some(1);
         let mut current_target = target.clone();
-        current_target.discovery_generation = 1;
+        current_target.discovery_generation = Some(1);
         cache.insert_if_current(&current_source, &current_target, new_schema.clone());
         cache.insert_if_current(&source, &current_target, old_schema.clone());
         cache.insert_if_current(&current_source, &target, old_schema);

@@ -7,7 +7,7 @@ use crate::{
         context::{Context, ProcessMode}, parameters::{SECURE_VALUE_REDACTED},
         schema_cache::get_resource_schema
     },
-    discovery::{command_discovery::invalidation_generation, discovery_trait::DiscoveryFilter, ResourceKind},
+    discovery::{discovery_trait::DiscoveryFilter, ResourceKind},
     dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, resource_manifest::{AdapterInputKind, Kind, SchemaKind}},
     resources::{invoke_result::{GetResult, SetResult, TestResult, DeleteResultKind, ValidateResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke},
@@ -71,8 +71,8 @@ pub struct DscResource {
     pub(crate) cache_manifest: Option<PathBuf>,
     #[serde(skip)]
     pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
-    #[serde(skip, default = "invalidation_generation")]
-    pub(crate) discovery_generation: u64,
+    #[serde(skip)]
+    pub(crate) discovery_generation: Option<u64>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -188,7 +188,7 @@ impl DscResource {
             installer: None,
             cache_manifest: None,
             cache_lease: None,
-            discovery_generation: invalidation_generation(),
+            discovery_generation: None,
             properties: None,
             require_adapter: None,
             schema: None,

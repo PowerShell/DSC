@@ -312,6 +312,85 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 
 #[test]
 #[cfg(unix)]
+fn network_lookup_keeps_its_installer_after_a_rescan() {
+    use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
+
+    const CHILD: &str = "DSC_TEST_INSTALLER_SNAPSHOT_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let installed = root.join(".config/dsc/cache/resource/test-package/Test/Remote/1.0.0/remote.dsc.resource.json");
+        fs::write(root.join("install-result.json"), serde_json::json!({"manifestPath": installed}).to_string()).unwrap();
+        fs::write(root.join("template.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/Remote", "version": "1.0.0", "get": { "executable": "/bin/sh" },
+            "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+        fs::write(root.join("remote.json"), serde_json::json!({
+            "resourceMetadata": { "type": "Test/Remote", "version": "1.0.0", "kind": "resource", "capabilities": ["get"] },
+            "registry": "test-registry", "installer": "Test/Installer"
+        }).to_string()).unwrap();
+        let discover = r#"
+: > "$1/ready"
+attempts=0
+while [ ! -f "$1/release" ]; do
+    [ "$attempts" -lt 300 ] || exit 1
+    sleep 0.1
+    attempts=$((attempts + 1))
+done
+cat "$1/remote.json"
+"#;
+        let install = r#"
+set -eu
+umask 077
+directory="$5/resource/test-package/Test/Remote/1.0.0"
+mkdir -p "$directory"
+cp "$1/template.json" "$directory/remote.dsc.resource.json"
+cat "$1/install-result.json"
+"#;
+        fs::write(root.join("remote.dsc.extension.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Provider", "version": "1.0.0",
+            "discover": { "executable": "/bin/sh", "args": ["-c", discover, "provider", root], "network": true }
+        }).to_string()).unwrap();
+        fs::write(root.join("installer.dsc.extension.json"), serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Installer", "version": "1.0.0",
+            "install": { "executable": "/bin/sh", "args": ["-c", install, "installer", root,
+                {"inputArg": "--input"}, {"cacheArg": "--cache"}] }
+        }).to_string()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::network_lookup_keeps_its_installer_after_a_rescan", "--nocapture"])
+            .env(CHILD, root).env("HOME", root).env("PATH", "/bin").env("DSC_RESOURCE_PATH", root)
+            .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    dsc_lib::settings::global::get_or_init().load();
+    let lookup = thread::spawn(|| {
+        let remote = "Test/Remote".parse().unwrap();
+        CommandDiscovery::new(ProgressFormat::None).find(&[DiscoveryFilter::new(&remote, None, None)])
+    });
+    let ready = root.join("ready");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !ready.exists() && !lookup.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(ready.exists(), "lookup did not reach network discovery");
+    fs::remove_file(root.join("installer.dsc.extension.json")).unwrap();
+    let mut refresh = CommandDiscovery::new(ProgressFormat::None);
+    refresh.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+    let refreshed = refresh.discover(&DiscoveryKind::Resource, &TypeNameFilter::default());
+    fs::write(root.join("release"), "release").unwrap();
+    refreshed.unwrap();
+    assert!(!refresh.get_extensions().contains_key(&"Test/Installer".parse().unwrap()));
+    let found = lookup.join().unwrap().unwrap();
+    assert!(found[&"Test/Remote".parse().unwrap()][0].as_dsc_resource().unwrap().path.is_some());
+}
+
+#[test]
+#[cfg(unix)]
 fn local_refresh_keeps_published_adapters_until_providers_finish() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
@@ -399,6 +478,7 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
         DscManager,
         configure::context::Context,
         discovery::{Discovery, cache::{Invalidation, invalidate}},
+        dscresources::{command_resource, dscresource::DscResource},
         extensions::dscextension::Capability,
     };
     use std::{env, fs, path::PathBuf, process::Command};
@@ -449,12 +529,16 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     assert_eq!(version(&mut manager), "1.0.0");
 
     let retained = manager.find_resource(&filter).unwrap().unwrap();
+    let saved = serde_json::to_string(retained.as_dsc_resource().unwrap()).unwrap();
     write_resource("1.0.0", "updated");
     invalidate(Invalidation::Path(&resource_path)).unwrap();
     let context = Context::new();
     let schema = |resource: &dyn dsc_lib::resources::resource_invoke::ResourceInvoke| {
         serde_json::from_str::<serde_json::Value>(&resource.schema(&context).unwrap()).unwrap()
     };
+    let restored: DscResource = serde_json::from_str(&saved).unwrap();
+    let restored_schema = command_resource::get_schema(&restored, &context).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&restored_schema).unwrap()["title"], "original");
     assert_eq!(schema(retained.as_ref())["title"], "original");
     let refreshed = manager.find_resource(&filter).unwrap().unwrap();
     assert_eq!(schema(refreshed.as_ref())["title"], "updated");
