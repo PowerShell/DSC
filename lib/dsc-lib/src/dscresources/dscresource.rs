@@ -761,6 +761,7 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
     type Scope<'a> = (&'a Value, Draft);
     type PatternMatchers<'a> = HashMap<&'a str, Option<Validator>>;
+    type RedactionVisit = (*const Value, *const Value, (*const Value, Draft), Draft);
 
     fn uses_legacy_definitions(draft: Draft) -> bool {
         matches!(draft, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
@@ -816,14 +817,14 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
 
     fn redact_node<'a>(
         value: &mut Value, schema: &'a Value, root: &'a Value, scope: Scope<'a>, draft: Draft,
-        visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
+        visited: &mut HashSet<RedactionVisit>,
         matchers: &mut PatternMatchers<'a>,
     ) {
         let draft = draft.detect(schema);
         let scope = if draft.create_resource_ref(schema).id().is_some() { (schema, draft) } else { scope };
-        // Recursive schemas can revisit a schema for a different child value.
-        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), std::ptr::from_ref(scope.0));
-        if !visited.insert(pair) {
+        // Redaction only removes subtrees, so repeated visits cannot reveal new values.
+        let visit = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), (std::ptr::from_ref(scope.0), scope.1), draft);
+        if !visited.insert(visit) {
             return;
         }
         // The redactor does not track dynamic reference scope.
@@ -915,7 +916,6 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                 }
             }
         }
-        visited.remove(&pair);
     }
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
@@ -1660,6 +1660,28 @@ fn schema_validation_errors_redact_referenced_sensitive_values() {
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("validation-canary"), "{error}");
     }
+}
+
+#[test]
+fn schema_redaction_reuses_visits_for_overlapping_recursive_patterns() {
+    use serde_json::json;
+    let schema = json!({
+        "$defs": {"node": {
+            "properties": {"secret": {"writeOnly": true}},
+            "patternProperties": {
+                "^child": {"$ref": "#/$defs/node"},
+                "child$": {"$ref": "#/$defs/node"}
+            }
+        }},
+        "$ref": "#/$defs/node"
+    });
+    let mut value = json!({"secret": "nested-canary", "name": "public"});
+    let mut expected = json!({"secret": SECURE_VALUE_REDACTED, "name": "public"});
+    for _ in 0..24 {
+        value = json!({"child": value});
+        expected = json!({"child": expected});
+    }
+    assert_eq!(redact_with_schema(&value, &schema), expected);
 }
 
 #[test]
