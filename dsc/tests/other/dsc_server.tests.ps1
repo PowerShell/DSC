@@ -157,7 +157,7 @@ Describe 'Tests for DSC server' {
         }
     }
 
-    It 'Refreshes discovery in the running server after scoped invalidation' {
+    It 'Refreshes discovery and schemas in the running server after scoped invalidation' {
         $manifestPath = Join-Path $fixture 'mcp-cache-test.dsc.resource.json'
         $resourceType = 'Test/McpCacheInvalidation'
         $manifest = @{
@@ -165,7 +165,7 @@ Describe 'Tests for DSC server' {
             type = $resourceType
             version = '1.0.0'
             get = @{ executable = 'unused' }
-            schema = @{ embedded = @{ type = 'object' } }
+            schema = @{ embedded = @{ type = 'object'; title = 'Original schema' } }
         }
         $invalidateRequest = @{
             jsonrpc = '2.0'
@@ -191,10 +191,30 @@ Describe 'Tests for DSC server' {
             $listRequest.id = 303
             $response = Send-McpRequest -request $listRequest
             $response.result.structuredContent.resources.type | Should -Contain $resourceType
+
+            $showRequest = @{
+                jsonrpc = '2.0'
+                id = 304
+                method = 'tools/call'
+                params = @{ name = 'show_dsc_resource'; arguments = @{ type = $resourceType } }
+            }
+            $response = Send-McpRequest -request $showRequest
+            $response.result.structuredContent.schema.title | Should -BeExactly 'Original schema'
+
+            $manifest.schema.embedded.title = 'Updated schema'
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -ErrorAction Stop
+            $invalidateRequest.id = 305
+            $response = Send-McpRequest -request $invalidateRequest
+            $response.result.structuredContent.invalidated | Should -BeTrue
+
+            $showRequest.id = 306
+            $response = Send-McpRequest -request $showRequest
+            $response.result.structuredContent.version | Should -BeExactly '1.0.0'
+            $response.result.structuredContent.schema.title | Should -BeExactly 'Updated schema'
         } finally {
             if (Test-Path -LiteralPath $manifestPath) {
                 Remove-Item -LiteralPath $manifestPath -ErrorAction Stop
-                $invalidateRequest.id = 304
+                $invalidateRequest.id = 307
                 $null = Send-McpRequest -request $invalidateRequest
             }
         }

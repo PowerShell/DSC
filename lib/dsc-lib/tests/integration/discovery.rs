@@ -311,6 +311,89 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 }
 
 #[test]
+#[cfg(unix)]
+fn local_refresh_keeps_published_adapters_until_providers_finish() {
+    use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
+
+    const CHILD: &str = "DSC_TEST_LOCAL_ADAPTER_REFRESH_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = dir.path().join("gate.sh");
+        fs::write(&gate, r#"
+cd "$1" || exit 1
+provider=$2
+if [ "$provider" = network ] || [ -f local-block ]; then
+    printf 'ready\n' > "$provider-ready"
+    attempts=0
+    while [ ! -f "$provider-release" ]; do
+        [ "$attempts" -lt 300 ] || exit 1
+        sleep 0.1
+        attempts=$((attempts + 1))
+    done
+fi
+if [ "$provider" = local ]; then cat local.result.json; fi
+"#).unwrap();
+        let manifests = dir.path().join("manifests");
+        fs::create_dir(&manifests).unwrap();
+        let adapter = manifests.join("adapter.dsc.resource.json");
+        fs::write(&adapter, serde_json::json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/LocalAdapter", "version": "1.0.0", "kind": "adapter",
+            "get": { "executable": "unused" },
+            "adapter": { "config": "full", "list": { "executable": "/bin/sh", "args": ["-c", "exit 0"] } },
+            "schema": { "embedded": { "type": "object" } }
+        }).to_string()).unwrap();
+        fs::write(dir.path().join("local.result.json"), serde_json::json!({"manifestPath": adapter}).to_string()).unwrap();
+        for (provider, network) in [("local", false), ("network", true)] {
+            fs::write(dir.path().join(format!("{provider}.dsc.extension.json")), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+                "type": format!("Test/{provider}"), "version": "1.0.0",
+                "discover": { "executable": "/bin/sh", "args": [gate, dir.path(), provider],
+                    "network": network }
+            }).to_string()).unwrap();
+        }
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::local_refresh_keeps_published_adapters_until_providers_finish", "--nocapture"])
+            .env(CHILD, dir.path())
+            .env("DSC_RESTRICTED_PATH", env::join_paths([dir.path(), std::path::Path::new("/bin")]).unwrap())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    dsc_lib::settings::global::get_or_init().load();
+    let lookup = thread::spawn(|| {
+        let missing = "Test/Missing".parse().unwrap();
+        let adapter = "Test/LocalAdapter".parse().unwrap();
+        CommandDiscovery::new(ProgressFormat::None).find(&[DiscoveryFilter::new(&missing, None, Some(adapter))])
+    });
+    let wait_for_gate = |name: &str| {
+        let ready = root.join(format!("{name}-ready"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ready.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ready.exists(), "{name} provider did not reach the gate");
+    };
+    wait_for_gate("network");
+    fs::write(root.join("local-block"), "block").unwrap();
+    let refresh = thread::spawn(|| {
+        let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+        discovery.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+        discovery.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())
+    });
+    wait_for_gate("local");
+    fs::write(root.join("network-release"), "release").unwrap();
+    let found = lookup.join().unwrap();
+    fs::write(root.join("local-release"), "release").unwrap();
+    refresh.join().unwrap().unwrap();
+    // The adapter is known even though it doesn't provide the requested resource.
+    assert!(found.unwrap().is_empty());
+}
+
+#[test]
 fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     use dsc_lib::{
         DscManager,

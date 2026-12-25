@@ -7,16 +7,43 @@ use serde_json::{Value, json};
 
 use crate::{dscerror::DscError, types::{FullyQualifiedTypeName, ResourceVersion}};
 
-pub(crate) type SchemaCache = BTreeMap<FullyQualifiedTypeName, HashMap<ResourceVersion, Value>>;
+#[derive(Default)]
+struct ResourceSchemaCache {
+    generation: u64,
+    entries: BTreeMap<FullyQualifiedTypeName, HashMap<ResourceVersion, Value>>,
+}
 
-pub(crate) static RESOURCE_SCHEMAS: LazyLock<RwLock<SchemaCache>> = LazyLock::new(|| RwLock::new(SchemaCache::new()));
+static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(RwLock::default);
+
+impl ResourceSchemaCache {
+    fn insert_if_current(&mut self, generation: u64, type_name: FullyQualifiedTypeName, version: ResourceVersion, schema: Value) {
+        if self.generation == generation {
+            self.entries.entry(type_name).or_default().insert(version, schema);
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.entries.clear();
+        self.generation += 1;
+    }
+}
 
 pub(crate) fn get_resource_schema(type_name: &FullyQualifiedTypeName, version: &ResourceVersion) -> Option<Value> {
+    resource_schema_snapshot(type_name, version).1
+}
+
+pub(crate) fn resource_schema_snapshot(type_name: &FullyQualifiedTypeName, version: &ResourceVersion) -> (u64, Option<Value>) {
     let cache = RESOURCE_SCHEMAS.read().unwrap();
-    if let Some(schemas) = cache.get(type_name) && let Some(schema) = schemas.get(version) {
-        return Some(schema.clone());
-    }
-    None
+    (cache.generation, cache.entries.get(type_name).and_then(|schemas| schemas.get(version)).cloned())
+}
+
+pub(crate) fn cache_resource_schema(generation: u64, type_name: FullyQualifiedTypeName, version: ResourceVersion, schema: Value) {
+    RESOURCE_SCHEMAS.write().unwrap().insert_if_current(generation, type_name, version, schema);
+}
+
+pub(crate) fn invalidate_resource_schemas() {
+    // The type/version key does not identify the manifest path or provider.
+    RESOURCE_SCHEMAS.write().unwrap().invalidate();
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,6 +211,22 @@ impl ValidatorCache {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn invalidation_discards_in_flight_schema_results() {
+        let mut cache = ResourceSchemaCache::default();
+        let resource: FullyQualifiedTypeName = "Test/Resource".parse().unwrap();
+        let version: ResourceVersion = "1.0.0".parse().unwrap();
+        let generation = cache.generation;
+        let old_schema = json!({"type": "string"});
+        let new_schema = json!({"type": "object"});
+        cache.insert_if_current(generation, resource.clone(), version.clone(), old_schema.clone());
+        cache.invalidate();
+        assert!(!cache.entries.contains_key(&resource));
+        cache.insert_if_current(cache.generation, resource.clone(), version.clone(), new_schema.clone());
+        cache.insert_if_current(generation, resource.clone(), version.clone(), old_schema);
+        assert_eq!(cache.entries[&resource][&version], new_schema);
+    }
 
     #[test]
     fn validators_reuse_matching_schema_and_distinguish_adapter_variants() {
