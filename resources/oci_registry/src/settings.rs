@@ -20,6 +20,7 @@ const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
 pub const DEFAULT_RETRIES: u32 = 5;
 pub const MAX_RETRIES: u32 = 10;
 pub const DEFAULT_DISCOVER_RETRY_TIMEOUT_SECONDS: u32 = 300;
+const MAX_DISCOVER_RETRY_TIMEOUT_SECONDS: u32 = 300;
 const DISCOVER_RETRY_TIMEOUT_PROPERTY: &str = "discoverTotalRetryTimeoutSeconds";
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -78,13 +79,13 @@ pub struct RegistryList {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registries: Option<BTreeMap<String, Registry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = 300))]
+    #[schemars(range(max = MAX_DISCOVER_RETRY_TIMEOUT_SECONDS))]
     pub discover_total_retry_timeout_seconds: Option<u32>,
 }
 
 fn validate_discover_retry_timeout(seconds: Option<u32>) -> Result<(), String> {
-    if seconds.is_some_and(|seconds| seconds > DEFAULT_DISCOVER_RETRY_TIMEOUT_SECONDS) {
-        return Err(t!("settings.discoverRetryTimeout", max = DEFAULT_DISCOVER_RETRY_TIMEOUT_SECONDS).to_string());
+    if seconds.is_some_and(|seconds| seconds > MAX_DISCOVER_RETRY_TIMEOUT_SECONDS) {
+        return Err(t!("settings.discoverRetryTimeout", max = MAX_DISCOVER_RETRY_TIMEOUT_SECONDS).to_string());
     }
     Ok(())
 }

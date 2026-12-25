@@ -388,7 +388,7 @@ mod tests {
         let healthy = RegistryServer::new(routes(false), None);
         let catalog = "/v2/_catalog?n=100";
         first.throttled.lock().unwrap().insert(catalog.into(), 1);
-        throttled.throttled.lock().unwrap().insert(catalog.into(), 2);
+        throttled.throttled.lock().unwrap().insert(catalog.into(), 4);
         let registries = [
             ("first", &first), ("throttled", &throttled), ("unthrottled", &healthy),
         ].into_iter().map(|(name, server)| (name.into(), Registry {
@@ -418,7 +418,7 @@ mod tests {
         assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.retryDeadline").to_string()));
         let count = |server: &RegistryServer| server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count();
         assert_eq!(count(&first), 3);
-        assert_eq!(count(&throttled), 3);
+        assert_eq!(count(&throttled), 5);
         assert_eq!(count(&healthy), 2);
     }
 

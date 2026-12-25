@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Registry.OpenContainerInitiative/Registry resource reference documentation
-ms.date:     12/24/2026
+ms.date:     12/25/2026
 ms.topic:    reference
 title:       Microsoft.Registry.OpenContainerInitiative/Registry
 ---
@@ -74,10 +74,12 @@ the existing executable commands instead. You can also continue to invoke the `o
 Version `0.2.0` replaces the `0.1.0` array format with a friendly-name-keyed map.
 Convert existing configurations and settings files to the map format before using this version.
 
-Test compares the entire selected registry map, including optional authentication fields but
-ignoring key order. Removing `authentication` or `secretVault` from the desired map is a
-change that set must apply. Omitting `registries` tests only the selected scope and policy,
-without requesting a list change.
+When `registries` is supplied, test compares the entire selected registry map, including optional
+authentication fields but ignoring key order. Removing `authentication` or `secretVault` from the
+desired map is a change that set must apply. Supplying `registries` without
+`discoverTotalRetryTimeoutSeconds` tests that no timeout override is stored, matching set's
+replacement behavior. To test only the timeout, supply `discoverTotalRetryTimeoutSeconds` and omit
+`registries`. Omitting both properties checks neither value.
 Set reports `registries` in `changedProperties` for any map change, including removing entries
 or clearing the map, and returns an empty changed-properties array when already compliant.
 
@@ -87,8 +89,8 @@ instance properties. Get and set don't return `_name`, and it isn't persisted in
 
 Preference files are named `Microsoft.Registry.OpenContainerInitaitive.settings.json`.
 The spelling `Initaitive` in the filename is intentional. Policy files are named
-`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain only the
-`registries` property, not the `scope` or `policy` selectors.
+`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain `registries` and can
+include `discoverTotalRetryTimeoutSeconds`. They don't store the `scope` or `policy` selectors.
 
 Current-user files reside in `%LOCALAPPDATA%\dsc` on Windows and `~/.dsc` elsewhere.
 All-users files reside in `%ProgramData%\dsc` on Windows,
