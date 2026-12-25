@@ -85,7 +85,7 @@ fn metadata(path: &Path) -> Result<Option<Metadata>, DscError> {
     }
 }
 
-fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
+pub(crate) fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
     if !path.starts_with(boundary) {
         return Err(invalid_path(path));
     }
@@ -109,7 +109,7 @@ fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
     Ok(())
 }
 
-fn create_directory(path: &Path) -> Result<(), DscError> {
+pub(crate) fn create_directory(path: &Path) -> Result<(), DscError> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -121,7 +121,7 @@ fn create_directory(path: &Path) -> Result<(), DscError> {
     Ok(())
 }
 
-fn open_lock(path: &Path) -> Result<File, DscError> {
+pub(crate) fn open_lock(path: &Path) -> Result<File, DscError> {
     if let Some(metadata) = metadata(path)?
         && (is_link(&metadata) || !metadata.is_file()) {
         return Err(invalid_path(path));

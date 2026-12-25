@@ -10,10 +10,11 @@ use crate::{
         DSC_RESOURCE_EXTENSIONS,
         DSC_CONFIG_RESOURCE_EXTENSIONS,
         ImportedManifest,
-        load_manifest_with_cache,
+        load_discovery_manifest,
         load_manifest_content_with_cache,
         load_registry_resource_manifest
     },
+    discovery::cache::ManifestCache,
     dscerror::DscError,
     configure::context::Context,
     dscresources::{
@@ -134,6 +135,10 @@ pub enum DiscoverArgKind {
 }
 
 impl DscExtension {
+    pub(crate) fn is_installed_cache_provider(&self) -> bool {
+        self.type_name.to_string().eq_ignore_ascii_case("Microsoft.DSC.Cache/Discover")
+    }
+
     /// Perform discovery of resources and actions using the extension.
     ///
     /// # Returns
@@ -189,6 +194,7 @@ impl DscExtension {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
                 let lookup_cache = Arc::default();
+                let mut manifest_cache = None;
                 for line in stdout.lines() {
                     trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
@@ -259,7 +265,12 @@ impl DscExtension {
                                 return Err(DscError::Extension(t!("extensions.dscextension.discoverNotAbsolutePath", extension = self.type_name.clone(), path = manifest_path.display()).to_string()));
                             }
                             // Currently we don't support extensions discovering other extensions
-                            let manifests = match load_manifest_with_cache(&manifest_path, Some(&lookup_cache)) {
+                            let cache = if discover.network || self.is_installed_cache_provider() {
+                                None
+                            } else {
+                                manifest_cache.get_or_insert_with(ManifestCache::for_discovery).as_mut()
+                            };
+                            let manifests = match load_discovery_manifest(&manifest_path, Some(&lookup_cache), cache) {
                                 Ok(manifests) => manifests,
                                 Err(err) => {
                                     info!("{}", t!("extensions.dscextension.failedLoadManifest", extension = self.type_name, err = err));
@@ -277,6 +288,9 @@ impl DscExtension {
                             }
                         }
                     }
+                }
+                if let Some(Some(cache)) = manifest_cache {
+                    cache.finish();
                 }
             }
 

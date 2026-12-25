@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 pub mod command_discovery;
+pub mod cache;
 pub mod discovery_trait;
 
 use crate::configure::config_doc::ResourceDiscoveryMode;

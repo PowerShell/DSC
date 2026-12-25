@@ -170,6 +170,9 @@ importingParametersFromComplexInput = "Importing parameters from complex input"
 importingParametersFromInput = "Importing parameters from simple input"
 invalidParamsFormat = "Invalid parameters format: %{error}"
 
+[discovery]
+manifestCacheUnavailable = "Discovery manifest cache could not be used: %{error}"
+
 [discovery.commandDiscovery]
 appendingEnvPath = "Appending PATH to resourcePath"
 originalPath = "Original PATH: %{path}"
