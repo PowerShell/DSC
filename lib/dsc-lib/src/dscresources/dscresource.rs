@@ -17,7 +17,7 @@ use crate::{
     util::{contains_secure_value, is_secure_value},
 };
 use dscerror::DscError;
-use jsonschema::{Validator, ValidationError, error::ValidationErrorKind};
+use jsonschema::{Draft, Validator, ValidationError, error::ValidationErrorKind};
 use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -777,55 +777,83 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
         }
     }
 
-    fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: &'a Value) -> Option<(&'a Value, &'a Value)> {
+    type Scope<'a> = (&'a Value, Draft);
+    type PatternMatchers<'a> = HashMap<&'a str, Option<Validator>>;
+    type RedactionVisit = (*const Value, *const Value, (*const Value, Draft), Draft);
+    struct Walk<'a> {
+        visited: HashSet<RedactionVisit>,
+        matchers: PatternMatchers<'a>,
+        expressions: bool,
+    }
+
+    fn uses_legacy_definitions(draft: Draft) -> bool {
+        matches!(draft, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
+    }
+
+    fn resolve_reference<'a>(reference: &str, document: &'a Value, scope: Scope<'a>) -> Option<(&'a Value, Draft, Scope<'a>)> {
         if reference.split_once('#').is_some_and(|(_, fragment)| fragment.contains('%')) {
             return None;
         }
-        let scope_schema: &schemars::Schema = scope.try_into().ok()?;
-        if !std::ptr::eq(document, scope) && scope_schema.get_id_as_url().is_none() {
-            return None;
-        }
+        let (root, mut draft) = scope;
         if let Some(pointer) = reference.strip_prefix('#') {
-            let mut referenced = scope;
+            let mut referenced = root;
             let mut referenced_scope = scope;
             if !pointer.is_empty() {
                 for segment in pointer.strip_prefix('/')?.split('/') {
                     referenced = referenced.pointer(&format!("/{segment}"))?;
+                    draft = draft.detect(referenced);
                     // A pointer can cross an embedded schema-resource boundary.
-                    if referenced.get("$id").is_some() {
-                        referenced_scope = referenced;
+                    if draft.create_resource_ref(referenced).id().is_some() {
+                        referenced_scope = (referenced, draft);
                     }
                 }
             }
-            return Some((referenced, referenced_scope));
+            return Some((referenced, draft, referenced_scope));
         }
+        // The bundled-ID lookup only understands modern `$defs` and `$id`.
+        let document_draft = Draft::default().detect(document);
+        if uses_legacy_definitions(draft) || uses_legacy_definitions(document_draft) {
+            return None;
+        }
+        let scope_schema: &schemars::Schema = root.try_into().ok()?;
         let document_schema: &schemars::Schema = document.try_into().ok()?;
-        let absolute = scope_schema.get_id_as_url().and_then(|base| base.join(reference).ok());
+        let base = draft.create_resource_ref(root).id().and_then(|id| url::Url::parse(id).ok());
+        if !std::ptr::eq(document, root) && base.is_none() {
+            return None;
+        }
+        let absolute = base.and_then(|base| base.join(reference).ok());
         let id = match &absolute {
             Some(uri) => uri.as_str(),
             None if reference.starts_with("https://") => reference,
             None => return None,
         };
-        let referenced = scope_schema.get_defs_subschema_from_id(id)
-            .or_else(|| document_schema.get_defs_subschema_from_id(id))?.as_value();
-        Some((referenced, referenced))
+        let (referenced, containing_draft) = scope_schema.get_defs_subschema_from_id(id)
+            .map(|referenced| (referenced.as_value(), draft))
+            .or_else(|| document_schema.get_defs_subschema_from_id(id)
+                .map(|referenced| (referenced.as_value(), document_draft)))?;
+        let draft = containing_draft.detect(referenced);
+        if uses_legacy_definitions(draft) {
+            return None;
+        }
+        Some((referenced, draft, (referenced, draft)))
     }
 
-    fn redact_node(
-        value: &mut Value, schema: &Value, root: &Value, scope: &Value,
-        visited: &mut HashSet<(*const Value, *const Value, *const Value)>,
-        expressions: bool,
+    fn redact_node<'a>(
+        value: &mut Value, schema: &'a Value, root: &'a Value, scope: Scope<'a>, draft: Draft,
+        walk: &mut Walk<'a>,
     ) {
-        let scope = if schema.get("$id").is_some() { schema } else { scope };
-        // Recursive schemas can revisit a schema for a different child value.
-        let pair = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), std::ptr::from_ref(scope));
-        if !visited.insert(pair) {
+        let draft = draft.detect(schema);
+        let scope = if draft.create_resource_ref(schema).id().is_some() { (schema, draft) } else { scope };
+        // Redaction only removes subtrees, so repeated visits cannot reveal new values.
+        let visit = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), (std::ptr::from_ref(scope.0), scope.1), draft);
+        if !walk.visited.insert(visit) {
             return;
         }
-        // The redactor does not track the dynamic scope needed to resolve `$dynamicRef`.
+        // The redactor does not track dynamic reference scope.
         if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
             || schema.get("$dynamicRef").is_some()
-            || (expressions && value.as_str().is_some_and(|text| {
+            || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some())
+            || (walk.expressions && value.as_str().is_some_and(|text| {
                 let text = text.trim_start();
                 text.starts_with('[') && !text.starts_with("[[")
             })
@@ -834,8 +862,8 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-                if let Some((referenced, referenced_scope)) = resolve_reference(reference, root, scope) {
-                    redact_node(value, referenced, root, referenced_scope, visited, expressions);
+                if let Some((referenced, referenced_draft, referenced_scope)) = resolve_reference(reference, root, scope) {
+                    redact_node(value, referenced, root, referenced_scope, referenced_draft, walk);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -844,27 +872,42 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
             if let Value::Object(properties) = value {
                 let named = schema.get("properties").and_then(Value::as_object);
                 let patterns = schema.get("patternProperties").and_then(Value::as_object);
+                let additional = schema.get("additionalProperties").filter(|schema| schema.is_object());
                 for (name, value) in properties {
-                    if let Some(named) = named {
-                        for (_, property_schema) in named.iter().filter(|(key, _)| {
+                    if let Some(schemas) = named {
+                        for (_, property_schema) in schemas.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
-                            redact_node(value, property_schema, root, scope, visited, expressions);
+                            redact_node(value, property_schema, root, scope, draft, walk);
                         }
                     }
-                    // Consider all pattern schemas when deciding what can safely be logged.
-                    if let Some(patterns) = patterns {
-                        for property_schema in patterns.values() {
-                            redact_node(value, property_schema, root, scope, visited, expressions);
+                    let mut covered = named.is_some_and(|schemas| schemas.contains_key(name));
+                    if let Some(patterns) = patterns.filter(|patterns| !patterns.is_empty()) {
+                        let key = Value::String(name.clone());
+                        for (pattern, property_schema) in patterns {
+                            // Use the validator's ECMA-262 matcher; an uncertain match is not a miss.
+                            let matcher = walk.matchers.entry(pattern).or_insert_with(|| {
+                                jsonschema::validator_for(&serde_json::json!({"pattern": pattern})).ok()
+                            });
+                            match matcher.as_ref().map(|matcher| matcher.validate(&key)) {
+                                Some(Ok(())) => {
+                                    covered = true;
+                                    redact_node(value, property_schema, root, scope, draft, walk);
+                                }
+                                Some(Err(err)) if matches!(err.kind(), ValidationErrorKind::Pattern { .. }) => {}
+                                _ => {
+                                    *value = Value::String(SECURE_VALUE_REDACTED.to_string());
+                                    break;
+                                }
+                            }
                         }
                     }
-                    if !named.is_some_and(|named| named.contains_key(name))
-                        && let Some(additional) = schema.get("additionalProperties") {
-                        redact_node(value, additional, root, scope, visited, expressions);
+                    if !covered && let Some(additional) = additional {
+                        redact_node(value, additional, root, scope, draft, walk);
                     }
                     // Evaluation annotations can depend on other branches; mask conservatively.
                     if let Some(unevaluated) = schema.get("unevaluatedProperties") {
-                        redact_node(value, unevaluated, root, scope, visited, expressions);
+                        redact_node(value, unevaluated, root, scope, draft, walk);
                     }
                 }
             }
@@ -873,7 +916,7 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                     if let Some(dependencies) = schema.get(keyword).and_then(Value::as_object) {
                         // Apply schema dependencies even if their trigger is absent.
                         for dependency in dependencies.values().filter(|dependency| dependency.is_object()) {
-                            redact_node(value, dependency, root, scope, visited, expressions);
+                            redact_node(value, dependency, root, scope, draft, walk);
                         }
                     }
                 }
@@ -885,36 +928,38 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
                 };
                 for (index, item) in items.iter_mut().enumerate() {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
-                        redact_node(item, item_schema, root, scope, visited, expressions);
+                        redact_node(item, item_schema, root, scope, draft, walk);
                     }
                     if let Some(contains_schema) = schema.get("contains") {
-                        redact_node(item, contains_schema, root, scope, visited, expressions);
+                        redact_node(item, contains_schema, root, scope, draft, walk);
                     }
                     if let Some(unevaluated) = schema.get("unevaluatedItems") {
-                        redact_node(item, unevaluated, root, scope, visited, expressions);
+                        redact_node(item, unevaluated, root, scope, draft, walk);
                     }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
                     for branch in branches {
-                        redact_node(value, branch, root, scope, visited, expressions);
+                        redact_node(value, branch, root, scope, draft, walk);
                     }
                 }
             }
             for keyword in ["if", "then", "else"] {
                 if let Some(branch) = schema.get(keyword) {
-                    redact_node(value, branch, root, scope, visited, expressions);
+                    redact_node(value, branch, root, scope, draft, walk);
                 }
             }
         }
-        visited.remove(&pair);
     }
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
+    let mut walk = Walk { visited: HashSet::new(), matchers: HashMap::new(), expressions };
     for schema in schemas {
-        redact_node(&mut redacted, schema, schema, schema, &mut HashSet::new(), expressions);
+        walk.visited.clear();
+        let draft = Draft::default().detect(schema);
+        redact_node(&mut redacted, schema, schema, (schema, draft), draft, &mut walk);
     }
     redacted
 }
@@ -1715,6 +1760,74 @@ fn schema_validation_errors_redact_referenced_sensitive_values() {
 }
 
 #[test]
+fn schema_redaction_reuses_visits_for_overlapping_recursive_patterns() {
+    use serde_json::json;
+    let schema = json!({
+        "$defs": {"node": {
+            "properties": {"secret": {"writeOnly": true}},
+            "patternProperties": {
+                "^child": {"$ref": "#/$defs/node"},
+                "child$": {"$ref": "#/$defs/node"}
+            }
+        }},
+        "$ref": "#/$defs/node"
+    });
+    let mut value = json!({"secret": "nested-canary", "name": "public"});
+    let mut expected = json!({"secret": SECURE_VALUE_REDACTED, "name": "public"});
+    for _ in 0..24 {
+        value = json!({"child": value});
+        expected = json!({"child": expected});
+    }
+    assert_eq!(redact_with_schema(&value, &schema), expected);
+}
+
+#[test]
+fn schema_redaction_applies_dynamic_properties_without_masking_public_matches() {
+    let schema = serde_json::json!({
+        "$defs": {"secret": {"type": "integer", "writeOnly": true}},
+        "properties": {"known": {}, "secretToken": {}},
+        "patternProperties": {
+            "Token$": {},
+            "^(?=secret)": {"$ref": "#/$defs/secret"}
+        },
+        "additionalProperties": {"$ref": "#/$defs/secret"}
+    });
+    let input = serde_json::json!({
+        "known": "public-1",
+        "publicToken": "public-2",
+        "secretToken": "overlap-canary",
+        "KNOWN": "additional-canary"
+    });
+    assert_eq!(redact_with_schema(&input, &schema), serde_json::json!({
+        "known": "public-1",
+        "publicToken": "public-2",
+        "secretToken": SECURE_VALUE_REDACTED,
+        "KNOWN": SECURE_VALUE_REDACTED
+    }));
+    for (property, canary) in [("secretToken", "overlap-canary"), ("KNOWN", "additional-canary")] {
+        let error = validate_json("test", &schema, &serde_json::json!({property: canary})).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains(canary), "{error}");
+    }
+}
+
+#[test]
+fn schema_redaction_masks_recursive_references_in_dynamic_properties() {
+    use serde_json::json;
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "$recursiveAnchor": true,
+        "properties": {"secret": {"type": "integer", "writeOnly": true}, "name": {}},
+        "patternProperties": {"^child": {"$recursiveRef": "#"}}
+    });
+    let input = json!({"name": "public", "child1": {"secret": "nested-canary"}});
+    assert_eq!(redact_with_schema(&input, &schema), json!({"name": "public", "child1": SECURE_VALUE_REDACTED}));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(!error.contains("nested-canary"), "{error}");
+    assert!(error.contains("/child1"), "{error}");
+}
+
+#[test]
 fn authored_schema_trace_payload_redacts_dynamic_references_and_dependencies() {
     use serde_json::json;
     for (schema, input) in authored_schema_redaction_cases() {
@@ -1892,6 +2005,36 @@ fn bundled_configuration_redaction_preserves_public_errors_and_sensitive_paths()
     let error = validate_json("test", &schema, &input).unwrap_err().to_string();
     assert!(error.contains("instance path '/resources/0/name'"), "{error}");
     assert!(!error.contains("bundled-sibling-canary"), "{error}");
+}
+
+#[test]
+fn schema_redaction_does_not_trust_legacy_ids_in_modern_definitions() {
+    use serde_json::json;
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+            "public": {
+                "$schema": "http://json-schema.org/draft-04/schema#",
+                "id": "https://example.test/public",
+                "$id": "https://example.test/secret",
+                "type": "string"
+            },
+            "secret": {
+                "$schema": "http://json-schema.org/draft-04/schema#",
+                "id": "https://example.test/secret",
+                "type": "integer",
+                "writeOnly": true
+            }
+        },
+        "patternProperties": {"^credential": {"$ref": "https://example.test/secret"}}
+    });
+    let input = json!({"credential1": "mixed-draft-canary", "name": "public"});
+    assert_eq!(redact_with_schema(&input, &schema), json!({
+        "credential1": SECURE_VALUE_REDACTED, "name": "public"
+    }));
+    let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+    assert!(error.contains("/credential1"), "{error}");
+    assert!(!error.contains("mixed-draft-canary"), "{error}");
 }
 
 #[test]

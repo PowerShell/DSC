@@ -4,6 +4,7 @@
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
+    num::NonZeroU64,
     path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver},
@@ -20,7 +21,7 @@ use crate::{
     configure::{config_doc::ExecutionKind, context::Context},
     progress::{ProgressBar, ResourceProgress, ResourceProgressScope},
     util::canonicalize_which,
-    settings::DscSettingsScope,
+    settings::{DscSettingsResolvedField, DscSettingsScope},
     types::{ExitCodesMap, FullyQualifiedTypeName},
     extensions::{dscextension::DscExtension, secret::resolve_secret},
 };
@@ -193,6 +194,14 @@ struct RpcProcess {
 
 type WriteRequest = (Vec<u8>, mpsc::SyncSender<std::io::Result<()>>);
 
+fn lifecycle_timeout(setting: &DscSettingsResolvedField<NonZeroU64>, manifest: Option<u64>) -> u64 {
+    if setting.scope == DscSettingsScope::Default {
+        manifest.unwrap_or(setting.value.get())
+    } else {
+        setting.value.get()
+    }
+}
+
 impl RpcProcess {
     fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context) -> Result<Self, DscError> {
         let cache_lease = crate::cache::use_resource(resource.cache_path())?;
@@ -292,9 +301,7 @@ impl RpcProcess {
             request_timeout: if settings.request_timeout_ms.scope == DscSettingsScope::Default {
                 rpc.request_timeout_ms.unwrap_or(0)
             } else { settings.request_timeout_ms.value },
-            shutdown_timeout: if settings.shutdown_timeout_ms.scope == DscSettingsScope::Default {
-                rpc.shutdown_timeout_ms.unwrap_or(250)
-            } else { settings.shutdown_timeout_ms.value.get() },
+            shutdown_timeout: lifecycle_timeout(&settings.shutdown_timeout_ms, rpc.shutdown_timeout_ms),
             type_name: type_name.clone(), exit_codes, deadline: None, reverse_requests: false, redact_diagnostics,
         })
     }
@@ -315,9 +322,7 @@ impl RpcProcess {
         } else if let Ok(root) = std::env::var("DSC_CONFIG_ROOT") {
             params["configRoot"] = json!(root);
         }
-        let initialize_timeout = if settings.initialize_timeout_ms.scope == DscSettingsScope::Default {
-            rpc.initialize_timeout_ms.unwrap_or(250)
-        } else { settings.initialize_timeout_ms.value.get() };
+        let initialize_timeout = lifecycle_timeout(&settings.initialize_timeout_ms, rpc.initialize_timeout_ms);
         let result = self.request("initialize", Some(params), initialize_timeout, Some(context))?;
         if result.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
             self.terminate();
@@ -708,4 +713,36 @@ fn normalize_result(resource: &DscResource, operation: &str, returns: Option<&Re
         _ => serde_json::to_string(&value)?,
     };
     Ok((0, stdout, String::new()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{DscSettings, sources::DSC_SETTINGS_CODE_DEFAULTS};
+
+    #[test]
+    fn jsonrpc_lifecycle_timeout_precedence() {
+        let mut settings = DscSettings::default();
+        let defaults = &settings.resolved().resource_timeouts;
+        let raw_defaults = DSC_SETTINGS_CODE_DEFAULTS.resource_timeouts;
+        let rpc: JsonRpc = serde_json::from_value(json!({"executable": "dsctest"})).unwrap();
+        assert_eq!(raw_defaults.initialize_timeout_ms.map(NonZeroU64::get), Some(1000));
+        assert_eq!(raw_defaults.shutdown_timeout_ms.map(NonZeroU64::get), Some(1000));
+        assert_eq!(lifecycle_timeout(&defaults.initialize_timeout_ms, rpc.initialize_timeout_ms), 1000);
+        assert_eq!(lifecycle_timeout(&defaults.shutdown_timeout_ms, rpc.shutdown_timeout_ms), 1000);
+
+        let rpc: JsonRpc = serde_json::from_value(json!({
+            "executable": "dsctest", "initializeTimeoutMS": 300, "shutdownTimeoutMS": 900
+        })).unwrap();
+        assert_eq!(lifecycle_timeout(&defaults.initialize_timeout_ms, rpc.initialize_timeout_ms), 300);
+        assert_eq!(lifecycle_timeout(&defaults.shutdown_timeout_ms, rpc.shutdown_timeout_ms), 900);
+
+        settings.workspace = Some(serde_json::from_value(json!({
+            "resourceTimeouts": {"initializeTimeoutMS": 5000, "shutdownTimeoutMS": 5000}
+        })).unwrap());
+        settings.resolve_all();
+        let workspace = &settings.resolved().resource_timeouts;
+        assert_eq!(lifecycle_timeout(&workspace.initialize_timeout_ms, rpc.initialize_timeout_ms), 5000);
+        assert_eq!(lifecycle_timeout(&workspace.shutdown_timeout_ms, rpc.shutdown_timeout_ms), 5000);
+    }
 }

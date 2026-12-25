@@ -254,11 +254,12 @@ configuration document with the following exceptions:
    `_inDesiredState` field when validating test output.
 
    Generated observed-state schemas are self-contained and use explicit property schemas.
-   Broader engine support for dynamic-property redaction and parent references/dialects in authored
-   output schemas is tracked separately in [#1887](https://github.com/PowerShell/DSC/issues/1887).
-   Authored schemas using `$dynamicRef`, `dependentSchemas`, or schema-valued `dependencies` can
-   still expose sensitive values in validation diagnostics. That separate work is tracked in
-   [#1889](https://github.com/PowerShell/DSC/issues/1889).
+   Authored `x-dsc-outputSchema` subschemas inherit the resource schema's dialect and can reference
+   shared definitions without applying desired-state constraints to observed state. If a fragment
+   pointer matches both an output-local and parent definition, validation uses the output-local
+   definition and diagnostics honor sensitivity from both. Validation
+   diagnostics redact `writeOnly` values from every matching `patternProperties` schema and, for
+   keys not covered by `properties` or `patternProperties`, the `additionalProperties` schema.
 
 ## Migrating existing configurations
 

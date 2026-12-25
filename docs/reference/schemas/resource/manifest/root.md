@@ -296,7 +296,7 @@ in `schemas/src` target v3.1.0 and don't define this transport.
 The optional `jsonrpc` object defines a persistent JSON-RPC 2.0 process over newline-delimited
 stdin and stdout. It requires a nonempty `executable` and accepts a static string array `args`.
 The optional `initializeTimeoutMS` and `shutdownTimeoutMS` fields are positive integers and default
-to `250`. `requestTimeoutMS` is a nonnegative integer and defaults to `0`, meaning no deadline.
+to `1000`. `requestTimeoutMS` is a nonnegative integer and defaults to `0`, meaning no deadline.
 Explicit timeout settings override these manifest values.
 
 Operation objects still declare capabilities and return contracts. When `jsonrpc` is defined, an
