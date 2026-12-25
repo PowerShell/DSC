@@ -101,9 +101,9 @@ Declare a `jsonrpc` entry point to let DSC invoke multiple operations in one pro
   "jsonrpc": {
     "executable": "example-resource",
     "args": ["jsonrpc"],
-    "initializeTimeoutMS": 250,
+    "initializeTimeoutMS": 1000,
     "requestTimeoutMS": 0,
-    "shutdownTimeoutMS": 250
+    "shutdownTimeoutMS": 1000
   },
   "get": {},
   "set": {"return": "stateAndDiff", "supportsWhatIf": true},
