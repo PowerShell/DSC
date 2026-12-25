@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+use tokio::time::Instant;
 
 const MANIFEST_LIMIT: u64 = 1024 * 1024; // 1 MiB
 const ZIP_LIMIT: u64 = 256 * 1024 * 1024; // 256 MiB
@@ -304,15 +305,16 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
     Ok(Some(Installed { manifest_path: path }))
 }
 
-pub async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
+pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, request: &Request, cache: &Path) -> Result<Installed, String> {
     let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
     if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
+    let http = oci::http_client(retries, retry_deadline)?;
     let rate_limited_error = t!("oci.rateLimited", retries = retries).to_string();
     let mut rate_limited = false;
-    let mut artifacts = oci::discover_artifacts(location, token, retries, Some((&request.type_name, &request.version)),
+    let mut artifacts = oci::discover_artifacts(&http, location, token, Some((&request.type_name, &request.version)),
         |_, tag, error| {
             if tag.is_empty() {
                 rate_limited |= error == rate_limited_error;
@@ -334,7 +336,6 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, request:
         return Err(t!("install.ambiguous").to_string());
     }
     let base = oci::registry_url(location)?;
-    let http = oci::http_client(retries)?;
     let repository_token = oci::pull_token(&http, &base, &artifact.reference, token).await?;
     let mut bytes = std::io::Cursor::new(Vec::new());
     download(&http, &base, &artifact.reference, repository_token.as_deref(),
@@ -439,10 +440,14 @@ fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, man
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::oci::tests::{RegistryServer, routes};
+    use crate::oci::tests::{RETRY_DELAY, RegistryServer, routes};
     use serde_json::json;
     use std::{collections::BTreeMap, io::Cursor};
     use zip::write::SimpleFileOptions;
+
+    async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
+        super::install(location, token, retries, oci::retry_deadline(Instant::now(), oci::EXTENSION_TIMEOUT), request, cache).await
+    }
 
     pub(crate) fn test_archive(name: &str) -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -619,6 +624,7 @@ pub(crate) mod tests {
         for path in blobs.iter().chain([&child]) {
             server.throttled.lock().unwrap().insert(path.clone(), 1);
         }
+
         let cache = tempfile::tempdir().unwrap();
         let installed = install(&server.url, None, 1, &request(), cache.path()).await.unwrap();
         assert!(installed.manifest_path.is_file());
@@ -636,6 +642,28 @@ pub(crate) mod tests {
             assert_eq!(count(&server, path), retries as usize + 1);
             assert!(!cache.path().join("resource").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn install_shares_retry_time_between_lookup_and_download() {
+        let zip = test_archive("implementation");
+        let blob = format!("/v2/dsc/resource/test.oci/blobs/sha256:{}", hex(&Sha256::digest(&zip)));
+        let catalog = "/v2/_catalog?n=100";
+        let server = RegistryServer::new(install_routes(zip), None);
+        server.throttled.lock().unwrap().extend([(catalog.into(), 1), (blob.clone(), 2)]);
+        let cache = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let budget = Duration::from_secs(2);
+        let request = request();
+        let error = RETRY_DELAY.scope(Duration::from_millis(500),
+            super::install(&server.url, None, 2, started + budget, &request, cache.path()))
+            .await.unwrap_err();
+        assert_eq!(error, t!("oci.rateLimited", retries = 2).to_string());
+        assert!(started.elapsed() < budget, "elapsed: {:?}", started.elapsed());
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.iter().filter(|path| *path == catalog).count(), 2);
+        assert!((1..=2).contains(&requests.iter().filter(|path| *path == &blob).count()));
+        assert!(!cache.path().join("resource").exists());
     }
 
     #[tokio::test]

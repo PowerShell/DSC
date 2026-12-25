@@ -9,11 +9,16 @@ use reqwest::{
 use rust_i18n::t;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, time::Duration};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
 const LIMIT: usize = 8 * 1024 * 1024;
+// The Discover and Installer extension manifests both allow 300 seconds.
+pub(crate) const EXTENSION_TIMEOUT: Duration = Duration::from_secs(300);
+const RESPONSE_HEADROOM: Duration = Duration::from_secs(1);
+
 #[cfg(not(windows))]
 static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLock::new(|| {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
@@ -23,6 +28,10 @@ static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLo
     }
     Ok(())
 });
+
+pub(crate) fn retry_deadline(started: Instant, configured: Duration) -> Instant {
+    started + configured.min(EXTENSION_TIMEOUT - RESPONSE_HEADROOM)
+}
 
 pub fn registry_url(location: &str) -> Result<Url, String> {
     let url = Url::parse(&if location.contains("://") {
@@ -60,6 +69,7 @@ fn transport_error<T>(_: T) -> String {
 pub(crate) struct Http {
     client: reqwest::Client,
     retries: u32,
+    retry_deadline: Instant,
     debug: fn(&str),
 }
 
@@ -68,6 +78,10 @@ fn emit_debug(message: &str) {
 }
 
 fn initial_retry_delay() -> Duration {
+    #[cfg(test)]
+    if let Ok(delay) = tests::RETRY_DELAY.try_with(|delay| *delay) {
+        return delay;
+    }
     use std::hash::{BuildHasher, Hasher};
     // Each RandomState is seeded with fresh random keys, which is sufficient for jitter.
     let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
@@ -75,6 +89,11 @@ fn initial_retry_delay() -> Duration {
 }
 
 impl Http {
+    fn retry_deadline_error(&self) -> String {
+        (self.debug)(&t!("oci.retryDeadline"));
+        t!("oci.rateLimited", retries = self.retries).to_string()
+    }
+
     /// Sends a request built by `request`, retrying only HTTP 429 responses with exponential backoff.
     ///
     /// # Errors
@@ -86,7 +105,18 @@ impl Http {
     ) -> Result<reqwest::Response, String> {
         let mut delay: Option<Duration> = None;
         for remaining in (0..=self.retries).rev() {
-            let response = request(&self.client).send().await.map_err(transport_error)?;
+            let request = request(&self.client);
+            let response = if delay.is_some() {
+                if Instant::now() >= self.retry_deadline {
+                    return Err(self.retry_deadline_error());
+                }
+                timeout_at(self.retry_deadline, request.send())
+                    .await
+                    .map_err(|_| self.retry_deadline_error())?
+            } else {
+                request.send().await
+            }
+            .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
                 return Ok(response);
             }
@@ -94,15 +124,19 @@ impl Http {
                 break;
             }
             let next = delay.map_or_else(initial_retry_delay, |delay| delay.saturating_mul(2));
+            let retry_at = Instant::now() + next;
+            if retry_at >= self.retry_deadline {
+                return Err(self.retry_deadline_error());
+            }
             (self.debug)(&t!("oci.retry", delay = next.as_millis(), remaining = remaining - 1));
-            tokio::time::sleep(next).await;
+            sleep_until(retry_at).await;
             delay = Some(next);
         }
         Err(t!("oci.rateLimited", retries = self.retries).to_string())
     }
 }
 
-pub(crate) fn http_client(retries: u32) -> Result<Http, String> {
+pub(crate) fn http_client(retries: u32, retry_deadline: Instant) -> Result<Http, String> {
     #[cfg(not(windows))]
     TLS_PROVIDER.as_ref().map_err(Clone::clone)?;
     let client = reqwest::Client::builder()
@@ -110,7 +144,7 @@ pub(crate) fn http_client(retries: u32) -> Result<Http, String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(transport_error)?;
-    Ok(Http { client, retries, debug: emit_debug })
+    Ok(Http { client, retries, retry_deadline, debug: emit_debug })
 }
 
 fn invalid() -> String {
@@ -488,25 +522,26 @@ pub async fn discover(
     location: &str,
     token: Option<&str>,
     retries: u32,
+    retry_deadline: Instant,
     warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
-    Ok(discover_artifacts(location, token, retries, None, warn).await?
+    let http = http_client(retries, retry_deadline)?;
+    Ok(discover_artifacts(&http, location, token, None, warn).await?
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
 pub(crate) async fn discover_artifacts(
+    http: &Http,
     location: &str,
     token: Option<&str>,
-    retries: u32,
     requested: Option<(&str, &str)>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
-    let http = http_client(retries)?;
     let platform = host_platform()?;
     let mut resources = Vec::new();
-    for repository in catalog(&http, &base, token, |error| warn("_catalog", "", error)).await? {
+    for repository in catalog(http, &base, token, |error| warn("_catalog", "", error)).await? {
         let reference: Reference = match format!("{authority}/{repository}:latest").parse() {
             Ok(reference) => reference,
             Err(error) => {
@@ -514,7 +549,7 @@ pub(crate) async fn discover_artifacts(
                 continue;
             }
         };
-        let repository_token = match pull_token(&http, &base, &reference, token).await {
+        let repository_token = match pull_token(http, &base, &reference, token).await {
             Ok(token) => token,
             Err(error) => {
                 warn(&repository, "", &error)?;
@@ -524,7 +559,7 @@ pub(crate) async fn discover_artifacts(
         let mut tags = BTreeSet::new();
         let mut last = None;
         loop {
-            let page = match list_tags(&http, &base, &reference, repository_token.as_deref(), last.as_deref()).await {
+            let page = match list_tags(http, &base, &reference, repository_token.as_deref(), last.as_deref()).await {
                 Ok(page) => page,
                 Err(error) => {
                     warn(&repository, "", &error)?;
@@ -553,7 +588,7 @@ pub(crate) async fn discover_artifacts(
                     .parse()
                     .map_err(transport_error)?;
                 discover_tag(
-                    &http,
+                    http,
                     &base,
                     &reference,
                     repository_token.as_deref(),
@@ -748,8 +783,25 @@ pub(crate) mod tests {
         static RETRY_MESSAGES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
+    tokio::task_local! {
+        pub(crate) static RETRY_DELAY: Duration;
+    }
+
     fn capture_retry(message: &str) {
         RETRY_MESSAGES.with(|messages| messages.borrow_mut().push(message.to_string()));
+    }
+
+    fn http_client(retries: u32) -> Result<Http, String> {
+        super::http_client(retries, retry_deadline(Instant::now(), EXTENSION_TIMEOUT))
+    }
+
+    async fn discover(
+        location: &str,
+        token: Option<&str>,
+        retries: u32,
+        warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+    ) -> Result<Vec<Value>, String> {
+        super::discover(location, token, retries, retry_deadline(Instant::now(), EXTENSION_TIMEOUT), warn).await
     }
 
     fn take_retry_messages() -> Vec<String> {
@@ -803,6 +855,24 @@ pub(crate) mod tests {
             assert_eq!(server.requests.lock().unwrap().len(), retries as usize + 1);
             assert_eq!(take_retry_messages().len(), retries as usize);
         }
+    }
+
+    #[tokio::test]
+    async fn zero_retry_timeout_still_allows_initial_requests() {
+        let server = RegistryServer::new(routes(false), None);
+        let path = "/v2/_catalog?n=100";
+        let url = format!("{}{path}", server.url);
+        server.throttled.lock().unwrap().insert(path.into(), 1);
+        let http = Http {
+            debug: capture_retry,
+            ..super::http_client(2, retry_deadline(Instant::now(), Duration::ZERO)).unwrap()
+        };
+        let error = http.send(|client| client.get(&url)).await.unwrap_err();
+        assert_eq!(error, t!("oci.rateLimited", retries = 2).to_string());
+        assert_eq!(take_retry_messages(), [t!("oci.retryDeadline").to_string()]);
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+        assert_eq!(http.send(|client| client.get(&url)).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
