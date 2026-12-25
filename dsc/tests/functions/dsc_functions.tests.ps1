@@ -1851,7 +1851,7 @@ Describe 'tests for function expressions' {
     $out.outputs.stateChanged | Should -Be $expected -Because ($out | ConvertTo-Json -Depth 10 | Out-String)
   }
 
-  It 'stateChanged function returns false for non-existent resource' {
+  It 'stateChanged reports a redacted error for a non-existent resource during configuration evaluation' {
     $config = @{
       '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
       resources = @(
@@ -1875,7 +1875,8 @@ Describe 'tests for function expressions' {
     $null = dsc -l trace config set -i $config 2> $TestDrive/error.log
     $errorLog = Get-Content $TestDrive/error.log -Raw
     $LASTEXITCODE | Should -Be 2 -Because $errorLog
-    $errorLog | Should -BeLike "*Error* No state change information available for resourceId 'NonExistent/Resource:Test' as it has not executed yet or does not exist*"
+    $errorLog | Should -Match 'Failed to evaluate expression; expression details are redacted'
+    $errorLog | Should -Not -Match 'NonExistent/Resource'
   }
 
   It 'properties function returns the properties of the current resource context' {
