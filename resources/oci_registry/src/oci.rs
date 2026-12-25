@@ -608,6 +608,8 @@ pub(crate) mod tests {
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
         /// Number of HTTP 429 responses to return for a path before serving it normally.
         pub(crate) throttled: Arc<Mutex<BTreeMap<String, usize>>>,
+        /// Status line to return for a path instead of serving it.
+        pub(crate) statuses: Arc<Mutex<BTreeMap<String, &'static str>>>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
     }
@@ -626,6 +628,8 @@ pub(crate) mod tests {
             let worker_requests = requests.clone();
             let throttled = Arc::new(Mutex::new(BTreeMap::<String, usize>::new()));
             let worker_throttled = throttled.clone();
+            let statuses = Arc::new(Mutex::new(BTreeMap::<String, &'static str>::new()));
+            let worker_statuses = statuses.clone();
             let token = token.map(str::to_string);
             let worker = thread::spawn(move || {
                 while !worker_stop.load(Ordering::Relaxed) {
@@ -665,8 +669,11 @@ pub(crate) mod tests {
                         .filter(|remaining| **remaining > 0)
                         .map(|remaining| *remaining -= 1)
                         .is_some();
+                    let status = worker_statuses.lock().unwrap().get(&path).copied();
                     let (status, headers, body) = if throttle {
                         ("429 Too Many Requests", String::new(), Vec::new())
+                    } else if let Some(status) = status {
+                        (status, String::new(), Vec::new())
                     } else if let Some((headers, body)) = grant {
                         ("200 OK", headers.clone(), body.clone())
                     } else if let Some((headers, body)) = routes.get("/v2/").filter(|_| path == "/v2/") {
@@ -720,6 +727,7 @@ pub(crate) mod tests {
                 url: format!("http://{address}"),
                 requests,
                 throttled,
+                statuses,
                 stop,
                 worker: Some(worker),
             }
@@ -840,6 +848,29 @@ pub(crate) mod tests {
         assert_eq!(token.as_deref(), Some("pull-token"));
         assert!(server.requests.lock().unwrap().iter()
             .any(|path| path == "/oauth2/token?service=test&scope=repository%3Adsc%2Fresource%2Ftest.oci%3Apull"));
+    }
+
+    #[tokio::test]
+    async fn pull_token_rejects_probe_errors_and_allows_unchallenged_401() {
+        let mut grant_routes = routes(false);
+        grant_routes.insert("/oauth2/token".into(), (String::new(), serde_json::to_vec(&json!({"token": "pull-token"})).unwrap()));
+        for status in ["403 Forbidden", "404 Not Found", "500 Internal Server Error"] {
+            let server = RegistryServer::new(grant_routes.clone(), Some("pull-token"));
+            server.statuses.lock().unwrap().insert("/v2/".into(), status);
+            let base = registry_url(&server.url).unwrap();
+            let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
+            let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
+            let result = pull_token(&http_client(0).unwrap(), &base, &reference, None).await;
+            assert_eq!(result, Err(t!("oci.transport").to_string()), "{status}");
+            assert_eq!(*server.requests.lock().unwrap(), ["/v2/"], "{status}");
+        }
+
+        let server = RegistryServer::new(routes(false), Some("pull-token"));
+        let base = registry_url(&server.url).unwrap();
+        let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
+        let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
+        assert_eq!(pull_token(&http_client(0).unwrap(), &base, &reference, None).await, Ok(None));
+        assert_eq!(*server.requests.lock().unwrap(), ["/v2/"]);
     }
 
     #[tokio::test]
