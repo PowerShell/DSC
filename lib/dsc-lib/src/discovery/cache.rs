@@ -21,7 +21,7 @@ const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 1024 * 1024;
 // Bump when the disk layout or cached manifest parsing/serialization changes,
 // including new accepted fields or defaults, even when the crate version is unchanged.
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPIRY_DAYS: u64 = 30;
 

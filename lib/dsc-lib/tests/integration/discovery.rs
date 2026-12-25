@@ -361,6 +361,8 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     write_resource("2.0.0");
     fs::remove_file(&extension_path).unwrap();
     invalidate(Invalidation::Path(&root)).unwrap();
+    // An in-flight operation can still read the last published provider definitions.
+    assert!(command_discovery.get_extensions().contains_key(&resource));
     assert!(command_discovery.extensions().unwrap().is_empty());
     assert!(discovery.get_extensions(&Capability::Discover).is_empty());
     assert_eq!(version(&mut manager), "2.0.0");
@@ -371,6 +373,45 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     write_resource("3.0.0");
     assert!(invalidate(Invalidation::All).is_err());
     assert_eq!(version(&mut manager), "3.0.0");
+}
+
+#[test]
+fn full_invalidation_refreshes_search_paths() {
+    use dsc_lib::discovery::cache::{Invalidation, invalidate};
+    use std::{env, fs, path::PathBuf, process::Command};
+
+    const CHILD: &str = "DSC_TEST_PATH_INVALIDATION_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        for (directory, version) in [("before", "1.0.0"), ("after", "2.0.0")] {
+            let path = dir.path().join(directory);
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("tracked.dsc.resource.json"), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type": "Test/Tracked", "version": version, "get": { "executable": "unused" },
+            }).to_string()).unwrap();
+        }
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::full_invalidation_refreshes_search_paths", "--nocapture"])
+            .env(CHILD, dir.path()).env("PATH", dir.path().join("before"))
+            .env_remove("DSC_RESOURCE_PATH").env_remove("DSC_RESTRICTED_PATH")
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    dsc_lib::settings::global::get_or_init().load();
+    let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+    let resource = "Test/Tracked".parse().unwrap();
+    let filter = DiscoveryFilter::new(&resource, None, None);
+    let version = |discovery: &mut CommandDiscovery| {
+        discovery.find(std::slice::from_ref(&filter)).unwrap()[&resource][0].version()
+    };
+    assert_eq!(version(&mut discovery), "1.0.0");
+    // Only the isolated test process changes its environment.
+    unsafe { env::set_var("PATH", PathBuf::from(root).join("after")); }
+    invalidate(Invalidation::All).unwrap();
+    assert_eq!(version(&mut discovery), "2.0.0");
 }
 
     #[test]

@@ -27,6 +27,10 @@ Describe 'Persistent discovery cache' {
             $LASTEXITCODE | Should -Be 0
             $output
         }
+
+        function Get-DiscoveryCacheRevision {
+            (Get-FileHash -LiteralPath (Join-Path $cacheDirectory 'lock')).Hash
+        }
     }
 
     BeforeEach {
@@ -76,11 +80,10 @@ get:
         $cold = Get-CachedDiscoveryList
         ($cold | ConvertFrom-Json).type | Should -HaveCount 2
         ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 3
-        $lockPath = Join-Path $cacheDirectory 'lock'
-        $coldRevision = (Get-FileHash -LiteralPath $lockPath).Hash
+        $coldRevision = Get-DiscoveryCacheRevision
         ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
         if ([DateTime]::UtcNow.Date -eq $coldDay) {
-            (Get-FileHash -LiteralPath $lockPath).Hash | Should -BeExactly $coldRevision
+            Get-DiscoveryCacheRevision | Should -BeExactly $coldRevision
         }
 
         Copy-Item -LiteralPath $dscPath -Destination (Join-Path $fixture $dependency)
@@ -100,6 +103,78 @@ get:
         & $dscPath discovery invalidate
         $LASTEXITCODE | Should -Be 0
         ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 0
+    }
+
+    It 'Reuses cached paths from multiple local providers without retaining configuration resources' -Skip:$isElevated {
+        $manifestDirectory = (New-Item -ItemType Directory -Path (Join-Path $fixture 'provider-manifests')).FullName
+        $dependency = "discovery-cache-condition$([IO.Path]::GetExtension($dscPath))"
+        $dependencyPath = Join-Path $fixture $dependency
+        Copy-Item -LiteralPath $dscPath -Destination $dependencyPath
+        $pwshPath = [Environment]::ProcessPath
+        $providerScript = Join-Path $fixture 'discover.ps1'
+        @'
+foreach ($path in $args) {
+    @{ manifestPath = $path } | ConvertTo-Json -Compress
+}
+'@ | Set-Content -LiteralPath $providerScript
+
+        $jsonPath = Join-Path $manifestDirectory 'provider.dsc.resource.json'
+        $yamlPath = Join-Path $manifestDirectory 'provider.dsc.resource.yaml'
+        $configPath = Join-Path $manifestDirectory 'provider.dsc.configresource.json'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'TestCache/ProviderJson'
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        @"
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+type: TestCache/ProviderYaml
+version: 1.0.0
+condition: "[not(equals(tryWhich('$dependency'), null()))]"
+get:
+  executable: unused
+"@ | Set-Content -LiteralPath $yamlPath
+        $secureDefault = 'discovery-test-secure-default'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json'
+            manifest = @{ type = 'TestCache/ProviderConfig'; version = '1.0.0'; operations = @('get') }
+            parameters = @{ secureInput = @{ type = 'secureString'; defaultValue = $secureDefault } }
+            resources = @()
+            outputs = @{ value = @{ type = 'string'; value = 'public' } }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $configPath
+
+        foreach ($provider in @(
+            @{ name = 'ProviderOne'; paths = @($jsonPath, $configPath) }
+            @{ name = 'ProviderTwo'; paths = @($yamlPath) }
+        )) {
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = "TestCache/$($provider.name)"
+                version = '1.0.0'
+                discover = @{ executable = $pwshPath; args = @('-NoProfile', '-File', $providerScript) + $provider.paths }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture "$($provider.name).dsc.extension.json")
+        }
+
+        $coldDay = [DateTime]::UtcNow.Date
+        $cold = Get-CachedDiscoveryList
+        ($cold | ConvertFrom-Json).type | Should -Be @('TestCache/ProviderConfig', 'TestCache/ProviderJson', 'TestCache/ProviderYaml')
+        $snapshot = Get-Content -LiteralPath $snapshotPath -Raw
+        $snapshot | Should -Not -Match $secureDefault
+        $entries = ($snapshot | ConvertFrom-Json -AsHashtable).entries
+        @($entries.Keys -like '*provider.dsc.resource.json') | Should -HaveCount 1
+        @($entries.Keys -like '*provider.dsc.resource.yaml') | Should -HaveCount 1
+        @($entries.Keys -like '*provider.dsc.configresource.json') | Should -HaveCount 0
+        $coldRevision = Get-DiscoveryCacheRevision
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
+        if ([DateTime]::UtcNow.Date -eq $coldDay) {
+            Get-DiscoveryCacheRevision | Should -BeExactly $coldRevision
+        }
+
+        Remove-Item -LiteralPath $dependencyPath
+        (Get-CachedDiscoveryList | ConvertFrom-Json).type | Should -Not -Contain 'TestCache/ProviderYaml'
+        Copy-Item -LiteralPath $dscPath -Destination $dependencyPath
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
     }
 
     It 'Reports an unusable discovery cache directory as an error' {

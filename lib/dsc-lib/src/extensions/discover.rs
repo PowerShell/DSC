@@ -149,10 +149,17 @@ impl DscExtension {
     ///
     /// This function will return an error if the discovery fails.
     pub fn discover(&self) -> Result<Vec<ImportedManifest>, DscError> {
-        self.discover_with_context(&Context::new())
+        let mut manifest_cache = None;
+        let resources = self.discover_with_context(&Context::new(), &mut manifest_cache)?;
+        if let Some(Some(cache)) = manifest_cache {
+            cache.finish();
+        }
+        Ok(resources)
     }
 
-    pub(crate) fn discover_with_context(&self, context: &Context) -> Result<Vec<ImportedManifest>, DscError> {
+    pub(crate) fn discover_with_context(
+        &self, context: &Context, manifest_cache: &mut Option<Option<ManifestCache>>,
+    ) -> Result<Vec<ImportedManifest>, DscError> {
         let mut resources: Vec<ImportedManifest> = Vec::new();
 
         if self.capabilities.contains(&Capability::Discover) {
@@ -194,7 +201,6 @@ impl DscExtension {
                 info!("{}", t!("extensions.dscextension.discoverNoResults", extension = self.type_name));
             } else {
                 let lookup_cache = Arc::default();
-                let mut manifest_cache = None;
                 for line in stdout.lines() {
                     trace!("{}", t!("extensions.dscextension.extensionReturned", extension = self.type_name));
                     let discover_result: DiscoverResult = match serde_json::from_str(line) {
@@ -288,9 +294,6 @@ impl DscExtension {
                             }
                         }
                     }
-                }
-                if let Some(Some(cache)) = manifest_cache {
-                    cache.finish();
                 }
             }
 

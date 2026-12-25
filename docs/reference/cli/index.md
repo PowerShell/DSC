@@ -46,8 +46,10 @@ DSC caches parsed file manifests from the resource search path and from local Di
 when they return file paths. A discovery scan still checks the current search paths, files, and
 manifest conditions. The per-user store is limited to 8 MiB and expires entries unused for 30
 days. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and `~/.dsc/discovery-cache`
-on Linux and macOS, separate from DSC settings and installed resources. It isn't used in restricted
-resource-path mode or by elevated DSC processes, and doesn't persist network discovery results.
+on Linux and macOS, separate from DSC settings and installed resources. Discovery runs without
+this cache if the directory fails permission checks, in restricted resource-path mode, or when
+DSC is elevated. Configuration resource definitions and network discovery results aren't
+persisted.
 
 ### function
 

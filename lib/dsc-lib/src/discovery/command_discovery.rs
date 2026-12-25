@@ -49,7 +49,7 @@ type ProviderSnapshots = Vec<(DscExtension, Vec<ImportedManifest>)>;
 static NETWORK_DISCOVERY: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
-static EXTENSIONS: LazyLock<RwLock<DiscoveryExtensionCache>> = LazyLock::new(|| RwLock::new(DiscoveryExtensionCache::new()));
+static EXTENSIONS: LazyLock<RwLock<(Option<u64>, DiscoveryExtensionCache)>> = LazyLock::new(RwLock::default);
 static INVALIDATION_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn invalidation_generation() -> u64 {
@@ -57,20 +57,23 @@ pub(super) fn invalidation_generation() -> u64 {
 }
 
 pub(super) fn invalidate(scope: &Invalidation<'_>) {
-    let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
     let mut network = NETWORK_DISCOVERY.lock().unwrap();
+    // Don't block local discovery while waiting for an active network provider.
+    let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
     *complete = false;
     match scope {
         Invalidation::All | Invalidation::Path(_) => network.clear(),
         Invalidation::Extension(name) => network.retain(|(extension, _)| &extension.type_name != *name),
     }
-    EXTENSIONS.write().unwrap().clear();
+    if matches!(scope, Invalidation::All) {
+        RESOLVED_RESOURCE_PATHS.write().unwrap().clear();
+    }
     INVALIDATION_GENERATION.fetch_add(1, Ordering::Release);
 }
 
 /// Snapshot providers without starting discovery again during a reverse request.
 pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
-    locked_clone!(EXTENSIONS).into_values().collect()
+    EXTENSIONS.read().unwrap().1.values().cloned().collect()
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -97,7 +100,6 @@ pub enum ImportedManifest {
 pub struct CommandDiscovery {
     progress_format: ProgressFormat,
     discovery_mode: ResourceDiscoveryMode,
-    extensions_discovered: Option<u64>,
     invalidation_generation: u64,
     network_resources: DiscoveryCache,
     adapted_resources: DiscoveryCache,
@@ -120,7 +122,6 @@ impl CommandDiscovery {
         CommandDiscovery {
             progress_format,
             discovery_mode: ResourceDiscoveryMode::PreDeployment,
-            extensions_discovered: None,
             invalidation_generation: invalidation_generation(),
             network_resources: DiscoveryCache::new(),
             adapted_resources: DiscoveryCache::new(),
@@ -130,7 +131,7 @@ impl CommandDiscovery {
     }
 
     #[must_use]
-    pub fn get_extensions(&self) -> DiscoveryExtensionCache { locked_clone!(EXTENSIONS) }
+    pub fn get_extensions(&self) -> DiscoveryExtensionCache { EXTENSIONS.read().unwrap().1.clone() }
 
     pub(crate) fn metadata_only(mut self) -> Self {
         self.install = false;
@@ -228,6 +229,7 @@ impl CommandDiscovery {
                 }
             }
         }
+        let mut manifest_cache = None;
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
@@ -248,7 +250,7 @@ impl CommandDiscovery {
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
             debug!("{}", t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
-            let discovered_resources = match extension.discover_with_context(&context) {
+            let discovered_resources = match extension.discover_with_context(&context, &mut manifest_cache) {
                 Ok(resources) => resources,
                 Err(error) => {
                     warn!("{}", t!("discovery.commandDiscovery.extensionDiscoverFailed", extension = extension.type_name, error = error));
@@ -282,6 +284,9 @@ impl CommandDiscovery {
             self.network_resources = resources;
             NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
         } else {
+            if let Some(Some(cache)) = manifest_cache {
+                cache.finish();
+            }
             *RESOURCES.write().unwrap() = resources;
         }
         progress.write_increment(1);
@@ -596,7 +601,6 @@ impl ResourceDiscovery for CommandDiscovery {
                 *local_discovery_complete = false;
             }
             if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && *local_discovery_complete {
-                self.extensions_discovered = Some(generation);
                 return Ok(());
             }
             *local_discovery_complete = false;
@@ -706,8 +710,7 @@ impl ResourceDiscovery for CommandDiscovery {
         }
 
         // Publish complete candidate sets; concurrent listings apply their own filters.
-        *EXTENSIONS.write().unwrap() = extensions;
-        self.extensions_discovered = Some(generation);
+        *EXTENSIONS.write().unwrap() = (Some(generation), extensions);
         if *kind != DiscoveryKind::Extension {
             *ADAPTERS.write().unwrap() = adapters;
             *FILESYSTEM_RESOURCES.write().unwrap() = resources;
@@ -849,7 +852,7 @@ impl ResourceDiscovery for CommandDiscovery {
             }
             DiscoveryKind::Extension => {
                 self.discover(kind, type_name_filter)?;
-                for (extension_name, extension) in locked_clone!(EXTENSIONS) {
+                for (extension_name, extension) in self.get_extensions() {
                     if type_name_filter.is_match(&extension_name) {
                         resources.insert(extension_name, vec![ImportedManifest::Extension(extension)]);
                     }
@@ -940,10 +943,14 @@ impl ResourceDiscovery for CommandDiscovery {
     }
 
     fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
-        if self.extensions_discovered != Some(invalidation_generation()) && locked_is_empty!(EXTENSIONS) {
-            self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
+        {
+            let extensions = EXTENSIONS.read().unwrap();
+            if extensions.0 == Some(invalidation_generation()) {
+                return Ok(extensions.1.clone());
+            }
         }
-        Ok(locked_clone!(EXTENSIONS))
+        self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
+        Ok(self.get_extensions())
     }
 
     fn set_discovery_mode(&mut self, mode: &ResourceDiscoveryMode) {
@@ -1330,7 +1337,8 @@ fn load_manifest_file(
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));
     };
     if DSC_CONFIG_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
-        let config_resource: crate::dscresources::config_resource::ConfigResource = parse_manifest(path, cache, std::convert::identity)?;
+        // Configuration definitions may contain literal secure parameter values.
+        let config_resource: crate::dscresources::config_resource::ConfigResource = parse_manifest(path, None, std::convert::identity)?;
         return Ok(vec![ImportedManifest::Resource(config_resource.load(Some(path))?)]);
     }
     if DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
