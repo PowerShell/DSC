@@ -313,6 +313,41 @@ resources:
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'resolve-private-function'
     }
 
+    It 'Does not trace a resolved name derived from a secure parameter' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ credential = @{ type = 'secureString'; defaultValue = 'private-name' } }
+            resources = @(@{
+                name = "[parameters('credential').secureString]"
+                type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = 'public' }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).resources[0].name | Should -BeExactly 'private-name'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-name'
+    }
+
+    It 'Does not log a skipped resource condition result derived from a secure parameter' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ credential = @{ type = 'secureString'; defaultValue = 'private-condition' } }
+            resources = @(@{
+                name = 'Skipped'
+                type = 'Microsoft.DSC.Debug/Echo'
+                condition = "[parameters('credential').secureString]"
+                properties = @{ output = 'public' }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results | Should -BeNullOrEmpty
+        $trace = Get-Content -LiteralPath $errorLog -Raw
+        $trace | Should -Match "Skipping resource 'Skipped'.*<secureValue>"
+        $trace | Should -Not -Match 'private-condition'
+    }
+
     It 'Identifies the secure output without logging its failing <field>' -ForEach @(
         @{ field = 'condition' }
         @{ field = 'value' }

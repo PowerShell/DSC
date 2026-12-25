@@ -58,6 +58,30 @@ resources:
         $out.results[0].result.actualState.output | Should -Be $expected -Because ($out | ConvertTo-Json -Depth 10 | Out-String)
     }
 
+    It 'Does not trace a secure user-function argument when the result is public' {
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            functions = @(
+                @{ namespace = 'example'; members = @{
+                    size = @{
+                        parameters = @(@{ name = 'input'; type = 'secureString' })
+                        output = @{ type = 'int'; value = "[length(parameters('input').secureString)]" }
+                    }
+                } }
+            )
+            resources = @(@{
+                name = 'Echo'
+                type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = '[example.size(json(''{"secureString":"private-argument"}''))]' }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $errorLog = Join-Path $TestDrive 'secure-argument.log'
+        $output = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results[0].result.actualState.output | Should -Be 16
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-argument'
+    }
+
     It 'user function returning object works' {
         $configYaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json

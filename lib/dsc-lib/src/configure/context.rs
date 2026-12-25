@@ -108,6 +108,9 @@ impl Context {
             })
             || self.user_functions.values().any(|function| {
                 matches!(function.output.r#type, DataType::SecureString | DataType::SecureObject)
+                    || function.parameters.iter().flatten().any(|parameter| {
+                        matches!(parameter.r#type, DataType::SecureString | DataType::SecureObject)
+                    })
             })
     }
 

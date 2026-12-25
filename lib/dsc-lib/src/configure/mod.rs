@@ -86,7 +86,7 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
     validate_configuration_document_with_diagnostics(schema, value, false)
 }
 
-fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Value, hide_outputs: bool) -> Result<(), DscError> {
+fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Value, hide_document: bool) -> Result<(), DscError> {
     fn redact_resource_inputs(value: &mut Value, hidden: &Value) {
         if let Some(resources) = value.as_array_mut() {
             for resource in resources {
@@ -159,12 +159,14 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
 
     validate_json_with_diagnostics("Configuration", schema, value, |value| {
         let hidden = Value::String(parameters::SECURE_VALUE_REDACTED.to_string());
+        if hide_document {
+            return hidden;
+        }
         let mut diagnostic = redact_with_schema(value, schema);
         let Some(fields) = diagnostic.as_object_mut() else { return hidden; };
         for (key, value) in fields {
             match key.as_str() {
                 "parameters" => redact_declarations(value, &hidden),
-                "outputs" if hide_outputs => *value = hidden.clone(),
                 "outputs" => redact_declarations(value, &hidden),
                 "functions" => redact_function_outputs(value, &hidden),
                 "resources" => redact_resource_inputs(value, &hidden),
@@ -1474,7 +1476,12 @@ impl Configurator {
         if let Some(condition) = &resource.condition {
             let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
             if condition_result != Value::Bool(true) {
-                info!("{}", t!("configure.config_doc.skippingResource", name = resource.name, condition = condition, result = condition_result));
+                if self.context.has_sensitive_expression_inputs() || self.context.properties.is_some() {
+                    let hidden = parameters::SECURE_VALUE_REDACTED;
+                    info!("{}", t!("configure.config_doc.skippingResource", name = resource.name, condition = hidden, result = hidden));
+                } else {
+                    info!("{}", t!("configure.config_doc.skippingResource", name = resource.name, condition = condition, result = condition_result));
+                }
                 return Ok(true);
             }
         }

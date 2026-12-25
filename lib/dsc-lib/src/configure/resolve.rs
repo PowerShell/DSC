@@ -450,13 +450,13 @@ impl Configurator {
     }
 }
 
-fn validate_document(value: &Value, hide_outputs: bool) -> Result<(), DscError> {
+fn validate_document(value: &Value, hide_document: bool) -> Result<(), DscError> {
     let schema = Configuration::generate_schema(
         RecognizedSchemaVersion::default(),
         SchemaForm::Bundled,
         SchemaUriPrefix::AkaDotMs,
     );
-    validate_configuration_document_with_diagnostics(&serde_json::to_value(schema)?, value, hide_outputs)
+    validate_configuration_document_with_diagnostics(&serde_json::to_value(schema)?, value, hide_document)
 }
 
 fn evaluate_without_input_diagnostics(evaluate: impl FnOnce() -> Result<Value, DscError>) -> Result<Value, DscError> {
