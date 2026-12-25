@@ -26,8 +26,8 @@ Describe 'Discover extension tests' {
         $expected = @(
             @{ type = 'Microsoft.DSC.Cache/Discover'; version = '0.1.0' }
             @{ type = 'Microsoft.PowerShell/Discover'; version = '0.1.1' }
-            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.4.0' }
-            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Installer'; version = '0.4.0' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Discover'; version = '0.4.1' }
+            @{ type = 'Microsoft.Registry.OpenContainerInitiative/Installer'; version = '0.4.1' }
             if ($IsWindows) {
                 @{ type = 'Microsoft.Windows.Appx/Discover'; version = '0.1.0' }
             }
