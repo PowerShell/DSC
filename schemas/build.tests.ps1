@@ -75,3 +75,42 @@ Describe 'Extension schema source generation' {
             Should -BeFalse
     }
 }
+
+Describe 'Parameters input schema source generation' {
+    BeforeAll {
+        . "$PSScriptRoot\test.helpers.ps1"
+        $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
+        $schemas = foreach ($path in 'config\parameters.json', 'bundled\config\parameters.json', 'bundled\config\parameters.vscode.json') {
+            Get-Content -LiteralPath (Join-Path $schemaDirectory $path) -Raw
+        }
+    }
+
+    It 'accepts <Name>' -ForEach @(
+        @{ Name = 'no parameters'; Json = '{"parameters":{}}' }
+        @{ Name = 'simple values'; Json = '{"parameters":{"region":"fr","count":1,"items":[1],"empty":null}}' }
+        @{ Name = 'a $schema property'; Json = '{"$schema":"https://example.test","parameters":{"region":"fr"}}' }
+        @{ Name = 'wrapped values'; Json = '{"parameters":{"region":{"value":"fr"},"empty":{"value":null}}}' }
+        @{ Name = 'a reference next to a wrapped value'; Json = '{"parameters":{"region":{"value":"fr"},"token":{"reference":{"secretName":"one","vault":"prod"}}}}' }
+        @{ Name = 'a reference without a vault'; Json = '{"parameters":{"token":{"reference":{"secretName":"one"}}}}' }
+        @{ Name = 'a reference with a null vault'; Json = '{"parameters":{"token":{"reference":{"secretName":"one","vault":null}}}}' }
+        @{ Name = 'reference-shaped literals in the simple format'; Json = '{"parameters":{"region":"fr","settings":{"value":1,"reference":"literal"}}}' }
+    ) {
+        foreach ($schema in $schemas) {
+            Test-Json -Json $Json -Schema $schema -ErrorAction Stop | Should -BeTrue
+        }
+    }
+
+    It 'rejects <Name>' -ForEach @(
+        @{ Name = 'a missing parameters property'; Json = '{}' }
+        @{ Name = 'parameters that are not an object'; Json = '{"parameters":[]}' }
+        @{ Name = 'both a value and a reference'; Json = '{"parameters":{"token":{"value":"a","reference":{"secretName":"one"}}}}' }
+        @{ Name = 'a reference that is not an object'; Json = '{"parameters":{"token":{"reference":"one"}}}' }
+        @{ Name = 'a reference without a secret name'; Json = '{"parameters":{"token":{"reference":{"vault":"prod"}}}}' }
+        @{ Name = 'an empty secret name'; Json = '{"parameters":{"token":{"reference":{"secretName":""}}}}' }
+        @{ Name = 'an unknown reference property'; Json = '{"parameters":{"token":{"reference":{"secretName":"one","secretVersion":"2"}}}}' }
+    ) {
+        foreach ($schema in $schemas) {
+            Test-Json -Json $Json -Schema $schema -ErrorAction SilentlyContinue | Should -BeFalse
+        }
+    }
+}

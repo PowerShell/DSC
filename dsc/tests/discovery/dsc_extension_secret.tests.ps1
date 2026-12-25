@@ -364,6 +364,68 @@ Describe 'Tests for the secret() function and extensions' {
             (Get-Content -Raw -Path $TestDrive/error.log) | Should -Not -Match 'Hello'
         }
 
+        It 'Redacts diagnostics from a secret extension that <outcome>' -TestCases @(
+            @{ outcome = 'succeeds'; exitCode = 0 }
+            @{ outcome = 'fails'; exitCode = 1 }
+        ) {
+            param($exitCode)
+
+            $extensionPath = Join-Path $TestDrive "leaky$exitCode"
+            $null = New-Item -ItemType Directory -Path $extensionPath
+            $command = "[Console]::Error.WriteLine('leaked-credential'); if ($exitCode -eq 0) { 'LeakySecretValue' }; exit $exitCode"
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = 'Test/LeakySecret'
+                version = '0.1.0'
+                secret = @{
+                    executable = 'pwsh'
+                    args = @('-NoLogo', '-NonInteractive', '-NoProfile', '-Command', "& { $command }", @{ nameArg = '-Name' })
+                }
+            } | ConvertTo-Json -Depth 10 | Set-Content -Path "$extensionPath/leaky.dsc.extension.json"
+
+            $previousPath = $env:PATH
+            try {
+                $env:PATH = $extensionPath + [System.IO.Path]::PathSeparator + $previousPath
+                $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"LeakySecret"}}}}'
+                $out = dsc -l trace config --parameters $parameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json
+                $errorLog = Get-Content -Raw -Path $TestDrive/error.log
+                if ($exitCode -eq 0) {
+                    $LASTEXITCODE | Should -Be 0 -Because $errorLog
+                    $out.results[1].result.actualState.output | Should -BeExactly 'LeakySecretValue'
+                } else {
+                    $LASTEXITCODE | Should -Not -Be 0
+                    $errorLog | Should -Match "Secret 'LeakySecret' not found"
+                }
+                $errorLog | Should -Match 'Unable to resolve the requested secret'
+                $errorLog | Should -Not -Match 'leaked-credential'
+            } finally {
+                $env:PATH = $previousPath
+            }
+        }
+
+        It 'Resolves a reference when resource discovery is deferred' {
+            $config = @'
+                $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+                directives:
+                  resourceDiscovery: duringDeployment
+                parameters:
+                  adminPassword:
+                    type: secureString
+                resources:
+                - name: Password
+                  type: Microsoft.DSC.Debug/Echo
+                  properties:
+                    output: "[parameters('adminPassword')]"
+                    showSecrets: true
+'@
+            $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"MySecret"}}}}'
+            $out = dsc -l debug config --parameters $parameters get -i $config 2> $TestDrive/error.log | ConvertFrom-Json
+            $errorLog = Get-Content -Raw -Path $TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because $errorLog
+            $out.results[0].result.actualState.output | Should -BeExactly 'Hello'
+            $errorLog | Should -Match 'Skipping resource discovery'
+        }
+
         It 'Uses the vault to disambiguate' {
             $parameters = '{"parameters":{"adminPassword":{"reference":{"secretName":"DuplicateSecret","vault":"Vault1"}}}}'
             $out = dsc config --parameters $parameters get -i $referenceConfig 2> $TestDrive/error.log | ConvertFrom-Json

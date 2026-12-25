@@ -7,7 +7,7 @@ use crate::configure::parameters::{ParameterInput, SecretReference, SecureObject
 use crate::configure::{config_doc::{ExecutionKind, IntOrExpression, Metadata, Parameter, Resource, ResourceDiscoveryMode, RestartRequired, ValueOrCopy}};
 use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
-use crate::extensions::secret::resolve_secret;
+use crate::extensions::{dscextension::Capability, secret::resolve_secret};
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
@@ -1624,7 +1624,11 @@ impl Configurator {
     ///
     /// The lookup shares the code path of the `secret()` function, so the same extensions answer
     /// it and the same conflict rules apply. The returned value is the plaintext secret, which
-    /// the caller validates and wraps like a literal input for the parameter.
+    /// the caller validates and wraps like a literal input for the parameter. Diagnostics from
+    /// the extensions are redacted, because they can contain the plaintext secret.
+    ///
+    /// When the configuration defers resource discovery, no extensions are loaded yet, so this
+    /// function discovers the extensions without discovering any resources.
     ///
     /// # Arguments
     ///
@@ -1637,7 +1641,7 @@ impl Configurator {
     /// This function returns an error when the parameter isn't a `secureString` or `secureObject`,
     /// when DSC is resolving the configuration statically, when no extension returns the secret,
     /// or when the secret doesn't match the declared type of the parameter.
-    fn resolve_secret_reference(&self, name: &str, reference: &SecretReference, parameter_type: &DataType) -> Result<Value, DscError> {
+    fn resolve_secret_reference(&mut self, name: &str, reference: &SecretReference, parameter_type: &DataType) -> Result<Value, DscError> {
         let secure_property = match parameter_type {
             DataType::SecureString => "secureString",
             DataType::SecureObject => "secureObject",
@@ -1650,7 +1654,9 @@ impl Configurator {
         }
 
         debug!("{}", t!("configure.mod.resolvingSecretReference", name = name));
-        let secret = resolve_secret(&self.context.extensions, &reference.secret_name, reference.vault.as_deref(), &self.context, None, false)?;
+        // Keep the extensions out of the context: deferred discovery refreshes them per resource.
+        let extensions = self.discovery.get_extensions(&Capability::Secret);
+        let secret = resolve_secret(&extensions, &reference.secret_name, reference.vault.as_deref(), &self.context, None, true)?;
         match secret.get(secure_property) {
             Some(value) => Ok(value.clone()),
             None => Err(DscError::Validation(t!("configure.mod.secretReferenceTypeMismatch", name = name, datatype = parameter_type.to_string()).to_string())),
