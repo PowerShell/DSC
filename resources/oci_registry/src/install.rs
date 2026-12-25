@@ -114,7 +114,7 @@ async fn download(
         .extend(reference.repository().split('/'))
         .push(if blob { "blobs" } else { "manifests" }).push(digest);
     let mut redirects = 0;
-    let mut response = loop {
+    let response = loop {
         let response = http.send(|client| {
             let mut request = client.get(url.clone()).timeout(Duration::from_secs(300));
             if !blob {
@@ -141,23 +141,26 @@ async fn download(
         }
         break response;
     };
-    if !response.status().is_success()
-        || response.content_length().is_some_and(|length| length != size) {
-        return Err(t!("install.integrity").to_string());
-    }
-    let mut length = 0_u64;
-    let mut hash = Sha256::new();
-    while let Some(bytes) = response.chunk().await.map_err(|_| t!("oci.transport").to_string())? {
-        length += bytes.len() as u64;
-        if length > size {
+    response.read_body(async |mut response| {
+        if !response.status().is_success()
+            || response.content_length().is_some_and(|length| length != size) {
             return Err(t!("install.integrity").to_string());
         }
-        output.write_all(&bytes).map_err(io_error)?;
-        hash.update(&bytes);
-    }
-    if length != size || format!("sha256:{}", hex(&hash.finalize())) != digest {
-        return Err(t!("install.integrity").to_string());
-    }
+        let mut length = 0_u64;
+        let mut hash = Sha256::new();
+        while let Some(bytes) = response.chunk().await.map_err(|_| t!("oci.transport").to_string())? {
+            length += bytes.len() as u64;
+            if length > size {
+                return Err(t!("install.integrity").to_string());
+            }
+            output.write_all(&bytes).map_err(io_error)?;
+            hash.update(&bytes);
+        }
+        if length != size || format!("sha256:{}", hex(&hash.finalize())) != digest {
+            return Err(t!("install.integrity").to_string());
+        }
+        Ok(())
+    }).await?;
     output.rewind().map_err(io_error)
 }
 

@@ -30,7 +30,7 @@ static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLo
 });
 
 pub(crate) fn retry_deadline(started: Instant, configured: Duration) -> Instant {
-    started + configured.min(EXTENSION_TIMEOUT - RESPONSE_HEADROOM)
+    started + configured.min(EXTENSION_TIMEOUT.saturating_sub(RESPONSE_HEADROOM))
 }
 
 pub fn registry_url(location: &str) -> Result<Url, String> {
@@ -66,11 +66,44 @@ fn transport_error<T>(_: T) -> String {
 }
 
 /// An HTTP client that retries registry requests throttled with HTTP 429.
+#[derive(Debug)]
 pub(crate) struct Http {
     client: reqwest::Client,
     retries: u32,
     retry_deadline: Instant,
     debug: fn(&str),
+}
+
+#[derive(Debug)]
+pub(crate) struct Response<'a> {
+    inner: reqwest::Response,
+    retry: Option<&'a Http>,
+}
+
+impl Response<'_> {
+    pub(crate) fn status(&self) -> StatusCode {
+        self.inner.status()
+    }
+
+    pub(crate) fn headers(&self) -> &reqwest::header::HeaderMap {
+        self.inner.headers()
+    }
+
+    pub(crate) async fn read_body<T>(
+        self,
+        read: impl AsyncFnOnce(reqwest::Response) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if let Some(http) = self.retry {
+            if Instant::now() >= http.retry_deadline {
+                return Err(http.retry_deadline_error());
+            }
+            timeout_at(http.retry_deadline, read(self.inner))
+                .await
+                .map_err(|_| http.retry_deadline_error())?
+        } else {
+            read(self.inner).await
+        }
+    }
 }
 
 fn emit_debug(message: &str) {
@@ -102,7 +135,7 @@ impl Http {
     pub(crate) async fn send(
         &self,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
-    ) -> Result<reqwest::Response, String> {
+    ) -> Result<Response<'_>, String> {
         let mut delay: Option<Duration> = None;
         for remaining in (0..=self.retries).rev() {
             let request = request(&self.client);
@@ -118,7 +151,7 @@ impl Http {
             }
             .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
-                return Ok(response);
+                return Ok(Response { inner: response, retry: delay.is_some().then_some(self) });
             }
             if remaining == 0 {
                 break;
@@ -229,7 +262,7 @@ fn select_child<'a>(index: &'a Value, platform: (&str, &str)) -> Result<Option<&
 async fn anonymous_token(
     http: &Http,
     base: &Url,
-    response: &reqwest::Response,
+    response: &Response<'_>,
     scope: Option<&str>,
 ) -> Result<String, String> {
     let header = response
@@ -427,24 +460,23 @@ async fn catalog(
     Ok(repositories)
 }
 
-async fn limited_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > LIMIT as u64)
-    {
-        return Err(t!("oci.limit").to_string());
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-        if bytes.len() + chunk.len() > LIMIT {
+async fn limited_bytes(response: Response<'_>) -> Result<Vec<u8>, String> {
+    response.read_body(async |mut response| {
+        if response.content_length().is_some_and(|size| size > LIMIT as u64) {
             return Err(t!("oci.limit").to_string());
         }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+            if bytes.len() + chunk.len() > LIMIT {
+                return Err(t!("oci.limit").to_string());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }).await
 }
 
-async fn limited_json(response: reqwest::Response) -> Result<Value, String> {
+async fn limited_json(response: Response<'_>) -> Result<Value, String> {
     serde_json::from_slice(&limited_bytes(response).await?).map_err(|_| invalid())
 }
 
@@ -1462,6 +1494,47 @@ pub(crate) mod tests {
             );
             assert_eq!(result.unwrap().unwrap_err(), t!("oci.limit").to_string());
         }
+    }
+
+    #[tokio::test]
+    async fn retry_deadline_applies_after_successful_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            for headers in [
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n",
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                socket.write_all(headers.as_bytes()).unwrap();
+                if headers.starts_with("HTTP/1.1 200") {
+                    let _ = wait.recv_timeout(Duration::from_secs(5));
+                }
+            }
+        });
+        let http = Http {
+            debug: capture_retry,
+            ..super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap()
+        };
+        let response = RETRY_DELAY.scope(Duration::from_millis(10),
+            http.send(|client| client.get(format!("http://{address}/")))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let result = tokio::time::timeout(Duration::from_secs(3), limited_bytes(response)).await;
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(result.unwrap().unwrap_err(), t!("oci.rateLimited", retries = 1).to_string());
+        assert_eq!(take_retry_messages().last(), Some(&t!("oci.retryDeadline").to_string()));
     }
 
     #[test]
