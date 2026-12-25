@@ -279,7 +279,7 @@ async fn anonymous_token(
     base: &Url,
     response: &Response<'_>,
     scope: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let header = match bearer_challenge(response) {
         Some(header) => header,
         None => response
@@ -323,13 +323,14 @@ async fn anonymous_token(
         if !grant.status().is_success() {
             return Err(t!("oci.token").to_string());
         }
+        let is_retry = grant.is_retry();
         let value = limited_json(grant).await?;
         return value
             .get("token")
             .or_else(|| value.get("access_token"))
             .and_then(Value::as_str)
             .filter(|token| !token.is_empty())
-            .map(str::to_string)
+            .map(|token| (token.to_string(), is_retry))
             .ok_or_else(|| t!("oci.token").to_string());
     }
     Err(t!("oci.token").to_string())
@@ -364,7 +365,7 @@ async fn pull_token(
         return Err(transport_error(status));
     }
     let scope = format!("repository:{}:pull", reference.repository());
-    anonymous_token(http, base, &response, Some(&scope)).await.map(Some)
+    anonymous_token(http, base, &response, Some(&scope)).await.map(|(token, _)| Some(token))
 }
 
 fn bearer(request: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
@@ -389,8 +390,9 @@ pub(crate) async fn send_repository<'a>(
         return Ok(response);
     }
     let scope = format!("repository:{}:pull", reference.repository());
-    *token = Some(anonymous_token(http, base, &response, Some(&scope)).await?.into());
-    http.send_with_retry_context(response.is_retry(), |client| bearer(request(client), token.as_deref())).await
+    let (grant, continuing_retry) = anonymous_token(http, base, &response, Some(&scope)).await?;
+    *token = Some(grant.into());
+    http.send_with_retry_context(continuing_retry, |client| bearer(request(client), token.as_deref())).await
 }
 
 pub(crate) fn repository_url(base: &Url, reference: &Reference, path: &[&str]) -> Result<Url, String> {
@@ -455,9 +457,9 @@ async fn catalog(
                 .send(|client| bearer(client.get(url.clone()), catalog_token.as_deref()))
                 .await?;
             if response.status() == StatusCode::UNAUTHORIZED && catalog_token.is_none() {
-                let token = anonymous_token(http, base, &response, None).await?;
+                let (token, continuing_retry) = anonymous_token(http, base, &response, None).await?;
                 response = http
-                    .send_with_retry_context(response.is_retry(), |client| client.get(url.clone()).bearer_auth(&token))
+                    .send_with_retry_context(continuing_retry, |client| client.get(url.clone()).bearer_auth(&token))
                     .await?;
                 catalog_token = Some(token);
             }
@@ -1749,6 +1751,55 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn retry_deadline_applies_before_headers() {
         assert_stalled_retry_expires(false).await;
+    }
+
+    #[tokio::test]
+    async fn catalog_retry_deadline_covers_token_grant_and_authenticated_replay() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        for stall_grant in [true, false] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = registry_url(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let challenge = format!("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"{}token\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", base);
+            let throttled = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let grant = "HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\n{\"token\":\"test\"}";
+            let (reached_stall, stalled) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                let requests = if stall_grant {
+                    vec![("/v2/_catalog", throttled), ("/v2/_catalog", challenge.as_str()), ("/token", "")]
+                } else {
+                    vec![("/v2/_catalog", challenge.as_str()), ("/token", throttled), ("/token", grant), ("/v2/_catalog", "")]
+                };
+                for (path, response) in requests {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut reader = BufReader::new(&mut socket);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    assert!(line.starts_with(&format!("GET {path}")));
+                    loop {
+                        line.clear();
+                        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    if response.is_empty() {
+                        reached_stall.send(()).unwrap();
+                        std::future::pending::<()>().await;
+                        return;
+                    }
+                    socket.write_all(response.as_bytes()).await.unwrap();
+                }
+            });
+            let http = super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+                Duration::from_millis(10), catalog(&http, &base, None, |error| Err(error.to_string())),
+            )).await;
+            server.abort();
+            assert!(server.await.unwrap_err().is_cancelled());
+            stalled.await.unwrap();
+            assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
+        }
     }
 
     async fn assert_stalled_retry_expires(send_retry_headers: bool) {
