@@ -29,7 +29,8 @@ dsc resource list
 
 The discovery extension requests `registry-token` from a loaded Secret provider only when
 discovering `private`. Resource listing returns the registry's friendly name in `registry`.
-Resource manifests are downloaded; implementation ZIPs are not.
+Listing reads only the metadata in each registry index. DSC doesn't download resource manifests
+or implementation ZIPs until a configuration or command invokes a resource.
 
 ## Enforce a machine policy registry
 
