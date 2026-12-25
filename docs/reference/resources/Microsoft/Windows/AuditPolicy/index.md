@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/AuditPolicy resource reference documentation
-ms.date:     10/19/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/AuditPolicy
 ---
@@ -14,10 +14,11 @@ Manage success and failure auditing for Windows advanced audit policy subcategor
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [Windows, Security, Audit]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows, Security, Audit]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -42,6 +43,11 @@ audit policy of a Windows system. These are the same settings that `auditpol.exe
 instance of the resource represents one audit subcategory, such as `Logon` or
 `Credential Validation`, and controls whether successful and failed events in that subcategory
 are written to the Security event log.
+
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
 
 The resource can:
 
@@ -83,6 +89,9 @@ or use the **Export** operation of this resource.
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - All operations, including **Get** and **Export**, require an elevated (administrator) process

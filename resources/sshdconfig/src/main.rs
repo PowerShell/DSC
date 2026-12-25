@@ -3,7 +3,7 @@
 
 use clap::Parser;
 use rust_i18n::{i18n, t};
-use schemars::schema_for;
+use schemars::{Schema, schema_for};
 use serde_json::Map;
 use std::process::ExitCode;
 use tracing::{debug, error};
@@ -23,6 +23,7 @@ mod export;
 mod formatter;
 mod get;
 mod inputs;
+mod jsonrpc;
 mod metadata;
 mod parser;
 mod repeat_keyword;
@@ -34,6 +35,15 @@ i18n!("locales", fallback = "en-us");
 const EXIT_SUCCESS: u8 = 0;
 const EXIT_FAILURE: u8 = 1;
 
+pub fn get_schema(setting: &Setting) -> Schema {
+    match setting {
+        Setting::SshdConfig => schema_for!(SshdConfigParser),
+        Setting::SshdConfigRepeat => schema_for!(RepeatInput),
+        Setting::SshdConfigRepeatList => schema_for!(RepeatListInput),
+        Setting::WindowsGlobal => schema_for!(DefaultShell),
+    }
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
 
@@ -44,24 +54,29 @@ fn main() -> ExitCode {
             debug!("{}: {:?}", t!("main.export").to_string(), input);
             invoke_export(input.as_ref(), *compare)
         }
-        Command::Get { input, setting } => invoke_get(input.as_ref(), setting),
+        Command::Get { input, setting } => {
+            let result = invoke_get(input.as_ref(), setting);
+            // The default shell state is always emitted, even when no values are configured.
+            if *setting == Setting::WindowsGlobal && result.as_ref().is_ok_and(Map::is_empty) {
+                println!("{{}}");
+            }
+            result
+        }
+        Command::JsonRpc => {
+            let result = dsc_lib_jsonrpc::serve(
+                std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+                |params, _| jsonrpc::invoke(params),
+            );
+            if let Err(err) = result {
+                error!("{err}");
+                return ExitCode::from(EXIT_FAILURE);
+            }
+            Ok(Map::new())
+        }
         Command::Schema { setting } => {
             debug!("{}; {:?}", t!("main.schema").to_string(), setting);
-            let schema = match setting {
-                Setting::SshdConfig => {
-                    schema_for!(SshdConfigParser)
-                }
-                Setting::SshdConfigRepeat => {
-                    schema_for!(RepeatInput)
-                }
-                Setting::SshdConfigRepeatList => {
-                    schema_for!(RepeatListInput)
-                }
-                Setting::WindowsGlobal => {
-                    schema_for!(DefaultShell)
-                }
-            };
-            println!("{}", serde_json::to_string(&schema).unwrap());
+            println!("{}", serde_json::to_string(&get_schema(setting)).unwrap());
             Ok(Map::new())
         }
         Command::Set {

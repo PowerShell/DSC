@@ -1,0 +1,10 @@
+{
+    "Name": "test_jsonrpc_resource",
+    "Kind": "Resource",
+    "IsRust": true,
+    "TestOnly": true,
+    "Binaries": ["test_jsonrpc_resource"],
+    "CopyFiles": {
+        "All": ["test_jsonrpc.dsc.resource.json"]
+    }
+}

@@ -3,7 +3,6 @@
 
 use crate::types::FileContent;
 use rust_i18n::t;
-use serde_json::json;
 use sha2::{Digest, Sha256, Sha512};
 use std::fs;
 use std::path::Path;
@@ -13,7 +12,8 @@ pub fn get(input: &FileContent) -> Result<FileContent, String> {
     read_state(&input.path)
 }
 
-pub fn set(input: &FileContent) -> Result<FileContent, String> {
+/// Sets the file content, reporting informational messages through `info`.
+pub fn set(input: &FileContent, info: &mut dyn FnMut(&str)) -> Result<FileContent, String> {
     validate_input(input)?;
     let path = Path::new(&input.path);
 
@@ -42,10 +42,7 @@ pub fn set(input: &FileContent) -> Result<FileContent, String> {
         && !parent.as_os_str().is_empty()
         && !parent.is_dir()
     {
-        eprintln!(
-            "{}",
-            json!({ "info": t!("set.creatingParentDirectory", path = parent.display().to_string()) })
-        );
+        info(&t!("set.creatingParentDirectory", path = parent.display().to_string()));
         fs::create_dir_all(parent).map_err(|error| {
             t!(
                 "set.createParentDirectoryError",

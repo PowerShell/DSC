@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-usage = "Usage: process <get|export|terminate> --input <json>. Only export permits omitted input."
-unknownOperation = "Unknown operation '%{operation}'. Expected get, export, or terminate."
+usage = "Usage: process <get|export|terminate> --input <json>, or process jsonrpc. Only export permits omitted input."
+unknownOperation = "Unknown operation '%{operation}'. Expected get, export, terminate, or jsonrpc."
 serializationFailed = "Failed to serialize process information: %{error}"
 
 [input]
@@ -12,6 +12,7 @@ missingIdentity = "Specify a process pid or name."
 exactlyOneIdentity = "Specify exactly one of pid or name to terminate processes."
 wildcardOnlyExport = "The '*' wildcard is supported only by export, not by get or terminate."
 invalidFilter = "Invalid process name filter: %{error}"
+nullProperty = "The '%{property}' property must not be null."
 
 [process]
 enumerationFailed = "Failed to enumerate processes: %{error}"
@@ -21,3 +22,7 @@ ambiguous = "More than one process matches. Specify pid for get, or use export t
 [terminate]
 unsafeTarget = "Cannot terminate process 0 or the process executing this action."
 failed = "Failed to terminate processes with these PIDs: %{pids}. Check permissions and whether they are still running. Other matching processes may already have been terminated."
+
+[jsonrpc]
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

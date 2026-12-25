@@ -1,6 +1,6 @@
 ---
 description: Microsoft.OpenSSH.SSHD/sshd_config resource reference documentation
-ms.date: 05/07/2026
+ms.date:     12/23/2026
 ms.topic: reference
 title: Microsoft.OpenSSH.SSHD/sshd_config
 ---
@@ -14,9 +14,10 @@ Manage SSH Server Configuration.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Author     : Microsoft
+Version           : 0.3.0
+Kind              : resource
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -39,11 +40,17 @@ resource if `sshd` is not found.
 ## Description
 
 The `Microsoft.OpenSSH.SSHD/sshd_config` resource enables you to idempotently manage SSH server
-configuration settings stored in the `sshd_config` file. The resource can:
+configuration settings stored in the `sshd_config` file. DSC invokes the resource over a reusable
+JSON-RPC process by default. When resource reuse is disabled, DSC uses the existing executable
+commands instead. You can also continue to invoke the `sshdconfig` commands directly. The resource
+can:
 
 - Retrieve current SSH server configuration settings.
 - Apply desired SSH server configuration settings.
 - Export all current SSH server configuration settings as individual resource instances.
+
+The companion `Microsoft.OpenSSH.SSHD/Subsystem` and `Microsoft.OpenSSH.SSHD/SubsystemList`
+resources also support JSON-RPC for `get`, `set`, and what-if operations.
 
 > [!NOTE]
 > This resource is installed with DSC itself on systems.
@@ -52,6 +59,9 @@ configuration settings stored in the `sshd_config` file. The resource can:
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource requires OpenSSH server to be installed on the system.
 - The resource must run in a process context that has permissions to read and write the `sshd_config`

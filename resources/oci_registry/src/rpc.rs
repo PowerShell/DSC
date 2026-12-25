@@ -103,7 +103,7 @@ async fn invoke_install(
     let registry = registries.get(&install.registry)
         .ok_or_else(|| t!("install.registry").to_string())?;
     let token = registry_token(input, output, registry.authentication.as_ref(), secret_service, callback_id)?;
-    let result = crate::install::install(&registry.location, token.as_deref(), &install, &cache).await
+    let result = crate::install::install(&registry.location, token.as_deref(), registry.retries(), &install, &cache).await
         .map_err(|error| token.as_deref().filter(|token| !token.is_empty())
             .map_or_else(|| error.clone(), |token| error.replace(token, "[redacted]")))?;
     serde_json::to_value(result).map_err(|error| error.to_string())
@@ -153,7 +153,7 @@ async fn serve_with_settings(
                                 secret_service, &mut callback_id);
                             let discovered = match token {
                                 Ok(token) => {
-                                    crate::oci::discover(&registry.location, token.as_deref(), |repository, tag, error| {
+                                    crate::oci::discover(&registry.location, token.as_deref(), registry.retries(), |repository, tag, error| {
                                         let reference = if tag.is_empty() {
                                             repository.to_string()
                                         } else {
@@ -227,6 +227,7 @@ mod tests {
                 authentication: authenticated.then(|| Authentication {
                     secret_name: "access".into(), secret_vault: Some("registry-vault".into()),
                 }),
+                retries: None,
             };
             let mut requests = vec![
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
@@ -266,6 +267,7 @@ mod tests {
             let registry = Registry {
                 location: server.url.clone(),
                 authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+                retries: None,
             };
             let mut requests = Cursor::new([
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
@@ -308,6 +310,7 @@ mod tests {
             let registries = BTreeMap::from([("authenticated".into(), Registry {
                 location: server.url.clone(),
                 authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+                retries: None,
             })]);
             let requests = [
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
@@ -333,6 +336,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn discovery_applies_each_registry_retry_budget() {
+        let catalog = "/v2/_catalog?n=100";
+        let disabled = RegistryServer::new(routes(false), None);
+        let enabled = RegistryServer::new(routes(false), None);
+        for server in [&disabled, &enabled] {
+            server.throttled.lock().unwrap().insert(catalog.into(), 1);
+        }
+        let registries = BTreeMap::from([
+            ("disabled".into(), Registry { location: disabled.url.clone(), authentication: None, retries: Some(0) }),
+            ("enabled".into(), Registry { location: enabled.url.clone(), authentication: None, retries: Some(1) }),
+        ]);
+        let requests = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ];
+        let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+        let mut output = Vec::new();
+        let mut diagnostics = Vec::new();
+        serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+        let response: Value = String::from_utf8(output).unwrap().lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|response| response["id"] == 2).unwrap();
+        let results = response["result"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["registry"], "enabled");
+        assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.rateLimited", retries = 0).to_string()));
+        for (server, expected) in [(&disabled, 1), (&enabled, 2)] {
+            assert_eq!(server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_applies_the_registry_retry_budget() {
+        use crate::install::tests::{install_routes, test_archive};
+        for retries in [0, 1] {
+            let routes = install_routes(test_archive("implementation"));
+            let child = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+            let server = RegistryServer::new(routes, None);
+            server.throttled.lock().unwrap().insert(child.clone(), 1);
+            let cache = tempfile::tempdir().unwrap();
+            let registry = Registry { location: server.url.clone(), authentication: None, retries: Some(retries) };
+            let requests = [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{
+                    "operation":"install", "cache":cache.path(),
+                    "input":{"type":"Test.Oci/Example","version":"1.0.0","registry":"production"}
+                }}),
+                json!({"jsonrpc":"2.0","id":3,"method":"shutdown"}),
+                json!({"jsonrpc":"2.0","method":"exit"}),
+            ];
+            let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
+            let mut output = Vec::new();
+            serve_with_settings(&mut input, &mut output, &mut Vec::new(),
+                || Ok(BTreeMap::from([("production".into(), registry.clone())]))).await.unwrap();
+            let response = String::from_utf8(output).unwrap().lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|response| response["id"] == 2).unwrap();
+            if retries == 0 {
+                assert_eq!(response["error"]["message"], t!("oci.rateLimited", retries = 0).to_string());
+            } else {
+                assert!(response["result"]["manifestPath"].is_string(), "{response}");
+            }
+            assert_eq!(server.requests.lock().unwrap().iter().filter(|path| **path == child).count(), retries as usize + 1);
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_valid_annotations_that_reflect_credentials_before_publishing() {
         let token = "reflected$credential";
         for annotation in ["org.opencontainers.image.description", "com.microsoft.dsc.publisher"] {
@@ -347,8 +419,9 @@ mod tests {
                 ("authenticated".into(), Registry {
                     location: reflected.url.clone(),
                     authentication: Some(Authentication { secret_name: "access".into(), secret_vault: None }),
+                    retries: None,
                 }),
-                ("healthy".into(), Registry { location: healthy.url.clone(), authentication: None }),
+                ("healthy".into(), Registry { location: healthy.url.clone(), authentication: None, retries: None }),
             ]);
             let requests = [
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":["secret.get"]}}),
@@ -385,6 +458,7 @@ mod tests {
             let anonymous = Registry {
                 location: healthy.url.clone(),
                 authentication: None,
+                retries: None,
             };
             let registries = BTreeMap::from([
                 ("a-healthy".into(), anonymous.clone()),

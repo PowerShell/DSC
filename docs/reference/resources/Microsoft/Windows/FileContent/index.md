@@ -14,7 +14,7 @@ Manage the UTF-8 content of a local file.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [file, linux, macos, windows]
 Author     : Microsoft
@@ -48,6 +48,12 @@ The **Test** operation compares the desired content and any specified hashes wit
 actual content. If no content or hash is specified, **Test** only checks whether the file exists.
 Hash comparisons are case-insensitive. The resource implements **Test** directly; it doesn't use
 DSC synthetic testing. It doesn't cache file state.
+
+DSC invokes the resource over a reusable JSON-RPC process by default. When resource reuse is
+disabled, DSC uses the existing executable commands instead. You can also continue to invoke the
+`file_dsc get`, `file_dsc set`, and `file_dsc test` commands directly. The companion
+`Microsoft.Windows.Filesystem/AccessControlList` resource also supports JSON-RPC for `get`, `set`,
+what-if, and `test` operations.
 
 > [!NOTE]
 > This resource is installed with DSC itself on all platforms.

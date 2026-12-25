@@ -33,6 +33,8 @@ pub struct Arguments {
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum SubCommand {
+    #[clap(name = "jsonrpc", about = "Serve resource operations over JSON-RPC on stdin and stdout.")]
+    JsonRpc,
     #[clap(name = "get", about = "Get formatted command to run on set.")]
     Get {
         #[clap(short = 'a', long, help = "The arguments to pass to the executable.")]

@@ -68,6 +68,8 @@ pub enum Command {
         #[clap(short = 's', long, hide = true)]
         setting: Setting,
     },
+    #[clap(name = "jsonrpc", about = t!("args.jsonrpcAbout").to_string())]
+    JsonRpc,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

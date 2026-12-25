@@ -10,6 +10,7 @@ use windows::{
 };
 
 use std::collections::HashSet;
+use crate::windows_update::ComGuard;
 use crate::windows_update::types::{UpdateList, UpdateInfo, extract_update_info};
 
 pub fn handle_export(input: &str) -> Result<String> {
@@ -40,9 +41,7 @@ pub fn handle_export(input: &str) -> Result<String> {
     let filters = &update_list.updates;
     
     // Initialize COM
-    let com_initialized = unsafe {
-        CoInitializeEx(Some(std::ptr::null()), COINIT_MULTITHREADED).is_ok()
-    };
+    let _com = ComGuard::new();
 
     let result = unsafe {
         // Create update session
@@ -176,12 +175,6 @@ pub fn handle_export(input: &str) -> Result<String> {
         Ok(all_found_updates)
     };
 
-    // Ensure COM is uninitialized if it was initialized
-    if com_initialized {
-        unsafe {
-            CoUninitialize();
-        }
-    }
 
     match result {
         Ok(updates) => {

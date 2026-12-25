@@ -3,11 +3,11 @@
 
 use rust_i18n::t;
 
-use crate::dism::DismSessionHandle;
+use crate::dism::DismSession;
 use crate::feature_on_demand::types::{CapabilityState, FeatureOnDemandInfo, FeatureOnDemandList};
 use crate::util::{matches_wildcard, WildcardFilterable};
 
-pub fn handle_export(input: &str) -> Result<String, String> {
+pub fn handle_export(session: &mut DismSession, input: &str) -> Result<String, String> {
     let filters: Vec<FeatureOnDemandInfo> = if input.trim().is_empty() {
         vec![FeatureOnDemandInfo::default()]
     } else {
@@ -16,7 +16,7 @@ pub fn handle_export(input: &str) -> Result<String, String> {
         list.capabilities
     };
 
-    let session = DismSessionHandle::open()?;
+    let session = session.get()?;
     let all_basics = session.get_all_capability_basics()?;
 
     // Check if any filter requires full info (displayName, description, downloadSize, installSize)

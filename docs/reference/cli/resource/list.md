@@ -63,7 +63,7 @@ dsc resource list
 ```Output
 Type                                        Kind      Version  Capabilities  RequireAdapter  Description
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
-Microsoft.DSC.Debug/Echo                    Resource  1.0.0    gs--t---
+Microsoft.DSC.Debug/Echo                    Resource  1.1.0    gs--t---
 Microsoft.DSC.Transitional/RunCommandOnSet  Resource  0.1.0    gs------                      Takes a single-command line to execute on DSC set operation      
 Microsoft.DSC/Assertion                     Group     0.1.0    gs--t---                      `test` will be invoked for all resources in the supplied configu…
 Microsoft.DSC/Group                         Group     0.1.0    gs--t---                      All resources in the supplied configuration is treated as a grou…

@@ -7,9 +7,15 @@ whatIf = "Preview changes without writing registry settings"
 failed = "OCI registry operation failed: %{error}"
 invalidInput = "Invalid Registry input: %{error}"
 exportName = "OCI Registries"
+jsonrpc = "Serve the Registry resource over the DSC JSON-RPC resource protocol"
+
+[jsonrpc]
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 
 [settings]
 invalid = "Each registry must have a nonempty friendly name other than 'local', a valid location, and valid optional secret references"
+retries = "Registry '%{name}' retries must be at most %{max}"
 reservedName = "Registry friendly name '%{name}' is reserved for locally discovered resources; choose a different friendly name"
 scope = "Policy requires scope 'allUsers'"
 missingPath = "Cannot determine the settings directory: environment variable %{name} is unavailable"
@@ -37,6 +43,8 @@ pagination = "Registry pagination did not advance or returned an unsafe next-pag
 platform = "The host operating system or architecture is not supported"
 limit = "Registry metadata exceeds the 8 MiB discovery limit"
 token = "Anonymous registry authentication failed"
+retry = "Registry returned HTTP 429 (Too Many Requests); retrying in %{delay} ms with %{remaining} retries remaining"
+rateLimited = "Registry returned HTTP 429 (Too Many Requests) after %{retries} retries"
 
 [install]
 invalid = "Invalid or unsafe OCI resource installation metadata"

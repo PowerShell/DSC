@@ -1,6 +1,6 @@
 ---
 description: Discover installed CSP bridge resources and inspect their current state.
-ms.date: 10/25/2026
+ms.date: 12/23/2026
 ms.topic: reference
 title: Discover and inspect CSP resources
 ---
@@ -20,7 +20,7 @@ Each JSON Line identifies an installed class. A representative entry includes:
 ```yaml
 type: Microsoft.Windows.CSP/MDM_Policy_Config01_Wifi02
 kind: resource
-version: 0.1.0
+version: 0.2.0
 capabilities: [get, test, export, set, setHandlesExist]
 requireAdapter: Microsoft.Windows.Adapter/ConfigurationServiceProvider
 ```

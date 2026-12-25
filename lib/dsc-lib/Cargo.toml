@@ -49,6 +49,7 @@ ipnetwork = { workspace = true }
 dsc-lib-osinfo = { workspace = true }
 dsc-lib-security_context = { workspace = true }
 dsc-lib-jsonschema = { workspace = true }
+dsc-lib-jsonrpc = { workspace = true }
 tree-sitter-dscexpression = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
