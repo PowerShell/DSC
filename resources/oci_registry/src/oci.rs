@@ -89,6 +89,10 @@ impl Response<'_> {
         self.inner.headers()
     }
 
+    pub(crate) fn is_retry(&self) -> bool {
+        self.retry.is_some()
+    }
+
     pub(crate) async fn read_body<T>(
         self,
         read: impl AsyncFnOnce(reqwest::Response) -> Result<T, String>,
@@ -133,14 +137,24 @@ impl Http {
     /// # Errors
     ///
     /// Returns an error when the request fails or the registry is still throttling after all retries.
+    /// The shared deadline also bounds retry backoff, headers, and reads of a retried response body.
     pub(crate) async fn send(
         &self,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<Response<'_>, String> {
+        self.send_with_retry_context(false, request).await
+    }
+
+    pub(crate) async fn send_with_retry_context(
+        &self,
+        redirected_after_retry: bool,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<Response<'_>, String> {
         let mut delay: Option<Duration> = None;
         for remaining in (0..=self.retries).rev() {
             let request = request(&self.client);
-            let response = if delay.is_some() {
+            let is_retry = redirected_after_retry || delay.is_some();
+            let response = if is_retry {
                 if Instant::now() >= self.retry_deadline {
                     return Err(self.retry_deadline_error());
                 }
@@ -152,7 +166,7 @@ impl Http {
             }
             .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
-                return Ok(Response { inner: response, retry: delay.is_some().then_some(self) });
+                return Ok(Response { inner: response, retry: is_retry.then_some(self) });
             }
             if remaining == 0 {
                 break;
@@ -1509,11 +1523,23 @@ pub(crate) mod tests {
 
     async fn assert_stalled_retry_expires(send_retry_headers: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
-        let (release, wait) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
         let worker = thread::spawn(move || {
             for retry in [false, true] {
-                let (mut socket, _) = listener.accept().unwrap();
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            if !matches!(wait.recv_timeout(Duration::from_millis(5)), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                                return;
+                            }
+                        }
+                        Err(error) => panic!("accept failed: {error}"),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
                 socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 let mut reader = BufReader::new(&socket);
                 let mut line = String::new();
@@ -1546,7 +1572,7 @@ pub(crate) mod tests {
                 limited_bytes(response).await
             },
         )).await;
-        release.send(()).unwrap();
+        drop(release);
         worker.join().unwrap();
         assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
         assert_eq!(take_retry_messages().last(), Some(&t!("oci.retryDeadline").to_string()));

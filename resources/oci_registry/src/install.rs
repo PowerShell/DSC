@@ -114,8 +114,9 @@ async fn download(
         .extend(reference.repository().split('/'))
         .push(if blob { "blobs" } else { "manifests" }).push(digest);
     let mut redirects = 0;
+    let mut redirected_after_retry = false;
     let response = loop {
-        let response = http.send(|client| {
+        let response = http.send_with_retry_context(redirected_after_retry, |client| {
             let mut request = client.get(url.clone()).timeout(Duration::from_secs(300));
             if !blob {
                 request = request.header(reqwest::header::ACCEPT, IMAGE);
@@ -135,6 +136,7 @@ async fn download(
                 || !(next.scheme() == "https" || next.origin() == base.origin()) {
                 return Err(invalid());
             }
+            redirected_after_retry = response.is_retry();
             url = next;
             redirects += 1;
             continue;
@@ -540,6 +542,69 @@ pub(crate) mod tests {
 
     fn request() -> Request {
         Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into() }
+    }
+
+    #[tokio::test]
+    async fn blob_redirect_inherits_deadline_only_after_retry() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::{TcpListener, TcpStream};
+
+        async fn read_request(socket: &mut TcpStream) -> String {
+            let mut reader = BufReader::new(socket);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    return request;
+                }
+                request.push_str(&line);
+            }
+        }
+
+        for throttled in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = oci::registry_url(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let reference: Reference = format!("{}/dsc/resource/test.oci:latest", listener.local_addr().unwrap()).parse().unwrap();
+            let (reached_target, target_requested) = tokio::sync::oneshot::channel();
+            let serve = async move {
+                if throttled {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    read_request(&mut socket).await;
+                    socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                }
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /payload\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                let (mut target, _) = listener.accept().await.unwrap();
+                assert!(read_request(&mut target).await.starts_with("GET /payload HTTP/1.1\r\n"));
+                reached_target.send(()).unwrap();
+                if throttled {
+                    std::future::pending::<()>().await;
+                } else {
+                    target.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await.unwrap();
+                }
+            };
+            let server = tokio::spawn(serve);
+            let budget = if throttled { Duration::from_secs(1) } else { Duration::ZERO };
+            let http = oci::http_client(1, Instant::now() + budget).unwrap();
+            let mut output = Cursor::new(Vec::new());
+            let blob = descriptor(b"{}", "application/json", None);
+            let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+                Duration::from_millis(10), download(&http, &base, &reference, None, &blob, &mut output),
+            )).await;
+            server.abort();
+            if let Err(error) = server.await {
+                assert!(error.is_cancelled(), "{error}");
+            }
+            target_requested.await.unwrap();
+            if throttled {
+                assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
+            } else {
+                result.unwrap().unwrap();
+                assert_eq!(output.into_inner(), b"{}");
+            }
+        }
     }
 
     #[tokio::test]

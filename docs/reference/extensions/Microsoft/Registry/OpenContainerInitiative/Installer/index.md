@@ -53,7 +53,8 @@ An adapter definition must include its `adapter` configuration.
 Registry requests that return HTTP `429 Too Many Requests` are retried according to the
 registry's `retries` setting in the Registry resource, which defaults to `5`. Artifact lookup
 and downloads share a fixed retry deadline below the extension's 300-second request timeout.
-If a retry can't complete within that deadline, the installer reports a rate-limit error.
+The deadline also applies to blob redirects reached by a retry. If a retry can't complete within
+that deadline, the installer reports a rate-limit error.
 The Discover retry timeout setting doesn't affect Installer. Other HTTP errors aren't retried.
 
 ## Cache
