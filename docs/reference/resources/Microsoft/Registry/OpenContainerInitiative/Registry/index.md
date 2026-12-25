@@ -191,8 +191,10 @@ which DSC reports while preserving local discovery.
 When an entry specifies `authentication`, the extension requests its token through the host's
 reverse JSON-RPC `secret.get` service. The provider must return a nonempty `secureString`.
 The token is sent as a bearer credential to the registry. Tokens are never written to the settings
-file or emitted in diagnostic output. Without authentication, requests are anonymous, including
-anonymous bearer-token negotiation when required by a public registry.
+file or emitted in diagnostic output. Without configured authentication, DSC negotiates an anonymous
+bearer token when a public registry requires one. A registry can allow anonymous access to `/v2/`
+and still require a repository-scoped token for tag listings, manifests, or blobs. DSC reuses that
+token for the repository's remaining discovery and installation requests.
 Registry locations use HTTPS by default; explicit HTTP is permitted only for loopback registries.
 
 > [!NOTE]
