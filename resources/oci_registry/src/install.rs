@@ -310,12 +310,9 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
     Ok(Some(Installed { manifest_path: path }))
 }
 
-pub async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
-    let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
-    if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
-        || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
-        return Err(invalid());
-    }
+async fn find_artifact(
+    location: &str, token: Option<&str>, retries: u32, request: &Request,
+) -> Result<oci::Artifact, String> {
     let rate_limited_error = t!("oci.rateLimited", retries = retries).to_string();
     let mut rate_limited = false;
     let mut artifacts = oci::discover_artifacts(location, token, retries, Some((&request.type_name, &request.version)),
@@ -339,6 +336,16 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, request:
     if artifacts.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
+    Ok(artifact)
+}
+
+pub async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
+    let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
+    if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
+        || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
+        return Err(invalid());
+    }
+    let artifact = find_artifact(location, token, retries, request).await?;
     let base = oci::registry_url(location)?;
     let http = oci::http_client(retries)?;
     let mut repository_token = artifact.repository_token.clone();

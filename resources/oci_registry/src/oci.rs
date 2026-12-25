@@ -527,6 +527,38 @@ pub async fn discover(
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
+async fn repository_tags(
+    http: &Http,
+    base: &Url,
+    reference: &Reference,
+    token: &mut Option<Arc<str>>,
+) -> (BTreeSet<String>, Option<String>) {
+    let mut tags = BTreeSet::new();
+    let mut last = None;
+    loop {
+        let page = match list_tags(http, base, reference, token, last.as_deref()).await {
+            Ok(page) => page,
+            Err(error) => return (tags, Some(error)),
+        };
+        let Some(cursor) = page.last().cloned() else {
+            return (tags, None);
+        };
+        if last.as_ref() == Some(&cursor) || page.iter().all(|tag| tags.contains(tag)) {
+            return (tags, Some(t!("oci.pagination").to_string()));
+        }
+        tags.extend(page);
+        last = Some(cursor);
+    }
+}
+
+fn redact_label<'a>(label: &'a str, token: Option<&str>) -> &'a str {
+    if token.is_some_and(|token| !token.is_empty() && label.contains(token)) {
+        "[redacted]"
+    } else {
+        label
+    }
+}
+
 pub(crate) async fn discover_artifacts(
     location: &str,
     token: Option<&str>,
@@ -543,37 +575,21 @@ pub(crate) async fn discover_artifacts(
         let reference: Reference = match format!("{authority}/{repository}:latest").parse() {
             Ok(reference) => reference,
             Err(error) => {
-                warn(&repository, "", &transport_error(error))?;
+                warn(redact_label(&repository, token), "", &transport_error(error))?;
                 continue;
             }
         };
         let mut repository_token = match pull_token(&http, &base, &reference, token).await {
             Ok(token) => token.map(Arc::from),
             Err(error) => {
-                warn(&repository, "", &error)?;
+                warn(redact_label(&repository, token), "", &error)?;
                 continue;
             }
         };
-        let mut tags = BTreeSet::new();
-        let mut last = None;
-        loop {
-            let page = match list_tags(&http, &base, &reference, &mut repository_token, last.as_deref()).await {
-                Ok(page) => page,
-                Err(error) => {
-                    warn(&repository, "", &error)?;
-                    break;
-                }
-            };
-            if page.is_empty() {
-                break;
-            }
-            let cursor = page.last().cloned().ok_or_else(invalid)?;
-            if last.as_ref() == Some(&cursor) || page.iter().all(|tag| tags.contains(tag)) {
-                warn(&repository, "", &t!("oci.pagination"))?;
-                break;
-            }
-            tags.extend(page);
-            last = Some(cursor);
+        let (tags, tag_list_error) = repository_tags(&http, &base, &reference, &mut repository_token).await;
+        let mut warnings = Vec::new();
+        if let Some(error) = tag_list_error {
+            warnings.push((String::new(), error));
         }
         let mut candidates = Vec::new();
         for tag in tags {
@@ -600,20 +616,22 @@ pub(crate) async fn discover_artifacts(
             match result {
                 Ok(Some(resource)) => candidates.push((tag, resource)),
                 Ok(None) => {}
-                Err(error) => warn(&repository, &tag, &error)?,
+                Err(error) => warnings.push((tag, error)),
             }
         }
-        // A later manifest can negotiate the token after earlier metadata was read.
+        // A later manifest can negotiate a token reflected in earlier metadata or warning labels.
         for (tag, mut resource) in candidates {
             if let Some(token) = repository_token.as_deref().filter(|token| !token.is_empty())
                 && resource.contains_credential(token) {
-                let repository = if repository.contains(token) { "<redacted>" } else { &repository };
-                let tag = if tag.contains(token) { "<redacted>" } else { &tag };
-                warn(repository, tag, &t!("oci.credentialMetadata"))?;
+                warnings.push((tag, t!("oci.credentialMetadata").to_string()));
             } else {
-                resource.repository_token = repository_token.clone();
+                resource.repository_token.clone_from(&repository_token);
                 resources.push(resource);
             }
+        }
+        let token = repository_token.as_deref();
+        for (tag, error) in warnings {
+            warn(redact_label(&repository, token), redact_label(&tag, token), &error)?;
         }
     }
     Ok(resources)
@@ -1071,6 +1089,42 @@ pub(crate) mod tests {
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0]["version"], "2.0.0");
         assert_eq!(warnings, [("example-1.0.0".into(), t!("oci.credentialMetadata").to_string())]);
+    }
+
+    #[tokio::test]
+    async fn repository_warnings_redact_tokens_negotiated_before_or_after_an_error() {
+        let repository = format!("dsc/resource/{REPOSITORY_TOKEN}");
+        let tag_before = format!("aaa-{REPOSITORY_TOKEN}");
+        let tag_after = format!("zzz-{REPOSITORY_TOKEN}");
+        let tags_path = format!("/v2/{repository}/tags/list?n=100");
+        let index_path = format!("/v2/{repository}/manifests/example-1.0.0");
+        for protected in [&tags_path, &index_path] {
+            let mut routes = routes(false);
+            let (_, index) = routes.remove("/v2/dsc/resource/test.oci/manifests/example-1.0.0").unwrap();
+            routes.insert(index_path.clone(), (String::new(), index));
+            routes.get_mut("/v2/_catalog?n=100").unwrap().1 =
+                json!({"repositories":[repository]}).to_string().into_bytes();
+            routes.get_mut("/v2/_catalog?n=100&last=one").unwrap().1 =
+                json!({"repositories":[]}).to_string().into_bytes();
+            routes.insert(tags_path.clone(), (String::new(),
+                json!({"tags":[tag_before, "example-1.0.0", tag_after]}).to_string().into_bytes()));
+            routes.insert("/oauth2/token".into(), (String::new(),
+                json!({"token":REPOSITORY_TOKEN}).to_string().into_bytes()));
+            let server = RegistryServer::new_scoped(routes, &[(protected, REPOSITORY_SCOPE)]);
+            let mut warnings = Vec::new();
+            let artifacts = discover(&server.url, None, 0, |repo, tag, error| {
+                warnings.push((repo.to_string(), tag.to_string(), error.to_string()));
+                Ok(())
+            }).await.unwrap();
+            assert!(artifacts.is_empty());
+            let warning = |tag: &str, error: &str| ("[redacted]".to_string(), tag.to_string(), error.to_string());
+            assert_eq!(warnings, [
+                warning("", &t!("oci.transport")),
+                warning("[redacted]", &t!("oci.transport")),
+                warning("[redacted]", &t!("oci.transport")),
+                warning("example-1.0.0", &t!("oci.credentialMetadata")),
+            ]);
+        }
     }
 
     #[test]
