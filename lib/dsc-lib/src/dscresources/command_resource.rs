@@ -7,7 +7,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{SchemaVariant, cache_resource_schema, get_resource_schema, resource_schema_snapshot}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{SchemaVariant, cache_resource_schema, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
@@ -473,7 +473,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
             };
             let in_desired_state = get_desired_state(&actual_value)?;
             let schema = if is_single_resource_adapter(resource, context) {
-                get_resource_schema(&command_resource.type_name, &command_resource.version)
+                get_resource_schema(resource, command_resource)
                     .or_else(|| command_resource.schema.clone().map(Value::Object))
             } else {
                 None
@@ -571,24 +571,18 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
         }
     };
     let expected_value: Value = serde_json::from_str(expected)?;
-    let cached_resource = context.target_resource.as_ref().unwrap_or(resource);
-    let (generation, cached_schema) = resource_schema_snapshot(&cached_resource.type_name, &cached_resource.version);
-    let schema: Option<Value> = match cached_schema {
+    let target = context.target_resource.as_ref().unwrap_or(resource);
+    let schema: Option<Value> = match get_resource_schema(resource, target) {
         Some(schema) => Some(schema),
         None => {
-            let schema = match get_uncached_schema(resource, cached_resource, context) {
+            let schema = match get_uncached_schema(resource, target, context) {
                 Ok(schema) => Some(schema),
                 Err(DscError::SchemaNotAvailable(_)) => None,
                 Err(err) if resource.manifest.as_ref().is_some_and(|manifest| manifest.jsonrpc.is_some()) => return Err(err),
                 Err(_) => None,
             };
             if let Some(schema) = &schema {
-                cache_resource_schema(
-                    generation,
-                    cached_resource.type_name.clone(),
-                    cached_resource.version.clone(),
-                    schema.clone()
-                );
+                cache_resource_schema(resource, target, schema.clone());
             }
             schema
         },
@@ -700,17 +694,16 @@ pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) 
 ///
 /// Error if schema is not available or if there is an error getting the schema
 pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, DscError> {
-    let cached_resource = context.target_resource.as_ref().unwrap_or(resource);
-    let (generation, cached_schema) = resource_schema_snapshot(&cached_resource.type_name, &cached_resource.version);
-    if let Some(schema) = cached_schema {
-        debug!("{}", t!("dscresources.commandResource.retrievedSchemaFromCache", resource = &cached_resource.type_name, version = &cached_resource.version));
+    let target = context.target_resource.as_ref().unwrap_or(resource);
+    if let Some(schema) = get_resource_schema(resource, target) {
+        debug!("{}", t!("dscresources.commandResource.retrievedSchemaFromCache", resource = &target.type_name, version = &target.version));
         return Ok(serde_json::to_string(&schema)?);
     }
 
-    let schema = get_uncached_schema(resource, cached_resource, context)?;
+    let schema = get_uncached_schema(resource, target, context)?;
     let schema_text = serde_json::to_string(&schema)?;
-    if cached_resource.schema.is_none() {
-        cache_resource_schema(generation, cached_resource.type_name.clone(), cached_resource.version.clone(), schema);
+    if target.schema.is_none() {
+        cache_resource_schema(resource, target, schema);
     }
     Ok(schema_text)
 }

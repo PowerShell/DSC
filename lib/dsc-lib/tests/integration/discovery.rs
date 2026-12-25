@@ -397,6 +397,7 @@ if [ "$provider" = local ]; then cat local.result.json; fi
 fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     use dsc_lib::{
         DscManager,
+        configure::context::Context,
         discovery::{Discovery, cache::{Invalidation, invalidate}},
         extensions::dscextension::Capability,
     };
@@ -416,14 +417,14 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     let root = PathBuf::from(root);
     let resource_path = root.join("tracked.dsc.resource.json");
     let extension_path = root.join("tracked.dsc.extension.json");
-    let write_resource = |version: &str| {
+    let write_resource = |version: &str, title: &str| {
         fs::write(&resource_path, serde_json::json!({
             "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
             "type": "Test/Tracked", "version": version, "get": { "executable": "unused" },
-            "schema": { "embedded": { "type": "object" } }
+            "schema": { "embedded": { "type": "object", "title": title } }
         }).to_string()).unwrap();
     };
-    write_resource("1.0.0");
+    write_resource("1.0.0", "original");
     fs::write(&extension_path, serde_json::json!({
         "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
         "type": "Test/Tracked", "version": "1.0.0", "discover": { "executable": "unused" }
@@ -447,7 +448,19 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     let version = |manager: &mut DscManager| manager.find_resource(&filter).unwrap().unwrap().version();
     assert_eq!(version(&mut manager), "1.0.0");
 
-    write_resource("2.0.0");
+    let retained = manager.find_resource(&filter).unwrap().unwrap();
+    write_resource("1.0.0", "updated");
+    invalidate(Invalidation::Path(&resource_path)).unwrap();
+    let context = Context::new();
+    let schema = |resource: &dyn dsc_lib::resources::resource_invoke::ResourceInvoke| {
+        serde_json::from_str::<serde_json::Value>(&resource.schema(&context).unwrap()).unwrap()
+    };
+    assert_eq!(schema(retained.as_ref())["title"], "original");
+    let refreshed = manager.find_resource(&filter).unwrap().unwrap();
+    assert_eq!(schema(refreshed.as_ref())["title"], "updated");
+    assert_eq!(schema(retained.as_ref())["title"], "original");
+
+    write_resource("2.0.0", "second version");
     fs::remove_file(&extension_path).unwrap();
     invalidate(Invalidation::Path(&root)).unwrap();
     // An in-flight operation can still read the last published provider definitions.
@@ -460,7 +473,7 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     let cache_parent = root.join(if cfg!(windows) { "dsc" } else { ".dsc" });
     fs::create_dir_all(&cache_parent).unwrap();
     fs::write(cache_parent.join("discovery-cache"), "not a directory").unwrap();
-    write_resource("3.0.0");
+    write_resource("3.0.0", "third version");
     assert!(invalidate(Invalidation::All).is_err());
     assert_eq!(version(&mut manager), "3.0.0");
 }

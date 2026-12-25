@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, LazyLock, Mutex, RwLock}
 use jsonschema::{Draft, Registry, Validator, uri};
 use serde_json::{Value, json};
 
-use crate::{dscerror::DscError, types::{FullyQualifiedTypeName, ResourceVersion}};
+use crate::{dscerror::DscError, dscresources::dscresource::DscResource, types::{FullyQualifiedTypeName, ResourceVersion}};
 
 #[derive(Default)]
 struct ResourceSchemaCache {
@@ -16,34 +16,38 @@ struct ResourceSchemaCache {
 static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(RwLock::default);
 
 impl ResourceSchemaCache {
-    fn insert_if_current(&mut self, generation: u64, type_name: FullyQualifiedTypeName, version: ResourceVersion, schema: Value) {
-        if self.generation == generation {
-            self.entries.entry(type_name).or_default().insert(version, schema);
+    fn is_current(&self, source: &DscResource, target: &DscResource) -> bool {
+        self.generation == source.discovery_generation && self.generation == target.discovery_generation
+    }
+
+    fn insert_if_current(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
+        if self.is_current(source, target) {
+            self.entries.entry(target.type_name.clone()).or_default().insert(target.version.clone(), schema);
         }
     }
 
-    fn invalidate(&mut self) {
+    fn invalidate(&mut self, generation: u64) {
         self.entries.clear();
-        self.generation += 1;
+        self.generation = generation;
     }
 }
 
-pub(crate) fn get_resource_schema(type_name: &FullyQualifiedTypeName, version: &ResourceVersion) -> Option<Value> {
-    resource_schema_snapshot(type_name, version).1
-}
-
-pub(crate) fn resource_schema_snapshot(type_name: &FullyQualifiedTypeName, version: &ResourceVersion) -> (u64, Option<Value>) {
+pub(crate) fn get_resource_schema(source: &DscResource, target: &DscResource) -> Option<Value> {
     let cache = RESOURCE_SCHEMAS.read().unwrap();
-    (cache.generation, cache.entries.get(type_name).and_then(|schemas| schemas.get(version)).cloned())
+    if cache.is_current(source, target) {
+        cache.entries.get(&target.type_name).and_then(|schemas| schemas.get(&target.version)).cloned()
+    } else {
+        None
+    }
 }
 
-pub(crate) fn cache_resource_schema(generation: u64, type_name: FullyQualifiedTypeName, version: ResourceVersion, schema: Value) {
-    RESOURCE_SCHEMAS.write().unwrap().insert_if_current(generation, type_name, version, schema);
+pub(crate) fn cache_resource_schema(source: &DscResource, target: &DscResource, schema: Value) {
+    RESOURCE_SCHEMAS.write().unwrap().insert_if_current(source, target, schema);
 }
 
-pub(crate) fn invalidate_resource_schemas() {
+pub(crate) fn invalidate_resource_schemas(generation: u64) {
     // The type/version key does not identify the manifest path or provider.
-    RESOURCE_SCHEMAS.write().unwrap().invalidate();
+    RESOURCE_SCHEMAS.write().unwrap().invalidate(generation);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -213,19 +217,27 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn invalidation_discards_in_flight_schema_results() {
+    fn invalidation_rejects_schema_results_from_old_adapters_or_targets() {
         let mut cache = ResourceSchemaCache::default();
-        let resource: FullyQualifiedTypeName = "Test/Resource".parse().unwrap();
-        let version: ResourceVersion = "1.0.0".parse().unwrap();
-        let generation = cache.generation;
+        let mut target = DscResource::new();
+        target.type_name = "Test/Resource".parse().unwrap();
+        target.version = "1.0.0".parse().unwrap();
+        target.discovery_generation = 0;
+        let mut source = target.clone();
+        source.type_name = "Test/Adapter".parse().unwrap();
         let old_schema = json!({"type": "string"});
         let new_schema = json!({"type": "object"});
-        cache.insert_if_current(generation, resource.clone(), version.clone(), old_schema.clone());
-        cache.invalidate();
-        assert!(!cache.entries.contains_key(&resource));
-        cache.insert_if_current(cache.generation, resource.clone(), version.clone(), new_schema.clone());
-        cache.insert_if_current(generation, resource.clone(), version.clone(), old_schema);
-        assert_eq!(cache.entries[&resource][&version], new_schema);
+        cache.insert_if_current(&source, &target, old_schema.clone());
+        cache.invalidate(1);
+        assert!(!cache.entries.contains_key(&target.type_name));
+        let mut current_source = source.clone();
+        current_source.discovery_generation = 1;
+        let mut current_target = target.clone();
+        current_target.discovery_generation = 1;
+        cache.insert_if_current(&current_source, &current_target, new_schema.clone());
+        cache.insert_if_current(&source, &current_target, old_schema.clone());
+        cache.insert_if_current(&current_source, &target, old_schema);
+        assert_eq!(cache.entries[&target.type_name][&target.version], new_schema);
     }
 
     #[test]

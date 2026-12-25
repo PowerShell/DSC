@@ -67,8 +67,9 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
     if matches!(scope, Invalidation::All) {
         RESOLVED_RESOURCE_PATHS.write().unwrap().clear();
     }
-    invalidate_resource_schemas();
-    INVALIDATION_GENERATION.fetch_add(1, Ordering::Release);
+    let generation = invalidation_generation() + 1;
+    invalidate_resource_schemas(generation);
+    INVALIDATION_GENERATION.store(generation, Ordering::Release);
 }
 
 /// Snapshot providers without starting discovery again during a reverse request.
@@ -213,7 +214,11 @@ impl CommandDiscovery {
         };
         let mut progress = ProgressBar::new(1, self.progress_format)?;
         let mut context = Context::new();
-        context.extensions = loaded_extensions();
+        let provider_generation = {
+            let extensions = EXTENSIONS.read().unwrap();
+            context.extensions = extensions.1.values().cloned().collect();
+            extensions.0
+        };
         let mut network_resources = DiscoveryCache::new();
         let (resources, mut adapters) = match local {
             Some((resources, adapters)) => (resources, Some(adapters)),
@@ -256,7 +261,7 @@ impl CommandDiscovery {
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
             debug!("{}", t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
-            let discovered_resources = match extension.discover_with_context(&context, &mut manifest_cache) {
+            let mut discovered_resources = match extension.discover_with_context(&context, &mut manifest_cache) {
                 Ok(resources) => resources,
                 Err(error) => {
                     warn!("{}", t!("discovery.commandDiscovery.extensionDiscoverFailed", extension = extension.type_name, error = error));
@@ -267,9 +272,12 @@ impl CommandDiscovery {
                 }
             };
             debug!("{}", t!("discovery.commandDiscovery.extensionFoundResources", extension = extension.type_name, count = discovered_resources.len()));
-            for manifest in &discovered_resources {
+            for manifest in &mut discovered_resources {
                 match manifest {
                     ImportedManifest::Resource(resource) => {
+                        if let Some(generation) = provider_generation {
+                            resource.discovery_generation = generation;
+                        }
                         trace!("{}", t!("discovery.commandDiscovery.extensionResourceFound", resource = resource.type_name));
                         if let Some(adapters) = adapters.as_deref_mut()
                             && resource.kind == Kind::Adapter && resource.path.is_some() {
@@ -783,6 +791,7 @@ impl ResourceDiscovery for CommandDiscovery {
 
                                         if name_filter.is_match(&resource.type_name) {
                                             resource.cache_lease = cache_lease.clone();
+                                            resource.discovery_generation = adapter.discovery_generation;
                                             insert_resource(&mut adapted_resources, Box::new(resource));
                                             adapter_resources_count += 1;
                                         }
@@ -1314,11 +1323,13 @@ pub(crate) fn load_manifest_with_cache(path: &Path, lookup_cache: Option<&Arc<Lo
 pub(crate) fn load_discovery_manifest(
     path: &Path, lookup_cache: Option<&Arc<LookupCache>>, cache: Option<&mut ManifestCache>,
 ) -> Result<Vec<ImportedManifest>, DscError> {
+    let generation = invalidation_generation();
     let installed = crate::cache::is_resource_path(path);
     let mut manifests = load_manifest_file(path, lookup_cache, if installed { None } else { cache })?;
-    if installed {
-        for manifest in &mut manifests {
-            if let ImportedManifest::Resource(resource) = manifest {
+    for manifest in &mut manifests {
+        if let ImportedManifest::Resource(resource) = manifest {
+            resource.discovery_generation = generation;
+            if installed {
                 resource.cache_manifest = Some(path.to_path_buf());
             }
         }
