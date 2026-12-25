@@ -3,10 +3,10 @@
 
 use rust_i18n::t;
 
-use crate::dism::DismSessionHandle;
+use crate::dism::DismSession;
 use crate::optional_feature::types::OptionalFeatureList;
 
-pub fn handle_get(input: &str) -> Result<String, String> {
+pub fn handle_get(session: &mut DismSession, input: &str) -> Result<String, String> {
     let feature_list: OptionalFeatureList = serde_json::from_str(input)
         .map_err(|e| t!("get.failedParseInput", err = e.to_string()).to_string())?;
 
@@ -14,7 +14,7 @@ pub fn handle_get(input: &str) -> Result<String, String> {
         return Err(t!("get.featuresArrayEmpty").to_string());
     }
 
-    let session = DismSessionHandle::open()?;
+    let session = session.get()?;
     let mut results = Vec::new();
 
     for feature_input in &feature_list.features {

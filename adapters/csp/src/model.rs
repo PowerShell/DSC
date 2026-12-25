@@ -158,7 +158,16 @@ impl Class {
         let input: Map<String, Value> = serde_json::from_str(input).map_err(|error| {
             AdapterError::Input(t!("adapter.invalidInput", error = error).to_string())
         })?;
-        for (name, value) in &input {
+        self.validate_input(&input, export)?;
+        Ok(input)
+    }
+
+    pub fn validate_input(
+        &self,
+        input: &Map<String, Value>,
+        export: bool,
+    ) -> Result<(), AdapterError> {
+        for (name, value) in input {
             if name == "_exist" && value.is_boolean() && !export {
                 continue;
             }
@@ -180,7 +189,7 @@ impl Class {
                 ));
             }
         }
-        Ok(input)
+        Ok(())
     }
 
     pub fn require_keys(&self, input: &Map<String, Value>) -> Result<(), AdapterError> {

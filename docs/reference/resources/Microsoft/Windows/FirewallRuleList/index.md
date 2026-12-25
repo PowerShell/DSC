@@ -14,7 +14,7 @@ Manage Windows Firewall rules using the netfw.h APIs.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.4.0
 Kind       : resource
 Tags       : [Windows, Firewall]
 Author     : Microsoft
@@ -60,6 +60,11 @@ The resource can:
 - Create rules that don't exist, update properties of rules that do, and remove rules by setting
   `_exist: false`.
 - Export all registered firewall rules, with optional AND/OR filtering by rule properties.
+
+DSC invokes the resource over a reusable JSON-RPC process by default for the `get`, `set`,
+what-if, and `export` operations. When resource reuse is disabled, DSC uses the existing
+executable commands instead. You can also continue to invoke the `windows_firewall get`, `set`,
+and `export` commands directly.
 
 > [!NOTE]
 > This resource is installed with DSC itself on Windows systems.

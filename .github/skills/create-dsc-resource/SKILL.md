@@ -1,7 +1,7 @@
 ---
 name: create-dsc-resource
 description: |
-    Create or extend a DSC resource in this repository, including its manifest, implementation, tests, and packaging. Use the what-if reference when adding native preview support.
+    Create or extend a DSC resource in this repository, including its manifest, JSON-RPC interface, implementation, tests, and packaging. Use the JSON-RPC reference for every new resource and the what-if reference when adding native preview support.
 ---
 
 # Create or extend a DSC resource
@@ -11,21 +11,27 @@ description: |
 1. Inspect the nearest comparable resource, its `.project.data.json`, manifest, schema, source,
    tests, and packaging entries. Establish the resource type, supported platforms, identity fields,
    operations, and required privileges before writing code.
-2. For a new Rust resource, read the [setup and implementation template](./resource-template.md).
-   For script resources, follow the existing language-specific patterns and
+2. Implement the JSON-RPC interface in every new resource, following the
+   [JSON-RPC reference](./jsonrpc.md). Action manifests are the exception because they don't
+   support it. When extending an existing resource that already serves JSON-RPC, route new
+   operations through it as well.
+3. For a new Rust resource, read the [setup and implementation template](./resource-template.md)
+   and serve the protocol with the shared `dsc-lib-jsonrpc` crate. For script resources, implement
+   the protocol directly, follow the existing language-specific patterns, and apply the
    [PowerShell guidance](../../instructions/powershell.instructions.md) where applicable.
-3. Keep the manifest, schema, and implementation consistent. Use optional fields only where the
+4. Keep the manifest, schema, and implementation consistent. Use optional fields only where the
    contract permits partial desired state; required identity fields still need validation.
    Localize user-facing Rust strings in `locales/en-us.toml` using `rust-i18n`'s `t!` macro.
-4. When changing an existing resource, bump its version according to the behavior change: patch
+5. When changing an existing resource, bump its version according to the behavior change: patch
    for compatible fixes, minor for compatible features, and major for breaking changes at `1.0.0`
    or later. Before `1.0.0`, breaking changes require a minor bump. Keep the implementation package,
    lockfile, manifests sharing that package's version, and documented versions synchronized.
-5. Register build and packaging files as described below. Project discovery alone does not add a
+6. Register build and packaging files as described below. Project discovery alone does not add a
    resource to released packages.
-6. Add focused tests for the changed behavior. For native what-if changes, read the
+7. Add focused tests for the changed behavior, including JSON-RPC transport tests with resource
+   reuse enabled and disabled. For native what-if changes, read the
    [what-if implementation and testing reference](./what-if.md).
-7. Build and validate the selected project with the repository-root `./build.ps1`, and update
+8. Build and validate the selected project with the repository-root `./build.ps1`, and update
    directly related documentation using the [resource documentation skill](../create-resource-doc/SKILL.md).
 
 ## Packaging
@@ -62,6 +68,8 @@ Use complementary test layers, not a blanket rule for all tests:
 - `dsc config` tests exercise configuration-engine behavior, including pretesting and what-if.
 - Direct executable tests pin the resource CLI/protocol contract where needed; they do not
   substitute for engine integration coverage.
+- JSON-RPC tests drive the launcher directly and run engine integration with reuse on and off, as
+  described in the [JSON-RPC reference](./jsonrpc.md#tests).
 
 For example:
 

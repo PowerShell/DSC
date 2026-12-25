@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/AuditPolicyOption resource reference documentation
-ms.date:     10/19/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/AuditPolicyOption
 ---
@@ -14,10 +14,11 @@ Manage Windows audit policy options stored under the LSA registry key.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [Windows, Security, Audit]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows, Security, Audit]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -40,6 +41,11 @@ audit policy options that `auditpol.exe` exposes through its `/option` parameter
 these options as values under the `HKLM\SYSTEM\CurrentControlSet\Control\Lsa` registry key, which
 is also where the corresponding **Security Options** of the Local Security Policy console and
 `secedit` security templates store them.
+
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
 
 | Option                  | Security Options policy                                                     | Registry value type |
 |:------------------------|:----------------------------------------------------------------------------|:--------------------|
@@ -65,6 +71,9 @@ state.
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - **Set** operations require an elevated (administrator) process context.

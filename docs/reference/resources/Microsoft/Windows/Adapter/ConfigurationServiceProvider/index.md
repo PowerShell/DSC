@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows.Adapter/ConfigurationServiceProvider resource adapter reference documentation
-ms.date:     10/25/2026
+ms.date:     12/22/2026
 ms.topic:    reference
 title:       Microsoft.Windows.Adapter/ConfigurationServiceProvider
 ---
@@ -14,11 +14,11 @@ Adapts installed Windows Configuration Service Provider (CSP) bridge classes int
 ## Metadata
 
 ```yaml
-Version           : 0.1.0
+Version           : 0.2.0
 Kind              : adapter
 Tags              : [Windows, CSP, MDM, WMI]
 Executable        : csp
-MinimumDSCVersion : 3.2.0
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Adapted resource instance definition syntax
@@ -84,7 +84,7 @@ An empty enumeration produces no instances, not a fabricated default configurati
 ## Requirements
 
 - Windows with the MDM Bridge provider and the required CSP class installed.
-- DSC 3.2 or later, which supports single-instance resource adapters.
+- DSC 3.4 or later, which supports single-instance resource adapters and JSON-RPC resource manifests.
 - Run device-scoped classes (`InPartition("local-system")`) as **LocalSystem**, SID `S-1-5-18`.
   An elevated administrator is not equivalent to LocalSystem.
 - Run user-scoped classes (`InPartition("local-user")`) as the user whose settings are managed.
@@ -100,9 +100,14 @@ translate CSP URI paths into WMI class names. It does not apply XML/HTML encodin
 string payloads must follow the selected CSP's documented format. Provider errors are propagated.
 Operations are not transactional across resources.
 
-DSC passes operation input to the adapter over standard input, avoiding the Windows command-line
-length limit for large CSP XML and string payloads. The adapter's `--input -` option reads JSON
-from standard input; direct JSON arguments remain supported. Export without input uses no filters.
+DSC uses JSON-RPC for **Get**, **Set**, **Test**, and **Export** when resource process reuse is
+enabled. When reuse is disabled, DSC uses the original executable commands. DSC also uses the
+executable command when reuse is enabled but the serialized JSON-RPC request would exceed 16 MiB.
+Discovery always uses
+the `list` command. Both transports accept operation input over standard input, avoiding the Windows
+command-line length limit for large CSP XML and string payloads. The executable's `--input -`
+option reads JSON from standard input; direct JSON arguments remain supported. Export without input
+uses no filters.
 
 The `wmi` crate converts an empty array to native `null` when writing. The adapter explicitly
 rejects empty-array writes instead of silently changing their meaning. A JSON `null` is a WMI
@@ -241,7 +246,9 @@ allows partial key filters. Schemas describe WMI data types, not every CSP-speci
 
 ## Exit codes
 
-The adapter writes a JSON error object to stderr for every unsuccessful operation.
+Executable commands write a JSON error object to stderr on failure. JSON-RPC reports operation
+errors in the response without ending the session. JSON-RPC error code `-32602` corresponds to exit
+code 2, and `-32000` corresponds to exit code 3; use the same remediation for each pair.
 
 - [0](#exit-code-0) - Success.
 - [1](#exit-code-1) - Invalid command-line arguments.

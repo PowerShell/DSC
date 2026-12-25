@@ -75,7 +75,10 @@ impl From<TestResult> for SetResult {
                 }
                 SetResult::Group(results)
             },
-            TestResult::Resource(resource) => {
+            TestResult::Resource(mut resource) => {
+                if let Some(actual) = resource.actual_state.as_object_mut() {
+                    actual.remove("_inDesiredState");
+                }
                 SetResult::Resource(ResourceSetResponse {
                     before_state: resource.actual_state,
                     after_state: resource.desired_state,
@@ -91,6 +94,9 @@ impl SetResult {
     pub(crate) fn preserve_noop_state(&mut self) {
         match self {
             Self::Resource(result) => {
+                if let Some(before) = result.before_state.as_object_mut() {
+                    before.remove("_inDesiredState");
+                }
                 result.after_state.clone_from(&result.before_state);
                 result.before_state = redact(&result.before_state);
                 result.changed_properties = None;
@@ -264,4 +270,45 @@ pub enum DeleteResultKind {
     ResourceWhatIf(DeleteResult),
     /// Actual delete from resource has no output
     ResourceActual
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn preserve_noop_state_strips_in_desired_state_marker() {
+        let mut result = SetResult::Resource(ResourceSetResponse {
+            before_state: json!({ "value": "observed", "extra": "kept", "_inDesiredState": true }),
+            after_state: json!({ "value": "desired" }),
+            changed_properties: Some(vec!["value".to_string()]),
+        });
+
+        result.preserve_noop_state();
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "value": "observed", "extra": "kept" }));
+        assert_eq!(response.after_state, json!({ "value": "observed", "extra": "kept" }));
+        assert_eq!(response.changed_properties, None);
+    }
+
+    #[test]
+    fn from_test_result_strips_in_desired_state_marker_for_noncompliant_preview() {
+        let result: SetResult = TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({ "value": "desired" }),
+            actual_state: json!({ "value": "observed", "_inDesiredState": false }),
+            in_desired_state: false,
+            diff_properties: vec!["value".to_string()],
+        }).into();
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "value": "observed" }));
+        assert_eq!(response.after_state, json!({ "value": "desired" }));
+        assert_eq!(response.changed_properties, Some(vec!["value".to_string()]));
+    }
 }
