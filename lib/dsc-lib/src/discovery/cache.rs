@@ -17,6 +17,7 @@ use tracing::warn;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 1024 * 1024;
 const FORMAT_VERSION: u32 = 1;
+const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPIRY_DAYS: u64 = 30;
 
 /// Select which discovery metadata to invalidate. Installed resources are not affected.
@@ -147,7 +148,7 @@ impl ManifestCache {
                 match snapshot {
                     Some(Ok(snapshot))
                         if snapshot.format == FORMAT_VERSION
-                            && snapshot.engine == env!("CARGO_PKG_VERSION") =>
+                            && snapshot.engine == ENGINE_VERSION =>
                     {
                         (snapshot.entries, false)
                     }
@@ -267,7 +268,7 @@ impl ManifestCache {
     fn save(&mut self) -> Result<(), DscError> {
         let mut entries: Vec<_> = self.entries.iter().collect();
         entries.sort_unstable_by_key(|(path, entry)| (std::cmp::Reverse(entry.used_day), *path));
-        let mut size = 128 + env!("CARGO_PKG_VERSION").len();
+        let mut size = 128 + ENGINE_VERSION.len();
         let mut retained = HashMap::new();
         for (path, entry) in entries {
             let bytes = serde_json::to_string(path)?.len()
@@ -281,7 +282,7 @@ impl ManifestCache {
         }
         let snapshot = DiskCache {
             format: FORMAT_VERSION,
-            engine: env!("CARGO_PKG_VERSION"),
+            engine: ENGINE_VERSION,
             entries: retained,
         };
         let mut temporary =
