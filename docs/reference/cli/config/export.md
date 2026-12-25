@@ -51,10 +51,15 @@ resources.
 The configuration document must be passed to this command as JSON or YAML with the `--input` or
 `--file` option.
 
-The input document defines the resources to export. DSC ignores any properties specified for
-the resources in the input configuration for the operation, but the input document and any
-properties for resource instances must still validate against the configuration document and
-resource instance schemas.
+The input document defines the resources to export and must validate against the configuration
+document schema. The properties for a resource instance are optional unless the resource requires
+them. When you define properties for an instance, DSC uses them as follows:
+
+- When the resource manifest defines the [export][01] section, DSC uses the properties to filter
+  the exported instances. For more information about how DSC validates and sends the filter, see
+  [DSC Resource manifest export property schema reference][01].
+- When the resource manifest doesn't define the `export` section, DSC uses the properties to
+  identify the instance to retrieve with the **Get** operation.
 
 When the manifest for a resource in the input configuration doesn't define the [export][01]
 section, DSC falls back to invoking the **Get** operation for that instance and adds the result to

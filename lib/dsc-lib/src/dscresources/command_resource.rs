@@ -902,6 +902,7 @@ fn export_fallback_leaves_adapted_resource_input_to_the_adapter() {
     context.target_resource = Some(target);
     let error = invoke_export(&resource, Some(""), &context).unwrap_err().to_string();
     assert!(!error.contains("doesn't implement the export operation"), "{error}");
+    assert!(error.contains("dsc-export-fallback-missing"), "{error}");
 }
 
 #[test]
