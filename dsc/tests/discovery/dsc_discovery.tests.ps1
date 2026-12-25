@@ -180,8 +180,12 @@ get:
     It 'Reports an unusable discovery cache directory as an error' {
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cacheDirectory)
         Set-Content -LiteralPath $cacheDirectory -Value 'not a directory'
-        & $dscPath discovery invalidate 2> (Join-Path $fixture 'error.log')
-        $LASTEXITCODE | Should -Not -Be 0
+        $errorLog = Join-Path $fixture 'error.log'
+        $output = & $dscPath --trace-format plaintext discovery invalidate 2> $errorLog
+        $LASTEXITCODE | Should -Be 2
+        $output | Should -BeNullOrEmpty
+        Get-Content -LiteralPath $errorLog -Raw |
+            Should -Match ([regex]::Escape("Unsafe or invalid DSC cache path: $cacheDirectory"))
     }
 }
 

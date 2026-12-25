@@ -37,8 +37,6 @@ pub struct Discovery {
     pub refresh_cache: bool,
     pub discovery_completed: bool,
     pub execution_type: crate::configure::config_doc::ExecutionKind,
-    #[doc(hidden)]
-    pub invalidation_generation: u64,
 }
 
 impl Discovery {
@@ -56,18 +54,17 @@ impl Discovery {
             refresh_cache: false,
             discovery_completed: false,
             execution_type: crate::configure::config_doc::ExecutionKind::Actual,
-            invalidation_generation: command_discovery::invalidation_generation(),
         }
     }
 
-    fn observe_invalidation(&mut self) {
-        let generation = command_discovery::invalidation_generation();
-        if self.invalidation_generation != generation {
-            self.resources.clear();
-            self.extensions.clear();
-            self.discovery_completed = false;
-            self.invalidation_generation = generation;
-        }
+    /// Drop the resource and extension selections held by this instance.
+    ///
+    /// After calling [`cache::invalidate`], call this on any directly managed `Discovery`
+    /// instances before reusing them. [`crate::DscManager`] refreshes its selections automatically.
+    pub fn clear_cache(&mut self) {
+        self.resources.clear();
+        self.extensions.clear();
+        self.discovery_completed = false;
     }
 
     /// List operation for getting available resources based on the filters.
@@ -88,7 +85,6 @@ impl Discovery {
         adapter_name_filter: Option<&TypeNameFilter>,
         progress_format: ProgressFormat
     ) -> Vec<ImportedManifest> {
-        self.observe_invalidation();
         let discovery_types: Vec<Box<dyn ResourceDiscovery>> = vec![
             Box::new(command_discovery::CommandDiscovery::new(progress_format)),
         ];
@@ -131,7 +127,6 @@ impl Discovery {
     }
 
     pub fn get_extensions(&mut self, capability: &Capability) -> Vec<DscExtension> {
-        self.observe_invalidation();
         if self.extensions.is_empty() {
             self.list_available(&DiscoveryKind::Extension, &TypeNameFilter::default(), None, ProgressFormat::None);
         }
@@ -153,7 +148,6 @@ impl Discovery {
     }
 
     pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
-        self.observe_invalidation();
         if crate::cache::remove_missing_resources(&mut self.resources)? {
             self.discovery_completed = false;
         }
@@ -211,7 +205,6 @@ impl Discovery {
     ///
     /// * `required_resource_types` - The required resource types.
     pub fn find_resources(&mut self, required_resource_types: &[DiscoveryFilter], progress_format: ProgressFormat) -> Result<(), DscError> {
-        self.observe_invalidation();
         if !self.refresh_cache && self.discovery_completed {
             return Ok(());
         }

@@ -52,7 +52,7 @@ static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
 static EXTENSIONS: LazyLock<RwLock<(Option<u64>, DiscoveryExtensionCache)>> = LazyLock::new(RwLock::default);
 static INVALIDATION_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-pub(super) fn invalidation_generation() -> u64 {
+pub(crate) fn invalidation_generation() -> u64 {
     INVALIDATION_GENERATION.load(Ordering::Acquire)
 }
 

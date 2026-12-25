@@ -37,7 +37,8 @@ pub enum Invalidation<'a> {
 }
 
 /// Invalidate cached discovery data. A path selects a manifest or a directory and its descendants.
-/// Subsequent lookups in the calling process also refresh their selected resources and extensions.
+/// Subsequent lookups through [`crate::DscManager`] refresh their selected resources and extensions.
+/// For a directly managed [`super::Discovery`], call [`super::Discovery::clear_cache`] before reuse.
 ///
 /// # Errors
 ///

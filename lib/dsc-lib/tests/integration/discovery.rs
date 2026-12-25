@@ -347,7 +347,13 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     }).to_string()).unwrap();
 
     dsc_lib::settings::global::get_or_init().load();
-    let mut discovery = Discovery::new();
+    let mut discovery = Discovery {
+        resources: Default::default(),
+        extensions: Default::default(),
+        refresh_cache: false,
+        discovery_completed: false,
+        execution_type: dsc_lib::configure::config_doc::ExecutionKind::Actual,
+    };
     let mut command_discovery = CommandDiscovery::new(ProgressFormat::None);
     let resource = "Test/Tracked".parse().unwrap();
     assert!(command_discovery.extensions().unwrap().contains_key(&resource));
@@ -364,6 +370,7 @@ fn invalidation_refreshes_existing_resource_and_extension_lookups() {
     // An in-flight operation can still read the last published provider definitions.
     assert!(command_discovery.get_extensions().contains_key(&resource));
     assert!(command_discovery.extensions().unwrap().is_empty());
+    discovery.clear_cache();
     assert!(discovery.get_extensions(&Capability::Discover).is_empty());
     assert_eq!(version(&mut manager), "2.0.0");
 
