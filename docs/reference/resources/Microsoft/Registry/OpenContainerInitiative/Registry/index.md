@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Registry.OpenContainerInitiative/Registry resource reference documentation
-ms.date:     11/22/2026
+ms.date:     12/24/2026
 ms.topic:    reference
 title:       Microsoft.Registry.OpenContainerInitiative/Registry
 ---
@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.3.0
+Version    : 0.4.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -37,6 +37,8 @@ resources:
           authentication:
             secretName: registry-access-token
             secretVault: registry-vault
+          # Optional; HTTP 429 retries for this registry. Defaults to 5.
+          retries: 3
       # Optional selectors.
       scope: currentUser
       policy: false
@@ -115,6 +117,17 @@ For an identical, case-sensitive friendly name, precedence is:
 A policy entry cannot be overridden by user or machine preferences. Policy does not prevent
 adding other friendly names. Current-user preferences can override machine preferences or add
 additional registries.
+
+Each registry's `retries` value applies to every Discover and Installer request sent to that
+registry and defaults to `5`. Because entries are merged by friendly name, `retries` comes from the
+winning entry. Only HTTP `429 Too Many Requests` responses are retried; other failures
+are reported immediately. The first retry waits a random delay from 500 ms to 1 second, and each
+additional retry doubles the previous delay. Each retry emits a debug message with the delay and
+the number of retries remaining. When the registry still returns HTTP 429 after all retries, the
+request fails with a rate-limit error. A value of `0` disables retries, and the maximum is `10`.
+Because the delay doubles, a registry that keeps throttling one request with more than `8` retries
+can exceed the extensions' 300-second request deadline; DSC then stops the whole Discover or
+Installer call, including results from other registries.
 
 The OCI Discover manifest sets `discover.network` to `true`. Resource lookups call it only after
 local manifests, non-network Discover extensions, and installed adapters fail to satisfy the
@@ -297,6 +310,31 @@ IsWriteOnly : false
 A registry hostname with optional port and `https://` prefix. Paths, user information, queries,
 and fragments are not permitted.
 
+#### retries
+
+<details><summary>Expand for <code>retries</code> property metadata</summary>
+
+```yaml
+Type         : [integer, 'null']
+IsRequired   : false
+IsKey        : false
+IsReadOnly   : false
+IsWriteOnly  : false
+Minimum      : 0
+Maximum      : 10
+DefaultValue : 5
+```
+
+</details>
+
+The maximum number of times Discover and Installer retry a request to this registry that returns
+HTTP `429 Too Many Requests`. `0` disables retries, and values above `10` are rejected. Values
+above `8` can exceed the extensions' 300-second request deadline under sustained throttling.
+Other HTTP errors are never retried. When
+omitted, the registry uses 5 retries, and get doesn't return the property. Test compares
+`retries` as part of the registry entry, so adding, changing, or removing it is a `registries`
+change.
+
 #### authentication
 
 <details><summary>Expand for <code>authentication</code> property metadata</summary>
@@ -367,6 +405,7 @@ The following equivalent structure omits descriptive schema metadata:
         "required": ["location"],
         "properties": {
           "location": {"type": "string"},
+          "retries": {"type": ["integer", "null"], "format": "uint32", "minimum": 0, "maximum": 10},
           "authentication": {
             "type": ["object", "null"],
             "additionalProperties": false,
@@ -383,8 +422,8 @@ The following equivalent structure omits descriptive schema metadata:
 }
 ```
 
-The operation also validates nonempty and reserved friendly names, registry locations,
-nonempty secret references, and the policy/scope combination.
+The operation also validates nonempty and reserved friendly names, the `retries` maximum,
+registry locations, nonempty secret references, and the policy/scope combination.
 
 ## Exit codes
 
