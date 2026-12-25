@@ -362,7 +362,11 @@ if ($WorkerParentId) {
     [Console]::SetOut([IO.TextWriter]::Null)
 }
 try {
-    $properties = ConvertFrom-Json -InputObject $JsonInput -ErrorAction Stop
+    $properties = if (-not $WorkerParentId -and [string]::IsNullOrEmpty($JsonInput)) {
+        [pscustomobject]@{}
+    } else {
+        ConvertFrom-Json -InputObject $JsonInput -ErrorAction Stop
+    }
     if ($WorkerParentId) {
         $properties = $properties.params.properties
     }

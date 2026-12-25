@@ -131,6 +131,24 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
             $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
 
+        It 'returns empty state for <Operation> without input' -ForEach @(
+            @{ Operation = 'get' }
+            @{ Operation = 'export' }
+        ) {
+            $resourceType = "Microsoft.DSC.Transitional/$ResourceName"
+            $errorPath = Join-Path $TestDrive 'dsc-no-input.log'
+            $result = dsc resource $Operation -r $resourceType -v '=99.0.0' 2>$errorPath | ConvertFrom-Json -AsHashtable
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $state = if ($Operation -eq 'get') {
+                $result.actualState
+            } else {
+                $result.resources | Should -HaveCount 1
+                $result.resources[0].properties
+            }
+            $state | Should -BeOfType ([System.Collections.IDictionary])
+            $state.Count | Should -Be 0
+        }
+
         It 'runs get and set in <Expected> processes' -ForEach @(
             @{ Properties = @{}; Expected = 'transport-selected' }
             @{ Properties = @{ requireProcessIsolation = $true }; Expected = 'different' }
