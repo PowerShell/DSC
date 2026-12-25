@@ -263,10 +263,16 @@ pub(crate) async fn pull_token(
     let url = base.join("v2/").map_err(transport_error)?;
     let response = http.send(|client| client.get(url.clone())).await?;
     let status = response.status();
-    if status.is_success() || (status == StatusCode::UNAUTHORIZED && !response.headers().contains_key(WWW_AUTHENTICATE)) {
+    let challenge = response.headers().get(WWW_AUTHENTICATE);
+    // Registries may advertise a Bearer challenge on a successful probe; honor it like oci-client did.
+    let bearer_challenge = challenge
+        .and_then(|header| header.to_str().ok())
+        .is_some_and(|header| http_auth::parser::ChallengeParser::new(header)
+            .any(|challenge| challenge.is_ok_and(|challenge| challenge.scheme.eq_ignore_ascii_case("Bearer"))));
+    if (status.is_success() && !bearer_challenge) || (status == StatusCode::UNAUTHORIZED && challenge.is_none()) {
         return Ok(None);
     }
-    if status != StatusCode::UNAUTHORIZED {
+    if !status.is_success() && status != StatusCode::UNAUTHORIZED {
         return Err(transport_error(status));
     }
     let scope = format!("repository:{}:pull", reference.repository());
@@ -663,6 +669,8 @@ pub(crate) mod tests {
                         ("429 Too Many Requests", String::new(), Vec::new())
                     } else if let Some((headers, body)) = grant {
                         ("200 OK", headers.clone(), body.clone())
+                    } else if let Some((headers, body)) = routes.get("/v2/").filter(|_| path == "/v2/") {
+                        ("200 OK", headers.replace("{address}", &address.to_string()), body.clone())
                     } else if !authorized {
                         let challenge = if routes.contains_key("/oauth2/token") {
                             format!(
@@ -752,7 +760,9 @@ pub(crate) mod tests {
         server.throttled.lock().unwrap().insert(path.into(), 2);
         let http = Http { retries: 2, debug: capture_retry, ..http_client(0).unwrap() };
         take_retry_messages();
+        let started = std::time::Instant::now();
         let response = http.send(|client| client.get(&url)).await.unwrap();
+        let elapsed = started.elapsed();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(server.requests.lock().unwrap().len(), 3);
         let messages = take_retry_messages();
@@ -762,6 +772,7 @@ pub(crate) mod tests {
         let first = retry_delay(&messages[0]);
         assert!((500..=1000).contains(&first), "{first}");
         assert_eq!(retry_delay(&messages[1]), first * 2);
+        assert!(elapsed >= Duration::from_millis(first * 3), "{elapsed:?} < {}ms", first * 3);
 
         let missing = format!("{}/missing", server.url);
         let response = http.send(|client| client.get(&missing)).await.unwrap();
@@ -811,6 +822,24 @@ pub(crate) mod tests {
             }
         }
         take_retry_messages();
+    }
+
+    #[tokio::test]
+    async fn pull_token_honors_bearer_challenge_on_successful_probe() {
+        let mut routes = routes(false);
+        routes.insert("/oauth2/token".into(), (String::new(), serde_json::to_vec(&json!({"token": "pull-token"})).unwrap()));
+        routes.insert("/v2/".into(), (
+            "WWW-Authenticate: Bearer realm=\"http://{address}/oauth2/token\",service=\"test\"\r\n".into(),
+            b"{}".to_vec(),
+        ));
+        let server = RegistryServer::new(routes, Some("pull-token"));
+        let base = registry_url(&server.url).unwrap();
+        let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
+        let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
+        let token = pull_token(&http_client(0).unwrap(), &base, &reference, None).await.unwrap();
+        assert_eq!(token.as_deref(), Some("pull-token"));
+        assert!(server.requests.lock().unwrap().iter()
+            .any(|path| path == "/oauth2/token?service=test&scope=repository%3Adsc%2Fresource%2Ftest.oci%3Apull"));
     }
 
     #[tokio::test]
