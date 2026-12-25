@@ -165,7 +165,7 @@ function Invoke-ResourceScript {
 function Invoke-IsolatedResourceScript {
     param(
         [string]$Operation,
-        [pscustomobject]$Properties
+        [string]$RequestJson
     )
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
@@ -183,27 +183,37 @@ function Invoke-IsolatedResourceScript {
         $startInfo.Arguments = "$($arguments -join ' ') `"$PSCommandPath`" $Operation -WorkerParentId $PID"
     }
 
-    $payload = ConvertTo-Json -InputObject $Properties -Depth 100 -Compress -ErrorAction Stop -WarningAction Stop
     $process = [System.Diagnostics.Process]::Start($startInfo)
     try {
         $outputTask = $process.StandardOutput.ReadToEndAsync()
-        # Write only this invocation's properties, never pass the server's stdin to the child.
+        # Forward the original request to avoid changing values or imposing a serialization depth limit.
         $inputStream = $process.StandardInput
         try {
-            $bytes = [Text.Encoding]::UTF8.GetBytes($payload)
+            $bytes = [Text.Encoding]::UTF8.GetBytes($RequestJson)
             $inputStream.BaseStream.Write($bytes, 0, $bytes.Length)
         } finally {
             $inputStream.Close()
         }
         $process.WaitForExit()
         $output = $outputTask.GetAwaiter().GetResult()
+        if ($process.ExitCode -eq 3) {
+            throw [ArgumentException]::new('Invalid isolated PowerShell script parameters. See the worker error trace for details.')
+        }
         if ($process.ExitCode -ne 0) {
             throw "Isolated PowerShell script failed with exit code $($process.ExitCode)."
         }
         $resultJson = $output.Trim()
-        if (-not $resultJson.StartsWith('{') -or $resultJson.Contains("`n") -or
-            (ConvertFrom-Json -InputObject $resultJson -ErrorAction Stop) -isnot [pscustomobject]) {
+        if (-not $resultJson.StartsWith('{') -or $resultJson.Contains("`n")) {
             throw 'Isolated PowerShell script did not return a single JSON object.'
+        }
+        # Validate without projecting JSON keys onto PowerShell object property names.
+        if ($PSVersionTable.PSEdition -eq 'Desktop') {
+            Add-Type -AssemblyName System.Web.Extensions
+            $serializer = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
+            $serializer.MaxJsonLength = [int]::MaxValue
+            $null = $serializer.DeserializeObject($resultJson)
+        } else {
+            $null = ConvertFrom-Json -InputObject $resultJson -AsHashtable -ErrorAction Stop
         }
         return $resultJson
     } finally {
@@ -243,7 +253,7 @@ function Start-ResourceJsonRpc {
                 continue
             }
 
-            $hasId = $null -ne $request.PSObject.Properties['id']
+            $hasId = $request -is [pscustomobject] -and $null -ne $request.PSObject.Properties['id']
             if ($request -isnot [pscustomobject] -or -not $line.TrimStart().StartsWith('{') -or
                 $request.jsonrpc -isnot [string] -or $request.jsonrpc -cne '2.0' -or
                 $request.method -isnot [string] -or ($hasId -and $request.id -isnot [long] -and $request.id -isnot [int] -and
@@ -291,7 +301,7 @@ function Start-ResourceJsonRpc {
                                     throw [ArgumentException]::new('The requireProcessIsolation property must be a boolean.')
                                 }
                                 $resultJson = if ($properties.requireProcessIsolation) {
-                                    Invoke-IsolatedResourceScript -Operation $parameters.operation -Properties $properties
+                                    Invoke-IsolatedResourceScript -Operation $parameters.operation -RequestJson $line
                                 } else {
                                     $result = Invoke-ResourceScript -Operation $parameters.operation -Properties $properties
                                     ConvertTo-ResourceJson -Value $result
@@ -353,6 +363,9 @@ if ($WorkerParentId) {
 }
 try {
     $properties = ConvertFrom-Json -InputObject $JsonInput -ErrorAction Stop
+    if ($WorkerParentId) {
+        $properties = $properties.params.properties
+    }
     if ($properties -isnot [pscustomobject]) {
         throw [ArgumentException]::new('Script input must be a JSON object.')
     }

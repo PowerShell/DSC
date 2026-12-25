@@ -33,23 +33,35 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
             @{ operation = 'delete'; properties = @{} }
             @{ operation = 'test'; properties = @{ testScript = '$false'; requireProcessIsolation = $true } }
             @{ operation = 'get'; properties = @{ getScript = '$PID' } }
+            @{ operation = 'get'; properties = @{ getScript = 'if ('; requireProcessIsolation = $true } }
+            @{ operation = 'test'; properties = @{ testScript = '"not a boolean"'; requireProcessIsolation = $true } }
+            @{ operation = 'get'; properties = @{ getScript = '@{ "" = 1 }'; requireProcessIsolation = $true } }
         )
         $requests = @(
-            @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } }
+            @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } } | ConvertTo-Json -Compress
+            'null'
             for ($i = 0; $i -lt $operations.Count; $i++) {
                 $parameters = $operations[$i] + @{ resourceType = $resourceType.ToLowerInvariant(); executionType = 'actual' }
-                @{ jsonrpc = '2.0'; id = $i + 1; method = 'dsc_invoke'; params = $parameters }
+                @{ jsonrpc = '2.0'; id = $i + 1; method = 'dsc_invoke'; params = $parameters } | ConvertTo-Json -Depth 10 -Compress
             }
-            @{ jsonrpc = '2.0'; id = $operations.Count + 1; method = 'shutdown' }
-            @{ jsonrpc = '2.0'; method = 'exit' }
+            if ($Executable -eq 'pwsh') {
+                $deepInput = ('[' * 105) + '42' + (']' * 105)
+                '{"jsonrpc":"2.0","id":13,"method":"dsc_invoke","params":{"resourceType":"Microsoft.DSC.Transitional/PowerShellScript","executionType":"actual","operation":"get","properties":{"getScript":"param($value) while ($value -is [array]) { $value = $value[0] }; $value","requireProcessIsolation":true,"input":' + $deepInput + '}}}'
+            }
+            @{ jsonrpc = '2.0'; id = ($operations.Count + 1 + [int]($Executable -eq 'pwsh')); method = 'shutdown' } | ConvertTo-Json -Compress
+            @{ jsonrpc = '2.0'; method = 'exit' } | ConvertTo-Json -Compress
         )
         $scriptPath = Join-Path $PSScriptRoot 'psscript.ps1'
         $errorPath = Join-Path $TestDrive 'rpc.log'
-        $responses = $requests | ForEach-Object { ConvertTo-Json -InputObject $_ -Depth 10 -Compress } |
+        $responses = $requests |
             & $Executable -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath jsonrpc 2>$errorPath |
-            ConvertFrom-Json -ErrorAction Stop
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
-        $responses | Should -HaveCount ($operations.Count + 2)
+            ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $errorLog = Get-Content -LiteralPath $errorPath -Raw
+        $LASTEXITCODE | Should -Be 0 -Because $errorLog
+        $responses | Should -HaveCount ($requests.Count - 1)
+        $responses[1].id | Should -BeNullOrEmpty
+        $responses[1].error.code | Should -Be -32600
+        $responses = @($responses | Where-Object { $null -ne $_.id })
         for ($i = 0; $i -lt $responses.Count; $i++) {
             $responses[$i].jsonrpc | Should -BeExactly '2.0'
             $responses[$i].id | Should -Be $i
@@ -69,7 +81,15 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
         $responses[7].error.code | Should -Be -32602
         $responses[8].result._inDesiredState | Should -BeFalse
         $responses[9].result.output | Should -Be $responses[1].result.output
-        $responses[-1].PSObject.Properties.Name | Should -Contain 'result'
+        $responses[10].error.code | Should -Be -32602
+        $errorLog | Should -Match 'Script has syntax errors'
+        $responses[11].error.code | Should -Be -32000
+        $errorLog | Should -Match 'Test operation did not return a single boolean value'
+        $responses[12].result.output[''] | Should -Be 1
+        if ($Executable -eq 'pwsh') {
+            $responses[13].result.output | Should -Be 42
+        }
+        $responses[-1].Keys | Should -Contain 'result'
         $responses[-1].result | Should -BeNullOrEmpty
     }
 }
@@ -124,6 +144,21 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
             } else {
                 $result.afterState.output | Should -Not -Be $result.beforeState.output
             }
+        }
+
+        It 'reports <Diagnostic> with either transport' -ForEach @(
+            @{ Operation = 'get'; ScriptText = 'if ('; Diagnostic = 'Script has syntax errors' }
+            @{ Operation = 'test'; ScriptText = '"not a boolean"'; Diagnostic = 'Test operation did not return a single boolean value' }
+        ) {
+            $resourceType = "Microsoft.DSC.Transitional/$ResourceName"
+            $errorPath = Join-Path $TestDrive 'dsc-error.log'
+            $payload = @{ "${Operation}Script" = $ScriptText } | ConvertTo-Json -Compress
+            $output = $payload | dsc resource $Operation -r $resourceType -v '=99.0.0' -f - 2>$errorPath
+            $exitCode = $LASTEXITCODE
+            $errorLog = Get-Content -LiteralPath $errorPath -Raw
+            $exitCode | Should -Be 2 -Because $errorLog
+            $output | Should -BeNullOrEmpty
+            $errorLog | Should -Match $Diagnostic
         }
     }
 }
