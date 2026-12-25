@@ -3,8 +3,23 @@
     "type": "Microsoft.DSC.Transitional/PowerShellScript",
     "author": "Microsoft Corporation",
     "description": "Enable running PowerShell 7 scripts inline",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "condition": "[not(equals(tryWhich('pwsh'), null()))]",
+    "jsonrpc": {
+        "executable": "pwsh",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "./psscript.ps1",
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "pwsh",
         "args": [
@@ -134,6 +149,12 @@
                         "object",
                         "array"
                     ]
+                },
+                "requireProcessIsolation": {
+                    "description": "Runs each operation script in a separate PowerShell process instead of a separate runspace in a shared process.",
+                    "type": "boolean",
+                    "default": false,
+                    "writeOnly": true
                 },
                 "output": {
                     "title": "Script output data",

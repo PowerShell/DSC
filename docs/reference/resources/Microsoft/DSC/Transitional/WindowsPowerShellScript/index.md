@@ -1,6 +1,6 @@
 ---
 description: Microsoft.DSC.Transitional/WindowsPowerShellScript resource reference documentation
-ms.date:     07/07/2025
+ms.date:     12/25/2026
 ms.topic:    reference
 title:       Microsoft.DSC.Transitional/WindowsPowerShellScript
 ---
@@ -20,7 +20,7 @@ Enable running Windows PowerShell 5.1 scripts inline.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.3.0
 Kind       : resource
 Tags       : [Transitional, Windows]
 Author     : Microsoft
@@ -38,6 +38,7 @@ resources:
       setScript: string
       testScript: string
       input: anyOf # string, boolean, integer, object, array, null
+      requireProcessIsolation: boolean
       output: array
       _inDesiredState: boolean # or null
 ```
@@ -56,6 +57,12 @@ The resource allows you to:
 - Control the desired state behavior through the `_inDesiredState` property.
 
 The properties you define determine how the resource behaves.
+
+Each operation script runs in a fresh Windows PowerShell runspace. When DSC reuses the JSON-RPC
+resource process, scripts don't share runspace state such as variables and functions, but
+they can share process-wide state such as environment variables. Set
+[`requireProcessIsolation`](#requireprocessisolation) to `true` to run each script in its
+own process. When DSC uses the executable fallback, each invocation already starts a new process.
 
 - If you don't define `getScript`, the `actualState` field in **Get** operation results and
   `beforeState` field in **Set** operation results is always an empty object (`{}`).
@@ -253,6 +260,7 @@ The following list describes the properties for the resource.
   - [setScript](#setscript) - The Windows PowerShell script to run during the **Set** operation.
   - [testScript](#testscript) - The Windows PowerShell script to run during the **Test** operation.
   - [input](#input) - Input data to pass to the Windows PowerShell scripts.
+  - [requireProcessIsolation](#requireprocessisolation) - Run each script in its own Windows PowerShell process.
   - [output](#output) - Output data returned from the Windows PowerShell scripts.
   - [_inDesiredState](#_indesiredstate) - Indicates whether the resource instance is in the desired state.
 
@@ -396,6 +404,24 @@ of strings.
 For comprehensive examples of how to use input data with this resource, see
 [Invoke the WindowsPowerShellScript resource with input data][03].
 
+### requireProcessIsolation
+
+<details><summary>Expand for <code>requireProcessIsolation</code> property metadata</summary>
+
+```yaml
+Type             : boolean
+IsRequired       : false
+IsKey            : false
+IsReadOnly       : false
+IsWriteOnly      : true
+DefaultValue     : false
+```
+
+</details>
+
+Set this property to `true` when a script changes process-wide state that must not carry
+over to other scripts. The default is `false`. Neither mode is a security sandbox.
+
 ### output
 
 <details><summary>Expand for <code>output</code> property metadata</summary>
@@ -465,29 +491,59 @@ The following snippet contains the JSON Schema that validates an instance of the
 
 ```json
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "oneOf": [
+    {
+      "anyOf": [
+        { "required": ["output"] },
+        { "minProperties": 0, "maxProperties": 0 },
+        { "required": ["_inDesiredState"] }
+      ]
+    },
+    {
+      "anyOf": [
+        { "required": ["getScript"] },
+        { "required": ["testScript"] },
+        { "required": ["setScript"] }
+      ]
+    }
+  ],
   "properties": {
-    "getScript": {
-      "type": ["string", "null"]
-    },
-    "setScript": {
-      "type": ["string", "null"]
-    },
-    "testScript": {
-      "type": ["string", "null"]
-    },
+    "getScript": { "$ref": "#/$defs/powershellScript" },
+    "setScript": { "$ref": "#/$defs/powershellScript" },
+    "testScript": { "$ref": "#/$defs/powershellScript" },
     "input": {
-      "type": ["string", "boolean", "integer", "object", "array", "null"]
+      "writeOnly": true,
+      "type": ["string", "boolean", "integer", "number", "object", "array"]
+    },
+    "requireProcessIsolation": {
+      "type": "boolean",
+      "default": false,
+      "writeOnly": true
     },
     "output": {
-      "type": ["array", "null"]
+      "readOnly": true,
+      "type": ["string", "boolean", "integer", "number", "object", "array", "null"]
     },
     "_inDesiredState": {
-      "type": ["boolean", "null"],
-      "default": null
+      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json"
     }
   },
-  "additionalProperties": false
+  "$defs": {
+    "powershellScript": {
+      "writeOnly": true,
+      "type": "string",
+      "minLength": 1,
+      "contentMediaType": "text/vnd.microsoft.powershell"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json",
+      "type": ["boolean", "null"],
+      "readOnly": true
+    }
+  }
 }
 ```
 
