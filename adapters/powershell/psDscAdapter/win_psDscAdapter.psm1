@@ -3,7 +3,7 @@
 
 $global:ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
-$script:CurrentCacheSchemaVersion = 8
+$script:CurrentCacheSchemaVersion = 9
 
 trap {
     Write-Error -Message ($_ | Format-List -Force | Out-String)
@@ -813,6 +813,78 @@ function ValidateMethod {
     return $method
 }
 
+function Get-PropertyValidation {
+    <#
+    .SYNOPSIS
+        Reads a ValidateRange, ValidateLength, ValidateCount or ValidatePattern attribute of a class
+        property from its AST.
+
+    .DESCRIPTION
+        Returns a hashtable with the kind of the attribute, its positional arguments as text in the
+        invariant culture, the type name of each argument and the Options argument. The hashtable
+        survives the JSON cache, which typed values don't. Returns nothing for any other attribute,
+        and warns when an argument isn't a constant.
+
+    .PARAMETER Attribute
+        The attribute AST to read.
+
+    .PARAMETER PropertyPath
+        The class and property name, used in the warning.
+    #>
+    param(
+        $Attribute,
+        [string]$PropertyPath
+    )
+
+    if ($Attribute.TypeName.Name -notmatch '^(?:System\.Management\.Automation\.)?Validate(Range|Length|Count|Pattern)(?:Attribute)?$') {
+        return
+    }
+    $kind = @('Range', 'Length', 'Count', 'Pattern') | Where-Object { $_ -eq $Matches[1] }
+    $readArgument = {
+        param($Expression)
+
+        if ($Expression -is [System.Management.Automation.Language.MemberExpressionAst] -and
+            $Expression -isnot [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+            $Expression.Static -and $Expression.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and
+            $Expression.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+            # SafeGetValue rejects member access, but [int]::MaxValue and enumeration members are constants.
+            $type = $Expression.Expression.TypeName.GetReflectionType()
+            $member = $Expression.Member.Value
+            if ($null -eq $type -or -not ($type.IsEnum -or (($type.IsPrimitive -or $type -eq [decimal]) -and $member -in @('MinValue', 'MaxValue')))) {
+                throw "'$($Expression.Extent.Text)' isn't a constant"
+            }
+            $value = $type::$member
+        } else {
+            $value = $Expression.SafeGetValue()
+        }
+        if ($value -is [double] -or $value -is [single]) {
+            # A Single bound keeps its type name. PowerShell rounds the value to Single before it
+            # compares it, which a schema bound can't express, so those ranges aren't mapped.
+            return @{ Text = $value.ToString('R', [cultureinfo]::InvariantCulture); Type = $value.GetType().Name }
+        }
+        if ($value -is [System.IFormattable] -and $value -isnot [System.Enum]) {
+            return @{ Text = $value.ToString($null, [cultureinfo]::InvariantCulture); Type = $value.GetType().Name }
+        }
+        return @{ Text = [string]$value; Type = 'String' }
+    }
+    try {
+        $validation = @{ Kind = $kind; Arguments = @(); ArgumentTypes = @(); Options = $null }
+        foreach ($argument in $Attribute.PositionalArguments) {
+            $read = & $readArgument $argument
+            $validation.Arguments += $read.Text
+            $validation.ArgumentTypes += $read.Type
+        }
+        foreach ($argument in $Attribute.NamedArguments) {
+            if ($argument.ArgumentName -eq 'Options') {
+                $validation.Options = (& $readArgument $argument.Argument).Text
+            }
+        }
+        return $validation
+    } catch {
+        Write-Warning -Message "Cannot resolve Validate$kind for '$PropertyPath': $_. PowerShell will validate this constraint."
+    }
+}
+
 function GetClassBasedProperties {
     param (
         [Parameter(Mandatory = $true)]
@@ -937,6 +1009,10 @@ function GetClassBasedProperties {
                             Write-Warning -Message "Cannot resolve ValidateSet for '$($currentType.Name).$($property.Name)': $_. PowerShell will validate this constraint."
                         }
                     }
+                    $validation = Get-PropertyValidation -Attribute $attr -PropertyPath "$($currentType.Name).$($property.Name)"
+                    if ($validation) {
+                        $prop.Validation += $validation
+                    }
                 }
                 [void]$properties.RemoveAll({ param($existing) $existing.Name -eq $prop.Name })
                 $properties.Add($prop)
@@ -1057,6 +1133,8 @@ class DscResourcePropertyInfo {
     [bool] $HasValidateSet
     [bool] $IgnoreCase = $true
     [System.Collections.Generic.List[string]] $Values
+    # The ValidateRange, ValidateLength, ValidateCount and ValidatePattern attributes of the property.
+    [hashtable[]] $Validation
 }
 
 # dsc resource type (settable clone)

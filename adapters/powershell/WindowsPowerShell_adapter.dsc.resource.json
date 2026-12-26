@@ -35,8 +35,9 @@
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "./psDscAdapter/powershell.resource.ps1",
             "Get",
+            "-InputFromStdin",
             {
                 "resourceTypeArg": "-ResourceType"
             }
@@ -52,8 +53,9 @@
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "./psDscAdapter/powershell.resource.ps1",
             "Set",
+            "-InputFromStdin",
             {
                 "resourceTypeArg": "-ResourceType"
             }
@@ -71,8 +73,9 @@
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "./psDscAdapter/powershell.resource.ps1",
             "Test",
+            "-InputFromStdin",
             {
                 "resourceTypeArg": "-ResourceType"
             }
@@ -92,8 +95,9 @@
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "./psDscAdapter/powershell.resource.ps1",
             "Export",
+            "-InputFromStdin",
             {
                 "resourceTypeArg": "-ResourceType"
             }

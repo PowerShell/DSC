@@ -196,6 +196,52 @@ configuration document with the following exceptions:
    respectively, and is accepted only if that converted value belongs to the set. A constrained
    nullable value or array rejects null. Inferred enum members aren't a `ValidateSet` constraint.
 
+   Schemas also express the storage bounds of integer types and the `ValidateRange`,
+   `ValidateLength`, `ValidateCount`, and `ValidatePattern` attributes of class properties, in
+   their short, namespace-qualified, and `Attribute`-suffixed forms. These keywords apply to
+   desired state only. A schema keyword never rejects a value that PowerShell accepts. When JSON
+   Schema can't express a constraint exactly, the schema is more lenient and PowerShell validates
+   the value when DSC invokes the resource:
+
+   - Integer properties get `minimum` and `maximum` for their type, such as `0` and `255` for
+     `byte`, narrowed by `ValidateRange`. A `char` property accepts a string of one character.
+   - `ValidateRange` on a `double` property maps to `minimum` and `maximum`. PowerShell rounds
+     the value to an integer before it compares it with integer bounds, so `ValidateRange(1, 10)`
+     maps to `0.5` and `10.5`. A `ValidateRangeKind` value maps to a bound at zero. Ranges on
+     `single`, `decimal`, and string properties aren't mapped, because PowerShell converts the
+     value before it validates it. For the same reason a range with `single` bounds isn't mapped,
+     and a `double` bound of 2^53 or more isn't mapped for an integer property.
+   - `ValidateLength` maps to `maxLength` and `minLength`. PowerShell counts UTF-16 code units and
+     JSON Schema counts Unicode code points, so the minimum length isn't applied to a string that
+     contains a character outside the Basic Multilingual Plane, such as an emoji.
+   - `ValidateCount` maps to `minItems` and `maxItems` on an array property. `ValidateRange`,
+     `ValidateLength`, and `ValidatePattern` on an array property apply to each item.
+   - `ValidatePattern` maps to `pattern`. The adapter rewrites the .NET regular expression so that
+     DSC, which matches ECMAScript patterns on code points, accepts the same strings: `\d`, `\w`,
+     `\s`, and `.` become explicit Unicode classes, `$` also matches before a final newline, and
+     the pattern ignores case unless the attribute sets `Options`. A string with a character
+     outside the Basic Multilingual Plane passes the schema when the pattern has an element that
+     could match half of a surrogate pair. The pattern isn't mapped when it uses a backreference,
+     a lookbehind, a negative lookahead, `\b`, an inline option, an atomic group, character class
+     subtraction, a Unicode block name, or repetition counts too large for the validator. A
+     case-insensitive pattern isn't mapped either when it has a negated class or category with
+     letters, marks, or characters outside ASCII, such as `[^a-z]` or `\P{L}`, because .NET and DSC
+     exclude different case variants. It also isn't mapped when
+     `Options` includes a value other than `IgnoreCase`, `CultureInvariant`, `ExplicitCapture`,
+     `Compiled`, or `NonBacktracking`, or when a case-insensitive pattern is used in a Turkish or
+     Azerbaijani culture.
+
+   An attribute argument that isn't a constant, such as a method call, produces a warning and is
+   validated by PowerShell. Members such as `[int]::MaxValue` are supported. Null follows the same
+   rule as for `ValidateSet`: it's accepted only when the property allows null and zero or the
+   empty string satisfies the attributes. An array property that allows null accepts it when
+   `ValidateCount` with a minimum of zero is its only validation attribute. Schemas don't add a `format` for `guid`, `datetime`, or
+   `uri` properties, because PowerShell accepts more input forms than those formats allow.
+   An exported instance omits an optional numeric property that is still zero when its
+   `ValidateRange` excludes zero, and an optional property that is still null when its validation
+   attributes reject null. PowerShell validates every assignment, so the resource never set that
+   property.
+
    SecureString input must be a string, not its serialized `Length` object. Credential and
    SecureString fields, including arrays, are marked `writeOnly`; schema-validation diagnostics
    omit sensitive values and retain safe instance/schema paths.
