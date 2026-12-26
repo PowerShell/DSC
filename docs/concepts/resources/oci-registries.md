@@ -11,8 +11,9 @@ title:       Use DSC resources from OCI registries
 
 Microsoft's Desired State Configuration (DSC) platform can discover and install resources from
 Open Container Initiative (OCI) registries. You don't need to install every resource on a machine
-before you use it. DSC lists the resources that your registries publish, downloads a resource the
-first time a configuration invokes it, and keeps the downloaded files in a per-user cache.
+before you use it. DSC lists the resources that your registries publish, downloads a missing
+resource when it discovers the resources that a configuration needs, and keeps the downloaded files
+in a per-user cache.
 
 This article shows you how to:
 
@@ -43,16 +44,15 @@ Four components that ship with DSC work together:
   caches a resource.
 - The `Microsoft.DSC.Cache/Discover` extension finds cached resources and removes unused versions.
 
-When a configuration invokes a resource, DSC looks for it on the machine first. DSC contacts a
+When a configuration needs a resource, DSC looks for it on the machine first. DSC contacts a
 registry only when no local source satisfies the requested type, version, and adapter.
 
 ```mermaid
 flowchart TD
-    A[Configuration invokes a resource] --> B{Local manifest found?}
-    B -- Yes --> I[Invoke the resource]
-    B -- No --> C{Version found in the cache?}
-    C -- Yes --> I
-    C -- No --> D{Installed adapter provides it?}
+    A[Configuration needs a resource] --> B{Local or cached manifest matches?}
+    B -- Yes --> C[Select the newest matching version]
+    C --> I[Resource is ready to use]
+    B -- No --> D{Installed adapter provides it?}
     D -- Yes --> I
     D -- No --> E{Registry publishes it?}
     E -- No --> F[Error: resource not found]
@@ -60,6 +60,14 @@ flowchart TD
     G --> H[Installer publishes the version to the cache]
     H --> I
 ```
+
+DSC searches the manifests on the machine and in the cache together and selects the newest version
+that satisfies the request. A cached version `2.0.0` is selected over a local version `1.0.0` unless
+you set a version requirement. When both have the same version, DSC selects the local resource.
+
+By default, DSC discovers every resource in a configuration document before it invokes the first
+instance, and installs the missing resources at that point. This also applies to commands that
+don't change the machine, such as `dsc config validate`, `dsc config get`, and `dsc config test`.
 
 Listing resources never installs them. The `dsc resource list` command reads metadata from each
 registry and leaves the implementation files in the registry.
@@ -159,14 +167,53 @@ resources:
 dsc config set --file ./registries.dsc.config.yaml
 ```
 
+### Add a registry and use its resources in the same document
+
+By default, DSC raises an error before it invokes any instance when the document uses a resource
+that it can't find. A document that adds a registry and also uses a resource from that registry
+fails for this reason, because DSC hasn't added the registry yet.
+
+To use both in one document, set the [resourceDiscovery][10] directive to `duringDeployment`. DSC
+then looks for each resource when it processes the instance. Add a [dependsOn][11] entry to every
+instance that needs the new registry, so that DSC adds the registry first.
+
+```yaml
+# registry-and-resource.dsc.config.yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+directives:
+  resourceDiscovery: duringDeployment
+resources:
+  - name: OCI registries
+    type: Microsoft.Registry.OpenContainerInitiative/Registry
+    properties:
+      registries:
+        Microsoft:
+          location: orasdscartifacts.azurecr.io
+        contoso:
+          location: registry.contoso.com
+  - name: Contoso settings
+    type: Contoso/Settings
+    dependsOn:
+      - "[resourceId('Microsoft.Registry.OpenContainerInitiative/Registry', 'OCI registries')]"
+    properties:
+      enabled: true
+```
+
+Only the **Set** operation adds the registry. Until you apply the document once, `dsc config get`,
+`dsc config validate`, and `dsc config set --what-if` can't find the `Contoso/Settings` resource.
+
 ### Remove your registries
 
-Set an empty map to stop DSC from searching any registry for the current user.
+Set an empty map to clear the registries of the current user. The empty list also stops DSC from
+falling back to the built-in `Microsoft` registry.
 
 ```powershell
 '{"registries":{}}' |
     dsc resource set --resource Microsoft.Registry.OpenContainerInitiative/Registry --file -
 ```
+
+This command doesn't change the all-users settings or the machine policy. DSC continues to search
+the registries that they define.
 
 To restore the built-in `Microsoft` registry, delete the current-user settings file instead. For
 the location of the file, see
@@ -262,6 +309,10 @@ of its parent folders.
 You reference a registry resource the same way you reference a local resource. Set the
 [requireVersion][03] property to pin the version that DSC installs.
 
+The following example runs only on Windows, because `Microsoft.Windows/Registry` is a Windows
+resource. DSC for Windows already includes a newer version of this resource, so the example pins
+version `1.0.0` to get that version from the registry.
+
 ```yaml
 # registry-resource.dsc.config.yaml
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
@@ -280,8 +331,8 @@ resources:
 dsc config set --file ./registry-resource.dsc.config.yaml
 ```
 
-When the machine doesn't have the resource, the Installer extension gets it from the registry
-before DSC invokes it.
+When no local or cached copy satisfies the version requirement, the Installer extension gets the
+resource from the registry before DSC invokes it.
 
 ```mermaid
 sequenceDiagram
@@ -307,18 +358,26 @@ The Installer extension rejects a package when a digest or size doesn't match, w
 identity differs from the registry metadata, or when the archive contains unsafe paths. DSC never
 overwrites a version that's already in the cache.
 
-The next time you run the configuration, DSC finds the resource in the cache and doesn't contact
-the registry. The cached resource also works when the registry is unreachable.
+While the version stays in the cache, DSC uses it without contacting the registry, so it also works
+when the registry is unreachable. Cache cleanup can remove the version before the next run. For
+example, DSC removes a single resource version that's larger than the default size limit of 50 MiB.
+To keep resources available offline, change the cleanup limits. For more information, see
+[Manage the resource cache](#manage-the-resource-cache).
 
 ### When DSC doesn't install a resource
 
 DSC skips automatic installation in the following cases:
 
 - You list resources with `dsc resource list`.
-- You retrieve a schema with `dsc resource schema`.
-- You preview a change with the `--what-if` option. Run the configuration once without
-  `--what-if`, or install the resource on the machine, before you preview it.
-- The `resourcePath.restricted` setting is `true`. DSC also ignores the cache in this case.
+- You retrieve a schema with `dsc resource schema`. Registry metadata doesn't include the schema, so
+  the command fails for a resource that exists only in a registry. Install or cache the resource
+  first, unless a matching local resource or an installed adapter provides the schema.
+- You preview a change with the `--what-if` option. The preview fails when a required resource isn't
+  installed or cached. To cache the resources without applying the desired state, run
+  `dsc config get` with the same document before you preview it.
+- The `resourcePath.restricted` setting is `true`. DSC also ignores the cache in this case, and a
+  configuration that needs a registry resource fails. Install the resource in one of the
+  directories in the `resourcePath.directories` setting before you run the configuration.
 
 ## Handle registry throttling
 
@@ -353,9 +412,20 @@ resources:
 DSC retries only status `429`. Any other HTTP error fails the request immediately.
 
 > [!CAUTION]
-> The Discover and Installer extensions stop after 300 seconds. Because the delay doubles with
-> each retry, a value greater than `8` can exceed that limit when a registry keeps throttling the
-> same request. DSC then stops the entire operation, including the results from other registries.
+> By default, a request to the Discover or Installer extension times out after 300 seconds. Because
+> the delay doubles with each retry, a value greater than `8` can exceed that limit when a registry
+> keeps throttling the same request.
+
+The effect of a timeout depends on the extension:
+
+- When the Discover extension times out, DSC writes a warning and discards the results from every OCI
+  registry for that command. DSC continues with the local resources and the results from other
+  extensions.
+- When the Installer extension times out, DSC can't install the resource and the command fails.
+
+To change the time limit, define `requestTimeoutMS` in the `resourceTimeouts` setting. This setting
+overrides the default of every resource and extension that uses JSON-RPC. For more information, see
+[JSON-RPC resources][12].
 
 To see each retry, run the command with debug tracing. Every retry writes a message with the delay
 and the number of retries that remain.
@@ -454,3 +524,6 @@ run the configuration again.
 [07]: ../../reference/resources/Microsoft/DSC/Cache/Settings/index.md
 [08]: ../../reference/cli/resource/list.md
 [09]: https://github.com/PowerShell/DSC/pull/1826
+[10]: ../../reference/schemas/config/directives.md#resourcediscovery
+[11]: ../../reference/schemas/config/resource.md#dependson
+[12]: ./anatomy.md#json-rpc-resources
