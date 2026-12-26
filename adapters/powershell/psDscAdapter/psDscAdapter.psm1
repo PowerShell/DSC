@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-$script:CurrentCacheSchemaVersion = 10
+$script:CurrentCacheSchemaVersion = 11
 $ErrorActionPreference = 'Stop'
 
 function Import-PSDSCModule {
@@ -151,6 +151,8 @@ function FindAndParseResourceDefinitions {
         [Parameter(Mandatory = $true)]
         [string]$filePath,
         [Parameter(Mandatory = $true)]
+        [string]$moduleName,
+        [Parameter(Mandatory = $true)]
         [version]$moduleVersion
     )
 
@@ -195,8 +197,8 @@ function FindAndParseResourceDefinitions {
                 $DscResourceInfo.ImplementationDetail = 'ClassBased'
                 $DscResourceInfo.Module = $filePath
                 $DscResourceInfo.Path = $filePath
-                #TODO: ModuleName, Version and ParentPath should be taken from psd1 contents
-                $DscResourceInfo.ModuleName = [System.IO.Path]::GetFileNameWithoutExtension($filePath)
+                #TODO: ParentPath should be taken from psd1 contents
+                $DscResourceInfo.ModuleName = $moduleName
                 $DscResourceInfo.ParentPath = [System.IO.Path]::GetDirectoryName($filePath)
                 $DscResourceInfo.Version = ConvertTo-SemanticVersionString $moduleVersion
 
@@ -247,11 +249,50 @@ function GetExportMethod ($ResourceType, $HasFilterProperties, $ResourceTypeName
     return $method
 }
 
+<#
+.SYNOPSIS
+    Finds a nested module in the folder of the module that lists it.
+
+.DESCRIPTION
+    When a manifest names all of its exports, `Get-Module -ListAvailable` does not analyze the nested
+    modules. They then have no version, and a name without a folder gets a path in the current
+    location instead of in the module folder. Any other nested module is returned unchanged.
+#>
+function Resolve-NestedModule {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [PSModuleInfo]$parentModule,
+        [Parameter(Mandatory = $true)]
+        [PSModuleInfo]$nestedModule
+    )
+
+    $currentLocation = (Get-Location -PSProvider FileSystem).ProviderPath
+    if ($null -ne $nestedModule.Version -or [System.IO.Path]::GetDirectoryName($nestedModule.Path) -ne $currentLocation.TrimEnd([System.IO.Path]::DirectorySeparatorChar)) {
+        return $nestedModule
+    }
+
+    $basePath = Join-Path $parentModule.ModuleBase ([System.IO.Path]::GetFileName($nestedModule.Path))
+    foreach ($extension in '', '.psd1', '.psm1') {
+        $candidate = $basePath + $extension
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $resolvedModule = Get-Module -ListAvailable -Name $candidate -ErrorAction Ignore | Select-Object -First 1
+            if ($resolvedModule) {
+                return $resolvedModule
+            }
+        }
+    }
+
+    return $nestedModule
+}
+
 function LoadPowerShellClassResourcesFromModule {
     [CmdletBinding(HelpUri = '')]
     param(
         [Parameter(Mandatory = $true)]
-        [PSModuleInfo]$moduleInfo
+        [PSModuleInfo]$moduleInfo,
+        # The module that users import. Resources in nested modules belong to it, not to the nested file.
+        [PSModuleInfo]$owningModule = $moduleInfo
     )
 
     Write-Debug -Debug -Message "Loading resources from module '$($moduleInfo.Path)'"
@@ -263,15 +304,20 @@ function LoadPowerShellClassResourcesFromModule {
             return
         }
 
-        $scriptPath = Join-Path $moduleInfo.ModuleBase  $moduleInfo.RootModule
+        # `Get-Module -ListAvailable` reports a full path when the module has no manifest root module
+        $scriptPath = if ([System.IO.Path]::IsPathRooted($moduleInfo.RootModule)) {
+            $moduleInfo.RootModule
+        } else {
+            Join-Path $moduleInfo.ModuleBase $moduleInfo.RootModule
+        }
     }
     else {
         $scriptPath = $moduleInfo.Path;
     }
 
-    $version = if ($moduleInfo.Version) { $moduleInfo.Version } else { [version]'0.0.0' }
+    $version = if ($owningModule.Version) { $owningModule.Version } else { [version]'0.0.0' }
     $Resources = [System.Collections.Generic.List[DscResourceInfo]]::new()
-    $FoundResources = FindAndParseResourceDefinitions $scriptPath $version
+    $FoundResources = FindAndParseResourceDefinitions -filePath $scriptPath -moduleName $owningModule.Name -moduleVersion $version
     if ($FoundResources) {
         foreach ($res in $FoundResources) {
             $Resources.Add($res)
@@ -280,7 +326,8 @@ function LoadPowerShellClassResourcesFromModule {
 
     if ($moduleInfo.NestedModules) {
         foreach ($nestedModule in $moduleInfo.NestedModules) {
-            $resourcesOfNestedModules = LoadPowerShellClassResourcesFromModule $nestedModule
+            $resolvedModule = Resolve-NestedModule -parentModule $moduleInfo -nestedModule $nestedModule
+            $resourcesOfNestedModules = LoadPowerShellClassResourcesFromModule -moduleInfo $resolvedModule -owningModule $owningModule
             if ($resourcesOfNestedModules) {
                 foreach ($res in $resourcesOfNestedModules) {
                     $Resources.Add($res)

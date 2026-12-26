@@ -504,4 +504,56 @@ class SampleResource {
             $env:PSModulePath = $OldPSModulePath
         }
     }
+
+    It 'Discovery uses the module name and version when the class files have other names' {
+        $modulePath = Join-Path $TestDrive 'RenamedDiscovery'
+        New-Item -Path (Join-Path $modulePath 'parts') -ItemType Directory -Force | Out-Null
+        $classFiles = [ordered]@{
+            'Classes.psm1' = 'RootResource'
+            'Part00.psm1' = 'SiblingResource'
+            'Part01.psm1' = 'NoExtensionResource'
+            'Inner.psm1' = 'InnerManifestResource'
+            'parts/Part02.psm1' = 'SubfolderResource'
+        }
+        foreach ($file in $classFiles.GetEnumerator()) {
+            @"
+[DscResource()]
+class $($file.Value) {
+    [DscProperty(Key)]
+    [string] `$Name
+
+    [$($file.Value)] Get() { return `$this }
+    [bool] Test() { return `$true }
+    [void] Set() { }
+}
+"@ | Set-Content -Path (Join-Path $modulePath $file.Key)
+        }
+        @'
+@{
+    RootModule = 'Classes.psm1'
+    NestedModules = @('Part00.psm1', 'Part01', 'Inner.psd1', 'parts/Part02.psm1')
+    ModuleVersion = '1.2.3'
+    GUID = '0f0a1f0e-3f0c-4a53-9b0c-5f2f6a4d7c11'
+    DscResourcesToExport = @('RootResource', 'SiblingResource', 'NoExtensionResource', 'InnerManifestResource', 'SubfolderResource')
+    FunctionsToExport = @()
+    CmdletsToExport = @()
+    AliasesToExport = @()
+}
+'@ | Set-Content -Path (Join-Path $modulePath 'RenamedDiscovery.psd1')
+        "@{ RootModule = 'Inner.psm1'; ModuleVersion = '9.9.9'; DscResourcesToExport = @('InnerManifestResource') }" |
+            Set-Content -Path (Join-Path $modulePath 'Inner.psd1')
+
+        $oldModulePath = $env:PSModulePath
+        try {
+            $env:PSModulePath = "$TestDrive" + [System.IO.Path]::PathSeparator + $env:PSModulePath
+            $out = dsc resource list -a Microsoft.Adapter/PowerShell 'RenamedDiscovery/*' 2> $TestDrive/error.log | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.log -Raw)
+            $out.type | Sort-Object | Should -BeExactly ($classFiles.Values | ForEach-Object { "RenamedDiscovery/$_" } | Sort-Object)
+            $out.version | Sort-Object -Unique | Should -BeExactly '1.2.3'
+            $out.directory | Sort-Object -Unique | Should -BeExactly @($modulePath, (Join-Path $modulePath 'parts'))
+        }
+        finally {
+            $env:PSModulePath = $oldModulePath
+        }
+    }
 }
