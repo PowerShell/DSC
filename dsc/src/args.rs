@@ -177,6 +177,9 @@ pub enum ConfigSubCommand {
         // Used by Assertion resource to return `test` result as a configuration `test` result
         #[clap(long, hide = true)]
         as_config: bool,
+        // Used by Assertion resource, whose `set` runs `test`, when it's invoked as part of a what-if
+        #[clap(long, hide = true)]
+        what_if: bool,
     },
     #[clap(name = "validate", about = t!("args.validateAbout").to_string(), hide = true)]
     Validate {

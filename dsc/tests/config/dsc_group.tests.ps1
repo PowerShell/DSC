@@ -93,4 +93,139 @@ hadErrors: false
 '@ -Because $out
     }
 
+
+    Context 'state before the set of nested resources' {
+        BeforeAll {
+            # Each action adds a line to the log when it runs, to count the runs
+            @'
+Add-Content -LiteralPath $env:TEST_NESTED_ACTION_LOG -Value 'ran'
+@{ ran = $true } | ConvertTo-Json -Compress
+'@ | Set-Content -LiteralPath (Join-Path $TestDrive 'nested.ps1')
+
+            foreach ($action in @(
+                @{ name = 'SetOnly'; operations = @('set') }
+                @{ name = 'GetAndSet'; operations = @('get', 'set') }
+                @{ name = 'TestOnly'; operations = @('test') }
+            )) {
+                @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json'
+                    type = "Test/$($action.name)"
+                    version = '0.1.0'
+                    invoke = @{
+                        executable = 'pwsh'
+                        args = @('-NoLogo', '-NonInteractive', '-NoProfile', '-File', './nested.ps1', @{ whatIfArg = '-WhatIf' })
+                        outputSchema = @{ embedded = @{ type = 'object' } }
+                    }
+                    supportedOperations = $action.operations
+                } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive "$($action.name).dsc.action.json")
+            }
+
+            # Wraps the resources in the group resources, from the outermost to the innermost
+            function New-NestedConfig {
+                param([string[]]$Groups, [object[]]$Resources)
+
+                $config = @{
+                    '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                    resources = $Resources
+                }
+                for ($i = $Groups.Count - 1; $i -ge 0; $i--) {
+                    $properties = if ($Groups[$i] -eq 'Include') {
+                        @{ configurationContent = ($config | ConvertTo-Json -Depth 30 -Compress) }
+                    } else {
+                        $config
+                    }
+                    $config = @{
+                        '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                        resources = @(@{ name = "level $i"; type = "Microsoft.DSC/$($Groups[$i])"; properties = $properties })
+                    }
+                }
+                $config | ConvertTo-Json -Depth 30 -Compress
+            }
+        }
+
+        BeforeEach {
+            $previousResourcePath = $env:DSC_RESOURCE_PATH
+            $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $previousActionLog = $env:TEST_NESTED_ACTION_LOG
+            $env:DSC_RESOURCE_PATH = $TestDrive
+            $env:DSC_RESTRICTED_PATH = $null
+            $env:TEST_NESTED_ACTION_LOG = Join-Path $TestDrive "$([guid]::NewGuid()).log"
+        }
+
+        AfterEach {
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+            $env:TEST_NESTED_ACTION_LOG = $previousActionLog
+        }
+
+        It '<operation> runs a <action> action once in <groups>' -TestCases @(
+            foreach ($operation in 'set', 'set --what-if') {
+                @{ operation = $operation; action = 'SetOnly'; groups = @('Group') }
+                @{ operation = $operation; action = 'SetOnly'; groups = @('Include') }
+                @{ operation = $operation; action = 'SetOnly'; groups = @('Group', 'Include') }
+                @{ operation = $operation; action = 'GetAndSet'; groups = @('Group') }
+                @{ operation = $operation; action = 'GetAndSet'; groups = @('Include') }
+                @{ operation = $operation; action = 'TestOnly'; groups = @('Assertion') }
+            }
+        ) {
+            param($operation, $action, $groups)
+
+            $config = New-NestedConfig -Groups $groups -Resources @(@{ name = 'action'; type = "Test/$action" })
+            [string[]]$arguments = $operation -split ' '
+            $null = dsc config @arguments -i $config 2> "$TestDrive/error.log"
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+            @(Get-Content -LiteralPath $env:TEST_NESTED_ACTION_LOG).Count | Should -Be 1
+        }
+
+        It '<operation> evaluates a stateChanged condition in <group>' -TestCases @(
+            foreach ($operation in 'set', 'set --what-if') {
+                @{ operation = $operation; group = 'Group' }
+                @{ operation = $operation; group = 'Include' }
+            }
+        ) {
+            param($operation, $group)
+
+            $config = New-NestedConfig -Groups $group -Resources @(
+                @{ name = 'first'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'same' } }
+                foreach ($condition in "stateChanged(resourceId('Microsoft.DSC.Debug/Echo', 'first'))", "not(stateChanged(resourceId('Microsoft.DSC.Debug/Echo', 'first')))") {
+                    @{
+                        name = "when $condition"
+                        type = 'Microsoft.DSC.Debug/Echo'
+                        condition = "[$condition]"
+                        properties = @{ output = 'ran' }
+                        dependsOn = @("[resourceId('Microsoft.DSC.Debug/Echo', 'first')]")
+                    }
+                }
+            )
+            [string[]]$arguments = $operation -split ' '
+            $out = dsc config @arguments -i $config 2> "$TestDrive/error.log" | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+            $children = if ($group -eq 'Include') { $out.results[0].result.afterState } else { $out.results[0].result }
+            $children.name | Should -Be @('first', "when not(stateChanged(resourceId('Microsoft.DSC.Debug/Echo', 'first')))")
+        }
+
+        It 'set returns the state before the set of the resources nested in <groups>' -TestCases @(
+            @{ groups = @('Include') }
+            @{ groups = @('Include', 'Include') }
+            @{ groups = @('Include', 'Group') }
+            @{ groups = @('Assertion') }
+        ) {
+            param($groups)
+
+            $config = New-NestedConfig -Groups $groups -Resources @(
+                @{ name = 'child'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'state' } }
+            )
+            $out = dsc config set -i $config 2> "$TestDrive/error.log" | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+            $before = $out.results[0].result.beforeState
+            if ($groups.Count -gt 1) {
+                $before[0].type | Should -BeExactly "Microsoft.DSC/$($groups[1])"
+                $before = $before[0].result
+            }
+            $before.Count | Should -Be 1
+            $before[0].name | Should -BeExactly 'child'
+            $before[0].type | Should -BeExactly 'Microsoft.DSC.Debug/Echo'
+            $before[0].result.actualState.output | Should -BeExactly 'state'
+        }
+    }
 }
