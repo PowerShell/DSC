@@ -7,13 +7,14 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, parameters::SECURE_VALUE_REDACTED, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
+use crate::configure::input_diagnostic_schema;
 use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_with_schemas, schema_error_message, DscResource},
+    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -669,8 +670,12 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
 ///
 /// Error is returned if the underlying command returns a non-zero exit code.
 pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) -> Result<ValidateResult, DscError> {
+    invoke_validate_with_diagnostics(resource, config, context, false)
+}
+
+fn invoke_validate_with_diagnostics(resource: &DscResource, config: &str, context: &Context, hide_values: bool) -> Result<ValidateResult, DscError> {
     trace!("{}", t!("dscresources.commandResource.invokeValidateConfig", resource = &resource.type_name,
-        config = serde_json::from_str::<serde_json::Value>(config).map(|value| redact(&value)) : {:?}));
+        config = validation_input_diagnostics(resource, config, context, hide_values) : {:?}));
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -740,7 +745,7 @@ pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, D
     Ok(schema)
 }
 
-fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Context) -> Result<(), DscError> {
+fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Context) -> Result<bool, DscError> {
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
@@ -769,15 +774,10 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
             if manifest.validate.is_some() {
                 let result = invoke_validate(resource, input, context)?;
                 if result.valid {
-                    return Ok(());
+                    return Ok(validation_input_is_sensitive(resource, input, context));
                 }
 
-                let reason = result
-                    .reason
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| t!("dscresources.commandResource.resourceInvalidJson").to_string());
-                return Err(DscError::Validation(reason));
+                return Err(validation_failure(resource, input, context, false, result));
             }
 
             get_schema(resource, context)?
@@ -798,7 +798,7 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
         let diagnostic_schemas = std::iter::once(&compiled.schema).chain(target_schema.iter());
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
-    Ok(())
+    Ok(redact_expression_inputs(&json, &compiled.schema) != json)
 }
 
 #[test]
@@ -849,10 +849,11 @@ fn explicit_export_filter_does_not_require_resource_schema() {
         "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
         "type": "Test/ExportFilterOnly", "version": "1.0.0",
         "export": {"executable": "export-must-not-run", "schema": {
-            "embedded": {"properties": {"count": {"type": "integer"}}}
+            "embedded": {"properties": {"count": {"type": "integer"}, "token": {"writeOnly": true}}}
         }}
     })).unwrap());
-    assert!(verify_with_export_schema("{}", &resource, &Context::new()).is_ok());
+    assert!(!verify_with_export_schema(r#"{"count":1}"#, &resource, &Context::new()).unwrap());
+    assert!(verify_with_export_schema(r#"{"token":"filter-canary"}"#, &resource, &Context::new()).unwrap());
     let error = verify_with_export_schema(r#"{"count":"invalid-public"}"#, &resource, &Context::new())
         .unwrap_err().to_string();
     assert!(error.contains("integer"), "{error}");
@@ -935,11 +936,17 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &export.require_security_context, &command_resource.type_name, &Operation::Export)?;
 
+    let mut export_context;
+    let mut context = context;
     if let Some(input) = input.filter(|input| !input.is_empty()) {
         if matches!(export.schema_or_filtering, Some(ExportSchemaOrFiltering::SupportsFiltering(false))) {
             return Err(DscError::Operation(t!("dscresources.commandResource.exportFilteringNotSupported", resource = &resource.type_name).to_string()));
         }
-        verify_with_export_schema(input, resource, context)?;
+        if verify_with_export_schema(input, resource, context)? {
+            export_context = context.clone();
+            export_context.inherited_sensitive_inputs = true;
+            context = &export_context;
+        }
     }
 
     let (_exit_code, stdout, stderr) = invoke_native(resource, "export", input, context, None, None, &export.executable, || {
@@ -1543,16 +1550,21 @@ fn output_diagnostics_retain_input_and_output_sensitivity_without_input_constrai
             "properties": {"credential": {"$ref": "#/$defs/secret"}},
             "x-dsc-outputSchema": {
                 "$defs": {"secret": {"type": "integer", "writeOnly": !input_sensitive}},
-                "properties": {"credential": {"$ref": "#/$defs/secret"}}
+                "properties": {"credential": {"$ref": "#/$defs/secret"}, "observed": {"type": "integer"}}
             }
         })).unwrap());
         let mut context = Context::new();
-        context.target_resource = Some(target);
+        context.target_resource = Some(target.clone());
         assert!(verify_json(&adapter, r#"{"credential":42}"#, &context, ValidationKind::Output).is_ok());
         let error = verify_json(&adapter, r#"{"credential":"output-canary"}"#, &context, ValidationKind::Output)
             .unwrap_err().to_string();
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("output-canary"), "{error}");
+
+        context.set_resource_properties(&target, Some(serde_json::from_str(r#"{"credential":"echo-canary"}"#).unwrap()));
+        let error = verify_json(&adapter, r#"{"observed":"echo-canary"}"#, &context, ValidationKind::Output)
+            .unwrap_err().to_string();
+        assert_eq!(error.contains("echo-canary"), !input_sensitive, "{error}");
     }
 }
 
@@ -1590,28 +1602,95 @@ pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Conte
             .is_some_and(|adapter| adapter.input_kind == AdapterInputKind::Single)
 }
 
+pub(super) fn validation_input_diagnostics(resource: &DscResource, input: &str, context: &Context, hide_values: bool) -> Value {
+    let hidden = || Value::String(SECURE_VALUE_REDACTED.to_string());
+    if hide_values || context.has_sensitive_evaluated_inputs() {
+        return hidden();
+    }
+    let target = if is_single_resource_adapter(resource, context) {
+        context.target_resource.as_ref()
+    } else if resource.kind == Kind::Resource {
+        Some(resource)
+    } else {
+        None
+    };
+    if let Some(schema) = target.and_then(|target| input_diagnostic_schema(target))
+        && let Ok(value) = serde_json::from_str(input)
+        && let Ok(mut parser) = crate::parser::Statement::new()
+        && !parser.value_may_produce_sensitive_value(&value) {
+        redact_expression_inputs(&value, &schema)
+    } else {
+        hidden()
+    }
+}
+
+fn validation_input_is_sensitive(resource: &DscResource, input: &str, context: &Context) -> bool {
+    serde_json::from_str::<Value>(input).map_or(true, |value| {
+        validation_input_diagnostics(resource, input, context, false) != value
+    })
+}
+
+fn validation_failure(resource: &DscResource, input: &str, context: &Context, hide_values: bool, result: ValidateResult) -> DscError {
+    let reason = if hide_values || validation_input_is_sensitive(resource, input, context) {
+        t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()
+    } else {
+        result.reason
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| t!("dscresources.commandResource.resourceInvalidJson").to_string())
+    };
+    DscError::Validation(reason)
+}
+
+#[test]
+fn configuration_validation_traces_mask_sensitive_and_unclassified_inputs() {
+    use serde_json::json;
+
+    let mut resource = DscResource::new();
+    resource.kind = Kind::Resource;
+    let context = Context::new();
+    let input = r#"{"token":"private-canary","name":"public"}"#;
+    let hidden = json!(SECURE_VALUE_REDACTED);
+    assert_eq!(validation_input_diagnostics(&resource, input, &context, false), hidden);
+
+    resource.schema = json!({"properties": {"token": {"writeOnly": true}}}).as_object().cloned();
+    assert_eq!(validation_input_diagnostics(&resource, input, &context, false),
+        json!({"token": SECURE_VALUE_REDACTED, "name": "public"}));
+    for input in [r#"{"name":"[json('{\"secureString\":\"private-canary\"}').secureString]"}"#, "{\"name\":"] {
+        assert_eq!(validation_input_diagnostics(&resource, input, &context, false), hidden);
+    }
+    for (input, hide_values, redacted) in [(input, false, true), (r#"{"name":"public"}"#, true, true), (r#"{"name":"public"}"#, false, false)] {
+        let result = ValidateResult { valid: false, reason: Some("validator-canary".to_string()) };
+        let error = validation_failure(&resource, input, &context, hide_values, result).to_string();
+        assert_eq!(error.contains("validator-canary"), !redacted, "{error}");
+    }
+    assert_eq!(validation_input_diagnostics(&resource, input, &context, true), hidden);
+    let mut sensitive_context = context.clone();
+    sensitive_context.insert_reference("prior".to_string(), json!({"token": {"secureString": "private-canary"}}), false);
+    assert_eq!(validation_input_diagnostics(&resource, input, &sensitive_context, false), hidden);
+    for kind in [Kind::Group, Kind::Importer] {
+        resource.kind = kind;
+        assert_eq!(validation_input_diagnostics(&resource, input, &context, false), hidden);
+    }
+}
+
 fn verify_json(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind) -> Result<(), DscError> {
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
     // An adapter's input validator does not define the target's returned-state contract.
-    let adapter_output = is_single_resource_adapter(resource, context)
-        && matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    let returned_state = matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    let adapter_output = is_single_resource_adapter(resource, context) && returned_state;
+    let hide_values = context.has_sensitive_evaluated_inputs()
+        || (returned_state && context.has_sensitive_expression_inputs());
     if manifest.validate.is_some() && !adapter_output {
-        trace!("{}", t!("dscresources.commandResource.validateJson",
-            json = serde_json::from_str::<serde_json::Value>(json).map(|value| redact(&value)) : {:?}));
-        let result = invoke_validate(resource, json, context)?;
+        let result = invoke_validate_with_diagnostics(resource, json, context, hide_values)?;
         if result.valid {
             return Ok(());
         }
 
-        let reason = result
-            .reason
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| t!("dscresources.commandResource.resourceInvalidJson").to_string());
-        return Err(DscError::Validation(reason));
+        return Err(validation_failure(resource, json, context, hide_values, result));
     }
 
     // otherwise, use schema validation
@@ -1623,11 +1702,22 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     };
     let compiled = context.schema_validators.get_or_compile(schema, variant)?;
     let json: Value = serde_json::from_str(json)?;
-    let diagnostic_schemas = [&compiled.schema];
+    let diagnostic = || {
+        if hide_values {
+            Value::String(SECURE_VALUE_REDACTED.to_string())
+        } else if matches!(validation_kind, ValidationKind::Output | ValidationKind::Export) {
+            redact_with_schemas(&json, [&compiled.schema])
+        } else if !is_single_resource_adapter(resource, context)
+            && crate::configure::has_unclassified_input_envelope(resource) {
+            Value::String(SECURE_VALUE_REDACTED.to_string())
+        } else {
+            redact_expression_inputs(&json, &compiled.schema)
+        }
+    };
     trace!("{}", t!("dscresources.commandResource.verifyJson", resource = resource.type_name,
-        json = redact_with_schemas(&json, diagnostic_schemas) : {:?}));
+        json = diagnostic() : {:?}));
     if let Err(err) = compiled.validator.validate(&json) {
-        return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
+        return Err(DscError::Schema(schema_error_with_diagnostic_view(&err, &json, &diagnostic())));
     }
 
     Ok(())

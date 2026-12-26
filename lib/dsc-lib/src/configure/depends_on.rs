@@ -31,7 +31,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
     for resource in &config.resources {
         // validate that the resource isn't specified more than once in the config
         if config.resources.iter().filter(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type).count() > 1 {
-            return Err(DscError::Validation(t!("configure.dependsOn.duplicateResource", name = resource.name, type_name = resource.resource_type).to_string()));
+            return Err(DscError::Validation(t!("configure.dependsOn.duplicateResource", name = context.diagnostic_expression(&resource.name), type_name = resource.resource_type).to_string()));
         }
 
         let mut dependency_already_in_order = true;
@@ -40,22 +40,23 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
         if resource.copy.is_none()
             && let Some(depends_on) = resource.depends_on.clone() {
                 for dependency in depends_on {
+                    let redact = parser.redacts_expression_diagnostics(&dependency, context);
                     let statement = parser.parse_and_execute(&dependency, context)?;
                     let Some(string_result) = statement.as_str() else {
-                        return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = dependency).to_string()));
+                        return Err(invalid_dependency(&dependency, redact));
                     };
-                    let (resource_type, resource_name) = get_type_and_name(string_result)?;
+                    let (resource_type, resource_name) = parse_dependency(string_result, redact)?;
 
                     if order.iter().any(|r| dependency_name(r) == resource_name && r.resource_type == resource_type) {
                         continue;
                     }
 
                     let Some(dependency_resource) = config.resources.iter().find(|r| dependency_name(r) == resource_name) else {
-                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyNotFound", dependency_name = resource_name, resource_name = resource.name).to_string()));
+                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyNotFound", dependency_name = diagnostic_dependency(&resource_name, redact), resource_name = context.diagnostic_expression(&resource.name)).to_string()));
                     };
 
                     if dependency_resource.resource_type != resource_type {
-                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyTypeMismatch", resource_type = resource_type, dependency_type = dependency_resource.resource_type, resource_name = resource.name).to_string()));
+                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyTypeMismatch", resource_type = diagnostic_dependency(resource_type.as_ref(), redact), dependency_type = dependency_resource.resource_type, resource_name = context.diagnostic_expression(&resource.name)).to_string()));
                     }
 
                     unroll_and_push(&mut order, dependency_resource, parser, context, config)?;
@@ -73,14 +74,15 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                 // check if the order has resource before its dependencies
                 let resource_index = order.iter().position(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.resourceNotInOrder").to_string()))?;
                 for dependency in depends_on {
+                  let redact = parser.redacts_expression_diagnostics(dependency, context);
                   let statement = parser.parse_and_execute(dependency, context)?;
                   let Some(string_result) = statement.as_str() else {
-                      return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = dependency).to_string()));
+                      return Err(invalid_dependency(dependency, redact));
                   };
-                  let (resource_type, resource_name) = get_type_and_name(string_result)?;
+                  let (resource_type, resource_name) = parse_dependency(string_result, redact)?;
                   let dependency_index = order.iter().position(|r| dependency_name(r) == resource_name && r.resource_type == resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.dependencyNotInOrder").to_string()))?;
                   if resource_index < dependency_index {
-                      return Err(DscError::Validation(t!("configure.dependsOn.circularDependency", resource_name = resource.name).to_string()));
+                      return Err(DscError::Validation(t!("configure.dependsOn.circularDependency", resource_name = context.diagnostic_expression(&resource.name)).to_string()));
                   }
                 }
             }
@@ -92,7 +94,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
     }
 
     debug!("{}: {:?}", t!("configure.dependsOn.invocationOrder"),
-        order.iter().map(|resource| (&resource.resource_type, &resource.name)).collect::<Vec<_>>());
+        order.iter().map(|resource| (&resource.resource_type, context.diagnostic_expression(&resource.name))).collect::<Vec<_>>());
     Ok(order)
 }
 
@@ -140,7 +142,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
 fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut Statement, context: &mut Context, config: &Configuration) -> Result<(), DscError> {
   // if the resource contains `Copy`, unroll it
   if let Some(copy) = &resource.copy {
-      debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = copy.count));
+      debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = super::diagnostic_copy_count(&copy.count)));
       warn!("{}", t!("configure.mod.copyDeprecated", name = &copy.name));
       context.process_mode.set(ProcessMode::Copy);
       context.copy_current_loop_name.clone_from(&copy.name);
@@ -148,10 +150,11 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
       let count: i64 = match &copy.count {
           IntOrExpression::Int(i) => *i,
           IntOrExpression::Expression(e) => {
+              let diagnostic = context.diagnostic_expression(e);
               let Value::Number(n) = parser.parse_and_execute(e, context)? else {
-                  return Err(DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = e).to_string()))
+                  return Err(DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = diagnostic).to_string()))
               };
-              n.as_i64().ok_or_else(|| DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = e).to_string()))?
+              n.as_i64().ok_or_else(|| DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = diagnostic).to_string()))?
           },
       };
       for i in 0..count {
@@ -160,11 +163,12 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           // Handle dependencies for this copy iteration
           if let Some(depends_on) = &resource.depends_on {
               for dependency in depends_on {
+                  let redact = parser.redacts_expression_diagnostics(dependency, context);
                   let statement = parser.parse_and_execute(dependency, context)?;
                   let Some(string_result) = statement.as_str() else {
-                      return Err(DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = dependency).to_string()));
+                      return Err(invalid_dependency(dependency, redact));
                   };
-                  let (resource_type, resource_name) = get_type_and_name(string_result)?;
+                  let (resource_type, resource_name) = parse_dependency(string_result, redact)?;
 
                   // Check if the dependency is already in the order (expanded)
                   if order.iter().any(|r| dependency_name(r) == resource_name && r.resource_type == resource_type) {
@@ -179,7 +183,7 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
                   // Find the dependency in config.resources - it might be a copy loop template
                   // We need to find by type since the name is the template expression
                   let Some(dependency_resource) = config.resources.iter().find(|r| r.resource_type == resource_type) else {
-                      return Err(DscError::Validation(t!("configure.dependsOn.dependencyNotFound", dependency_name = resource_name, resource_name = resource.name).to_string()));
+                      return Err(DscError::Validation(t!("configure.dependsOn.dependencyNotFound", dependency_name = diagnostic_dependency(&resource_name, redact), resource_name = context.diagnostic_expression(&resource.name)).to_string()));
                   };
 
                   // If it's a copy loop resource, we need to expand it first
@@ -202,10 +206,15 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           }
 
           let mut new_resource = resource.clone();
+          let sensitive_name = super::value_is_expression(&resource.name)
+              && parser.redacts_expression_diagnostics(&resource.name, context);
           let Value::String(new_name) = parser.parse_and_execute(&resource.name, context)? else {
               return Err(DscError::Parser(t!("configure.mod.copyNameResultNotString").to_string()))
           };
-          new_resource.name = new_name.to_string();
+          if sensitive_name {
+              context.mark_sensitive_name(new_name.clone());
+          }
+          new_resource.name = new_name;
 
           // Store copy loop context in resource metadata under Microsoft.DSC for later use by reference()
           let mut metadata = new_resource.metadata.clone().unwrap_or_else(|| {
@@ -256,6 +265,18 @@ pub(super) fn get_type_and_name(statement: &str) -> Result<(FullyQualifiedTypeNa
     let decoded_name = urlencoding::decode(parts[1]).map_err(|_| DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = statement).to_string()))?;
     let type_name = parts[0].parse()?;
     Ok((type_name, decoded_name.into_owned()))
+}
+
+fn diagnostic_dependency(statement: &str, redact: bool) -> &str {
+    if redact { super::parameters::SECURE_VALUE_REDACTED } else { statement }
+}
+
+pub(super) fn invalid_dependency(statement: &str, redact: bool) -> DscError {
+    DscError::Validation(t!("configure.dependsOn.syntaxIncorrect", dependency = diagnostic_dependency(statement, redact)).to_string())
+}
+
+pub(super) fn parse_dependency(statement: &str, redact: bool) -> Result<(FullyQualifiedTypeName, String), DscError> {
+    get_type_and_name(statement).map_err(|error| if redact { invalid_dependency(statement, true) } else { error })
 }
 
 #[cfg(test)]

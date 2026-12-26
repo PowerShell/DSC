@@ -140,7 +140,7 @@ impl Function {
         }
 
         if context.is_config_resource_scope() && resolved_args.iter().any(crate::util::contains_secure_value) {
-            return Err(DscError::Validation(t!("parser.secureValueTransformation").to_string()));
+            return Err(DscError::SecureValueTransformation);
         }
         function_dispatcher.invoke(&self.name, &resolved_args, context)
     }

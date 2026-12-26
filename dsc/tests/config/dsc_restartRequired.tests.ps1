@@ -118,15 +118,7 @@ Describe '_restartRequired tests' {
 
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - service: myService
-                - process:
-                    name: myProcess
-                    id: 1234
+        resources: []
         outputs:
           unknown:
             type: bool
@@ -141,15 +133,7 @@ Describe '_restartRequired tests' {
     It 'restartRequired function returns error if invalid kind specified' {
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - service: myService
-                - process:
-                    name: myProcess
-                    id: 1234
+        resources: []
         outputs:
           unknown:
             type: bool
@@ -164,12 +148,7 @@ Describe '_restartRequired tests' {
     It 'restartRequired function returns an error if name used with system kind' {
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - system: mySystem
+        resources: []
         outputs:
           unknown:
             type: bool

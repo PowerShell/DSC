@@ -2,14 +2,16 @@
 // Licensed under the MIT License.
 
 use time::OffsetDateTime;
-use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::DscResource,extensions::dscextension::DscExtension};
+use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::{DscResource, redact_expression_inputs},extensions::dscextension::DscExtension};
 use crate::functions::try_which::LookupCache;
+use crate::resources::resource_invoke::ResourceInvoke;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
 
-use super::config_doc::{DataType, RestartRequired, SecurityContextKind};
+use super::config_doc::{Configuration, DataType, RestartRequired, SecurityContextKind};
+use super::parameters::SECURE_VALUE_REDACTED;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum ProcessMode {
@@ -49,6 +51,11 @@ pub(crate) struct ConfigResourceOutcome {
     pub restart_required: Option<Vec<RestartRequired>>,
 }
 
+/// Expression and invocation state.
+///
+/// Hosts that previously assigned `properties`, `references`, or `variables` directly
+/// must now use [`Self::set_unclassified_properties`], [`Self::insert_reference`], or
+/// [`Self::insert_variable`] so the values and their diagnostic classification stay in sync.
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) config_resource_outcome: std::sync::Arc<std::sync::Mutex<Option<ConfigResourceOutcome>>>,
@@ -79,8 +86,15 @@ pub struct Context {
     pub process_expressions: bool,
     pub process_mode: ProcessMode,
     pub processing_parameter_defaults: bool,
-    pub properties: Option<Map<String, Value>>,
-    pub references: Map<String, Value>,
+    properties: Option<Map<String, Value>>,
+    properties_sensitive: bool,
+    evaluated_properties_sensitive: bool,
+    references: Map<String, Value>,
+    sensitive_references: HashSet<String>,
+    sensitive_variables: HashSet<String>,
+    sensitive_names: HashSet<String>,
+    sensitive_declarations: bool,
+    pub(crate) inherited_sensitive_inputs: bool,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
     /// The resource IDs of the instances whose what-if set DSC simulated from a test.
@@ -94,10 +108,132 @@ pub struct Context {
     pub system_root: PathBuf,
     pub target_resource: Option<DscResource>,
     pub user_functions: HashMap<String, UserFunctionDefinition>,
-    pub variables: Map<String, Value>,
+    variables: Map<String, Value>,
 }
 
 impl Context {
+    /// Record declared diagnostic sensitivity without binding or evaluating values.
+    pub fn classify_configuration_inputs(&mut self, config: &Configuration) {
+        let mut parser = crate::parser::Statement::new().ok();
+        self.sensitive_declarations = config.parameters.iter().flat_map(|parameters| parameters.values())
+            .any(|parameter| is_secure_type(&parameter.parameter_type)
+                || parameter.default_value.as_ref().is_some_and(|value| {
+                    parser.as_mut().is_none_or(|parser| parser.value_may_produce_sensitive_value(value))
+                }))
+            || config.functions.iter().flatten().flat_map(|function| function.members.values())
+                .any(|function| has_secure_function_signature(function)
+                    || parser.as_mut().is_none_or(|parser| parser.expression_may_produce_sensitive_value(&function.output.value)));
+    }
+
+    pub(crate) fn has_sensitive_expression_inputs(&self) -> bool {
+        self.properties_sensitive || self.has_sensitive_evaluated_inputs()
+    }
+
+    pub(crate) fn has_sensitive_evaluated_inputs(&self) -> bool {
+        self.inherited_sensitive_inputs || self.sensitive_declarations || self.evaluated_properties_sensitive
+            || !self.sensitive_references.is_empty() || !self.sensitive_variables.is_empty()
+            || self.parameters.values().any(|(value, kind)| {
+                is_secure_type(kind) || crate::util::contains_secure_value(value)
+            })
+            || self.user_functions.values().any(has_secure_function_signature)
+    }
+
+    /// Borrow the current resource inputs.
+    pub fn properties(&self) -> Option<&Map<String, Value>> {
+        self.properties.as_ref()
+    }
+
+    /// Store resource inputs whose diagnostic sensitivity has not been classified.
+    pub fn set_unclassified_properties(&mut self, properties: Option<Map<String, Value>>) {
+        self.set_properties(properties, true);
+    }
+
+    /// Store resource inputs, classifying them with an already available schema.
+    pub fn set_resource_properties(&mut self, resource: &dyn ResourceInvoke, properties: Option<Map<String, Value>>) {
+        let sensitive = properties.as_ref().is_some_and(|properties| {
+            !properties.is_empty() && super::input_diagnostic_schema(resource).is_none_or(|schema| {
+                let input = Value::Object(properties.clone());
+                redact_expression_inputs(&input, &schema) != input
+            })
+        });
+        self.set_properties(properties, sensitive);
+    }
+
+    pub(crate) fn set_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool) {
+        self.set_evaluated_properties(properties, sensitive, false);
+    }
+
+    pub(crate) fn transfer_adapter_properties(&mut self, properties: Map<String, Value>) {
+        let unclassified = !properties.is_empty() && self.properties.as_ref() != Some(&properties);
+        self.set_evaluated_properties(Some(properties), unclassified || self.properties_sensitive, self.evaluated_properties_sensitive);
+    }
+
+    pub(super) fn set_evaluated_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool, derived: bool) {
+        self.properties_sensitive = properties.is_some() && sensitive;
+        self.evaluated_properties_sensitive = properties.is_some() && derived;
+        self.properties = properties;
+    }
+
+    pub(super) fn property_sensitivity(&self) -> (bool, bool) {
+        (self.properties_sensitive, self.evaluated_properties_sensitive)
+    }
+
+    /// Store a reference result. Pass `true` if its sensitivity is unknown or it contains
+    /// sensitive values without secure wrappers.
+    pub fn insert_reference(&mut self, id: String, value: Value, sensitive: bool) {
+        if sensitive || crate::util::contains_secure_value(&value) {
+            self.sensitive_references.insert(id.clone());
+        } else {
+            self.sensitive_references.remove(&id);
+        }
+        self.references.insert(id, value);
+    }
+
+    /// Borrow a stored reference result.
+    pub fn reference(&self, id: &str) -> Option<&Value> {
+        self.references.get(id)
+    }
+
+    /// Store a variable. Pass `true` if its sensitivity is unknown or it contains
+    /// sensitive values without secure wrappers.
+    pub fn insert_variable(&mut self, name: String, value: Value, sensitive: bool) {
+        if sensitive || crate::util::contains_secure_value(&value) {
+            self.sensitive_variables.insert(name.clone());
+        } else {
+            self.sensitive_variables.remove(&name);
+        }
+        self.variables.insert(name, value);
+    }
+
+    /// Borrow a stored variable.
+    pub fn variable(&self, name: &str) -> Option<&Value> {
+        self.variables.get(name)
+    }
+
+    pub(super) fn mark_sensitive_name(&mut self, name: String) {
+        self.sensitive_names.insert(name);
+    }
+
+    pub(crate) fn is_sensitive_name(&self, name: &str) -> bool {
+        self.sensitive_names.contains(name)
+    }
+
+    pub(super) fn diagnostic_name<'a>(&self, name: &'a str) -> &'a str {
+        if self.inherited_sensitive_inputs || self.is_sensitive_name(name) {
+            SECURE_VALUE_REDACTED
+        } else {
+            name
+        }
+    }
+
+    pub(super) fn diagnostic_expression<'a>(&self, value: &'a str) -> &'a str {
+        if self.has_sensitive_expression_inputs() || super::value_is_expression(value) {
+            SECURE_VALUE_REDACTED
+        } else {
+            self.diagnostic_name(value)
+        }
+    }
+
     pub(super) fn restore_copy_loops(&mut self, copy_loops: &Map<String, Value>) {
         for (loop_name, value) in copy_loops {
             if let Some(index) = value.as_i64() {
@@ -163,7 +299,14 @@ impl Context {
             process_mode: ProcessMode::Normal,
             processing_parameter_defaults: false,
             properties: None,
+            properties_sensitive: false,
+            evaluated_properties_sensitive: false,
             references: Map::new(),
+            sensitive_references: HashSet::new(),
+            sensitive_variables: HashSet::new(),
+            sensitive_names: HashSet::new(),
+            sensitive_declarations: false,
+            inherited_sensitive_inputs: false,
             restart_required: None,
             security_context: match get_security_context() {
                 SecurityContext::Admin => SecurityContextKind::Elevated,
@@ -180,6 +323,15 @@ impl Context {
             variables: Map::new(),
         }
     }
+}
+
+fn is_secure_type(kind: &DataType) -> bool {
+    matches!(kind, DataType::SecureString | DataType::SecureObject)
+}
+
+fn has_secure_function_signature(function: &UserFunctionDefinition) -> bool {
+    is_secure_type(&function.output.r#type)
+        || function.parameters.iter().flatten().any(|parameter| is_secure_type(&parameter.r#type))
 }
 
 impl Default for Context {

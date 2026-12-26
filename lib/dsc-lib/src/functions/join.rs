@@ -106,10 +106,12 @@ mod tests {
     #[test]
     fn join_array_with_object_fails() {
         let mut parser = Statement::new().unwrap();
-        let result = parser.parse_and_execute("[join(createArray('a', createObject('key', 'value')), ',')]", &Context::new());
-        assert!(result.is_err());
-        let error_msg = result.unwrap_err().to_string();
-        assert!(error_msg.contains("Arguments must all be") || error_msg.contains("mixed types"));
+        let error = parser.parse_and_execute(
+            "[join(createArray('a', createObject('secureString', 'private-join-value')), ',')]",
+            &Context::new(),
+        ).unwrap_err().to_string();
+        assert!(error.contains("expression details are redacted"), "{error}");
+        assert!(!error.contains("private-join-value"), "{error}");
     }
 
     #[test]

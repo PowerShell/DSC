@@ -290,7 +290,9 @@ impl FunctionDispatcher {
 
         let metadata = function.get_metadata();
         if context.process_mode.is_static_resolution() && metadata.requires_runtime {
-            return Err(DscError::Parser(t!("functions.runtimeDuringResolve", name = name).to_string()));
+            return Err(DscError::RuntimeFunctionDuringResolve {
+                message: t!("functions.runtimeDuringResolve", name = name).to_string(),
+            });
         }
 
         // check if arg number are valid

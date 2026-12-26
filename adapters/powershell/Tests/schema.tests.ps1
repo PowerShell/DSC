@@ -980,7 +980,7 @@ class Schema_ObservedResource : OMI_BaseResource
         $diagnostic = Get-Content -Raw (Join-Path $TestDrive 'sensitive-export.log')
         if ($Invalid) {
             $LASTEXITCODE | Should -Not -Be 0
-            $diagnostic | Should -Match 'redacted'
+            $diagnostic | Should -Match "instance path '/count'"
         } else {
             $LASTEXITCODE | Should -Be 0 -Because $diagnostic
             ($out | ConvertFrom-Json).resources[0].properties.secret | Should -BeExactly 'returned-export-canary'
@@ -1080,6 +1080,88 @@ class Schema_ObservedResource : OMI_BaseResource
         $diagnostic = ($out -join "`n") + (Get-Content -Raw (Join-Path $TestDrive 'config-sensitive-error.log'))
         $diagnostic | Should -Match 'redacted'
         $diagnostic | Should -Not -Match 'config-diagnostic-canary'
+    }
+
+    It 'Keeps <Canary> out of configuration <Operation> diagnostics at <TraceLevel> level' -ForEach @(
+        @{ Operation = 'validate'; TraceLevel = 'trace'; Canary = 'write-only-literal-canary'; InputKind = 'literal' }
+        @{ Operation = 'get'; TraceLevel = 'debug'; Canary = 'write-only-literal-canary'; InputKind = 'literal' }
+        @{ Operation = 'get'; TraceLevel = 'trace'; Canary = 'nested-write-only-canary'; InputKind = 'nested' }
+        @{ Operation = 'get'; TraceLevel = 'trace'; Canary = 'malformed-expression-canary'; InputKind = 'expression' }
+        @{ Operation = 'validate'; TraceLevel = 'trace'; Canary = 'secure-string-default-canary'; InputKind = 'secureString' }
+        @{ Operation = 'validate'; TraceLevel = 'trace'; Canary = 'secure-object-default-canary'; InputKind = 'secureObject' }
+        @{ Operation = 'validate'; TraceLevel = 'trace'; Canary = 'group-write-only-canary'; InputKind = 'group' }
+    ) {
+        $configuration = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{
+                    name = 'test'
+                    type = 'TestSchemaResource/TestSchemaResource'
+                    properties = @{ name = 'test'; requiredValue = 'value'; credential = $Canary }
+                }
+            )
+        }
+        $properties = $configuration.resources[0].properties
+        switch ($InputKind) {
+            'nested' { $properties.credential = @{ username = 'user'; password = $Canary } }
+            'expression' { $properties.credential = "[concat('$Canary',)]" }
+            'secureString' {
+                $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $Canary } }
+                $properties.credential = "[parameters('credential').secureString]"
+            }
+            'secureObject' {
+                $configuration.parameters = @{ credential = @{ type = 'secureObject'; defaultValue = @{ password = $Canary } } }
+                $properties.credential = "[parameters('credential').secureObject]"
+            }
+        }
+        $log = Join-Path $TestDrive 'config-redaction.log'
+        $restrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            if ($InputKind -eq 'group') {
+                $env:DSC_RESTRICTED_PATH += [IO.Path]::PathSeparator + (Split-Path (Get-Command dsc).Source)
+                $configuration = @{
+                    '$schema' = $configuration['$schema']
+                    resources = @(
+                        @{ name = 'group'; type = 'Microsoft.DSC/Group'; properties = $configuration }
+                    )
+                }
+            }
+            $out = dsc -l $TraceLevel config $Operation -i ($configuration | ConvertTo-Json -Depth 20 -Compress) 2> $log
+        } finally {
+            $env:DSC_RESTRICTED_PATH = $restrictedPath
+        }
+        if ($Operation -eq 'validate') {
+            ($out | ConvertFrom-Json).valid | Should -BeFalse
+        } elseif ($InputKind -eq 'nested') {
+            $LASTEXITCODE | Should -Be 0
+            ($out | ConvertFrom-Json).results[0].result.actualState.credential.Password.Length | Should -Be $Canary.Length
+        } else {
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+        $diagnostic = ($out -join "`n") + (Get-Content -Raw $log)
+        $diagnostic | Should -Not -Match $Canary
+        $diagnostic | Should -Match 'redacted|<secureValue>'
+        if ($InputKind -eq 'expression') {
+            $diagnostic | Should -Match "Failed to evaluate property 'credential'"
+        }
+    }
+
+    It 'Evaluates expressions for public and write-only properties without tracing the write-only expression' {
+        $json = @'
+{
+    "$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json",
+    "resources":[{"name":"test","type":"TestSchemaResource/TestSchemaResource",
+        "properties":{"name":"[concat('eval','uated')]","requiredValue":"value",
+            "credential":{"username":"user","password":"[concat('valid-expression-canary','-suffix')]"}}}]
+}
+'@
+        $log = Join-Path $TestDrive 'config-expression.log'
+        $out = dsc -l trace config get -i $json 2> $log
+        $diagnostic = Get-Content -Raw $log
+        $LASTEXITCODE | Should -Be 0 -Because $diagnostic
+        ($out | ConvertFrom-Json).results[0].result.actualState.name | Should -BeExactly 'evaluated'
+        $diagnostic | Should -Match "Parsing statement:.*concat\('eval','uated'\)"
+        $diagnostic | Should -Not -Match 'valid-expression-canary'
     }
 
     It 'Rejects invalid resource input through the DSC CLI' {

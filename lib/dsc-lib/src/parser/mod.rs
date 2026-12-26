@@ -4,7 +4,7 @@
 use expressions::Expression;
 use rust_i18n::t;
 use serde_json::Value;
-use tracing::debug;
+use tracing::{Dispatch, debug, dispatcher};
 use tree_sitter::Parser;
 
 use crate::configure::context::{Context, ProcessMode};
@@ -46,6 +46,58 @@ impl Statement {
     ///
     /// This function will return an error if the statement fails to parse or execute.
     pub fn parse_and_execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
+        if !input_tracing_is_redacted() && self.redacts_expression_diagnostics(statement, context) {
+            return evaluate_with_redacted_diagnostics(|| self.execute(statement, context), || {
+                t!("parser.sensitiveExpressionFailed").to_string()
+            });
+        }
+        self.execute(statement, context)
+    }
+
+    pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
+        context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
+            || self.expression_may_produce_sensitive_value(statement)
+    }
+
+    pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
+        if !crate::configure::value_is_expression(statement) {
+            return false;
+        }
+        let Some(tree) = self.parser.parse(statement, None) else { return true; };
+        let root = tree.root_node();
+        if root.has_error() {
+            return true;
+        }
+        let mut cursor = root.walk();
+        loop {
+            let node = cursor.node();
+            if node.kind() == "functionName"
+                && node.utf8_text(statement.as_bytes()).is_ok_and(|name| {
+                    ["secret", "json", "createObject"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
+                }) {
+                return true;
+            }
+            if cursor.goto_first_child() {
+                continue;
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return false;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn value_may_produce_sensitive_value(&mut self, value: &Value) -> bool {
+        match value {
+            Value::String(statement) => self.expression_may_produce_sensitive_value(statement),
+            Value::Object(map) => map.values().any(|value| self.value_may_produce_sensitive_value(value)),
+            Value::Array(values) => values.iter().any(|value| self.value_may_produce_sensitive_value(value)),
+            _ => false,
+        }
+    }
+
+    fn execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("parser.parsingStatement", statement = statement));
         if context.process_mode.is(ProcessMode::NoExpressionEvaluation) {
             debug!("{}", t!("parser.skippingExpressionProcessing"));
@@ -106,6 +158,49 @@ impl Statement {
     }
 }
 
+pub(crate) fn evaluate_with_redacted_diagnostics<T>(
+    evaluate: impl FnOnce() -> Result<T, DscError>, message: impl FnOnce() -> String,
+) -> Result<T, DscError> {
+    without_input_tracing(evaluate).map_err(|error| match error {
+        DscError::SecureValueTransformation | DscError::ValueFreeFunctionArg(..)
+        | DscError::RuntimeFunctionDuringResolve { .. } => error,
+        _ => DscError::Parser(message()),
+    })
+}
+
+thread_local! {
+    static SAFE_DIAGNOSTIC_DISPATCH: std::cell::RefCell<Option<Dispatch>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn without_input_tracing<T>(evaluate: impl FnOnce() -> T) -> T {
+    struct ResetDispatch;
+    impl Drop for ResetDispatch {
+        fn drop(&mut self) {
+            SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow_mut().take());
+        }
+    }
+    if input_tracing_is_redacted() {
+        return evaluate();
+    }
+    let dispatch = dispatcher::get_default(Clone::clone);
+    SAFE_DIAGNOSTIC_DISPATCH.with(|slot| *slot.borrow_mut() = Some(dispatch));
+    let _reset = ResetDispatch;
+    dispatcher::with_default(&Dispatch::none(), evaluate)
+}
+
+pub(crate) fn input_tracing_is_redacted() -> bool {
+    SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow().is_some())
+}
+
+pub(crate) fn emit_value_free_diagnostic(emit: impl FnOnce()) {
+    let dispatch = SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow().clone());
+    if let Some(dispatch) = dispatch {
+        dispatcher::with_default(&dispatch, emit);
+    } else {
+        emit();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,13 +213,29 @@ mod tests {
     }
 
     #[test]
+    fn sensitive_evaluation_preserves_only_value_free_errors() {
+        let mut parser = Statement::new().unwrap();
+        let message = || "redacted".to_string();
+        let context = Context::new();
+        for (expression, expected) in [
+            ("[int('private-canary')]", "redacted"),
+            ("[range(1, -1)]", "Count must be non-negative"),
+        ] {
+            let error = evaluate_with_redacted_diagnostics(|| parser.parse_and_execute(expression, &context), message)
+                .unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("private-canary"), "{error}");
+        }
+    }
+
+    #[test]
     fn secure_values_cannot_be_converted_or_unwrapped_in_expressions() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
         context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
         let secret = serde_json::json!({"secureString": "private"});
         context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
-        context.variables.insert("secret".to_string(), secret.clone());
+        context.insert_variable("secret".to_string(), secret.clone(), true);
         assert_eq!(parser.parse_and_execute("[parameters('secret')]", &context).unwrap(), secret);
         for expression in [
             "[string(parameters('secret'))]",

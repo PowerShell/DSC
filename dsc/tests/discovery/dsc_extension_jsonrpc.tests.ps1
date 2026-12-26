@@ -1524,7 +1524,7 @@ if ($Operation -eq 'list') {
         @((Get-ExtensionRpcEvent) | Where-Object event -EQ callbackRejected) | Should -HaveCount 1
     }
 
-    It 'redacts <Transport> provider deprecation warnings only for callbacks' -ForEach @(
+    It 'redacts <Transport> provider deprecation text during secret resolution' -ForEach @(
         @{ Transport = 'JSON-RPC' }
         @{ Transport = 'command' }
     ) {
@@ -1565,8 +1565,9 @@ param([string]$Name)
         }
         $null = dsc -l warn config get -i ($configuration | ConvertTo-Json -Depth 10) 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
-        Get-Content -LiteralPath $TestDrive/error.log -Raw |
-            Should -Match ([regex]::Escape($provider.deprecationMessage))
+        $diagnostics = Get-Content -LiteralPath $TestDrive/error.log -Raw
+        $diagnostics | Should -Match "The secret provider is deprecated: 'Test/DeprecatedSecret'"
+        $diagnostics | Should -Not -Match ([regex]::Escape($provider.deprecationMessage))
     }
 
     It 'terminates malformed reverse requests and cleans up discovery' {

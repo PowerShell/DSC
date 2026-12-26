@@ -2,6 +2,19 @@
 # Licensed under the MIT License.
 
 Describe 'user function tests' {
+    BeforeAll {
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        Import-Module (Join-Path $PSScriptRoot '../helpers/DscTestPublicEcho.psm1')
+        New-DscPublicEchoManifest -Directory $TestDrive
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:DSC_RESOURCE_PATH = (@($TestDrive, $originalResourcePath) -ne $null) -join [System.IO.Path]::PathSeparator
+    }
+
+    AfterAll {
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+    }
     It 'user function working with expression: <expression>' -TestCases @(
         @{ expression = "[__MyFunction.ComboFunction('test', 42, true)]"; expected = 'test-42-True' }
         @{ expression = "[MyOtherNamespace.ArrayFunction(createArray('a','b','c','d'))]"; expected = @('["b","c","d"]-a') }
@@ -43,6 +56,90 @@ resources:
         $out = dsc -l trace config get -i $configYaml 2>$testdrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $testdrive/error.log | Out-String)
         $out.results[0].result.actualState.output | Should -Be $expected -Because ($out | ConvertTo-Json -Depth 10 | Out-String)
+    }
+
+    It 'Does not trace a secure user-function argument when the result is public' {
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            functions = @(
+                @{ namespace = 'example'; members = @{
+                    size = @{
+                        parameters = @(@{ name = 'input'; type = 'secureString' })
+                        output = @{ type = 'int'; value = "[length(parameters('input').secureString)]" }
+                    }
+                } }
+            )
+            resources = @(@{
+                name = 'Echo'
+                type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = '[example.size(json(''{"secureString":"private-argument"}''))]' }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $errorLog = Join-Path $TestDrive 'secure-argument.log'
+        $output = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results[0].result.actualState.output | Should -Be 16
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-argument'
+
+        $null = dsc --trace-level trace config validate -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-argument'
+    }
+
+    It 'Keeps detailed expression errors after a resource with public properties' {
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'First'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'public' } }
+                @{ name = 'Second'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = "[int('public-invalid-int')]" } }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $errorLog = Join-Path $TestDrive 'public-argument.log'
+        $null = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $trace = Get-Content -LiteralPath $errorLog -Raw
+        $trace | Should -Match 'public-invalid-int'
+        $trace | Should -Not -Match 'expression details are redacted'
+    }
+
+    It 'Does not trace a write-only value copied via <source>' -TestCases @(
+        @{ source = 'properties()' }
+        @{ source = "reference(resourceId('Microsoft.DSC.Debug/Echo', 'First'))" }
+    ) {
+        param($source)
+
+        $manifestPath = Join-Path $TestDrive 'echo.dsc.resource.json'
+        $originalManifest = Get-Content -LiteralPath $manifestPath -Raw
+        $manifest = ConvertFrom-Json -InputObject $originalManifest -AsHashtable
+        $manifest.schema.embedded.properties.output = @{
+            allOf = @(
+                $manifest.schema.embedded.properties.output
+                @{ type = 'object'; properties = @{ token = @{ type = 'string'; writeOnly = $true } } }
+            )
+        }
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'First'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = @{ token = 'private-write-only' } } }
+                @{
+                    name = 'Second'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    dependsOn = @("[resourceId('Microsoft.DSC.Debug/Echo', 'First')]")
+                    properties = @{ output = @{ copied = "[$source.output.token]" } }
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $errorLog = Join-Path $TestDrive 'write-only-copy.log'
+        try {
+            $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $manifestPath
+            $output = dsc --trace-level trace config get -i $config 2> $errorLog
+            $LASTEXITCODE | Should -Be 0
+            ($output | ConvertFrom-Json).results[1].result.actualState.output.copied | Should -BeExactly 'private-write-only'
+            Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-write-only'
+        }
+        finally {
+            Set-Content -LiteralPath $manifestPath -Value $originalManifest -NoNewline
+        }
     }
 
     It 'user function returning object works' {

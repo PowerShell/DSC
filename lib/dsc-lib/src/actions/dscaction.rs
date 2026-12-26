@@ -6,7 +6,7 @@ use crate::{
     configure::{config_doc::{ExecutionKind, Operation}, context::Context},
     discovery::{command_discovery::verify_executable, ResourceKind},
     dscerror::DscError,
-    dscresources::{command_resource::{invoke_command, validate_security_context}, dscresource::DscResource},
+    dscresources::{command_resource::{invoke_command, validate_security_context}, dscresource::{DscResource, schema_error_message}},
     resources::{
         invoke_result::{DeleteResultKind, GetResult, SetResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, TestResult, ValidateResult},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke, process_expression_arg},
@@ -88,7 +88,7 @@ impl DscAction {
         }
 
         if let Some(input_schema) = &self.input_schema {
-            validate_json(if input.is_empty() { "null" } else { input }, input_schema)?;
+            validate_json(if input.is_empty() { "null" } else { input }, input_schema, context.has_sensitive_evaluated_inputs())?;
         } else if !input.is_empty() {
             error!("{}", t!("actions.dscaction.inputSchemaNotAvailable", type_name = self.type_name.to_string()).to_string());
             return Err(DscError::SchemaNotAvailable(self.type_name.to_string()));
@@ -111,7 +111,7 @@ impl DscAction {
             return Ok(Value::Null);
         }
         if let Some(output_schema) = self.output_schema.as_ref().or(self.input_schema.as_ref()) {
-            validate_json(&stdout, output_schema)?;
+            validate_json(&stdout, output_schema, context.has_sensitive_expression_inputs())?;
         }
 
         let output = serde_json::from_str(&stdout)?;
@@ -246,7 +246,7 @@ pub fn get_schema(schema_kind: &SchemaKind, directory: Option<&Path>, exit_codes
     }
 }
 
-fn validate_json(input: &str, schema: &Map<String, Value>) -> Result<(), DscError> {
+fn validate_json(input: &str, schema: &Map<String, Value>, sensitive: bool) -> Result<(), DscError> {
     let schema = serde_json::to_value(schema)?;
     let compiled_schema = match Validator::new(&schema) {
         Ok(schema) => schema,
@@ -256,13 +256,30 @@ fn validate_json(input: &str, schema: &Map<String, Value>) -> Result<(), DscErro
     };
     let input_value = serde_json::from_str(input)?;
     if let Err(err) = compiled_schema.validate(&input_value) {
-        let mut error_message = err.to_string();
-        if error_message.contains("\"secureString\"") || error_message.contains("\"secureObject\"") {
-            error_message = t!("dscresources.commandResource.redactedSchemaErrorMessage").to_string();
-        }
+        let error_message = if sensitive {
+            t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()
+        } else {
+            schema_error_message(&err, &input_value, [&schema])
+        };
         return Err(DscError::Schema(error_message));
     }
     Ok(())
+}
+
+#[test]
+fn config_action_validation_masks_write_only_values() {
+    let schema = serde_json::json!({
+        "properties": {
+            "token": {"type": "integer", "writeOnly": true},
+            "public": {"type": "integer"}
+        }
+    });
+    let schema = schema.as_object().unwrap();
+    let error = validate_json(r#"{"token":"private-action"}"#, schema, false).unwrap_err().to_string();
+    assert!(!error.contains("private-action"), "{error}");
+    assert!(error.contains("/token"), "{error}");
+    let error = validate_json(r#"{"public":"public-action"}"#, schema, false).unwrap_err().to_string();
+    assert!(error.contains("public-action"), "{error}");
 }
 
 fn process_invoke_args(args: Option<&Vec<ArgKind>>, input: &str, execution_type: &ExecutionKind, context: &Context) -> Result<(Option<Vec<String>>, bool), DscError> {
