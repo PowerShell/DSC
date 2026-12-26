@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 mod oci;
+mod discovery_cache;
 mod install;
 mod jsonrpc;
 mod rpc;

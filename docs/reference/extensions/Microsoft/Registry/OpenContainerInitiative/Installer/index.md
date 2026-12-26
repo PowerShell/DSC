@@ -11,7 +11,7 @@ The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
-Its version is `0.5.0`.
+Its version is `0.6.0`.
 When no current-user registry preference file exists, both extensions use the built-in
 `Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
@@ -29,9 +29,13 @@ name. Only registered registries are accepted. Private registries use the same `
 callback and secret references as discovery; credentials aren't stored in the cache.
 Parsed metadata, including JSON keys and cache-path components, is checked for supplied and
 exchanged bearer tokens before publication.
-The installer uses the existing OCI repository and tag discovery to locate the implementation
-package rather than inferring a package name from the resource type. Multiple packages advertising
-the same requested identity are an error.
+The installer reuses the selected repository and platform manifest digest from a fresh discovery
+snapshot, avoiding a second catalog and tag walk. If no matching fresh entry exists, it locates the
+package through OCI discovery rather than inferring a package name from the resource type.
+Multiple packages advertising the same requested identity are an error. The installer still
+requires registry access to fetch a package; cached discovery metadata doesn't grant access.
+If a cached platform manifest is no longer available, the installer discards that snapshot
+and tries discovery once before failing the install.
 
 The installer selects the host platform's child descriptor, downloads the child manifest by
 digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,

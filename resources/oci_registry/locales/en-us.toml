@@ -33,6 +33,7 @@ secret = "Could not retrieve a nonempty secureString registry token from the hos
 operation = "Registry discovery failed for %{registry}: %{error}"
 
 [oci]
+discoveryCache = "The OCI discovery cache is unavailable. Continuing without cached discovery metadata."
 crypto = "Cannot initialize the TLS cryptography provider"
 location = "Location must be a registry hostname, optionally with https://; HTTP is allowed only for loopback registries"
 catalog = "Cannot enumerate registry repositories (HTTP %{status}); repository listing access is required"

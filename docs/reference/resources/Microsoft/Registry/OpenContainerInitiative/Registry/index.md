@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.5.0
+Version    : 0.6.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -169,6 +169,17 @@ or MCP results. Discovery continues with later tags and preserves valid resource
 collected from that registry.
 Catalog pagination failures retain repositories already enumerated; repository and tag pagination
 failures do not discard collected tags or prevent other repositories from being processed.
+
+Completed discovery results are cached per user, registry URL, credential, and host platform for
+five minutes. Fresh results require no registry requests. Tags and indexes are revalidated every
+five minutes when discovery runs, and repository catalog membership every fifteen minutes.
+Discovery uses `ETag` validators when available and can reuse unchanged indexes by comparing the
+registry's manifest digest. Failed or
+partial scans don't make a snapshot fresh. Discovery honors directives that prohibit caching or
+require earlier revalidation. Credentials aren't stored in the cache.
+
+Set `DSC_OCI_DISCOVERY_REFRESH=1` before starting DSC to revalidate discovery metadata immediately.
+This doesn't reinstall or update already installed resources.
 
 Annotation metadata is returned through the Discover operation's `resourceMetadata` property.
 DSC imports it without executable commands, resource content, schemas, or local paths. Adapted
