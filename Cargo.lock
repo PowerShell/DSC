@@ -1640,6 +1640,7 @@ version = "0.2.0"
 dependencies = [
  "dsc-lib-jsonrpc",
  "dsc-lib-registry",
+ "jsonschema",
  "roxmltree",
  "rust-i18n",
  "serde",
