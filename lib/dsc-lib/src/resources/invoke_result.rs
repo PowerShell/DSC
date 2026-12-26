@@ -40,6 +40,24 @@ impl From<TestResult> for GetResult {
     }
 }
 
+impl From<SetResult> for GetResult {
+    /// Convert to the state before the set.
+    fn from(value: SetResult) -> Self {
+        match value {
+            SetResult::Group(group) => GetResult::Group(group.into_iter().map(Into::into).collect()),
+            SetResult::Resource(resource) => {
+                // An importer returns the results of its nested resources as its state, while its get returns a group
+                match serde_json::from_value::<Vec<ResourceGetResult>>(resource.before_state.clone()) {
+                    Ok(group) => GetResult::Group(group),
+                    Err(_) => GetResult::Resource(ResourceGetResponse {
+                        actual_state: resource.before_state
+                    }),
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[serde(deny_unknown_fields)]
 #[dsc_repo_schema(base_name = "get.simple", folder_path = "outputs/resource")]

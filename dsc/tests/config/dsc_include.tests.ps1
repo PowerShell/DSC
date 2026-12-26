@@ -443,4 +443,49 @@ resources:
         $out.results[0].result[0].result.inDesiredState | Should -Be $expectedState
         $out.results[0].result[0].result.differingProperties.Count | Should -Be $expectedDiff
     }
+
+    It 'stateChanged function reports <expected> for <testName> with <operation>' -TestCases @(
+        $unchanged = @{ name = 'child'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'same' } }
+        # Test/Set doesn't support what-if, and Test/WhatIfArgKind only reports a change in what-if
+        foreach ($case in @(
+            @{ operation = 'set'; changed = @{ name = 'child'; type = 'Test/Set'; properties = @{ value = 'new' } } }
+            @{ operation = 'set --what-if'; changed = @{ name = 'child'; type = 'Test/WhatIfArgKind'; properties = @{ executionType = 'Actual' } } }
+        )) {
+            @{ operation = $case.operation; testName = 'a changed included resource'; child = $case.changed; depth = 1; expected = $true }
+            @{ operation = $case.operation; testName = 'an unchanged included resource'; child = $unchanged; depth = 1; expected = $false }
+            @{ operation = $case.operation; testName = 'a changed resource in a nested include'; child = $case.changed; depth = 2; expected = $true }
+        }
+    ) {
+        param($operation, $child, $depth, $expected)
+
+        $resources = @($child)
+        foreach ($level in 1..$depth) {
+            $content = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = $resources
+            } | ConvertTo-Json -Depth 20 -Compress
+            $resources = @(
+                @{ name = 'include'; type = 'Microsoft.DSC/Include'; properties = @{ configurationContent = $content } }
+            )
+        }
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = $resources + @(
+                @{
+                    name = 'dependent'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    condition = "[stateChanged(resourceId('Microsoft.DSC/Include', 'include'))]"
+                    properties = @{ output = 'ran' }
+                    dependsOn = @("[resourceId('Microsoft.DSC/Include', 'include')]")
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+
+        [string[]]$arguments = $operation -split ' '
+        $out = dsc config @arguments -i $config 2> $TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $out.results[0].executionInformation.stateChanged | Should -Be $expected
+        $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+        $out.results.name | Should -Be $(if ($expected) { @('include', 'dependent') } else { @('include') })
+    }
 }

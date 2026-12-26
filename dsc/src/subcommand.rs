@@ -7,7 +7,7 @@ use crate::resource_command::{get_resource, self};
 use crate::tablewriter::Table;
 use crate::util::{current_dsc_version, get_input, get_schema, in_desired_state, set_dscconfigroot, write_object, DSC_CONFIG_ROOT, EXIT_DSC_ASSERTION_FAILED, EXIT_DSC_ERROR, EXIT_INVALID_ARGS, EXIT_INVALID_INPUT, EXIT_JSON_ERROR, EXIT_VALIDATION_FAILED};
 use dsc_lib::actions::action_manifest::SupportedOperation;
-use dsc_lib::dscresources::dscresource::ResourceCapability;
+use dsc_lib::dscresources::{command_resource::DSC_CONFIG_WHAT_IF, dscresource::ResourceCapability};
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
 use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
     config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
@@ -343,7 +343,14 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     };
 
     let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
-    let is_what_if = matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. } | ConfigSubCommand::Test { what_if: true, .. });
+    let is_what_if = match subcommand {
+        ConfigSubCommand::Set { what_if: true, .. } | ConfigSubCommand::Test { what_if: true, .. } => true,
+        // Only a nested configuration inherits what-if, so the variable can't turn a user's own `set` into a preview
+        ConfigSubCommand::Get { .. } | ConfigSubCommand::Set { .. } | ConfigSubCommand::Test { .. } => {
+            *as_group && std::env::var(DSC_CONFIG_WHAT_IF).as_deref() == Ok("1")
+        },
+        _ => false,
+    };
     let configuration = if is_resolve && *as_include {
         Configurator::new_for_include(&json_string, current_dsc_version())
     } else if is_resolve {

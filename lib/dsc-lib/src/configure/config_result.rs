@@ -64,6 +64,18 @@ impl From<ResourceTestResult> for ResourceGetResult {
     }
 }
 
+impl From<ResourceSetResult> for ResourceGetResult {
+    fn from(set_result: ResourceSetResult) -> Self {
+        Self {
+            execution_information: None,
+            metadata: None,
+            name: set_result.name,
+            resource_type: set_result.resource_type,
+            result: set_result.result.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[dsc_repo_schema(base_name = "get", folder_path = "outputs/config")]
