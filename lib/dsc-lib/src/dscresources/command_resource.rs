@@ -7,9 +7,8 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
-use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{RESOURCE_SCHEMAS, SchemaVariant, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
+use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, schema_cache::{SchemaVariant, cache_resource_schema, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
-use crate::locked_insert;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
@@ -461,10 +460,22 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     let mut expected_value: Value = serde_json::from_str(expected)?;
     match test.returns {
         Some(ReturnKind::State) => {
-            if command_resource.kind == Kind::Resource {
+            let schema = if command_resource.kind == Kind::Resource {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &command_resource.type_name, executable = &test.executable));
-                verify_json(resource, &stdout, context, ValidationKind::Output)?;
-            }
+                if is_single_resource_adapter(resource, context) {
+                    // Use the same original schema for validation and comparison, even if it
+                    // is not eligible for the shared cache.
+                    let schema = get_schema(resource, context)?;
+                    let comparison = serde_json::from_str::<Value>(&schema)?;
+                    verify_json_with_schema(resource, &stdout, context, ValidationKind::Output, schema)?;
+                    Some(comparison)
+                } else {
+                    verify_json(resource, &stdout, context, ValidationKind::Output)?;
+                    None
+                }
+            } else {
+                None
+            };
 
             let actual_value: Value = match serde_json::from_str(&stdout){
                 Result::Ok(r) => {r},
@@ -473,12 +484,6 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 }
             };
             let in_desired_state = get_desired_state(&actual_value)?;
-            let schema = if is_single_resource_adapter(resource, context) {
-                get_resource_schema(&command_resource.type_name, &command_resource.version)
-                    .or_else(|| command_resource.schema.clone().map(Value::Object))
-            } else {
-                None
-            };
             let diff_properties = get_diff_with_schema(&expected_value, &actual_value, schema.as_ref());
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
@@ -572,26 +577,20 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
         }
     };
     let expected_value: Value = serde_json::from_str(expected)?;
-    let cached_resource = context.target_resource.as_ref().unwrap_or(resource);
-    let schema: Option<Value> = match get_resource_schema(&cached_resource.type_name, &cached_resource.version) {
+    let target = context.target_resource.as_ref().unwrap_or(resource);
+    let schema: Option<Value> = match get_resource_schema(resource, target) {
         Some(schema) => Some(schema),
         None => {
-            let schema_str = match get_schema(resource, context) {
+            let schema = match get_uncached_schema(resource, target, context) {
                 Ok(schema) => Some(schema),
                 Err(DscError::SchemaNotAvailable(_)) => None,
                 Err(err) if resource.manifest.as_ref().is_some_and(|manifest| manifest.jsonrpc.is_some()) => return Err(err),
                 Err(_) => None,
             };
-            let schema_value = schema_str.as_deref().map(serde_json::from_str::<Value>).transpose()?;
-            if let Some(schema_value) = &schema_value {
-                locked_insert!(
-                    RESOURCE_SCHEMAS,
-                    cached_resource.type_name.clone(),
-                    cached_resource.version.clone(),
-                    schema_value.clone()
-                );
+            if let Some(schema) = &schema {
+                cache_resource_schema(resource, target, schema.clone());
             }
-            schema_value
+            schema
         },
     };
     let diff_properties = get_diff_with_schema(&expected_value, &actual_state, schema.as_ref());
@@ -701,43 +700,43 @@ pub fn invoke_validate(resource: &DscResource, config: &str, context: &Context) 
 ///
 /// Error if schema is not available or if there is an error getting the schema
 pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, DscError> {
-    let cached_resource = context.target_resource.as_ref().unwrap_or(resource);
-    if let Some(schema) = get_resource_schema(&cached_resource.type_name, &cached_resource.version) {
-        debug!("{}", t!("dscresources.commandResource.retrievedSchemaFromCache", resource = &cached_resource.type_name, version = &cached_resource.version));
+    let target = context.target_resource.as_ref().unwrap_or(resource);
+    if let Some(schema) = get_resource_schema(resource, target) {
+        debug!("{}", t!("dscresources.commandResource.retrievedSchemaFromCache", resource = &target.type_name, version = &target.version));
         return Ok(serde_json::to_string(&schema)?);
     }
 
+    let schema = get_uncached_schema(resource, target, context)?;
+    let schema_text = serde_json::to_string(&schema)?;
+    if target.schema.is_none() {
+        cache_resource_schema(resource, target, schema);
+    }
+    Ok(schema_text)
+}
+
+fn get_uncached_schema(resource: &DscResource, target_resource: &DscResource, context: &Context) -> Result<Value, DscError> {
     let Some(manifest) = &resource.manifest else {
         return Err(DscError::MissingManifest(resource.type_name.to_string()));
     };
 
-    let target_resource = context.target_resource.as_ref().unwrap_or(resource);
-
     if let Some(schema) = &target_resource.schema {
-        return Ok(serde_json::to_string(schema)?);
+        return Ok(Value::Object(schema.clone()));
     }
 
     let Some(schema_kind) = manifest.schema.as_ref() else {
         return Err(DscError::SchemaNotAvailable(target_resource.type_name.to_string()));
     };
 
-    let (schema, schema_value) = match schema_kind {
+    match schema_kind {
         SchemaKind::Command(command) => {
             let (_exit_code, stdout, _stderr) = invoke_native(resource, "schema", None, context, None, Some("resource"), &command.executable, || {
                 let args = process_schema_args(command.args.as_ref(), target_resource)?;
                 invoke_command(&command.executable, args, None, resource.directory.as_deref(), resource_environment(context, None), manifest.exit_codes.as_ref())
             })?;
-            let schema_value: Value = serde_json::from_str(&stdout)?;
-            (serde_json::to_string(&schema_value)?, schema_value)
+            Ok(serde_json::from_str(&stdout)?)
         },
-        SchemaKind::Embedded(schema) => {
-            (serde_json::to_string(&schema)?, schema.clone())
-        },
-    };
-
-    locked_insert!(RESOURCE_SCHEMAS, cached_resource.type_name.clone(), cached_resource.version.clone(), schema_value);
-
-    Ok(schema)
+        SchemaKind::Embedded(schema) => Ok(schema.clone()),
+    }
 }
 
 fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Context) -> Result<(), DscError> {
@@ -1527,6 +1526,35 @@ fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
 }
 
 #[test]
+#[cfg(unix)]
+fn returned_adapter_state_compares_with_uncached_command_schema() {
+    use serde_json::json;
+
+    let mut adapter = DscResource::new();
+    adapter.kind = Kind::Adapter;
+    let schema = json!({
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "secret": {"type": "string", "writeOnly": true}}
+    });
+    let actual = json!({"name": "test"});
+    adapter.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/CommandSchemaAdapter", "version": "1.0.0",
+        "adapter": {"inputKind": "single"},
+        "schema": {"command": {"executable": "/bin/sh", "args": ["-c", "printf '%s' \"$1\"", "schema", schema.to_string()]}},
+        "test": {"executable": "/bin/sh", "args": ["-c", "printf '%s' \"$1\"", "test", actual.to_string()], "return": "state"}
+    })).unwrap());
+    let mut target = DscResource::new();
+    target.type_name = "Test/CommandSchemaTarget".parse().unwrap();
+    let mut context = Context::new();
+    context.target_resource = Some(target);
+    let result = invoke_test(&adapter, r#"{"name":"test","secret":"write-only"}"#, &context).unwrap();
+    let TestResult::Resource(result) = result else { panic!("expected a resource test result"); };
+    assert!(result.in_desired_state, "{:?}", result.diff_properties);
+    assert!(result.diff_properties.is_empty());
+}
+
+#[test]
 fn output_diagnostics_retain_input_and_output_sensitivity_without_input_constraints() {
     use serde_json::json;
     let mut adapter = DscResource::new();
@@ -1614,8 +1642,10 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
         return Err(DscError::Validation(reason));
     }
 
-    // otherwise, use schema validation
-    let schema = get_schema(resource, context)?;
+    verify_json_with_schema(resource, json, context, validation_kind, get_schema(resource, context)?)
+}
+
+fn verify_json_with_schema(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind, schema: String) -> Result<(), DscError> {
     let variant = match (is_single_resource_adapter(resource, context), validation_kind) {
         (true, ValidationKind::GetFilter) => SchemaVariant::AdapterGetFilter,
         (true, ValidationKind::Output) => SchemaVariant::AdapterOutput,

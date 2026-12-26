@@ -71,6 +71,8 @@ pub struct DscResource {
     pub(crate) cache_manifest: Option<PathBuf>,
     #[serde(skip)]
     pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
+    #[serde(skip)]
+    pub(crate) discovery_generation: Option<u64>,
     /// The properties of the resource.
     pub properties: Option<Vec<String>>,
     /// The required resource adapter for the resource.
@@ -186,6 +188,7 @@ impl DscResource {
             installer: None,
             cache_manifest: None,
             cache_lease: None,
+            discovery_generation: None,
             properties: None,
             require_adapter: None,
             schema: None,
@@ -600,7 +603,7 @@ impl ResourceInvoke for DscResource {
             return Ok(serde_json::to_string(&config_resource.resource_schema()?)?);
         }
         let target_resource = context.target_resource.as_ref().unwrap_or(self);
-        if let Some(schema) = get_resource_schema(&target_resource.type_name, &target_resource.version) {
+        if let Some(schema) = get_resource_schema(self, target_resource) {
             debug!("{}", t!("dscresources.dscresource.retrievedSchemaFromCache", resource = target_resource.type_name, version = target_resource.version));
             return Ok(serde_json::to_string(&schema)?);
         }

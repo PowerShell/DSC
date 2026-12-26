@@ -62,7 +62,7 @@ pub fn root() -> Result<PathBuf, DscError> {
     Ok(if cfg!(windows) { base } else { base.join(".config") }.join("dsc").join("cache"))
 }
 
-fn invalid_path(path: &Path) -> DscError {
+pub(crate) fn invalid_path(path: &Path) -> DscError {
     DscError::Operation(t!("cache.invalidPath", path = path.display()).to_string())
 }
 
@@ -85,7 +85,7 @@ fn metadata(path: &Path) -> Result<Option<Metadata>, DscError> {
     }
 }
 
-fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
+pub(crate) fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
     if !path.starts_with(boundary) {
         return Err(invalid_path(path));
     }
@@ -109,7 +109,7 @@ fn check_directory(path: &Path, boundary: &Path) -> Result<(), DscError> {
     Ok(())
 }
 
-fn create_directory(path: &Path) -> Result<(), DscError> {
+pub(crate) fn create_directory(path: &Path) -> Result<(), DscError> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -121,7 +121,7 @@ fn create_directory(path: &Path) -> Result<(), DscError> {
     Ok(())
 }
 
-fn open_lock(path: &Path) -> Result<File, DscError> {
+pub(crate) fn open_lock(path: &Path) -> Result<File, DscError> {
     if let Some(metadata) = metadata(path)?
         && (is_link(&metadata) || !metadata.is_file()) {
         return Err(invalid_path(path));
@@ -279,19 +279,22 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
     Ok(size)
 }
 
+fn installation_is_compatible(directory: &Path) -> Result<bool, DscError> {
+    let installation = directory.join(".dsc-install.json");
+    let Some(metadata) = metadata(&installation)? else { return Ok(true) };
+    if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
+    let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
+    let host_os = platform["hostOs"].as_str().ok_or_else(|| invalid_path(&installation))?;
+    let host_arch = platform["hostArch"].as_str().ok_or_else(|| invalid_path(&installation))?;
+    Ok(host_os == std::env::consts::OS && host_arch == std::env::consts::ARCH)
+}
+
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
     if metadata(&directory.join(REJECTED))?.is_some() {
         return Err(invalid_path(directory));
     }
     let size = tree_size(directory)?;
-    let installation = directory.join(".dsc-install.json");
-    let compatible = if let Some(metadata) = metadata(&installation)? {
-        if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
-        let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
-        let host_os = platform["hostOs"].as_str().ok_or_else(|| invalid_path(&installation))?;
-        let host_arch = platform["hostArch"].as_str().ok_or_else(|| invalid_path(&installation))?;
-        host_os == std::env::consts::OS && host_arch == std::env::consts::ARCH
-    } else { true };
+    let compatible = installation_is_compatible(directory)?;
     let mut manifests = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -410,6 +413,13 @@ pub(crate) fn protect_resource(path: Option<&Path>) -> Result<Option<File>, DscE
     lease_resource_at(&root, path, false)
 }
 
+pub(crate) fn protect_discovered_resource(path: &Path) -> Result<Option<File>, DscError> {
+    let Some(lease) = protect_resource(Some(path))? else { return Ok(None) };
+    let directory = path.parent().ok_or_else(|| invalid_path(path))?;
+    Ok(read_entry(directory)?.is_some_and(|entry| entry.compatible
+        && entry.manifests.iter().any(|manifest| manifest == path)).then_some(lease))
+}
+
 pub(crate) fn reject_resource(path: &Path) -> Result<(), DscError> {
     reject_resource_at(&root()?, path)
 }
@@ -441,14 +451,29 @@ fn resource_relative_path(root: &Path, path: &Path) -> Option<PathBuf> {
     (relative.components().count() == 5).then(|| relative.to_path_buf())
 }
 
+fn is_missing_resource(resource: &dyn crate::resources::resource_invoke::ResourceInvoke) -> Result<bool, DscError> {
+    if let Some(path) = resource.as_dsc_resource().and_then(crate::dscresources::dscresource::DscResource::cache_path)
+        && is_resource_path(path) {
+        return Ok(!path.try_exists()?);
+    }
+    Ok(false)
+}
+
+pub(crate) fn has_missing_resources(resources: &crate::discovery::DiscoveryCache) -> Result<bool, DscError> {
+    for resource in resources.values().flatten() {
+        if is_missing_resource(resource.as_ref())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn remove_missing_resources(resources: &mut crate::discovery::DiscoveryCache) -> Result<bool, DscError> {
     let mut removed = false;
     for versions in resources.values_mut() {
         let mut index = 0;
         while index < versions.len() {
-            let resource = &versions[index];
-            if let Some(path) = resource.as_dsc_resource().and_then(crate::dscresources::dscresource::DscResource::cache_path)
-                && is_resource_path(path) && !path.try_exists()? {
+            if is_missing_resource(versions[index].as_ref())? {
                 removed = true;
                 versions.remove(index);
             } else {

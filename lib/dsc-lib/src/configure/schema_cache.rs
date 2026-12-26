@@ -5,18 +5,50 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, LazyLock, Mutex, RwLock}
 use jsonschema::{Draft, Registry, Validator, uri};
 use serde_json::{Value, json};
 
-use crate::{dscerror::DscError, types::{FullyQualifiedTypeName, ResourceVersion}};
+use crate::{dscerror::DscError, dscresources::dscresource::DscResource, types::{FullyQualifiedTypeName, ResourceVersion}};
 
-pub(crate) type SchemaCache = BTreeMap<FullyQualifiedTypeName, HashMap<ResourceVersion, Value>>;
+#[derive(Default)]
+struct ResourceSchemaCache {
+    generation: u64,
+    entries: BTreeMap<FullyQualifiedTypeName, HashMap<ResourceVersion, Value>>,
+}
 
-pub(crate) static RESOURCE_SCHEMAS: LazyLock<RwLock<SchemaCache>> = LazyLock::new(|| RwLock::new(SchemaCache::new()));
+static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(RwLock::default);
 
-pub(crate) fn get_resource_schema(type_name: &FullyQualifiedTypeName, version: &ResourceVersion) -> Option<Value> {
-    let cache = RESOURCE_SCHEMAS.read().unwrap();
-    if let Some(schemas) = cache.get(type_name) && let Some(schema) = schemas.get(version) {
-        return Some(schema.clone());
+impl ResourceSchemaCache {
+    fn is_current(&self, source: &DscResource, target: &DscResource) -> bool {
+        let current = Some(self.generation);
+        source.discovery_generation == current && target.discovery_generation == current
     }
-    None
+
+    fn insert_if_current(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
+        if self.is_current(source, target) {
+            self.entries.entry(target.type_name.clone()).or_default().insert(target.version.clone(), schema);
+        }
+    }
+
+    fn invalidate(&mut self, generation: u64) {
+        self.entries.clear();
+        self.generation = generation;
+    }
+}
+
+pub(crate) fn get_resource_schema(source: &DscResource, target: &DscResource) -> Option<Value> {
+    let cache = RESOURCE_SCHEMAS.read().unwrap();
+    if cache.is_current(source, target) {
+        cache.entries.get(&target.type_name).and_then(|schemas| schemas.get(&target.version)).cloned()
+    } else {
+        None
+    }
+}
+
+pub(crate) fn cache_resource_schema(source: &DscResource, target: &DscResource, schema: Value) {
+    RESOURCE_SCHEMAS.write().unwrap().insert_if_current(source, target, schema);
+}
+
+pub(crate) fn invalidate_resource_schemas(generation: u64) {
+    // The type/version key does not identify the manifest path or provider.
+    RESOURCE_SCHEMAS.write().unwrap().invalidate(generation);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -184,6 +216,30 @@ impl ValidatorCache {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn invalidation_rejects_schema_results_from_old_adapters_or_targets() {
+        let mut cache = ResourceSchemaCache::default();
+        let mut target = DscResource::new();
+        target.type_name = "Test/Resource".parse().unwrap();
+        target.version = "1.0.0".parse().unwrap();
+        target.discovery_generation = Some(0);
+        let mut source = target.clone();
+        source.type_name = "Test/Adapter".parse().unwrap();
+        let old_schema = json!({"type": "string"});
+        let new_schema = json!({"type": "object"});
+        cache.insert_if_current(&source, &target, old_schema.clone());
+        cache.invalidate(1);
+        assert!(!cache.entries.contains_key(&target.type_name));
+        let mut current_source = source.clone();
+        current_source.discovery_generation = Some(1);
+        let mut current_target = target.clone();
+        current_target.discovery_generation = Some(1);
+        cache.insert_if_current(&current_source, &current_target, new_schema.clone());
+        cache.insert_if_current(&source, &current_target, old_schema.clone());
+        cache.insert_if_current(&current_source, &target, old_schema);
+        assert_eq!(cache.entries[&target.type_name][&target.version], new_schema);
+    }
 
     #[test]
     fn validators_reuse_matching_schema_and_distinguish_adapter_variants() {

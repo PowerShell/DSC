@@ -34,6 +34,28 @@ The `config` command manages a DSC Configuration document. You can use it to:
 
 For more information, see [dsc config][02].
 
+### discovery
+
+Use `dsc discovery invalidate` to clear DSC's discovery metadata cache, or pass
+`--path <PATH>` to clear entries for one manifest or directory. DSC rebuilds those entries on the
+next discovery. This does not remove installed resources or clear caches owned by extensions.
+For a running DSC MCP server, use `invalidate_dsc_discovery_cache` with the optional `path`
+argument to refresh its in-memory discovery results without waiting for in-flight Discover
+commands. Results from those commands aren't published to the invalidated cache.
+New standalone JSON-RPC resource invocations refresh Secret extension definitions without running
+Discover providers or action schema commands. An invocation already in flight keeps the definitions
+it started with.
+
+DSC caches parsed file manifests from the resource search path and from local Discover extensions
+when they return file paths. A discovery scan still checks the current search paths, files, and
+manifest conditions. The per-user store is limited to 8 MiB and expires entries unused for 30
+days. When the cache fills, it keeps manifests already used that day rather than rewriting the
+snapshot for each new miss. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and
+`~/.dsc/discovery-cache` on Linux and macOS, separate from DSC settings and installed resources.
+Discovery runs without this cache if the directory fails permission checks, in restricted resource-path mode, or when
+DSC is elevated. Configuration resource definitions, adapted manifests with inline `content`,
+manifest lists containing them, and network discovery results aren't persisted.
+
 ### function
 
 The `function` command manages DSC functions. You can use it to:

@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::discovery::{command_discovery::{CommandDiscovery, ImportedManifest}, discovery_trait::DiscoveryFilter};
+use crate::discovery::{command_discovery::{CommandDiscovery, ImportedManifest, invalidation_generation}, discovery_trait::DiscoveryFilter};
 use crate::discovery::discovery_trait::DiscoveryKind;
 use crate::progress::ProgressFormat;
 use crate::types::TypeNameFilter;
@@ -35,6 +35,7 @@ i18n!("locales", fallback = "en-us");
 
 pub struct DscManager {
     discovery: discovery::Discovery,
+    discovery_generation: u64,
 }
 
 impl DscManager {
@@ -48,6 +49,15 @@ impl DscManager {
     pub fn new() -> Self {
         Self {
             discovery: discovery::Discovery::new(),
+            discovery_generation: invalidation_generation(),
+        }
+    }
+
+    fn refresh_discovery_selections(&mut self) {
+        let generation = invalidation_generation();
+        if self.discovery_generation != generation {
+            self.discovery.clear_cache();
+            self.discovery_generation = generation;
         }
     }
 
@@ -58,6 +68,7 @@ impl DscManager {
     /// * `name` - The name of the resource to find, can have wildcards.
     ///
     pub fn find_resource(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
+        self.refresh_discovery_selections();
         self.discovery.find_resource(filter)
     }
 
@@ -92,10 +103,12 @@ impl DscManager {
         adapter_name_filter: Option<&TypeNameFilter>,
         progress_format: ProgressFormat
     ) -> Vec<ImportedManifest> {
+        self.refresh_discovery_selections();
         self.discovery.list_available(kind, type_name_filter, adapter_name_filter, progress_format)
     }
 
     pub fn find_resources(&mut self, required_resource_types: &[DiscoveryFilter], progress_format: ProgressFormat) -> Result<(), DscError> {
+        self.refresh_discovery_selections();
         self.discovery.find_resources(required_resource_types, progress_format)
     }
 }

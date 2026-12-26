@@ -113,6 +113,13 @@ parameters:
 Both forms pass the same `message` value to the configuration. Wrapped parameter files that
 specify each parameter using a `value` property are also supported.
 
+### Refreshing discovery metadata
+
+Use `invalidate_dsc_discovery_cache` to refresh discovery in the running server. Omit `path` to
+clear all discovery metadata, or provide a manifest or directory path to clear its saved entries.
+Both forms refresh cached resource schemas, including schemas that changed without a version bump.
+The tool does not remove installed resources or clear extension-owned caches.
+
 > [!NOTE]
 > Additional MCP tools will become available in future releases to expand the capabilities
 > of the DSC MCP server integration. For the latest updates and feature announcements,

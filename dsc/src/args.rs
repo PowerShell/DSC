@@ -120,6 +120,11 @@ pub enum SubCommand {
         #[clap(subcommand)]
         subcommand: ExtensionSubCommand,
     },
+    #[clap(name = "discovery", about = t!("args.discoveryAbout").to_string())]
+    Discovery {
+        #[clap(subcommand)]
+        subcommand: DiscoverySubCommand,
+    },
     #[clap(name = "function", about = t!("args.functionAbout").to_string())]
     Function {
         #[clap(subcommand)]
@@ -138,6 +143,15 @@ pub enum SubCommand {
         dsc_type: SchemaType,
         #[clap(short = 'o', long, help = t!("args.outputFormat").to_string(), value_enum)]
         output_format: Option<OutputFormat>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq, Subcommand)]
+pub enum DiscoverySubCommand {
+    #[clap(about = t!("args.discoveryInvalidate").to_string())]
+    Invalidate {
+        #[clap(long, help = t!("args.discoveryInvalidatePath").to_string())]
+        path: Option<std::path::PathBuf>,
     },
 }
 
