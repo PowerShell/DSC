@@ -9,16 +9,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{BufReader, Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::time::{Instant, sleep_until};
 
 pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const DIRECTORY: &str = "oci-discovery-v2";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -120,7 +123,7 @@ fn local_key(directory: &Path) -> Result<[u8; 32], String> {
 
 impl Store {
     pub fn open(root: &Path, base: &Url, token: Option<&str>) -> Result<Self, String> {
-        let cache = root.join("oci-discovery-v1");
+        let cache = root.join(DIRECTORY);
         let slot = format!("{}-{}-{}", hex(&Sha256::digest(base.as_str())), std::env::consts::OS, std::env::consts::ARCH);
         let directory = cache.join(slot);
         check_path(&directory, root).map_err(|_| unavailable())?;
@@ -132,6 +135,10 @@ impl Store {
         } else {
             String::new()
         };
+        let directory = directory.join(if binding.is_empty() { "anonymous" } else { &binding });
+        check_path(&directory, root).map_err(|_| unavailable())?;
+        create_directory(&directory).map_err(|_| unavailable())?;
+        check_path(&directory, root).map_err(|_| unavailable())?;
         Ok(Self { directory, binding })
     }
 
@@ -204,6 +211,7 @@ pub(crate) struct Scan {
     pub next: Snapshot,
     pub reuse_catalog: bool,
     bytes: u64,
+    credentials: BTreeSet<Arc<str>>,
     pub incomplete: bool,
 }
 
@@ -226,9 +234,58 @@ impl Scan {
         !self.incomplete
     }
 
-    pub fn check_credentials(&mut self, token: &str) {
-        if !token.is_empty() && !self.incomplete {
-            self.incomplete = serde_json::to_value(&self.next).map_or(true, |value| crate::oci::contains_credential(&value, token));
+    pub fn remember_credential(&mut self, token: Arc<str>) {
+        if !token.is_empty() {
+            self.credentials.insert(token);
         }
+    }
+
+    pub fn check_credentials(&mut self) {
+        if self.incomplete || self.credentials.is_empty() {
+            return;
+        }
+        self.incomplete = (|| {
+            let matcher = aho_corasick::AhoCorasick::new(self.credentials.iter().map(AsRef::as_ref)).ok()?;
+            let value = serde_json::to_value(&self.next).ok()?;
+            Some(crate::oci::matches_credential(&value, &|text| {
+                matcher.is_match(text)
+                    || (text.contains('%') && matcher.is_match(&percent_encoding::percent_decode_str(text).collect::<Vec<_>>()))
+                    || (text.contains('+') && matcher.is_match(
+                        &percent_encoding::percent_decode_str(&text.replace('+', " ")).collect::<Vec<_>>()))
+            }))
+        })().unwrap_or(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_snapshot_rejects_earlier_grants_in_encoded_pagination() {
+        let mut scan = Scan::default();
+        scan.remember_credential(Arc::from("earlier/grant"));
+        scan.next.pages.insert("https://registry.test/v2/_catalog?last=earlier%2fgrant".into(), Page {
+            document: serde_json::json!({"repositories": []}),
+            etag: None,
+            link: None,
+        });
+        scan.remember_credential(Arc::from("later-grant"));
+        scan.check_credentials();
+        assert!(scan.incomplete);
+    }
+
+    #[test]
+    fn credential_slots_keep_independent_snapshots_and_locks() {
+        let root = tempfile::tempdir().unwrap();
+        let base = Url::parse("https://registry.test/").unwrap();
+        let first = Store::open(root.path(), &base, Some("first")).unwrap();
+        let second = Store::open(root.path(), &base, Some("second")).unwrap();
+        for store in [&first, &second] {
+            store.save(Scan::new(Snapshot::default(), false).next).unwrap();
+        }
+        assert_ne!(first.directory, second.directory);
+        assert!(first.load().unwrap().unwrap().fresh());
+        assert!(second.load().unwrap().unwrap().fresh());
     }
 }

@@ -7,11 +7,13 @@ edition = "2024"
 winresource = { workspace = true }
 
 [dependencies]
+aho-corasick = "1"
 clap = { workspace = true }
 dsc-lib = { workspace = true }
 dsc-lib-jsonrpc = { workspace = true }
 http-auth = { workspace = true }
 oci-client = { workspace = true }
+percent-encoding = "2"
 reqwest = { workspace = true }
 ring = "0.17"
 rust-i18n = { workspace = true }

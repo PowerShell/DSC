@@ -113,6 +113,21 @@ async fn download(
     descriptor: &Value,
     output: &mut (impl Write + Seek),
 ) -> Result<(), String> {
+    if download_if_present(http, base, reference, token, descriptor, output).await? {
+        Ok(())
+    } else {
+        Err(t!("install.integrity").to_string())
+    }
+}
+
+async fn download_if_present(
+    http: &oci::Http,
+    base: &reqwest::Url,
+    reference: &Reference,
+    token: &mut Option<Arc<str>>,
+    descriptor: &Value,
+    output: &mut (impl Write + Seek),
+) -> Result<bool, String> {
     let (blob, limit) = match descriptor["mediaType"].as_str() {
         Some(IMAGE) => (false, 8 * 1024 * 1024),
         Some("application/json") => (true, MANIFEST_LIMIT),
@@ -151,6 +166,9 @@ async fn download(
         }
         break response;
     };
+    if !blob && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
     response.read_body(async |mut response| {
         if !response.status().is_success()
             || response.content_length().is_some_and(|length| length != size) {
@@ -171,7 +189,8 @@ async fn download(
         }
         Ok(())
     }).await?;
-    output.rewind().map_err(io_error)
+    output.rewind().map_err(io_error)?;
+    Ok(true)
 }
 
 fn manifest_filename(manifest: &Value, request: &Request, advertised_adapter: &Value) -> Result<String, String> {
@@ -348,7 +367,7 @@ async fn find_artifact(
 
 fn cached_artifact(
     cache: &Path, base: &reqwest::Url, token: Option<&str>, request: &Request,
-) -> Result<Option<oci::Artifact>, String> {
+) -> Result<Option<(oci::Artifact, crate::discovery_cache::Store)>, String> {
     let store = crate::discovery_cache::Store::open(cache, base, token)?;
     let Some(snapshot) = store.load()?.filter(crate::discovery_cache::Snapshot::fresh) else {
         return Ok(None);
@@ -360,13 +379,13 @@ fn cached_artifact(
     if candidates.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
-    oci::Artifact::from_candidate(candidate).map(Some)
+    Ok(Some((oci::Artifact::from_candidate(candidate)?, store)))
 }
 
-async fn resolve_artifact(
+async fn fetch_artifact(
     http: &oci::Http, base: &reqwest::Url, token: Option<&str>, retries: u32, request: &Request, cache: &Path,
-) -> Result<oci::Artifact, String> {
-    let cached = if cache.join("oci-discovery-v1").is_dir() {
+) -> Result<(oci::Artifact, Option<Arc<str>>, Vec<u8>), String> {
+    let cached = if cache.join(crate::discovery_cache::DIRECTORY).is_dir() {
         match cached_artifact(cache, base, token, request) {
             Err(error) if error == crate::discovery_cache::unavailable() => {
                 eprintln!("{}", serde_json::json!({"warn": error}));
@@ -377,12 +396,30 @@ async fn resolve_artifact(
     } else {
         None
     };
-    if let Some(mut artifact) = cached {
-        artifact.repository_token = oci::pull_token(http, base, &artifact.reference, token).await?.map(Arc::from);
-        Ok(artifact)
-    } else {
-        find_artifact(http, base.as_str(), token, retries, request).await
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    if let Some((artifact, store)) = cached {
+        let mut repository_token = oci::pull_token(http, base, &artifact.reference, token).await?.map(Arc::from);
+        if download_if_present(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await? {
+            return Ok((artifact, repository_token, bytes.into_inner()));
+        }
+        if let Err(error) = invalidate_artifact(&store, &artifact).await {
+            eprintln!("{}", serde_json::json!({"warn": error}));
+        }
     }
+    let artifact = find_artifact(http, base.as_str(), token, retries, request).await?;
+    let mut repository_token = artifact.repository_token.clone();
+    download(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await?;
+    Ok((artifact, repository_token, bytes.into_inner()))
+}
+
+async fn invalidate_artifact(store: &crate::discovery_cache::Store, artifact: &oci::Artifact) -> Result<(), String> {
+    let _guard = store.lock(Instant::now()).await?;
+    let reference = artifact.reference.to_string();
+    if store.load()?.is_some_and(|snapshot| snapshot.candidates().any(|candidate|
+        candidate.reference == reference && candidate.descriptor == artifact.descriptor)) {
+        store.discard()?;
+    }
+    Ok(())
 }
 
 pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, request: &Request, cache: &Path) -> Result<Installed, String> {
@@ -393,12 +430,8 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_de
     }
     let http = oci::http_client(retries, retry_deadline)?;
     let base = oci::registry_url(location)?;
-    let artifact = resolve_artifact(&http, &base, token, retries, request, cache).await?;
-    let mut repository_token = artifact.repository_token.clone();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    download(&http, &base, &artifact.reference, &mut repository_token,
-        &artifact.descriptor, &mut bytes).await?;
-    let document: Value = serde_json::from_slice(bytes.get_ref()).map_err(|_| invalid())?;
+    let (artifact, mut repository_token, bytes) = fetch_artifact(&http, &base, token, retries, request, cache).await?;
+    let document: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let verify_credentials = |token: Option<&str>| {
         if token.filter(|token| !token.is_empty()).is_some_and(|token|
             artifact.contains_credential(token) || oci::contains_credential(&document, token)) {
@@ -624,7 +657,20 @@ pub(crate) mod tests {
         server.statuses.lock().unwrap().insert(child.clone(), "403 Forbidden");
         assert!(install(&server.url, Some(credential), 0, &request(), cache.path()).await.is_err());
         assert_eq!(*server.requests.lock().unwrap(), [child.clone()]);
+        server.statuses.lock().unwrap().insert(child.clone(), "404 Not Found");
+        server.requests.lock().unwrap().clear();
+        assert!(install(&server.url, Some(credential), 0, &request(), cache.path()).await.is_err());
+        {
+            let requests = server.requests.lock().unwrap();
+            assert_eq!(requests[0], child);
+            assert_eq!(requests.iter().filter(|path| path.contains("_catalog?n=100&last=")).count(), 1);
+        }
+        let store = crate::discovery_cache::Store::open(cache.path(), &oci::registry_url(&server.url).unwrap(), Some(credential)).unwrap();
+        assert!(store.load().unwrap().is_none());
         server.statuses.lock().unwrap().remove(&child);
+        oci::discover_cached(&server.url, Some(credential), 0,
+            oci::retry_deadline(Instant::now(), oci::EXTENSION_TIMEOUT), Some(cache.path()), false,
+            |_, _, error| panic!("{error}")).await.unwrap();
         server.requests.lock().unwrap().clear();
         let installed = install(&server.url, Some(credential), 0, &request(), cache.path()).await.unwrap();
         assert!(installed.manifest_path.is_file());

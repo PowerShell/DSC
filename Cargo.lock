@@ -2775,12 +2775,14 @@ dependencies = [
 name = "oci_registry"
 version = "0.6.0"
 dependencies = [
+ "aho-corasick",
  "clap",
  "dsc-lib",
  "dsc-lib-jsonrpc",
  "dsc-lib-security_context",
  "http-auth",
  "oci-client",
+ "percent-encoding",
  "reqwest",
  "ring",
  "rust-i18n",
