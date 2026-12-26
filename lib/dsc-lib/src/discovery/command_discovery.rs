@@ -4,7 +4,6 @@
 use crate::{
     actions::{action_manifest::ActionManifest, dscaction::{DscAction, load_action_manifest}}, discovery::{DiscoveryCache, DiscoveryExtensionCache, DiscoveryManifestCache, discovery_trait::{DiscoveryFilter, DiscoveryKind, ResourceDiscovery}, matches_adapter_requirement}, dscresources::{adapted_resource_manifest::AdaptedDscResourceManifest, dscresource::ResourceCapability, resource_manifest::SetDeleteArgKind}, parser::Statement, resources::resource_invoke::ResourceInvoke, types::{FullyQualifiedTypeName, TypeNameFilter}
 };
-use crate::{locked_is_empty, locked_clone, locked_get};
 use crate::configure::{config_doc::{ExecutionKind, ResourceDiscoveryMode}, context::Context, schema_cache::invalidate_resource_schemas};
 use crate::dscresources::adapted_resource_manifest::AdaptedPathOrContent;
 use crate::dscresources::dscresource::{DscResource, ImplementedAs};
@@ -42,13 +41,13 @@ pub const DSC_MANIFEST_LIST_EXTENSIONS: [&str; 3] = [".dsc.manifests.json", ".ds
 pub const DSC_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.resource.json", ".dsc.resource.yaml", ".dsc.resource.yml"];
 pub const DSC_CONFIG_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.configresource.json", ".dsc.configresource.yaml", ".dsc.configresource.yml"];
 
-static ADAPTERS: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
-static RESOURCES: LazyLock<RwLock<DiscoveryCache>> = LazyLock::new(|| RwLock::new(DiscoveryCache::new()));
+static LOCAL_DISCOVERY: LazyLock<RwLock<Arc<LocalDiscovery>>> = LazyLock::new(RwLock::default);
 type ProviderSnapshots = Vec<(DscExtension, Vec<ImportedManifest>)>;
 static NETWORK_DISCOVERY: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
-static EXTENSIONS: LazyLock<RwLock<(Option<u64>, DiscoveryExtensionCache)>> = LazyLock::new(RwLock::default);
+// Extension-only scans can refresh this view without replacing resource discovery's providers.
+static EXTENSIONS: LazyLock<RwLock<ProviderDefinitions>> = LazyLock::new(RwLock::default);
 static INVALIDATION_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn invalidation_generation() -> u64 {
@@ -74,17 +73,24 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
 
 /// Snapshot providers without starting discovery again during a reverse request.
 pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
-    loaded_provider_definitions().extensions
+    EXTENSIONS.read().unwrap().extensions.values().cloned().collect()
 }
 
+#[derive(Clone, Default)]
 struct ProviderDefinitions {
     generation: Option<u64>,
-    extensions: Vec<DscExtension>,
+    extensions: Arc<DiscoveryExtensionCache>,
 }
 
-fn loaded_provider_definitions() -> ProviderDefinitions {
-    let extensions = EXTENSIONS.read().unwrap();
-    ProviderDefinitions { generation: extensions.0, extensions: extensions.1.values().cloned().collect() }
+#[derive(Clone, Default)]
+struct LocalDiscovery {
+    providers: ProviderDefinitions,
+    resources: DiscoveryCache,
+    adapters: DiscoveryCache,
+}
+
+fn local_snapshot() -> Arc<LocalDiscovery> {
+    Arc::clone(&LOCAL_DISCOVERY.read().unwrap())
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -142,17 +148,17 @@ impl CommandDiscovery {
     }
 
     #[must_use]
-    pub fn get_extensions(&self) -> DiscoveryExtensionCache { EXTENSIONS.read().unwrap().1.clone() }
+    pub fn get_extensions(&self) -> DiscoveryExtensionCache { EXTENSIONS.read().unwrap().extensions.as_ref().clone() }
 
     pub(crate) fn metadata_only(mut self) -> Self {
         self.install = false;
         self
     }
 
-    fn install_resources(&self, resources: &mut DiscoveryCache, providers: ProviderDefinitions, evicted: &mut bool) -> Result<(), DscError> {
+    fn install_resources(&self, resources: &mut DiscoveryCache, providers: &ProviderDefinitions, evicted: &mut bool) -> Result<(), DscError> {
         if !self.install { return Ok(()); }
         let mut context = Context::new();
-        context.extensions = providers.extensions;
+        context.extensions = providers.extensions.values().cloned().collect();
         for versions in resources.values_mut() {
             for candidate in versions {
                 let Some(resource) = candidate.as_dsc_resource() else { continue };
@@ -194,12 +200,14 @@ impl CommandDiscovery {
                 // while calling the installer.
                 let _complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
                 if installed.discovery_generation == Some(invalidation_generation()) {
+                    let mut local = LOCAL_DISCOVERY.write().unwrap();
+                    let local = Arc::make_mut(&mut local);
                     let mut cached = installed.clone();
                     cached.cache_lease = None;
                     if cached.kind == Kind::Adapter {
-                        publish_install(&mut ADAPTERS.write().unwrap(), cached.clone());
+                        publish_install(&mut local.adapters, cached.clone());
                     }
-                    publish_install(&mut RESOURCES.write().unwrap(), cached);
+                    publish_install(&mut local.resources, cached);
                 }
                 *candidate = Box::new(installed);
             }
@@ -212,8 +220,8 @@ impl CommandDiscovery {
         local: Option<(&mut DiscoveryCache, &mut DiscoveryCache)>,
         required_resources: Option<&[DiscoveryFilter]>,
         matches_resource: fn(&dyn ResourceInvoke, &DiscoveryFilter) -> bool,
-        providers: Option<ProviderDefinitions>,
-    ) -> Result<ProviderDefinitions, DscError> {
+        providers: &ProviderDefinitions,
+    ) -> Result<(), DscError> {
         let network = local.is_none();
         // Overlapping MCP requests must wait until network results have been published.
         let generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
@@ -227,8 +235,8 @@ impl CommandDiscovery {
         };
         let mut progress = ProgressBar::new(1, self.progress_format)?;
         let mut context = Context::new();
-        let ProviderDefinitions { generation: provider_generation, extensions } = providers.unwrap_or_else(loaded_provider_definitions);
-        context.extensions = extensions;
+        let provider_generation = providers.generation;
+        context.extensions = providers.extensions.values().cloned().collect();
         // A lookup can keep using its captured providers after invalidation, but its results
         // must not replace newer shared snapshots.
         let mut snapshots = network_guard.as_deref_mut()
@@ -319,7 +327,7 @@ impl CommandDiscovery {
         if let Some(progress) = &mut discovery_progress {
             progress.write_increment(1);
         }
-        Ok(ProviderDefinitions { generation: provider_generation, extensions: context.extensions })
+        Ok(())
     }
 
     fn insert_extension_candidate(resources: &mut DiscoveryCache, manifest: &ImportedManifest) {
@@ -332,29 +340,30 @@ impl CommandDiscovery {
 
     pub(crate) fn find_resource_for_schema(&mut self, filter: &DiscoveryFilter) -> Result<Option<Box<dyn ResourceInvoke>>, DscError> {
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
+        let local = local_snapshot();
         for network in [false, true] {
             if network {
-                self.discover_extensions(None, Some(std::slice::from_ref(filter)), resource_matches_schema_filter, None)?;
+                self.discover_extensions(None, Some(std::slice::from_ref(filter)), resource_matches_schema_filter, &local.providers)?;
             }
             let resources = if network {
-                self.network_resources.get(filter.resource_type()).cloned()
+                self.network_resources.get(filter.resource_type())
             } else {
-                locked_get!(RESOURCES, filter.resource_type())
+                local.resources.get(filter.resource_type())
             };
             if let Some(resource) = resources.and_then(|resources|
-                resources.into_iter().find(|resource| resource_matches_schema_filter(resource.as_ref(), filter))) {
-                return Ok(Some(resource));
+                resources.iter().find(|resource| resource_matches_schema_filter(resource.as_ref(), filter))) {
+                return Ok(Some(resource.clone()));
             }
         }
 
-        let adapters = locked_clone!(ADAPTERS);
+        let adapters = &local.adapters;
         if let Some(adapter) = filter.require_adapter()
             && !adapters.contains_key(adapter) {
             return Err(DscError::AdapterNotFound(adapter.to_string()));
         }
         for adapter in adapters.keys().filter(|adapter|
             filter.require_adapter().is_none_or(|required| required == *adapter)) {
-            self.discover_adapted_resources(&TypeNameFilter::default(), &adapter.clone().into())?;
+            self.discover_with_adapters(adapters, &TypeNameFilter::default(), &adapter.clone().into())?;
             if let Some(resource) = self.adapted_resources.get(filter.resource_type()).cloned()
                 .and_then(|resources| resources.into_iter().find(|resource|
                     resource_matches_schema_filter(resource.as_ref(), filter))) {
@@ -364,22 +373,21 @@ impl CommandDiscovery {
         Ok(None)
     }
 
-    fn discover_registry_resource_adapters(&mut self, filters: &[DiscoveryFilter]) -> Result<(), DscError> {
-        let installed_adapters = locked_clone!(ADAPTERS);
+    fn discover_registry_resource_adapters(&mut self, filters: &[DiscoveryFilter], local: &LocalDiscovery) -> Result<(), DscError> {
         let mut searched = HashSet::new();
         for filter in filters {
-            let Some(resources) = locked_get!(RESOURCES, filter.resource_type()) else { continue };
+            let Some(resources) = local.resources.get(filter.resource_type()) else { continue };
             if !resources.iter().any(|resource| is_remote_adapted_resource(resource.as_ref())
                 && matches_adapter_requirement(resource.as_ref(), filter)) {
                 continue;
             }
-            let mut adapters: Vec<_> = installed_adapters.keys()
+            let mut adapters: Vec<_> = local.adapters.keys()
                 .filter(|adapter| filter.require_adapter().is_none_or(|required| required == *adapter))
                 .cloned().collect();
             adapters.sort_by_key(|adapter| !resources.iter().any(|resource|
                 resource.as_dsc_resource().and_then(|resource| resource.require_adapter.as_ref()) == Some(adapter)));
             for adapter in adapters {
-                if resource_candidates(filter, &self.adapted_resources)
+                if resource_candidates(filter, &local.resources, &self.adapted_resources)
                     .and_then(|resources| resources.into_iter().find(|resource|
                         filter.require_version().is_none_or(|version| version.matches(&resource.version()))
                             && matches_adapter_requirement(resource.as_ref(), filter)))
@@ -387,7 +395,7 @@ impl CommandDiscovery {
                     break;
                 }
                 if searched.insert(adapter.clone()) {
-                    self.discover_adapted_resources(&TypeNameFilter::default(), &adapter.into())?;
+                    self.discover_with_adapters(&local.adapters, &TypeNameFilter::default(), &adapter.into())?;
                 }
             }
         }
@@ -608,9 +616,9 @@ impl Default for CommandDiscovery {
     }
 }
 
-impl ResourceDiscovery for CommandDiscovery {
+impl CommandDiscovery {
     #[allow(clippy::too_many_lines)]
-    fn discover(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
+    fn discover_local(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
         // Hold completion state until filesystem and non-network extension results are published.
         let mut local_discovery_complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
         let generation = invalidation_generation();
@@ -619,13 +627,9 @@ impl ResourceDiscovery for CommandDiscovery {
             self.network_resources.clear();
             self.invalidation_generation = generation;
         }
-        if !matches!(kind, DiscoveryKind::Extension) {
-            let missing = crate::cache::remove_missing_resources(&mut RESOURCES.write().unwrap())?;
-            crate::cache::remove_missing_resources(&mut ADAPTERS.write().unwrap())?;
-            if missing {
-                *local_discovery_complete = false;
-            }
-            if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && *local_discovery_complete {
+        if *kind != DiscoveryKind::Extension {
+            if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && *local_discovery_complete
+                && !crate::cache::has_missing_resources(&local_snapshot().resources)? {
                 return Ok(());
             }
             *local_discovery_complete = false;
@@ -734,30 +738,28 @@ impl ResourceDiscovery for CommandDiscovery {
             cache.finish();
         }
 
-        *EXTENSIONS.write().unwrap() = (Some(generation), extensions);
+        let providers = ProviderDefinitions { generation: Some(generation), extensions: Arc::new(extensions) };
         if *kind != DiscoveryKind::Extension {
-            self.discover_extensions(Some((&mut resources, &mut adapters)), None, resource_matches_filter, None)?;
-            // Publish complete candidate sets; concurrent listings apply their own filters.
-            *RESOURCES.write().unwrap() = resources;
-            *ADAPTERS.write().unwrap() = adapters;
+            self.discover_extensions(Some((&mut resources, &mut adapters)), None, resource_matches_filter, &providers)?;
+            // Keep installer definitions paired with the candidates discovered using them.
+            *LOCAL_DISCOVERY.write().unwrap() = Arc::new(LocalDiscovery { providers: providers.clone(), resources, adapters });
             *local_discovery_complete = *filter == TypeNameFilter::default();
         }
+        *EXTENSIONS.write().unwrap() = providers;
         progress.write_increment(1);
         Ok(())
     }
 
-    fn discover_adapted_resources(
+    fn discover_with_adapters(
         &mut self,
+        adapters: &DiscoveryCache,
         name_filter: &TypeNameFilter,
         adapter_filter: &TypeNameFilter
     ) -> Result<(), DscError> {
-        self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
-
-        if locked_is_empty!(ADAPTERS) {
+        if adapters.is_empty() {
             return Ok(());
         }
 
-        let adapters = locked_clone!(ADAPTERS);
         debug!("{}", t!("discovery.commandDiscovery.adapterNameFilter", filter = adapter_filter));
 
         debug!("{}", t!("discovery.commandDiscovery.resourceNameFilter", filter = name_filter));
@@ -772,7 +774,7 @@ impl ResourceDiscovery for CommandDiscovery {
         let mut adapted_resources = DiscoveryCache::new();
 
         let mut found_adapter: bool = false;
-        for (adapter_name, adapters) in &adapters {
+        for (adapter_name, adapters) in adapters {
             for adapter in adapters {
                 if !adapter_filter.is_match(adapter_name) {
                     progress.write_increment(1);
@@ -850,6 +852,21 @@ impl ResourceDiscovery for CommandDiscovery {
 
         Ok(())
     }
+}
+
+impl ResourceDiscovery for CommandDiscovery {
+    fn discover(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
+        self.discover_local(kind, filter)
+    }
+
+    fn discover_adapted_resources(
+        &mut self,
+        name_filter: &TypeNameFilter,
+        adapter_filter: &TypeNameFilter
+    ) -> Result<(), DscError> {
+        self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
+        self.discover_with_adapters(&local_snapshot().adapters, name_filter, adapter_filter)
+    }
 
     fn list_available(
         &mut self,
@@ -861,19 +878,20 @@ impl ResourceDiscovery for CommandDiscovery {
         match *kind {
             DiscoveryKind::Action => {
                 self.discover(kind, type_name_filter)?;
-                self.discover_extensions(None, None, resource_matches_filter, None)?;
-                for (action_name, actions_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
-                    if !type_name_filter.is_match(&action_name) {
+                let local = local_snapshot();
+                self.discover_extensions(None, None, resource_matches_filter, &local.providers)?;
+                for (action_name, actions_vec) in local.resources.iter().chain(&self.network_resources) {
+                    if !type_name_filter.is_match(action_name) {
                         continue;
                     }
                     let mut imported_manifests = Vec::new();
-                    for action in &actions_vec {
+                    for action in actions_vec {
                         if let Some(action) = action.as_action()
                             && type_name_filter.is_match(&action.type_name) {
                             imported_manifests.push(ImportedManifest::Action(action.clone()));
                         }
                     }
-                    resources.entry(action_name).or_default().extend(imported_manifests);
+                    resources.entry(action_name.clone()).or_default().extend(imported_manifests);
                 }
             }
             DiscoveryKind::Extension => {
@@ -887,19 +905,20 @@ impl ResourceDiscovery for CommandDiscovery {
             DiscoveryKind::Resource => {
                 if let Some(adapter_name_filter) = adapter_name_filter {
                     self.discover(kind, &TypeNameFilter::default())?;
-                    let has_matching_adapter = locked_clone!(ADAPTERS).keys().any(|adapter| adapter_name_filter.is_match(adapter));
+                    let local = local_snapshot();
+                    let has_matching_adapter = local.adapters.keys().any(|adapter| adapter_name_filter.is_match(adapter));
                     if has_matching_adapter {
-                        self.discover_adapted_resources(type_name_filter, adapter_name_filter)?;
+                        self.discover_with_adapters(&local.adapters, type_name_filter, adapter_name_filter)?;
                     }
-                    self.discover_extensions(None, None, resource_matches_filter, None)?;
-                    let remote_resources: Vec<_> = locked_clone!(RESOURCES).into_values()
-                        .chain(self.network_resources.clone().into_values()).flatten()
+                    self.discover_extensions(None, None, resource_matches_filter, &local.providers)?;
+                    let remote_resources: Vec<_> = local.resources.values()
+                        .chain(self.network_resources.values()).flatten()
                         .filter(|resource| is_remote_adapted_resource(resource.as_ref()))
                         .filter_map(|resource| resource.as_dsc_resource().cloned())
                         .filter(|resource| type_name_filter.is_match(&resource.type_name)
                             && resource.require_adapter.as_ref().is_some_and(|adapter| adapter_name_filter.is_match(adapter)))
                         .collect();
-                    if remote_resources.is_empty() && !has_matching_adapter && !locked_is_empty!(ADAPTERS) {
+                    if remote_resources.is_empty() && !has_matching_adapter && !local.adapters.is_empty() {
                         return Err(DscError::AdapterNotFound(adapter_name_filter.to_string()));
                     }
 
@@ -924,21 +943,22 @@ impl ResourceDiscovery for CommandDiscovery {
                     }
                 } else {
                     self.discover(kind, type_name_filter)?;
-                    self.discover_extensions(None, None, resource_matches_filter, None)?;
-                    for (resource_name, resources_vec) in locked_clone!(RESOURCES).into_iter().chain(self.network_resources.clone()) {
-                        if !type_name_filter.is_match(&resource_name) {
+                    let local = local_snapshot();
+                    self.discover_extensions(None, None, resource_matches_filter, &local.providers)?;
+                    for (resource_name, resources_vec) in local.resources.iter().chain(&self.network_resources) {
+                        if !type_name_filter.is_match(resource_name) {
                             continue;
                         }
                         let mut imported_manifests = Vec::new();
-                        for r in &resources_vec {
+                        for r in resources_vec {
                             if let Some(resource) = r.as_dsc_resource()
                                 && type_name_filter.is_match(&resource.type_name) {
                                 imported_manifests.push(ImportedManifest::Resource(resource.clone()));
                             }
                         }
-                        resources.entry(resource_name).or_default().extend(imported_manifests);
+                        resources.entry(resource_name.clone()).or_default().extend(imported_manifests);
                     }
-                    for (adapter_name, adapter_vec) in &locked_clone!(ADAPTERS) {
+                    for (adapter_name, adapter_vec) in &local.adapters {
                         if !type_name_filter.is_match(adapter_name) {
                             continue;
                         }
@@ -971,8 +991,8 @@ impl ResourceDiscovery for CommandDiscovery {
     fn extensions(&mut self) -> Result<DiscoveryExtensionCache, DscError> {
         {
             let extensions = EXTENSIONS.read().unwrap();
-            if extensions.0 == Some(invalidation_generation()) {
-                return Ok(extensions.1.clone());
+            if extensions.generation == Some(invalidation_generation()) {
+                return Ok(extensions.extensions.as_ref().clone());
             }
         }
         self.discover(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
@@ -991,8 +1011,8 @@ impl CommandDiscovery {
             self.adapted_resources.clear();
         }
         self.discover(&DiscoveryKind::Resource, &TypeNameFilter::default())?;
-        let mut providers = loaded_provider_definitions();
-        self.discover_registry_resource_adapters(required_resource_types)?;
+        let local = local_snapshot();
+        self.discover_registry_resource_adapters(required_resource_types, &local)?;
         let mut found_resources = DiscoveryCache::new();
         let mut required_resources = HashMap::<DiscoveryFilter, bool>::new();
         for filter in required_resource_types {
@@ -1000,7 +1020,7 @@ impl CommandDiscovery {
         }
 
         for filter in required_resource_types {
-            if let Some(resource) = resource_candidates(filter, &self.adapted_resources) {
+            if let Some(resource) = resource_candidates(filter, &local.resources, &self.adapted_resources) {
                 filter_resources(&mut found_resources, &mut required_resources, &resource, filter);
             }
             if required_resources.values().all(|&v| v) {
@@ -1010,14 +1030,16 @@ impl CommandDiscovery {
         debug!("{}", t!("discovery.commandDiscovery.foundNonAdapterResources", count = found_resources.len()));
 
         if required_resources.values().all(|&v| v) {
-            self.install_resources(&mut found_resources, providers, evicted)?;
+            let providers = local.providers.clone();
+            drop(local);
+            self.install_resources(&mut found_resources, &providers, evicted)?;
             return Ok(found_resources);
         }
 
         // Determine which still-unsatisfied filters actually require adapter discovery.
         //
         // If a filter's resource type is already known to native discovery (present in
-        // RESOURCES or ADAPTERS) and the user did not pin an adapter via `requireAdapter`,
+        // the local candidates) and the user did not pin an adapter via `requireAdapter`,
         // then any unsatisfied state is necessarily a version-requirement mismatch
         let adapter_filter_candidates: Vec<&DiscoveryFilter> = required_resource_types
             .iter()
@@ -1028,8 +1050,8 @@ impl CommandDiscovery {
                 if filter.require_adapter().is_some() {
                     return true;
                 }
-                let type_known_natively = locked_get!(RESOURCES, filter.resource_type()).is_some()
-                    || locked_get!(ADAPTERS, filter.resource_type()).is_some();
+                let type_known_natively = local.resources.contains_key(filter.resource_type())
+                    || local.adapters.contains_key(filter.resource_type());
                 if type_known_natively {
                     let required_version = filter.require_version()
                         .map_or_else(|| "*".to_string(), std::string::ToString::to_string);
@@ -1045,11 +1067,10 @@ impl CommandDiscovery {
             })
             .collect();
 
-        // store the keys of the ADAPTERS into a vec
         let mut adapters: Vec<FullyQualifiedTypeName> = if adapter_filter_candidates.is_empty() {
             Vec::new()
         } else {
-            locked_clone!(ADAPTERS).keys().cloned().collect()
+            local.adapters.keys().cloned().collect()
         };
         // sort the adapters by ones specified in the required resources first
 
@@ -1065,7 +1086,7 @@ impl CommandDiscovery {
         }
 
         for adapter_name in &adapters {
-            self.discover_adapted_resources(&TypeNameFilter::default(), &adapter_name.clone().into())?;
+            self.discover_with_adapters(&local.adapters, &TypeNameFilter::default(), &adapter_name.clone().into())?;
             add_resources_to_lookup_table(&self.adapted_resources);
             for filter in &adapter_filter_candidates {
                 if let Some(adapted_resources) = self.adapted_resources.get(filter.resource_type()) {
@@ -1084,20 +1105,22 @@ impl CommandDiscovery {
             .filter(|filter| !required_resources.get(*filter).copied().unwrap_or(false))
             .cloned().collect();
         if !missing_resources.is_empty() {
-            providers = self.discover_extensions(None, Some(&missing_resources), resource_matches_filter, Some(providers))?;
+            self.discover_extensions(None, Some(&missing_resources), resource_matches_filter, &local.providers)?;
             for filter in &missing_resources {
                 if let Some(resources) = self.network_resources.get(filter.resource_type()) {
                     filter_resources(&mut found_resources, &mut required_resources, resources, filter);
                 }
                 if !required_resources.get(filter).copied().unwrap_or(false)
                     && let Some(adapter) = filter.require_adapter()
-                    && locked_get!(ADAPTERS, adapter).is_none() {
+                    && !local.adapters.contains_key(adapter) {
                     return Err(DscError::AdapterNotFound(adapter.to_string()));
                 }
             }
         }
 
-        self.install_resources(&mut found_resources, providers, evicted)?;
+        let providers = local.providers.clone();
+        drop(local);
+        self.install_resources(&mut found_resources, &providers, evicted)?;
         Ok(found_resources)
     }
 }
@@ -1123,8 +1146,8 @@ fn resource_matches_schema_filter(resource: &dyn ResourceInvoke, filter: &Discov
                 || resource.adapted_manifest.is_some())
 }
 
-fn resource_candidates(filter: &DiscoveryFilter, adapted_resources: &DiscoveryCache) -> Option<Vec<Box<dyn ResourceInvoke>>> {
-    let mut resources = locked_get!(RESOURCES, filter.resource_type())?;
+fn resource_candidates(filter: &DiscoveryFilter, local_resources: &DiscoveryCache, adapted_resources: &DiscoveryCache) -> Option<Vec<Box<dyn ResourceInvoke>>> {
+    let mut resources = local_resources.get(filter.resource_type())?.clone();
     if resources.iter().any(|resource| is_remote_adapted_resource(resource.as_ref())) {
         if let Some(adapted) = adapted_resources.get(filter.resource_type()) {
             resources.extend(adapted.iter().cloned());

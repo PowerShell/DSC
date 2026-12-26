@@ -441,14 +441,29 @@ fn resource_relative_path(root: &Path, path: &Path) -> Option<PathBuf> {
     (relative.components().count() == 5).then(|| relative.to_path_buf())
 }
 
+fn is_missing_resource(resource: &dyn crate::resources::resource_invoke::ResourceInvoke) -> Result<bool, DscError> {
+    if let Some(path) = resource.as_dsc_resource().and_then(crate::dscresources::dscresource::DscResource::cache_path)
+        && is_resource_path(path) {
+        return Ok(!path.try_exists()?);
+    }
+    Ok(false)
+}
+
+pub(crate) fn has_missing_resources(resources: &crate::discovery::DiscoveryCache) -> Result<bool, DscError> {
+    for resource in resources.values().flatten() {
+        if is_missing_resource(resource.as_ref())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn remove_missing_resources(resources: &mut crate::discovery::DiscoveryCache) -> Result<bool, DscError> {
     let mut removed = false;
     for versions in resources.values_mut() {
         let mut index = 0;
         while index < versions.len() {
-            let resource = &versions[index];
-            if let Some(path) = resource.as_dsc_resource().and_then(crate::dscresources::dscresource::DscResource::cache_path)
-                && is_resource_path(path) && !path.try_exists()? {
+            if is_missing_resource(versions[index].as_ref())? {
                 removed = true;
                 versions.remove(index);
             } else {

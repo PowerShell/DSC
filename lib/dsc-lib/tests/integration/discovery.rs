@@ -312,26 +312,14 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 
 #[test]
 #[cfg(unix)]
-fn network_lookup_keeps_its_installer_after_a_rescan() {
+fn lookup_keeps_its_installer_after_a_rescan() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
 
     const CHILD: &str = "DSC_TEST_INSTALLER_SNAPSHOT_ROOT";
+    const MODE: &str = "DSC_TEST_INSTALLER_SNAPSHOT_MODE";
     let Some(root) = env::var_os(CHILD) else {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let installed = root.join(".config/dsc/cache/resource/test-package/Test/Remote/1.0.0/remote.dsc.resource.json");
-        fs::write(root.join("install-result.json"), serde_json::json!({"manifestPath": installed}).to_string()).unwrap();
-        fs::write(root.join("template.json"), serde_json::json!({
-            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
-            "type": "Test/Remote", "version": "1.0.0", "get": { "executable": "/bin/sh" },
-            "schema": { "embedded": { "type": "object" } }
-        }).to_string()).unwrap();
-        fs::write(root.join("remote.json"), serde_json::json!({
-            "resourceMetadata": { "type": "Test/Remote", "version": "1.0.0", "kind": "resource", "capabilities": ["get"] },
-            "registry": "test-registry", "installer": "Test/Installer"
-        }).to_string()).unwrap();
-        let discover = r#"
+        let gated_discover = r#"
 : > "$1/ready"
 attempts=0
 while [ ! -f "$1/release" ]; do
@@ -349,25 +337,51 @@ mkdir -p "$directory"
 cp "$1/template.json" "$directory/remote.dsc.resource.json"
 cat "$1/install-result.json"
 "#;
-        fs::write(root.join("remote.dsc.extension.json"), serde_json::json!({
-            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Provider", "version": "1.0.0",
-            "discover": { "executable": "/bin/sh", "args": ["-c", discover, "provider", root], "network": true }
-        }).to_string()).unwrap();
-        fs::write(root.join("installer.dsc.extension.json"), serde_json::json!({
-            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Installer", "version": "1.0.0",
-            "install": { "executable": "/bin/sh", "args": ["-c", install, "installer", root,
-                {"inputArg": "--input"}, {"cacheArg": "--cache"}] }
-        }).to_string()).unwrap();
-        let status = Command::new(env::current_exe().unwrap())
-            .args(["--exact", "discovery::network_lookup_keeps_its_installer_after_a_rescan", "--nocapture"])
-            .env(CHILD, root).env("HOME", root).env("PATH", "/bin").env("DSC_RESOURCE_PATH", root)
-            .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
-            .status().unwrap();
-        assert!(status.success());
+        for (mode, discover) in [("local", r#"cat "$1/remote.json""#), ("network", gated_discover)] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let installed = root.join(".config/dsc/cache/resource/test-package/Test/Remote/1.0.0/remote.dsc.resource.json");
+            fs::write(root.join("install-result.json"), serde_json::json!({"manifestPath": installed}).to_string()).unwrap();
+            fs::write(root.join("template.json"), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type": "Test/Remote", "version": "1.0.0", "get": { "executable": "/bin/sh" },
+                "schema": { "embedded": { "type": "object" } }
+            }).to_string()).unwrap();
+            fs::write(root.join("remote.json"), serde_json::json!({
+                "resourceMetadata": { "type": "Test/Remote", "version": "1.0.0", "kind": "resource", "capabilities": ["get"] },
+                "registry": "test-registry", "installer": "Test/Installer"
+            }).to_string()).unwrap();
+            fs::write(root.join("remote.dsc.extension.json"), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Provider", "version": "1.0.0",
+                "discover": { "executable": "/bin/sh", "args": ["-c", discover, "provider", root], "network": mode == "network" }
+            }).to_string()).unwrap();
+            fs::write(root.join("installer.dsc.extension.json"), serde_json::json!({
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Installer", "version": "1.0.0",
+                "install": { "executable": "/bin/sh", "args": ["-c", install, "installer", root,
+                    {"inputArg": "--input"}, {"cacheArg": "--cache"}] }
+            }).to_string()).unwrap();
+            let status = Command::new(env::current_exe().unwrap())
+                .args(["--exact", "discovery::lookup_keeps_its_installer_after_a_rescan", "--nocapture"])
+                .env(CHILD, root).env(MODE, mode).env("HOME", root).env("PATH", "/bin").env("DSC_RESOURCE_PATH", root)
+                .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
+                .status().unwrap();
+            assert!(status.success(), "{mode} discovery did not retain the installer");
+        }
         return;
     };
     let root = PathBuf::from(root);
     dsc_lib::settings::global::get_or_init().load();
+    if env::var(MODE).unwrap() == "local" {
+        let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+        discovery.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
+        fs::remove_file(root.join("installer.dsc.extension.json")).unwrap();
+        discovery.discover(&DiscoveryKind::Extension, &TypeNameFilter::default()).unwrap();
+        assert!(!discovery.get_extensions().contains_key(&"Test/Installer".parse().unwrap()));
+        let remote = "Test/Remote".parse().unwrap();
+        let found = discovery.find(&[DiscoveryFilter::new(&remote, None, None)]).unwrap();
+        assert!(found[&remote][0].as_dsc_resource().unwrap().path.is_some());
+        return;
+    }
     let lookup = thread::spawn(|| {
         let remote = "Test/Remote".parse().unwrap();
         CommandDiscovery::new(ProgressFormat::None).find(&[DiscoveryFilter::new(&remote, None, None)])
