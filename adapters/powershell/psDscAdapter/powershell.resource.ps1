@@ -71,7 +71,9 @@ $ps = [PowerShell]::Create().AddScript({
         [Parameter()]
         [string]$ResourcePath,
         [Parameter()]
-        [string]$ScriptRoot
+        [string]$ScriptRoot,
+        [Parameter()]
+        [string]$ScriptPath
     )
 
     process {
@@ -420,6 +422,68 @@ $ps = [PowerShell]::Create().AddScript({
             }
         }
 
+        <#
+        .SYNOPSIS
+            Returns an identifier for the code that generates resource schemas.
+
+        .DESCRIPTION
+            A cache entry stores its schema together with this identifier. The identifier is the
+            hash of this script, which holds every schema function, so a schema that another version
+            of the adapter generated is never reused. Returns an empty string when the script can't
+            be read, which disables schema caching for the listing.
+        #>
+        function Get-SchemaGeneratorId {
+            [CmdletBinding()]
+            [OutputType([string])]
+            param([string]$Path)
+
+            try {
+                return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+            } catch {
+                Write-Debug -Debug -Message "Cannot identify the schema generator '$Path': $_. Schemas are not cached."
+                return ''
+            }
+        }
+
+        <#
+        .SYNOPSIS
+            Returns the schema of a cached resource as compressed JSON.
+
+        .DESCRIPTION
+            Reuses the schema stored with the cache entry when the current adapter generated it.
+            Otherwise generates the schema from the cached metadata and stores it on the entry.
+            A schema that was generated with warnings isn't stored, so every listing repeats the
+            warning for that resource.
+
+        .OUTPUTS
+            A hashtable with the schema JSON and whether the cache entry changed.
+        #>
+        function Get-ResourceSchemaJson {
+            [CmdletBinding()]
+            [OutputType([hashtable])]
+            param(
+                [Parameter(Mandatory = $true)]
+                $CacheEntry,
+                [string]$GeneratorId
+            )
+
+            if ($GeneratorId -and $CacheEntry.SchemaGenerator -ceq $GeneratorId -and $CacheEntry.SchemaJson) {
+                return @{ Json = [string]$CacheEntry.SchemaJson; Stored = $false }
+            }
+
+            $schemaWarnings = @()
+            $schema = ConvertTo-ResourceSchema -ResourceInfo $CacheEntry.DscResourceInfo -Type $CacheEntry.Type -WarningVariable schemaWarnings
+            $schemaJson = $schema | ConvertTo-Json -Depth 100 -Compress
+            $canStore = $GeneratorId -and $schemaWarnings.Count -eq 0 -and
+                $null -ne $CacheEntry.PSObject.Properties['SchemaJson'] -and
+                $null -ne $CacheEntry.PSObject.Properties['SchemaGenerator']
+            if ($canStore) {
+                $CacheEntry.SchemaJson = $schemaJson
+                $CacheEntry.SchemaGenerator = $GeneratorId
+            }
+            return @{ Json = $schemaJson; Stored = [bool]$canStore }
+        }
+
         if ($jsonInput) {
             if ($jsonInput -ne '{}') {
                 $inputobj_pscustomobj = $jsonInput | ConvertFrom-Json
@@ -435,6 +499,10 @@ $ps = [PowerShell]::Create().AddScript({
         switch ($Operation) {
             'List' {
                 $dscResourceCache = Invoke-DscCacheRefresh
+                $schemaGeneratorId = Get-SchemaGeneratorId -Path $ScriptPath
+                $schemaStored = $false
+                # Resources of one module share the module lookup, which is the slowest step of a listing.
+                $availableModules = @{}
 
                 # cache was refreshed on script load
                 foreach ($dscResource in $dscResourceCache) {
@@ -445,7 +513,10 @@ $ps = [PowerShell]::Create().AddScript({
                     # Provide a way for existing resources to specify their capabilities, or default to Get, Set, Test
                     # TODO: for perf, it is better to take capabilities from psd1 in Invoke-DscCacheRefresh, not by extra call to Get-Module
                     if ($DscResourceInfo.ModuleName) {
-                        $module = Get-Module -Name $DscResourceInfo.ModuleName -ListAvailable | Sort-Object -Property Version -Descending | Select-Object -First 1
+                        if (-not $availableModules.ContainsKey($DscResourceInfo.ModuleName)) {
+                            $availableModules[$DscResourceInfo.ModuleName] = Get-Module -Name $DscResourceInfo.ModuleName -ListAvailable | Sort-Object -Property Version -Descending | Select-Object -First 1
+                        }
+                        $module = $availableModules[$DscResourceInfo.ModuleName]
                         # If the DscResourceInfo does have capabilities, use them or else use the module's capabilities
                         if ($DscResourceInfo.Capabilities) {
                             $capabilities = $DscResourceInfo.Capabilities
@@ -492,10 +563,13 @@ $ps = [PowerShell]::Create().AddScript({
                         }
                         $properties += ConvertTo-CanonicalPropertyName -Name $prop.Name
                     }
-                    $resourceSchema = ConvertTo-ResourceSchema -ResourceInfo $DscResourceInfo -Type $dscResource.Type
+                    $resourceSchema = Get-ResourceSchemaJson -CacheEntry $dscResource -GeneratorId $schemaGeneratorId
+                    if ($resourceSchema.Stored) {
+                        $schemaStored = $true
+                    }
 
                     # OUTPUT dsc is expecting the following properties
-                    [resourceOutput]@{
+                    $listedResource = [resourceOutput]@{
                         type           = $dscResource.Type
                         kind           = 'resource'
                         version        = [string]$DscResourceInfo.version
@@ -507,7 +581,18 @@ $ps = [PowerShell]::Create().AddScript({
                         properties     = $properties
                         requireAdapter = $requireAdapter
                         description    = $description
-                        schema         = $resourceSchema
+                    } | ConvertTo-Json -Depth 5 -Compress
+
+                    # The schema is already JSON, so it's appended as the last member without parsing it.
+                    $listedResource.Substring(0, $listedResource.Length - 1) + ',"schema":' + $resourceSchema.Json + '}'
+                }
+
+                if ($schemaStored) {
+                    try {
+                        $psDscAdapter.Invoke( { Save-DscResourceCache } )
+                    } catch {
+                        # The listing is complete without the stored schemas, the next listing generates them again.
+                        Write-Warning -Message "Failed to save the generated schemas to the adapter cache: $_"
                     }
                 }
             }
@@ -630,10 +715,9 @@ $ps = [PowerShell]::Create().AddScript({
             [string[]] $properties
             [string] $requireAdapter
             [string] $description
-            [hashtable] $schema
         }
     }
-}).AddParameter('Operation', $Operation).AddParameter('jsonInput', $jsonInput).AddParameter('ResourceType', $ResourceType).AddParameter('ResourcePath', $ResourcePath).AddParameter('ScriptRoot', $PSScriptRoot)
+}).AddParameter('Operation', $Operation).AddParameter('jsonInput', $jsonInput).AddParameter('ResourceType', $ResourceType).AddParameter('ResourcePath', $ResourcePath).AddParameter('ScriptRoot', $PSScriptRoot).AddParameter('ScriptPath', $PSCommandPath)
 
 enum DscTraceLevel {
     Error
@@ -741,5 +825,10 @@ Write-TraceQueue
 
 $serializationDepth = if ($Operation -eq 'List') { 100 } else { 10 }
 foreach ($obj in $outputCollection) {
-    $obj | ConvertTo-Json -Depth $serializationDepth -Compress
+    if ($Operation -eq 'List' -and $obj -is [string]) {
+        # The List operation returns each resource as JSON, because it embeds a schema that is cached as JSON.
+        $obj
+    } else {
+        $obj | ConvertTo-Json -Depth $serializationDepth -Compress
+    }
 }
