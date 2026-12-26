@@ -23,6 +23,12 @@ use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command};
 
 pub const EXIT_PROCESS_TERMINATED: i32 = 0x102;
 
+/// Set to `1` for the processes DSC starts in what-if mode.
+///
+/// Group and importer resources run a nested `dsc config` process for `get`, `set`, and `test`. The
+/// nested process uses this variable to stay in what-if mode, at any depth and for every operation.
+pub const DSC_CONFIG_WHAT_IF: &str = "DSC_CONFIG_WHAT_IF";
+
 // Keep the process driver running between synchronous calls, including after a timeout.
 static COMMAND_RUNTIME: LazyLock<io::Result<tokio::runtime::Runtime>> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()
@@ -57,6 +63,7 @@ fn resource_environment(context: &Context, env: Option<HashMap<String, String>>)
     let mut env = env.unwrap_or_default();
     if context.execution_type == ExecutionKind::WhatIf {
         env.insert("DSC_RESOURCE_INSTALL_FORBIDDEN".to_string(), "1".to_string());
+        env.insert(DSC_CONFIG_WHAT_IF.to_string(), "1".to_string());
     }
     if !context.reuse_resources {
         env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
@@ -228,38 +235,21 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         return Err(DscError::NotImplemented(t!("dscresources.commandResource.syntheticWhatIf").to_string()));
     }
 
-    let Some(get) = &manifest.get else {
-        return Err(DscError::NotImplemented("get".to_string()));
-    };
-    let command_resource = match context.target_resource.as_ref() {
-        Some(r) => r,
-        None => resource,
-    };
-    validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
-    info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let (exit_code, stdout, stderr) = invoke_native(resource, "get", Some(desired), context, None, None, &get.executable, || {
-        let args = process_get_args(get.args.as_ref(), desired, command_resource, context)?;
-        let command_input = get_command_input(get.input.as_ref(), desired)?;
-        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
-    })?;
-
-    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
-        debug!("{}", t!("dscresources.commandResource.setVerifyGet", resource = &resource.type_name, executable = &get.executable));
-        verify_json(resource, &stdout, context, ValidationKind::Output)?;
-    }
-
-    let mut pre_state: Value = if exit_code == 0 {
-        serde_json::from_str(&stdout)?
-    }
-    else {
-        return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
-    };
-    normalize_adapter_before_state(resource, &mut pre_state);
-
     let return_kind = if context.execution_type == ExecutionKind::WhatIf {
         set.what_if_returns.as_ref().or(set.returns.as_ref())
     } else {
         set.returns.as_ref()
+    };
+
+    // The results of the nested resources include their state before the set. A get for all of them up
+    // front can fail, because a nested resource might only support set or have a condition that uses the
+    // outcome of an earlier one. It would also run nested actions an extra time.
+    let returns_nested_results = matches!(command_resource.kind, Kind::Group | Kind::Importer)
+        && return_kind == Some(&ReturnKind::State);
+    let mut pre_state = if returns_nested_results {
+        Value::Null
+    } else {
+        get_state_before_set(resource, desired, context)?
     };
 
     let native_operation = if context.execution_type == ExecutionKind::WhatIf
@@ -274,7 +264,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         invoke_command(&set.executable, args, stdin, resource.directory.as_deref(), resource_environment(context, env), manifest.exit_codes.as_ref())
     })?;
 
-    if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State)
+    if command_resource.kind == Kind::Group && returns_nested_results
         && let Ok(group_set_response) = serde_json::from_str::<Vec<ResourceSetResult>>(&stdout) {
             return Ok(SetResult::Group(group_set_response));
     }
@@ -290,9 +280,12 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             let actual_value: Value = match serde_json::from_str(&stdout){
                 Result::Ok(r) => {r},
                 Result::Err(err) => {
-                    return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &get.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
+                    return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &set.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
                 }
             };
+            if returns_nested_results {
+                pre_state = get_nested_before_state(&actual_value)?;
+            }
 
             // for changed_properties, we compare post state to pre state
             let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context));
@@ -351,6 +344,106 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             }))
         },
     }
+}
+
+/// Get the current state of a resource before its set runs.
+///
+/// # Arguments
+///
+/// * `resource` - The resource to get the state of.
+/// * `desired` - The desired state of the resource in JSON.
+/// * `context` - The context of the set operation.
+///
+/// # Errors
+///
+/// Error returned if the resource doesn't support get or doesn't successfully get the current state.
+fn get_state_before_set(resource: &DscResource, desired: &str, context: &Context) -> Result<Value, DscError> {
+    let Some(manifest) = &resource.manifest else {
+        return Err(DscError::MissingManifest(resource.type_name.to_string()));
+    };
+    let Some(get) = &manifest.get else {
+        return Err(DscError::NotImplemented("get".to_string()));
+    };
+    let command_resource = match context.target_resource.as_ref() {
+        Some(r) => r,
+        None => resource,
+    };
+    validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
+    info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
+    let (exit_code, stdout, stderr) = invoke_native(resource, "get", Some(desired), context, None, None, &get.executable, || {
+        let args = process_get_args(get.args.as_ref(), desired, command_resource, context)?;
+        let command_input = get_command_input(get.input.as_ref(), desired)?;
+        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+    })?;
+
+    if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
+        debug!("{}", t!("dscresources.commandResource.setVerifyGet", resource = &resource.type_name, executable = &get.executable));
+        verify_json(resource, &stdout, context, ValidationKind::Output)?;
+    }
+
+    if exit_code != 0 {
+        return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
+    }
+    let mut state: Value = serde_json::from_str(&stdout)?;
+    normalize_adapter_before_state(resource, &mut state);
+    Ok(state)
+}
+
+/// Get the state before the set from the results that a group or importer resource returned for its
+/// nested resources.
+///
+/// # Arguments
+///
+/// * `results` - The output of the set. `Microsoft.DSC/Assertion` returns test results, because its set
+///   only tests the nested resources.
+///
+/// # Returns
+///
+/// The get results of the nested resources, or `null` if the output isn't a list of results. DSC then
+/// reports every returned property as changed.
+///
+/// # Errors
+///
+/// Error returned if the get results can't be serialized.
+fn get_nested_before_state(results: &Value) -> Result<Value, DscError> {
+    let before: Vec<ResourceGetResult> = if let Ok(set_results) = serde_json::from_value::<Vec<ResourceSetResult>>(results.clone()) {
+        set_results.into_iter().map(Into::into).collect()
+    } else if let Ok(test_results) = serde_json::from_value::<Vec<ResourceTestResult>>(results.clone()) {
+        test_results.into_iter().map(Into::into).collect()
+    } else {
+        return Ok(Value::Null);
+    };
+    Ok(serde_json::to_value(before)?)
+}
+
+#[test]
+fn nested_before_state_uses_child_results() {
+    use serde_json::json;
+
+    let child = |result: Value| json!({"name": "child", "type": "Test/Child", "result": result});
+    let expected = json!([child(json!({"actualState": {"value": 1}}))]);
+    let set = child(json!({"beforeState": {"value": 1}, "afterState": {"value": 2}, "changedProperties": ["value"]}));
+    let test = child(json!({"desiredState": {"value": 2}, "actualState": {"value": 1}, "inDesiredState": false, "differingProperties": ["value"]}));
+
+    assert_eq!(get_nested_before_state(&json!([set])).unwrap(), expected);
+    assert_eq!(get_nested_before_state(&json!([test])).unwrap(), expected);
+    assert_eq!(get_nested_before_state(&json!([])).unwrap(), json!([]));
+
+    // A nested group returns its own results, and a nested importer returns them as its state
+    let nested = json!([child(expected.clone())]);
+    assert_eq!(get_nested_before_state(&json!([child(json!([set]))])).unwrap(), nested);
+    let importer = child(json!({"beforeState": expected, "afterState": [set], "changedProperties": []}));
+    assert_eq!(get_nested_before_state(&json!([importer])).unwrap(), nested);
+}
+
+#[test]
+fn nested_before_state_without_child_results_reports_a_change() {
+    use serde_json::json;
+
+    let state = json!({"value": 1});
+    let before = get_nested_before_state(&state).unwrap();
+    assert_eq!(before, Value::Null);
+    assert!(get_changed_properties(&before, &state, false).contains(&"value".to_string()));
 }
 
 fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Value) {

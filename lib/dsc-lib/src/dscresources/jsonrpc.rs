@@ -235,6 +235,7 @@ impl RpcProcess {
         command.envs(crate::settings::global::inherited_resource_environment()?);
         if context.execution_type == ExecutionKind::WhatIf {
             command.env("DSC_RESOURCE_INSTALL_FORBIDDEN", "1");
+            command.env(super::command_resource::DSC_CONFIG_WHAT_IF, "1");
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(args) = &rpc.args { command.args(args); }
