@@ -211,6 +211,9 @@ Describe 'Tests for listing resources' {
         @{ resource = 'Test/WhatIfArgKind'; capability = 'SetWhatIf' }
         @{ resource = 'Test/WhatIfDelete'; capability = 'DeleteWhatIf' }
         @{ resource = 'Test/WhatIfReturnDiff'; capability = 'SetWhatIf' }
+        @{ resource = 'Microsoft.DSC/Assertion'; capability = 'SetWhatIf' }
+        @{ resource = 'Microsoft.DSC/Group'; capability = 'SetWhatIf' }
+        @{ resource = 'Microsoft.DSC/Include'; capability = 'SetWhatIf' }
     ) {
         param($resource, $capability)
 
