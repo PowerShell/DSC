@@ -410,6 +410,13 @@ cat "$1/install-result.json"
         fs::write(&platform, serde_json::json!({
             "hostOs": env::consts::OS, "hostArch": env::consts::ARCH
         }).to_string()).unwrap();
+
+        invalidate(Invalidation::All).unwrap();
+        let refreshed = discovery.find(&[DiscoveryFilter::new(&remote, None, None)]).unwrap();
+        let retained = refreshed[&remote][0].as_dsc_resource().unwrap();
+        assert_eq!(retained.path.as_ref(), Some(installed));
+        assert_eq!(retained.description.as_deref(), Some("still installed"));
+
         fs::remove_file(root.join("remote.dsc.extension.json")).unwrap();
         let other_path = other_found[&other][0].as_dsc_resource().unwrap().path.as_ref().unwrap().clone();
         drop(other_found);

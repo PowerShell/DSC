@@ -1209,14 +1209,17 @@ fn filter_resources(found_resources: &mut DiscoveryCache, required_resources: &m
 
 fn insert_resource(resources: &mut DiscoveryCache, resource: Box<dyn ResourceInvoke>) {
     if let Some(resource_versions) = resources.get_mut(&resource.type_name()) {
-        // compare the resource versions and insert newest to oldest using semver
-        let mut insert_index = resource_versions.len();
-        for (index, resource_instance) in resource_versions.iter().enumerate() {
-            if resource_instance.version() < resource.version() {
-                insert_index = index;
-                break;
-            }
-        }
+        let needs_install = |candidate: &dyn ResourceInvoke| candidate.as_dsc_resource().is_some_and(|resource|
+            resource.cache_path().is_none()
+                && (resource.installer.is_some() || resource.registry.as_deref().is_some_and(|registry| registry != "local")));
+        let version = resource.version();
+        let available = !needs_install(resource.as_ref());
+        // Keep discovery order within each version, except that ready candidates precede registry placeholders.
+        let insert_index = resource_versions.iter().position(|candidate| {
+            let candidate_version = candidate.version();
+            candidate_version < version
+                || (candidate_version == version && available && needs_install(candidate.as_ref()))
+        }).unwrap_or(resource_versions.len());
         resource_versions.insert(insert_index, resource);
     } else {
         resources.insert(resource.type_name().clone(), vec![resource]);
@@ -1443,6 +1446,7 @@ fn parse_manifest<T: DeserializeOwned + Serialize>(
     path: &Path,
     cache: Option<&mut ManifestCache>,
     invalid: impl FnOnce(DscError) -> DscError,
+    cacheable: impl Fn(&T) -> bool,
 ) -> Result<T, DscError> {
     let parse = || {
         let contents = read_to_string(path)?;
@@ -1453,9 +1457,13 @@ fn parse_manifest<T: DeserializeOwned + Serialize>(
         }
     };
     match cache {
-        Some(cache) => cache.parse(path, parse),
+        Some(cache) => cache.parse(path, cacheable, parse),
         None => parse(),
     }
+}
+
+fn is_file_backed(manifest: &AdaptedDscResourceManifest) -> bool {
+    matches!(manifest.path_or_content, AdaptedPathOrContent::Path(_))
 }
 
 fn load_manifest_file(
@@ -1466,12 +1474,12 @@ fn load_manifest_file(
     };
     if DSC_CONFIG_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         // Configuration definitions may contain literal secure parameter values.
-        let config_resource: crate::dscresources::config_resource::ConfigResource = parse_manifest(path, None, std::convert::identity)?;
+        let config_resource: crate::dscresources::config_resource::ConfigResource = parse_manifest(path, None, std::convert::identity, |_| false)?;
         return Ok(vec![ImportedManifest::Resource(config_resource.load(Some(path))?)]);
     }
     if DSC_ACTION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let action: ActionManifest = parse_manifest(path, cache, |err| DscError::InvalidManifest(
-            t!("discovery.commandDiscovery.invalidActionManifest", action = path.to_string_lossy(), err = err).to_string()))?;
+            t!("discovery.commandDiscovery.invalidActionManifest", action = path.to_string_lossy(), err = err).to_string()), |_| true)?;
         if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = action.condition.unwrap_or_default(), resource = action.type_name));
             return Ok(vec![]);
@@ -1481,7 +1489,7 @@ fn load_manifest_file(
     }
     if DSC_ADAPTED_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let resource: AdaptedDscResourceManifest = parse_manifest(path, cache, |err| DscError::InvalidManifest(
-            t!("discovery.commandDiscovery.invalidAdaptedResourceManifest", resource = path.to_string_lossy(), err = err).to_string()))?;
+            t!("discovery.commandDiscovery.invalidAdaptedResourceManifest", resource = path.to_string_lossy(), err = err).to_string()), is_file_backed)?;
         if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = resource.condition.unwrap_or_default(), resource = resource.type_name));
             return Ok(vec![]);
@@ -1491,7 +1499,7 @@ fn load_manifest_file(
     }
     if DSC_RESOURCE_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let manifest: ResourceManifest = parse_manifest(path, cache, |err| DscError::InvalidManifest(
-            t!("discovery.commandDiscovery.invalidResourceManifest", resource = path.to_string_lossy(), err = err).to_string()))?;
+            t!("discovery.commandDiscovery.invalidResourceManifest", resource = path.to_string_lossy(), err = err).to_string()), |_| true)?;
         if !evaluate_condition(manifest.condition.as_deref(), lookup_cache)? {
             debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = manifest.condition.unwrap_or_default(), resource = manifest.resource_type));
             return Ok(vec![]);
@@ -1501,7 +1509,7 @@ fn load_manifest_file(
     }
     if DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let manifest: ExtensionManifest = parse_manifest(path, cache, |err| DscError::InvalidManifest(
-            t!("discovery.commandDiscovery.invalidExtensionManifest", resource = path.to_string_lossy(), err = err).to_string()))?;
+            t!("discovery.commandDiscovery.invalidExtensionManifest", resource = path.to_string_lossy(), err = err).to_string()), |_| true)?;
         if !evaluate_condition(manifest.condition.as_deref(), lookup_cache)? {
                 debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = manifest.condition.unwrap_or_default(), resource = manifest.r#type));
                 return Ok(vec![]);
@@ -1512,7 +1520,8 @@ fn load_manifest_file(
     if DSC_MANIFEST_LIST_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext)) {
         let mut resources: Vec<ImportedManifest> = vec![];
         let manifest_list: ManifestList = parse_manifest(path, cache, |err| DscError::InvalidManifest(
-            t!("discovery.commandDiscovery.invalidManifestList", resource = path.to_string_lossy(), err = err).to_string()))?;
+            t!("discovery.commandDiscovery.invalidManifestList", resource = path.to_string_lossy(), err = err).to_string()),
+            |list: &ManifestList| list.adapted_resources.iter().flatten().all(is_file_backed))?;
         if let Some(actions) = &manifest_list.actions {
             for action in actions {
                 if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {

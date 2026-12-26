@@ -21,7 +21,7 @@ const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 1024 * 1024;
 // Bump when the disk layout or cached manifest parsing/serialization changes,
 // including new accepted fields or defaults, even when the crate version is unchanged.
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPIRY_DAYS: u64 = 30;
 
@@ -277,6 +277,7 @@ impl ManifestCache {
     pub(crate) fn parse<T: DeserializeOwned + Serialize>(
         &mut self,
         path: &Path,
+        cacheable: impl Fn(&T) -> bool,
         parse: impl FnOnce() -> Result<T, DscError>,
     ) -> Result<T, DscError> {
         let Some(key) = std::path::absolute(path)
@@ -293,7 +294,7 @@ impl ManifestCache {
             && entry.fingerprint == before
         {
             match serde_json::from_str(entry.parsed.get()) {
-                Ok(parsed) => {
+                Ok(parsed) if cacheable(&parsed) => {
                     if entry.used_day != self.day {
                         entry.used_day = self.day;
                         self.dirty = true;
@@ -304,6 +305,7 @@ impl ManifestCache {
                     }
                     return Ok(parsed);
                 }
+                Ok(_) => (),
                 Err(error) => report_error(error),
             }
         }
@@ -315,7 +317,8 @@ impl ManifestCache {
             }
         }
         let parsed = parse()?;
-        if before.len <= MAX_ENTRY_BYTES as u64
+        if cacheable(&parsed)
+            && before.len <= MAX_ENTRY_BYTES as u64
             && self.today_bytes.is_none_or(|bytes| bytes < MAX_BYTES as usize)
             && fingerprint().as_ref() == Some(&before)
         {
@@ -467,17 +470,17 @@ mod tests {
         let added = root.path().join("added.yaml");
         std::fs::write(&original, "original").unwrap();
         let mut cache = read_cache(&directory);
-        cache.parse(&original, || Ok("original".to_owned())).unwrap();
+        cache.parse(&original, |_| true, || Ok("original".to_owned())).unwrap();
         cache.finish();
 
         std::fs::write(&added, "added").unwrap();
         let mut warm = read_cache(&directory);
-        warm.parse(&added, || Ok("added".to_owned())).unwrap();
+        warm.parse(&added, |_| true, || Ok("added".to_owned())).unwrap();
         warm.finish();
 
         let mut reopened = read_cache(&directory);
         for (path, expected) in [(&original, "original"), (&added, "added")] {
-            let cached = reopened.parse::<String>(path, || panic!("reparsed {}", path.display())).unwrap();
+            let cached = reopened.parse::<String>(path, |_| true, || panic!("reparsed {}", path.display())).unwrap();
             assert_eq!(cached, expected);
         }
     }
@@ -491,7 +494,7 @@ mod tests {
         for index in 0..(MAX_BYTES as usize / payload.len() + 1) {
             let path = root.path().join(format!("warm-{index}.yaml"));
             std::fs::write(&path, "manifest").unwrap();
-            cache.parse(&path, || Ok(payload.clone())).unwrap();
+            cache.parse(&path, |_| true, || Ok(payload.clone())).unwrap();
         }
         cache.finish();
 
@@ -499,7 +502,7 @@ mod tests {
         let revision = warm.revision.clone();
         let miss = root.path().join("a-miss.yaml");
         std::fs::write(&miss, "another manifest").unwrap();
-        assert_eq!(warm.parse(&miss, || Ok(payload.clone())).unwrap(), payload);
+        assert_eq!(warm.parse(&miss, |_| true, || Ok(payload.clone())).unwrap(), payload);
         assert!(!warm.entries.contains_key(&miss), "new entry displaced a current-day entry");
         warm.finish();
         assert_eq!(read_cache(&directory).revision, revision, "warm miss republished the snapshot");
@@ -520,11 +523,11 @@ mod tests {
 
         let mut cache = read_cache(&directory);
         assert_eq!(
-            cache.parse(&first, || Ok(String::from("first"))).unwrap(),
+            cache.parse(&first, |_| true, || Ok(String::from("first"))).unwrap(),
             "first"
         );
         assert_eq!(
-            cache.parse(&second, || Ok(String::from("second"))).unwrap(),
+            cache.parse(&second, |_| true, || Ok(String::from("second"))).unwrap(),
             "second"
         );
         cache.finish();
@@ -532,7 +535,7 @@ mod tests {
         let (mut cache, lock) = ManifestCache::open_at(&directory, false).unwrap().unwrap();
         assert_eq!(
             cache
-                .parse::<String>(&first, || panic!("expected a cache hit"))
+                .parse::<String>(&first, |_| true, || panic!("expected a cache hit"))
                 .unwrap(),
             "first"
         );
@@ -544,20 +547,20 @@ mod tests {
         let mut cache = read_cache(&directory);
         assert_eq!(
             cache
-                .parse(&first, || Ok(String::from("reparsed")))
+                .parse(&first, |_| true, || Ok(String::from("reparsed")))
                 .unwrap(),
             "reparsed"
         );
         assert_eq!(
             cache
-                .parse::<String>(&second, || panic!("unrelated entry was invalidated"))
+                .parse::<String>(&second, |_| true, || panic!("unrelated entry was invalidated"))
                 .unwrap(),
             "second"
         );
         std::fs::write(&second, "changed in place").unwrap();
         assert_eq!(
             cache
-                .parse(&second, || Ok(std::fs::read_to_string(&second)?))
+                .parse(&second, |_| true, || Ok(std::fs::read_to_string(&second)?))
                 .unwrap(),
             "changed in place"
         );
@@ -589,7 +592,7 @@ mod tests {
         let manifest = root.path().join("manifest.yaml");
         std::fs::write(&manifest, "manifest").unwrap();
         let mut scan = read_cache(&directory);
-        scan.parse(&manifest, || Ok(String::from("parsed")))
+        scan.parse(&manifest, |_| true, || Ok(String::from("parsed")))
             .unwrap();
 
         let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
@@ -611,13 +614,13 @@ mod tests {
         let modified = std::fs::metadata(&manifest).unwrap().modified().unwrap();
         let mut cache = read_cache(&directory);
         cache
-            .parse(&manifest, || {
+            .parse(&manifest, |_| true, || {
                 std::fs::read_to_string(&manifest).map_err(Into::into)
             })
             .unwrap();
         assert_eq!(
             cache
-                .parse::<String>(&manifest, || panic!("expected a cache hit"))
+                .parse::<String>(&manifest, |_| true, || panic!("expected a cache hit"))
                 .unwrap(),
             "first"
         );
@@ -630,7 +633,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             cache
-                .parse(&manifest, || std::fs::read_to_string(&manifest)
+                .parse(&manifest, |_| true, || std::fs::read_to_string(&manifest)
                     .map_err(Into::into))
                 .unwrap(),
             "other"
@@ -649,12 +652,12 @@ mod tests {
         std::fs::write(target.join("manifest.yaml"), "manifest").unwrap();
         let key = alias.join("manifest.yaml");
         let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
-        cache.parse(&key, || Ok(String::from("cached"))).unwrap();
+        cache.parse(&key, |_| true, || Ok(String::from("cached"))).unwrap();
         cache
             .invalidate(&Invalidation::Path(&target), &lock)
             .unwrap();
         assert_eq!(
-            cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
+            cache.parse(&key, |_| true, || Ok(String::from("reparsed"))).unwrap(),
             "reparsed"
         );
     }
@@ -668,7 +671,7 @@ mod tests {
         std::fs::write(&manifest, "manifest").unwrap();
         let key = manifest.canonicalize().unwrap();
         let (mut cache, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
-        cache.parse(&key, || Ok(String::from("cached"))).unwrap();
+        cache.parse(&key, |_| true, || Ok(String::from("cached"))).unwrap();
         cache
             .invalidate(
                 &Invalidation::Path(&root.path().join("MANIFEST.yaml")),
@@ -676,7 +679,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            cache.parse(&key, || Ok(String::from("reparsed"))).unwrap(),
+            cache.parse(&key, |_| true, || Ok(String::from("reparsed"))).unwrap(),
             "reparsed"
         );
     }
@@ -689,7 +692,7 @@ mod tests {
         std::fs::write(&manifest, "manifest").unwrap();
         let mut cache = read_cache(&directory);
         cache
-            .parse(&manifest, || Ok(String::from("original")))
+            .parse(&manifest, |_| true, || Ok(String::from("original")))
             .unwrap();
         cache.finish();
         std::fs::write(directory.join("manifests.json"), "{").unwrap();
@@ -697,7 +700,7 @@ mod tests {
         let mut cache = read_cache(&directory);
         let oversized = "a".repeat(MAX_ENTRY_BYTES);
         assert_eq!(
-            cache.parse(&manifest, || Ok(oversized.clone())).unwrap(),
+            cache.parse(&manifest, |_| true, || Ok(oversized.clone())).unwrap(),
             oversized
         );
         cache.finish();

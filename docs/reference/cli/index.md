@@ -50,8 +50,8 @@ days. When the cache fills, it keeps manifests already used that day rather than
 snapshot for each new miss. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and
 `~/.dsc/discovery-cache` on Linux and macOS, separate from DSC settings and installed resources.
 Discovery runs without this cache if the directory fails permission checks, in restricted resource-path mode, or when
-DSC is elevated. Configuration resource definitions and network discovery results aren't
-persisted.
+DSC is elevated. Configuration resource definitions, adapted manifests with inline `content`,
+manifest lists containing them, and network discovery results aren't persisted.
 
 ### function
 

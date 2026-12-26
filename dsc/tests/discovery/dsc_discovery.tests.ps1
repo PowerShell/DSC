@@ -177,6 +177,52 @@ get:
         ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
     }
 
+    It 'Discovers inline adapted manifests without persisting their content' -Skip:$isElevated {
+        $adapted = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+            type = 'TestCache/FileBacked'
+            kind = 'resource'
+            version = '1.0.0'
+            capabilities = @('get')
+            requireAdapter = 'TestCache/Adapter'
+            schema = @{ type = 'object' }
+        }
+        $fileBacked = $adapted.Clone()
+        $fileBacked.path = 'payload.json'
+        '{}' | Set-Content -LiteralPath (Join-Path $fixture $fileBacked.path)
+        $fileBacked | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'file.dsc.adaptedresource.json')
+        $null = Get-CachedDiscoveryList
+
+        $legacy = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable
+        $legacy.format = 3
+        $legacyEntry = $legacy.entries.Values | Select-Object -First 1
+        $legacy.entries.Clear()
+        $legacyEntry.parsed = $adapted.Clone()
+        $legacyEntry.parsed.content = @{ value = 'fixture-legacy-inline-value' }
+        $legacy.entries[(Join-Path $fixture 'removed.dsc.adaptedresource.json')] = $legacyEntry
+        $legacy | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $snapshotPath
+
+        $inline = $adapted.Clone()
+        $inline.type = 'TestCache/Inline'
+        $inline.content = @{ value = 'fixture-current-inline-value' }
+        $inline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'inline.dsc.adaptedresource.json')
+        $bundledInline = $inline.Clone()
+        $bundledInline.type = 'TestCache/BundledInline'
+        $bundledFile = $fileBacked.Clone()
+        $bundledFile.type = 'TestCache/BundledFile'
+        @{ adaptedResources = @($bundledFile, $bundledInline) } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $fixture 'mixed.dsc.manifests.json')
+
+        (Get-CachedDiscoveryList | ConvertFrom-Json).type | Should -Be @(
+            'TestCache/BundledFile', 'TestCache/BundledInline', 'TestCache/FileBacked', 'TestCache/Inline'
+        )
+        $snapshot = Get-Content -LiteralPath $snapshotPath -Raw
+        $snapshot | Should -Not -Match 'fixture-(current|legacy)-inline-value'
+        $entries = ($snapshot | ConvertFrom-Json -AsHashtable).entries
+        $entries.Count | Should -Be 1
+        @($entries.Keys -like '*file.dsc.adaptedresource.json') | Should -HaveCount 1
+    }
+
     It 'Reports an unusable discovery cache directory as an error' {
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cacheDirectory)
         Set-Content -LiteralPath $cacheDirectory -Value 'not a directory'
