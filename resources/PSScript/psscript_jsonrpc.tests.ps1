@@ -11,6 +11,36 @@ BeforeDiscovery {
 }
 
 Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
+    BeforeAll {
+        function Start-ProtocolProcess {
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = (Get-Command $Executable -CommandType Application | Select-Object -First 1).Source
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardInput = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            foreach ($argument in '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'psscript.ps1'), 'jsonrpc') {
+                $startInfo.ArgumentList.Add($argument)
+            }
+            [System.Diagnostics.Process]::Start($startInfo)
+        }
+
+        function Read-ProtocolResponse($Process) {
+            $response = $Process.StandardOutput.ReadLineAsync()
+            $response.Wait(15000) | Should -BeTrue -Because 'the launcher must respond without waiting for script stdin or child processes'
+            $response.Result | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        }
+
+        function Send-ProtocolRequest($Process, $Request) {
+            $Process.StandardInput.WriteLine((ConvertTo-Json -InputObject $Request -Depth 10 -Compress))
+        }
+
+        function Initialize-ProtocolProcess($Process) {
+            Send-ProtocolRequest $Process @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } }
+            (Read-ProtocolResponse $Process).result.protocolVersion | Should -Be 1
+        }
+    }
+
     It 'isolates runspaces and optionally isolates processes without ending the session on error' {
         $resourceType = "Microsoft.DSC.Transitional/$ResourceName"
         $operations = @(
@@ -139,6 +169,162 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
         $shutdown = $responses | Where-Object id -EQ 3
         $shutdown.Keys | Should -Contain 'result'
         $shutdown.result | Should -BeNullOrEmpty
+    }
+
+    It 'sets OS stdin and stdout to null and does not pass protocol pipes to child processes (isolation: <Isolated>)' -ForEach @(
+        @{ Isolated = $false }
+        @{ Isolated = $true }
+    ) {
+        $childIdPath = Join-Path $TestDrive 'child-id'
+        $scriptText = @'
+param($childIdPath)
+$stdin = [Console]::OpenStandardInput()
+$stdout = [Console]::OpenStandardOutput()
+try {
+    $stdin.ReadByte()
+    $stdout.WriteByte(65)
+    $stdout.Flush()
+} finally {
+    $stdin.Dispose()
+    $stdout.Dispose()
+}
+$startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+$startInfo.FileName = (Get-Process -Id $PID).Path
+$startInfo.UseShellExecute = $false
+$startInfo.Arguments = '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 60"'
+$child = [System.Diagnostics.Process]::Start($startInfo)
+try {
+    Set-Content -LiteralPath $childIdPath -Value $child.Id
+    $child.Id
+} finally {
+    $child.Dispose()
+}
+'@
+        $process = Start-ProtocolProcess
+        $stderr = $process.StandardError.ReadToEndAsync()
+        try {
+            Initialize-ProtocolProcess $process
+            Send-ProtocolRequest $process @{
+                jsonrpc = '2.0'; id = 1; method = 'dsc_invoke'
+                params = @{
+                    resourceType = "Microsoft.DSC.Transitional/$ResourceName"; executionType = 'actual'; operation = 'get'
+                    properties = @{ getScript = $scriptText; requireProcessIsolation = $Isolated; input = $childIdPath }
+                }
+            }
+            $response = Read-ProtocolResponse $process
+            $response.id | Should -Be 1
+            $response.result.output[0] | Should -Be -1
+            $childId = $response.result.output[1]
+            Send-ProtocolRequest $process @{ jsonrpc = '2.0'; id = 2; method = 'shutdown' }
+            (Read-ProtocolResponse $process).id | Should -Be 2
+            Send-ProtocolRequest $process @{ jsonrpc = '2.0'; method = 'exit' }
+            $process.WaitForExit(5000) | Should -BeTrue
+            $process.ExitCode | Should -Be 0
+            $eof = $process.StandardOutput.ReadLineAsync()
+            $eof.Wait(5000) | Should -BeTrue -Because 'a live child must not keep the response pipe open'
+            $eof.Result | Should -BeNullOrEmpty
+            Get-Process -Id $childId | Should -Not -BeNullOrEmpty
+        } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+            if (Test-Path -LiteralPath $childIdPath) {
+                Stop-Process -Id ([int](Get-Content -LiteralPath $childIdPath)) -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    It 'rejects an oversized UTF-8 frame before receiving a newline or EOF' {
+        $process = Start-ProtocolProcess
+        $stderr = $process.StandardError.ReadToEndAsync()
+        try {
+            Initialize-ProtocolProcess $process
+            $bytes = [Text.Encoding]::UTF8.GetBytes(([string][char]0xE9 * (8MB)) + 'x')
+            $write = $process.StandardInput.BaseStream.WriteAsync($bytes, 0, $bytes.Length)
+            $process.WaitForExit(15000) | Should -BeTrue -Because 'stdin is still open and the oversized frame has no newline'
+            $write.GetAwaiter().GetResult()
+            $process.ExitCode | Should -Not -Be 0
+            $stderr.GetAwaiter().GetResult() | Should -Match 'JSON-RPC request exceeds 16 MiB'
+        } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    }
+
+    It 'accepts a UTF-8 frame at the size limit with CRLF' {
+        $process = Start-ProtocolProcess
+        $null = $process.StandardError.ReadToEndAsync()
+        try {
+            $request = '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersions":[1]}}'
+            $frame = $request + (' ' * (16MB - $request.Length)) + "`r`n"
+            $bytes = [Text.Encoding]::UTF8.GetBytes($frame)
+            $write = $process.StandardInput.BaseStream.WriteAsync($bytes, 0, $bytes.Length)
+            (Read-ProtocolResponse $process).result.protocolVersion | Should -Be 1
+            $write.GetAwaiter().GetResult()
+            Send-ProtocolRequest $process @{ jsonrpc = '2.0'; id = 1; method = 'shutdown' }
+            (Read-ProtocolResponse $process).id | Should -Be 1
+            Send-ProtocolRequest $process @{ jsonrpc = '2.0'; method = 'exit' }
+            $process.WaitForExit(5000) | Should -BeTrue
+            $process.ExitCode | Should -Be 0
+        } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+        }
+    }
+
+    It 'terminates an isolated worker when its parent exits during result serialization' {
+        $workerIdPath = Join-Path $TestDrive 'serializing-worker-id'
+        $scriptText = @'
+param($path)
+Add-Type -TypeDefinition @"
+public sealed class DscBlockingResult
+{
+    private readonly string marker;
+
+    public DscBlockingResult(string marker) { this.marker = marker; }
+
+    public int Value
+    {
+        get
+        {
+            System.IO.File.WriteAllText(marker, System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
+            System.Threading.Thread.Sleep(60000);
+            return 42;
+        }
+    }
+}
+"@
+[DscBlockingResult]::new($path)
+'@
+        $process = Start-ProtocolProcess
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $worker = $null
+        try {
+            Initialize-ProtocolProcess $process
+            Send-ProtocolRequest $process @{
+                jsonrpc = '2.0'; id = 1; method = 'dsc_invoke'
+                params = @{
+                    resourceType = "Microsoft.DSC.Transitional/$ResourceName"; executionType = 'actual'; operation = 'get'
+                    properties = @{ getScript = $scriptText; requireProcessIsolation = $true; input = $workerIdPath }
+                }
+            }
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while ($timer.Elapsed.TotalSeconds -lt 15 -and
+                (-not (Test-Path -LiteralPath $workerIdPath) -or (Get-Item -LiteralPath $workerIdPath).Length -eq 0)) {
+                Start-Sleep -Milliseconds 50
+            }
+            $workerIdPath | Should -Exist
+            (Get-Item -LiteralPath $workerIdPath).Length | Should -BeGreaterThan 0
+            $worker = Get-Process -Id ([int](Get-Content -LiteralPath $workerIdPath))
+            $process.Kill()
+            $worker.WaitForExit(10000) | Should -BeTrue -Because 'the parent is gone even though serialization is still blocked'
+        } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+            $process.Dispose()
+            if ($null -ne $worker) {
+                if (-not $worker.HasExited) { $worker.Kill() }
+                $worker.Dispose()
+            }
+        }
     }
 }
 

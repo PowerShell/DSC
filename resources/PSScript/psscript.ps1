@@ -12,6 +12,160 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Initialize-ProtocolIo {
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class DscPSScriptProtocol
+{
+    private readonly Stream input;
+    private readonly byte[] buffer = new byte[8192];
+    private int offset;
+    private int count;
+    private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+    private const int MaxFrameBytes = 16 * 1024 * 1024;
+
+    public DscPSScriptProtocol(Stream input)
+    {
+        this.input = input;
+    }
+
+    public string ReadFrame()
+    {
+        using (var frame = new MemoryStream())
+        {
+            bool terminated = false;
+            while (!terminated)
+            {
+                if (offset == count)
+                {
+                    count = input.Read(buffer, 0, buffer.Length);
+                    offset = 0;
+                    if (count == 0)
+                        break;
+                }
+                int newline = Array.IndexOf(buffer, (byte)'\n', offset, count - offset);
+                int end = newline < 0 ? count : newline;
+                int length = end - offset;
+                long total = frame.Length + length;
+                // A trailing CR belongs to the line ending, not to the payload.
+                if (total > MaxFrameBytes &&
+                    (total != MaxFrameBytes + 1L || (length == 0
+                        ? frame.GetBuffer()[MaxFrameBytes] : buffer[end - 1]) != '\r'))
+                    throw new InvalidDataException("JSON-RPC request exceeds 16 MiB.");
+                frame.Write(buffer, offset, length);
+                offset = end;
+                if (newline >= 0)
+                {
+                    offset++;
+                    terminated = true;
+                }
+            }
+            int size = (int)frame.Length;
+            if (size == 0 && !terminated)
+                return null;
+            byte[] bytes = frame.GetBuffer();
+            if (size > 0 && bytes[size - 1] == '\r')
+                size--;
+            return Utf8.GetString(bytes, 0, size);
+        }
+    }
+
+    public static void WatchParent(Process parent)
+    {
+        parent.Exited += delegate { Environment.Exit(1); };
+        parent.EnableRaisingEvents = true;
+    }
+
+    public static Stream DetachStandardStream(int descriptor)
+    {
+        bool reading = descriptor == 0;
+        FileAccess access = reading ? FileAccess.Read : FileAccess.Write;
+        SafeFileHandle channel;
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+        {
+            int standardHandle = reading ? -10 : -11;
+            IntPtr original = GetStdHandle(standardHandle);
+            IntPtr self = GetCurrentProcess();
+            if (!DuplicateHandle(self, original, self, out channel, 0, false, 2))
+                throw new Win32Exception();
+            try
+            {
+                if (!SetHandleInformation(original, 1, 0))
+                    throw new Win32Exception();
+                using (SafeFileHandle replacement = CreateFileW("NUL", reading ? 0x80000000u : 0x40000000u,
+                    3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                {
+                    if (replacement.IsInvalid ||
+                        !SetHandleInformation(replacement.DangerousGetHandle(), 1, 1) ||
+                        !SetStdHandle(standardHandle, replacement.DangerousGetHandle()))
+                        throw new Win32Exception();
+                    // Leave the replacement owned by the process, not this wrapper.
+                    replacement.SetHandleAsInvalid();
+                }
+            }
+            catch
+            {
+                channel.Dispose();
+                throw;
+            }
+        }
+        else
+        {
+            IntPtr duplicate = DuplicateCloseOnExec((IntPtr)descriptor);
+            if (duplicate == new IntPtr(-1))
+                throw new Win32Exception();
+            channel = new SafeFileHandle(duplicate, true);
+            try
+            {
+                using (var replacement = new FileStream("/dev/null", FileMode.Open, access))
+                {
+                    if (dup2(replacement.SafeFileHandle.DangerousGetHandle().ToInt32(), descriptor) < 0)
+                        throw new Win32Exception();
+                }
+            }
+            catch
+            {
+                channel.Dispose();
+                throw;
+            }
+        }
+        try
+        {
+            return new FileStream(channel, access);
+        }
+        catch
+        {
+            channel.Dispose();
+            throw;
+        }
+    }
+
+    // The .NET PAL duplicates with close-on-exec using the platform's fcntl calling convention.
+    [DllImport("System.Native", EntryPoint = "SystemNative_Dup", SetLastError = true)]
+    private static extern IntPtr DuplicateCloseOnExec(IntPtr fd);
+    [DllImport("libc", SetLastError = true)] private static extern int dup2(int source, int destination);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int handle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int handle, IntPtr value);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DuplicateHandle(
+        IntPtr source, IntPtr handle, IntPtr target, out SafeFileHandle duplicate, uint access, bool inherit, uint options);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+        uint mode, uint flags, IntPtr template);
+}
+'@
+    [Console]::SetIn([IO.TextReader]::Null)
+    [Console]::SetOut([IO.TextWriter]::Null)
+}
+
 function Write-DscTrace {
     param(
         [string]$Level,
@@ -47,8 +201,7 @@ function Write-TraceQueue {
 function Invoke-ResourceScript {
     param(
         [string]$Operation,
-        [pscustomobject]$Properties,
-        [System.Diagnostics.Process]$WorkerParent
+        [pscustomobject]$Properties
     )
 
     $scriptProperty = $Properties.PSObject.Properties["${Operation}Script"]
@@ -121,9 +274,6 @@ function Invoke-ResourceScript {
 
         $asyncResult = $ps.BeginInvoke()
         while (-not $asyncResult.IsCompleted) {
-            if ($null -ne $WorkerParent -and $WorkerParent.HasExited) {
-                [Environment]::Exit(1)
-            }
             Write-TraceQueue -Queue $traceQueue
             Start-Sleep -Milliseconds 100
         }
@@ -227,13 +377,12 @@ function Invoke-IsolatedResourceScript {
 }
 
 function Start-ResourceJsonRpc {
-    $encoding = [Text.UTF8Encoding]::new($false, $true)
-    $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
+    Initialize-ProtocolIo
+    $inputStream = [DscPSScriptProtocol]::DetachStandardStream(0)
+    $reader = [DscPSScriptProtocol]::new($inputStream)
+    $writer = [IO.StreamWriter]::new([DscPSScriptProtocol]::DetachStandardStream(1), [Text.UTF8Encoding]::new($false))
     $writer.NewLine = "`n"
     $writer.AutoFlush = $true
-    [Console]::SetIn([IO.TextReader]::Null)
-    [Console]::SetOut([IO.TextWriter]::Null)
     $resourceType = if ($PSVersionTable.PSEdition -eq 'Desktop') {
         'Microsoft.DSC.Transitional/WindowsPowerShellScript'
     } else {
@@ -241,10 +390,7 @@ function Start-ResourceJsonRpc {
     }
     $state = 'Uninitialized'
     try {
-        :requestLoop while ($null -ne ($line = $reader.ReadLine())) {
-            if ($encoding.GetByteCount($line) -gt 16MB) {
-                throw 'JSON-RPC request exceeds 16 MiB.'
-            }
+        :requestLoop while ($null -ne ($line = $reader.ReadFrame())) {
             $response = @{ jsonrpc = '2.0'; id = $null }
             try {
                 $request = ConvertFrom-Json -InputObject $line -ErrorAction Stop
@@ -338,7 +484,7 @@ function Start-ResourceJsonRpc {
         }
         throw 'JSON-RPC input closed before exit.'
     } finally {
-        $reader.Dispose()
+        $inputStream.Dispose()
         $writer.Dispose()
     }
 }
@@ -349,18 +495,17 @@ if ($Operation -eq 'JsonRpc') {
 }
 
 if ($WorkerParentId) {
-    # DSC can terminate the server on timeout. The worker monitors it while running the script.
+    Initialize-ProtocolIo
     $workerParent = [System.Diagnostics.Process]::GetProcessById($WorkerParentId)
+    [DscPSScriptProtocol]::WatchParent($workerParent)
     $encoding = [Text.UTF8Encoding]::new($false, $true)
-    $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), $encoding)
-    $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
+    $reader = [IO.StreamReader]::new([DscPSScriptProtocol]::DetachStandardStream(0), $encoding)
+    $writer = [IO.StreamWriter]::new([DscPSScriptProtocol]::DetachStandardStream(1), [Text.UTF8Encoding]::new($false))
     try {
         $JsonInput = $reader.ReadToEnd()
     } finally {
         $reader.Dispose()
     }
-    [Console]::SetIn([IO.TextReader]::Null)
-    [Console]::SetOut([IO.TextWriter]::Null)
 }
 try {
     $properties = if (-not $WorkerParentId -and [string]::IsNullOrEmpty($JsonInput)) {
@@ -374,7 +519,7 @@ try {
     if ($properties -isnot [pscustomobject]) {
         throw [ArgumentException]::new('Script input must be a JSON object.')
     }
-    $result = Invoke-ResourceScript -Operation $Operation -Properties $properties -WorkerParent $workerParent
+    $result = Invoke-ResourceScript -Operation $Operation -Properties $properties
     $json = ConvertTo-ResourceJson -Value $result
     if ($WorkerParentId) {
         $writer.WriteLine($json)
