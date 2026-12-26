@@ -1,6 +1,6 @@
 [package]
 name = "oci_registry"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 
 [build-dependencies]
@@ -13,6 +13,7 @@ dsc-lib-jsonrpc = { workspace = true }
 http-auth = { workspace = true }
 oci-client = { workspace = true }
 reqwest = { workspace = true }
+ring = "0.17"
 rust-i18n = { workspace = true }
 schemars = { workspace = true }
 semver = { workspace = true }

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{BufRead, Read, Write},
+    path::{Path, PathBuf},
     time::Duration,
 };
 use tokio::time::Instant;
@@ -64,11 +65,13 @@ pub fn secret(
 }
 
 pub async fn serve(input: &mut impl BufRead, output: &mut impl Write) -> Result<(), String> {
-    serve_with_settings(
+    serve_with_cache(
         input,
         output,
         &mut std::io::stderr(),
         crate::settings::effective,
+        dsc_lib::extensions::install::cache_root().map(Some).map_err(|_| crate::discovery_cache::unavailable()),
+        std::env::var("DSC_OCI_DISCOVERY_REFRESH").is_ok_and(|value| value == "1"),
     )
     .await
 }
@@ -112,11 +115,33 @@ async fn invoke_install(
     serde_json::to_value(result).map_err(|error| error.to_string())
 }
 
+#[cfg(test)]
 async fn serve_with_settings(
     input: &mut impl BufRead,
     output: &mut impl Write,
     diagnostics: &mut impl Write,
     read_settings: impl Fn() -> Result<Settings, String>,
+) -> Result<(), String> {
+    serve_with_cache(input, output, diagnostics, read_settings, Ok(None), false).await
+}
+
+fn discovery_root<'a>(cache: &'a Result<Option<PathBuf>, String>, diagnostics: &mut impl Write) -> Result<Option<&'a Path>, String> {
+    match cache {
+        Ok(root) => Ok(root.as_deref()),
+        Err(error) => {
+            writeln!(diagnostics, "{}", json!({"warn": error})).map_err(|error| error.to_string())?;
+            Ok(None)
+        }
+    }
+}
+
+async fn serve_with_cache(
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+    diagnostics: &mut impl Write,
+    read_settings: impl Fn() -> Result<Settings, String>,
+    cache: Result<Option<PathBuf>, String>,
+    refresh: bool,
 ) -> Result<(), String> {
     let mut initialized = false;
     let mut shutting_down = false;
@@ -152,6 +177,7 @@ async fn serve_with_settings(
                 match read_settings() {
                     Err(error) => Err(error),
                     Ok(settings) => {
+                        let root = discovery_root(&cache, diagnostics)?;
                         let retry_deadline = crate::oci::retry_deadline(
                             started, Duration::from_secs(settings.discover_retry_timeout_seconds().into()));
                         for (name, registry) in settings.registries {
@@ -159,7 +185,7 @@ async fn serve_with_settings(
                                 secret_service, &mut callback_id);
                             let discovered = match token {
                                 Ok(token) => {
-                                    crate::oci::discover(&registry.location, token.as_deref(), registry.retries(), retry_deadline, |repository, tag, error| {
+                                    crate::oci::discover_cached(&registry.location, token.as_deref(), registry.retries(), retry_deadline, root, refresh, |repository, tag, error| {
                                         let reference = if tag.is_empty() {
                                             repository.to_string()
                                         } else {
