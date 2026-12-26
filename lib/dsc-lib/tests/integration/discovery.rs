@@ -302,7 +302,16 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
     }
     let result = CommandDiscovery::new(ProgressFormat::None)
         .discover(&DiscoveryKind::Resource, &TypeNameFilter::parse("Test/Second").unwrap());
+    let (done, invalidated) = std::sync::mpsc::channel();
+    let invalidation_path = root.join("Second.dsc.resource.json");
+    let invalidation = thread::spawn(move || {
+        use dsc_lib::discovery::cache::{Invalidation, invalidate};
+        done.send(invalidate(Invalidation::Path(&invalidation_path))).unwrap();
+    });
+    let invalidated_while_running = invalidated.recv_timeout(Duration::from_secs(5));
     fs::write(root.join("network-release"), "release").unwrap();
+    invalidation.join().unwrap();
+    invalidated_while_running.expect("invalidation waited for the network provider").unwrap();
     let found = first.join().unwrap().unwrap();
     assert!(ready.exists(), "first listing did not reach the network gate");
     result.unwrap();
@@ -347,10 +356,21 @@ cat "$1/install-result.json"
                 "type": "Test/Remote", "version": "1.0.0", "get": { "executable": "/bin/sh" },
                 "schema": { "embedded": { "type": "object" } }
             }).to_string()).unwrap();
-            fs::write(root.join("remote.json"), serde_json::json!({
+            let metadata = serde_json::json!({
                 "resourceMetadata": { "type": "Test/Remote", "version": "1.0.0", "kind": "resource", "capabilities": ["get"] },
                 "registry": "test-registry", "installer": "Test/Installer"
-            }).to_string()).unwrap();
+            });
+            if mode == "local" {
+                let other = root.join(".config/dsc/cache/resource/test-package/Test/Other/1.0.0/other.dsc.resource.json");
+                fs::create_dir_all(other.parent().unwrap()).unwrap();
+                fs::write(&other, serde_json::json!({
+                    "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                    "type": "Test/Other", "version": "1.0.0", "get": { "executable": "/bin/sh" }
+                }).to_string()).unwrap();
+                fs::write(root.join("remote.json"), format!("{metadata}\n{}\n", serde_json::json!({"manifestPath": other}))).unwrap();
+            } else {
+                fs::write(root.join("remote.json"), metadata.to_string()).unwrap();
+            }
             fs::write(root.join("remote.dsc.extension.json"), serde_json::json!({
                 "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json", "type": "Test/Provider", "version": "1.0.0",
                 "discover": { "executable": "/bin/sh", "args": ["-c", discover, "provider", root], "network": mode == "network" }
@@ -378,8 +398,23 @@ cat "$1/install-result.json"
         discovery.discover(&DiscoveryKind::Extension, &TypeNameFilter::default()).unwrap();
         assert!(!discovery.get_extensions().contains_key(&"Test/Installer".parse().unwrap()));
         let remote = "Test/Remote".parse().unwrap();
+        let other = "Test/Other".parse().unwrap();
+        let other_found = discovery.find(&[DiscoveryFilter::new(&other, None, None)]).unwrap();
         let found = discovery.find(&[DiscoveryFilter::new(&remote, None, None)]).unwrap();
-        assert!(found[&remote][0].as_dsc_resource().unwrap().path.is_some());
+        let installed = found[&remote][0].as_dsc_resource().unwrap().path.as_ref().unwrap();
+        let mut changed: serde_json::Value = serde_json::from_slice(&fs::read(installed).unwrap()).unwrap();
+        changed["description"] = "still installed".into();
+        fs::write(installed, changed.to_string()).unwrap();
+        fs::remove_file(root.join("remote.dsc.extension.json")).unwrap();
+        let other_path = other_found[&other][0].as_dsc_resource().unwrap().path.as_ref().unwrap().clone();
+        drop(other_found);
+        fs::remove_file(other_path).unwrap();
+        let after = discovery.find(&[
+            DiscoveryFilter::new(&remote, None, None),
+            DiscoveryFilter::new(&other, None, None),
+        ]).unwrap();
+        assert!(!after.contains_key(&other));
+        assert_eq!(after[&remote][0].as_dsc_resource().unwrap().description.as_deref(), Some("still installed"));
         return;
     }
     let lookup = thread::spawn(|| {

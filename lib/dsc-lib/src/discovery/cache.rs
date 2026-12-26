@@ -123,6 +123,18 @@ struct Entry {
     fingerprint: Fingerprint,
     parsed: Box<RawValue>,
     used_day: u64,
+    #[serde(skip)]
+    new: bool,
+}
+
+impl Entry {
+    fn size(&self, path: &Path) -> Result<usize, DscError> {
+        Ok(Self::overhead(path, &self.fingerprint)? + self.parsed.get().len())
+    }
+
+    fn overhead(path: &Path, fingerprint: &Fingerprint) -> Result<usize, DscError> {
+        Ok(serde_json::to_string(path)?.len() + serde_json::to_string(fingerprint)?.len() + 64)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -138,7 +150,7 @@ pub(crate) struct ManifestCache {
     revision: Vec<u8>,
     dirty: bool,
     day: u64,
-    new_bytes: usize,
+    today_bytes: Option<usize>,
 }
 
 impl ManifestCache {
@@ -219,7 +231,7 @@ impl ManifestCache {
                     _ => (HashMap::new(), true),
                 }
             }
-            Ok(_) => return Err(std::io::Error::from(ErrorKind::PermissionDenied).into()),
+            Ok(_) => return Err(crate::cache::invalid_path(&file)),
             Err(error) if error.kind() == ErrorKind::NotFound => (HashMap::new(), false),
             Err(error) => return Err(error.into()),
         };
@@ -236,7 +248,7 @@ impl ManifestCache {
                 revision,
                 dirty,
                 day,
-                new_bytes: 0,
+                today_bytes: None,
             },
             lock,
         )))
@@ -285,40 +297,55 @@ impl ManifestCache {
                     if entry.used_day != self.day {
                         entry.used_day = self.day;
                         self.dirty = true;
+                        if let Some(bytes) = self.today_bytes {
+                            self.today_bytes = entry.size(&key).inspect_err(|error| report_error(error))
+                                .ok().map(|size| bytes + size);
+                        }
                     }
                     return Ok(parsed);
                 }
                 Err(error) => report_error(error),
             }
         }
-        self.dirty |= self.entries.remove(&key).is_some();
+        if let Some(entry) = self.entries.remove(&key) {
+            self.dirty |= !entry.new;
+            if entry.used_day == self.day && let Some(bytes) = self.today_bytes {
+                self.today_bytes = entry.size(&key).inspect_err(|error| report_error(error))
+                    .ok().map(|size| bytes - size);
+            }
+        }
         let parsed = parse()?;
         if before.len <= MAX_ENTRY_BYTES as u64
-            && self.new_bytes < MAX_BYTES as usize
+            && self.today_bytes.is_none_or(|bytes| bytes < MAX_BYTES as usize)
             && fingerprint().as_ref() == Some(&before)
         {
-            match to_raw_value(&parsed) {
-                Ok(value) if value.get().len() <= MAX_ENTRY_BYTES => {
-                    self.new_bytes += value.get().len() + key.as_os_str().len() + 128;
-                    self.entries.insert(
-                        key,
-                        Entry {
-                            fingerprint: before,
-                            parsed: value,
-                            used_day: self.day,
-                        },
-                    );
-                    self.dirty = true;
-                }
-                Ok(_) => (),
-                Err(error) => report_error(error),
-            }
+            let _ = self.admit(key, before, &parsed).map_err(report_error);
         }
         Ok(parsed)
     }
 
+    fn admit(&mut self, key: PathBuf, fingerprint: Fingerprint, parsed: &impl Serialize) -> Result<(), DscError> {
+        let bytes = match self.today_bytes {
+            Some(bytes) => bytes,
+            None => self.entries.iter().filter(|(_, entry)| entry.used_day == self.day)
+                .try_fold(128 + ENGINE_VERSION.len(), |total, (path, entry)| Ok::<_, DscError>(total + entry.size(path)?))?,
+        };
+        self.today_bytes = Some(bytes);
+        let overhead = Entry::overhead(&key, &fingerprint)?;
+        if bytes + overhead >= MAX_BYTES as usize {
+            return Ok(());
+        }
+        let parsed = to_raw_value(parsed)?;
+        let size = parsed.get().len();
+        if size <= MAX_ENTRY_BYTES && bytes + overhead + size <= MAX_BYTES as usize {
+            self.today_bytes = Some(bytes + overhead + size);
+            self.entries.insert(key, Entry { fingerprint, parsed, used_day: self.day, new: true });
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish(self) {
-        if self.dirty {
+        if self.dirty || (self.today_bytes.is_some() && self.entries.values().any(|entry| entry.new)) {
             let _ = self.publish().map_err(report_error);
         }
     }
@@ -331,7 +358,7 @@ impl ManifestCache {
         if let Some(lock) = Self::lock(directory, false)?
             && Self::read_revision(&lock)? == self.revision
         {
-            self.save(&lock)?;
+            self.save(&lock, false)?;
         }
         Ok(())
     }
@@ -353,7 +380,7 @@ impl ManifestCache {
             }
             Invalidation::Extension(_) => return Ok(()),
         }
-        self.save(lock)
+        self.save(lock, true)
     }
 
     fn path_starts_with(path: &Path, prefix: &Path) -> bool {
@@ -370,19 +397,19 @@ impl ManifestCache {
         path.starts_with(prefix)
     }
 
-    fn save(&self, mut lock: &File) -> Result<(), DscError> {
+    fn save(&self, mut lock: &File, force: bool) -> Result<(), DscError> {
         let mut entries: Vec<_> = self.entries.iter().collect();
-        entries.sort_unstable_by_key(|(path, entry)| (std::cmp::Reverse(entry.used_day), *path));
+        entries.sort_unstable_by_key(|(path, entry)| (std::cmp::Reverse(entry.used_day), entry.new, *path));
         let mut size = 128 + ENGINE_VERSION.len();
         let mut retained = HashMap::new();
         for (path, entry) in entries {
-            let bytes = serde_json::to_string(path)?.len()
-                + serde_json::to_string(&entry.fingerprint)?.len()
-                + entry.parsed.get().len()
-                + 64;
+            let bytes = entry.size(path)?;
             if size + bytes <= MAX_BYTES as usize {
                 size += bytes;
                 retained.insert(path, entry);
+            }
+            if !force && !self.dirty && !retained.values().any(|entry| entry.new) {
+                return Ok(());
             }
         }
         let snapshot = DiskCache {
@@ -418,6 +445,39 @@ mod tests {
 
     fn read_cache(directory: &Path) -> ManifestCache {
         ManifestCache::open_at(directory, true).unwrap().unwrap().0
+    }
+
+    #[test]
+    fn identifies_an_invalid_snapshot_path() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("manifests.json");
+        std::fs::create_dir(&file).unwrap();
+        let error = ManifestCache::open_at(root.path(), false).err().unwrap();
+        assert!(error.to_string().contains(file.to_str().unwrap()));
+        assert!(file.is_dir());
+    }
+
+    #[test]
+    fn saturated_same_day_cache_does_not_republish_after_a_miss() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let payload = "a".repeat(MAX_ENTRY_BYTES / 2);
+        let mut cache = read_cache(&directory);
+        for index in 0..(MAX_BYTES as usize / payload.len() + 1) {
+            let path = root.path().join(format!("warm-{index}.yaml"));
+            std::fs::write(&path, "manifest").unwrap();
+            cache.parse(&path, || Ok(payload.clone())).unwrap();
+        }
+        cache.finish();
+
+        let mut warm = read_cache(&directory);
+        let revision = warm.revision.clone();
+        let miss = root.path().join("a-miss.yaml");
+        std::fs::write(&miss, "another manifest").unwrap();
+        assert_eq!(warm.parse(&miss, || Ok(payload.clone())).unwrap(), payload);
+        assert!(!warm.entries.contains_key(&miss), "new entry displaced a current-day entry");
+        warm.finish();
+        assert_eq!(read_cache(&directory).revision, revision, "warm miss republished the snapshot");
     }
 
     #[test]

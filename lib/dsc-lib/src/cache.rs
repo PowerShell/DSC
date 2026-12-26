@@ -62,7 +62,7 @@ pub fn root() -> Result<PathBuf, DscError> {
     Ok(if cfg!(windows) { base } else { base.join(".config") }.join("dsc").join("cache"))
 }
 
-fn invalid_path(path: &Path) -> DscError {
+pub(crate) fn invalid_path(path: &Path) -> DscError {
     DscError::Operation(t!("cache.invalidPath", path = path.display()).to_string())
 }
 
