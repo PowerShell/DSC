@@ -157,6 +157,28 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
+### Fixed
+
+- Patched the `Microsoft.Adapter/PowerShell` adapter to handle class resources that exist in a file
+  other than the module (e.g. `RootModule = 'Classes.psm1'` or
+  `NestedModules = @('Classes.psm1')`).
+
+  When a user attempted to use one of these resources, they'd receive an error
+  `Can not find type` because the adapter used the name of the file as the name of the module. The
+  adapter now identifies these resources by the module that contains the file, and reports the
+  version of that module. The adapter will now also list resources from nested module files alongside
+  the module manifest if the manifest explicitly lists all of its exports.
+
+  Resources in nested modules used to have version `0.0.0`. If your configuration pins one of these
+  resources to that version, update it to the version of the module.
+
+  <details><summary>Related work items</summary>
+
+  - Issues: [#1950][#1950]
+  - PRs: [#1951][#1951]
+
+  </details>
+
 ## [v3.2.2][release-v3.2.2] - 2026-06-16
 
 This section includes a summary of changes for the `3.2.2` release. For the full list of changes
@@ -2059,3 +2081,5 @@ Version `3.0.0` is the first generally available release of DSC.
 [#1755]: https://github.com/PowerShell/DSC/issues/1755
 [#1758]: https://github.com/PowerShell/DSC/issues/1758
 [#1759]: https://github.com/PowerShell/DSC/issues/1759
+[#1950]: https://github.com/PowerShell/DSC/issues/1950
+[#1951]: https://github.com/PowerShell/DSC/issues/1951
