@@ -332,6 +332,32 @@ pub struct GetMethod {
     pub require_security_context: Option<SecurityContextKind>,
 }
 
+impl GetMethod {
+    /// Indicates whether the executable for the Get method can only be invoked with an instance as
+    /// input. The method's arguments and input kind don't apply when DSC uses JSON-RPC.
+    ///
+    /// DSC uses this to decide whether it can fall back to the Get method for a resource that
+    /// doesn't implement the export operation when the caller doesn't provide any input.
+    ///
+    /// # Returns
+    ///
+    /// `true` when the manifest declares either of the following:
+    ///
+    /// * The `input` kind is `stdin` or `env`. The manifest can't declare that input passed
+    ///   this way is optional, so DSC treats it as required.
+    /// * Any `jsonInputArg` argument is `mandatory`, which tells DSC to always pass the argument
+    ///   to the command.
+    ///
+    /// `false` when the method doesn't take input or only declares an optional `jsonInputArg`.
+    #[must_use]
+    pub(crate) fn requires_input(&self) -> bool {
+        self.input.is_some()
+            || self.args.as_ref().is_some_and(|args| {
+                args.iter().any(|arg| matches!(arg, GetArgKind::Json { mandatory: Some(true), .. }))
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[dsc_repo_schema(base_name = "manifest.set", folder_path = "resource")]
 #[schemars(

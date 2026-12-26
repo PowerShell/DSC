@@ -51,15 +51,28 @@ resources.
 The configuration document must be passed to this command as JSON or YAML with the `--input` or
 `--file` option.
 
-The input document defines the resources to export. DSC ignores any properties specified for
-the resources in the input configuration for the operation, but the input document and any
-properties for resource instances must still validate against the configuration document and
-resource instance schemas.
+The input document defines the resources to export and must validate against the configuration
+document schema. The properties for a resource instance are optional unless the resource requires
+them. When you define properties for an instance, DSC uses them as follows:
 
-Only specify resources with a resource manifest that defines the [export][01] section in the input
-configuration. Only define each resource type once. If the configuration document includes any
-resource instance where the resource type isn't exportable or has already been declared in the
-configuration, DSC raises an error.
+- When the resource manifest defines the [export][01] section, DSC uses the properties to filter
+  the exported instances. For more information about how DSC validates and sends the filter, see
+  [DSC Resource manifest export property schema reference][01].
+- When the resource manifest doesn't define the `export` section, DSC uses the properties to
+  identify the instance to retrieve with the **Get** operation.
+
+When the manifest for a resource in the input configuration doesn't define the [export][01]
+section, DSC falls back to invoking the **Get** operation for that instance and adds the result to
+the exported configuration as a single instance. If the instance doesn't define any properties and
+the **Get** operation for the resource requires input, DSC raises an error without invoking the
+resource, even if the instance defines metadata. The error reports that the resource doesn't
+implement the export operation and requires an instance. DSC considers the input for **Get** as
+required when the [get][04] section in the manifest sets `input` to `stdin` or `env`, or defines a
+`jsonInputArg` argument with `mandatory` set to `true`. These settings don't apply when DSC invokes
+the resource over JSON-RPC.
+
+If the configuration document includes any resource instance where the resource manifest defines
+neither the `export` nor the `get` section, DSC raises an error.
 
 ## Examples
 
@@ -216,3 +229,4 @@ For more information about the formatting of the output data, see the
 [01]: ../../schemas/resource/manifest/export.md
 [02]: https://jsonlines.org/
 [03]: ../../schemas/config/document.md
+[04]: ../../schemas/resource/manifest/get.md

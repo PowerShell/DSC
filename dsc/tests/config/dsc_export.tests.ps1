@@ -208,6 +208,87 @@ resources:
       $out.resources[0].properties.name | Should -BeExactly 'one'
       $out.resources[0].properties.id | Should -Be 1
     }
+
+    It 'Resource export without input uses Get when the resource does not implement export and Get does not require input' {
+      $out = dsc resource export -r Test/Get 2>$TESTDRIVE/error.log | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TESTDRIVE/error.log)
+      $out.resources.count | Should -Be 1
+      $out.resources[0].type | Should -BeExactly 'Test/Get'
+      $out.resources[0].properties.name | Should -BeExactly 'one'
+    }
+
+    It 'Resource export with input uses Get when the resource does not implement export and Get requires input' {
+      $out = dsc resource export -r Test/GetRequiresInput -i '{"name":"three"}' 2>$TESTDRIVE/error.log | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TESTDRIVE/error.log)
+      $out.resources.count | Should -Be 1
+      $out.resources[0].type | Should -BeExactly 'Test/GetRequiresInput'
+      $out.resources[0].properties.name | Should -BeExactly 'three'
+      $out.resources[0].properties.id | Should -Be 3
+    }
+
+    It 'Resource export without input fails for <resource> because <reason>' -TestCases @(
+        @{ resource = 'Test/GetRequiresInput'; reason = 'the JSON input argument for Get is mandatory' }
+        @{ resource = 'Microsoft.DSC.Transitional/RunCommandOnSet'; reason = 'Get reads the instance from stdin' }
+    ) {
+      param($resource, $reason)
+
+      # DSC reports the fallback to Get at the info level
+      $out = dsc --trace-level info resource export -r $resource 2>$TESTDRIVE/error.log
+      $errorLog = Get-Content -Raw -Path $TESTDRIVE/error.log
+      $LASTEXITCODE | Should -Be 2 -Because $errorLog
+      $out | Should -BeNullOrEmpty
+      $errorLog | Should -BeLike "*Resource '$resource' doesn't implement the export operation and requires an instance to export*"
+      $errorLog | Should -Not -BeLike "*Export is not supported by resource '$resource' using get operation*"
+    }
+
+    It 'Configuration export fails for an instance with <definition> when the resource does not implement export and Get requires input' -TestCases @(
+        @{ definition = 'no properties'; metadata = '' }
+        @{ definition = 'empty metadata and no properties'; metadata = 'metadata: {}' }
+        @{ definition = 'custom metadata and no properties'; metadata = 'metadata: { owner: test }' }
+        @{ definition = 'Microsoft.DSC metadata and no properties'; metadata = 'metadata: { Microsoft.DSC: { securityContext: current } }' }
+    ) {
+      param($definition, $metadata)
+
+      $yaml = @"
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: NoProperties
+    type: Test/GetRequiresInput
+    $metadata
+"@
+      $out = dsc config export -i $yaml 2>$TESTDRIVE/error.log
+      $errorLog = Get-Content -Raw -Path $TESTDRIVE/error.log
+      $LASTEXITCODE | Should -Be 2 -Because $errorLog
+      $out | Should -BeNullOrEmpty
+      $errorLog | Should -BeLike "*Resource 'Test/GetRequiresInput' doesn't implement the export operation and requires an instance to export*"
+    }
+
+    It 'Resource get with --all fails when the resource does not implement export and Get requires input' {
+      $out = dsc resource get --all -r Test/GetRequiresInput 2>$TESTDRIVE/error.log
+      $errorLog = Get-Content -Raw -Path $TESTDRIVE/error.log
+      $LASTEXITCODE | Should -Be 2 -Because $errorLog
+      $out | Should -BeNullOrEmpty
+      $errorLog | Should -BeLike "*Resource 'Test/GetRequiresInput' doesn't implement the export operation and requires an instance to export*"
+      # The command ignores these options, so the error can't recommend them
+      $errorLog | Should -Not -BeLike '*--input*'
+      $errorLog | Should -Not -BeLike '*--file*'
+    }
+
+    It 'Configuration export uses Get for an instance with properties when the resource does not implement export and Get requires input' {
+      $yaml = @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: WithProperties
+    type: Test/GetRequiresInput
+    properties:
+      id: 2
+'@
+      $out = dsc config export -i $yaml 2>$TESTDRIVE/error.log | ConvertFrom-Json
+      $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw -Path $TESTDRIVE/error.log)
+      $out.resources.count | Should -Be 1
+      $out.resources[0].type | Should -BeExactly 'Test/GetRequiresInput'
+      $out.resources[0].properties.name | Should -BeExactly 'two'
+    }
 }
 
 Describe 'engine export filtering tests' {
