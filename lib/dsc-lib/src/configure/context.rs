@@ -2,8 +2,9 @@
 // Licensed under the MIT License.
 
 use time::OffsetDateTime;
-use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::DscResource,extensions::dscextension::DscExtension};
+use crate::{configure::config_doc::{ExecutionKind, Operation, UserFunctionDefinition}, dscresources::dscresource::{DscResource, redact_expression_inputs},extensions::dscextension::DscExtension};
 use crate::functions::try_which::LookupCache;
+use crate::resources::resource_invoke::ResourceInvoke;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
@@ -147,12 +148,24 @@ impl Context {
         self.set_properties(properties, true);
     }
 
+    /// Store resource inputs, classifying them with an already available schema.
+    pub fn set_resource_properties(&mut self, resource: &dyn ResourceInvoke, properties: Option<Map<String, Value>>) {
+        let sensitive = properties.as_ref().is_some_and(|properties| {
+            !properties.is_empty() && super::input_diagnostic_schema(resource).is_none_or(|schema| {
+                let input = Value::Object(properties.clone());
+                redact_expression_inputs(&input, &schema) != input
+            })
+        });
+        self.set_properties(properties, sensitive);
+    }
+
     pub(crate) fn set_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool) {
         self.set_evaluated_properties(properties, sensitive, false);
     }
 
     pub(crate) fn transfer_adapter_properties(&mut self, properties: Map<String, Value>) {
-        self.set_evaluated_properties(Some(properties), self.properties_sensitive, self.evaluated_properties_sensitive);
+        let unclassified = !properties.is_empty() && self.properties.as_ref() != Some(&properties);
+        self.set_evaluated_properties(Some(properties), unclassified || self.properties_sensitive, self.evaluated_properties_sensitive);
     }
 
     pub(super) fn set_evaluated_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool, derived: bool) {

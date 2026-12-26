@@ -330,6 +330,21 @@ resources:
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-name'
     }
 
+    It 'Does not trace authored name expressions during validation' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(
+                @{ name = "[concat('validate-private-name', '-suffix')]"; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'public' } }
+                @{ name = '[[public-literal-name]'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'public' } }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $null = dsc --trace-level trace config validate -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        $diagnostic = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostic | Should -Not -Match 'validate-private-name'
+        $diagnostic | Should -Match 'public-literal-name'
+    }
+
     It 'Does not trace authored or evaluated expressions that construct secure values' {
         $config = @{
             '$schema' = $schema

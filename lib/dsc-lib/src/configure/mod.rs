@@ -2283,6 +2283,18 @@ mod tests {
     }
 
     #[test]
+    fn configuration_adapter_transfer_does_not_inherit_a_public_classification_for_new_inputs() {
+        let inputs = json!({"name": "replacement"}).as_object().unwrap().clone();
+        for prior in [None, Some(json!({"name": "original"}).as_object().unwrap().clone())] {
+            let mut context = Context::new();
+            context.set_properties(prior, false);
+            context.transfer_adapter_properties(inputs.clone());
+            assert!(context.has_sensitive_expression_inputs());
+            assert_eq!(context.properties(), Some(&inputs));
+        }
+    }
+
+    #[test]
     fn configuration_generic_adapter_schema_does_not_classify_nested_inputs() {
         let mut resource = crate::dscresources::dscresource::DscResource::new();
         resource.kind = Kind::Adapter;

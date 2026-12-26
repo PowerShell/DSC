@@ -1275,7 +1275,13 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
             let resource_config = properties.to_string();
             let result = resource.validate(&resource_config, context)?;
             if !result.valid {
-                let reason = result.reason.unwrap_or(t!("dscresources.dscresource.noReason").to_string());
+                let reason = if sensitive || resource.as_dsc_resource().is_none_or(|resource| {
+                    command_resource::validation_input_diagnostics(resource, &resource_config, context, false) != *properties
+                }) {
+                    t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()
+                } else {
+                    result.reason.unwrap_or(t!("dscresources.dscresource.noReason").to_string())
+                };
                 return Err(DscError::Validation(format!("{}: {type_name} {reason}", t!("dscresources.dscresource.resourceValidationFailed"))));
             }
             return Ok(())

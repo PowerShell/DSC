@@ -74,10 +74,11 @@ changes since the last release, see the [diff on GitHub][unreleased].
 ### Changed
 
 - **Breaking library API change:** `dsc-lib` hosts can no longer assign `Context`'s `properties`,
-  `references`, and `variables` fields directly. Use `set_unclassified_properties`,
-  `insert_reference`, and `insert_variable` to keep diagnostic sensitivity synchronized with the
-  values. Use `properties`, `reference`, and `variable` to read them. This does not change the DSC
-  CLI or configuration format.
+  `references`, and `variables` fields directly. Use `set_resource_properties` to classify inputs
+  with an already available resource schema, or `set_unclassified_properties` when the resource is
+  unknown. Use `insert_reference` and `insert_variable` to keep diagnostic sensitivity synchronized
+  with those values, and `properties`, `reference`, and `variable` to read them. This does not
+  change the DSC CLI or configuration format.
 
 <!-- Unreleased change links -->
 

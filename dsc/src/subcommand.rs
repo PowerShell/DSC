@@ -580,7 +580,14 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
             .map(ResourceVersionReq::parse)
             .transpose()?;
 
-        trace!("{} '{}'", t!("subcommand.validatingResource"), resource_block["name"].as_str().unwrap_or_default());
+        let name = resource_block["name"].as_str().unwrap_or_default();
+        let trimmed_name = name.trim_start();
+        let display_name = if trimmed_name.starts_with('[') && !trimmed_name.starts_with("[[") {
+            dsc_lib::configure::parameters::SECURE_VALUE_REDACTED
+        } else {
+            name
+        };
+        trace!("{} '{}'", t!("subcommand.validatingResource"), display_name);
 
         // get the actual resource
         let Some(resource) = get_resource(&mut dsc, type_name, require_version.as_ref()) else {
