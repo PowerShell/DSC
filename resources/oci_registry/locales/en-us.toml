@@ -16,6 +16,7 @@ unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
 [settings]
 invalid = "Each registry must have a nonempty friendly name other than 'local', a valid location, and valid optional secret references"
 retries = "Registry '%{name}' retries must be at most %{max}"
+discoverRetryTimeout = "discoverTotalRetryTimeoutSeconds must be at most %{max} seconds"
 reservedName = "Registry friendly name '%{name}' is reserved for locally discovered resources; choose a different friendly name"
 scope = "Policy requires scope 'allUsers'"
 missingPath = "Cannot determine the settings directory: environment variable %{name} is unavailable"
@@ -44,6 +45,7 @@ platform = "The host operating system or architecture is not supported"
 limit = "Registry metadata exceeds the 8 MiB discovery limit"
 token = "Anonymous registry authentication failed"
 retry = "Registry returned HTTP 429 (Too Many Requests); retrying in %{delay} ms with %{remaining} retries remaining"
+retryDeadline = "Registry returned HTTP 429 (Too Many Requests); the operation's retry time budget prevented completion"
 rateLimited = "Registry returned HTTP 429 (Too Many Requests) after %{retries} retries"
 
 [install]

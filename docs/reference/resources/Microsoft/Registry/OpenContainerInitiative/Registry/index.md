@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Registry.OpenContainerInitiative/Registry resource reference documentation
-ms.date:     12/24/2026
+ms.date:     12/25/2026
 ms.topic:    reference
 title:       Microsoft.Registry.OpenContainerInitiative/Registry
 ---
@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.4.1
+Version    : 0.5.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -39,6 +39,8 @@ resources:
             secretVault: registry-vault
           # Optional; HTTP 429 retries for this registry. Defaults to 5.
           retries: 3
+      # Optional; shared time budget for all Discover retries. Defaults to 300 seconds.
+      discoverTotalRetryTimeoutSeconds: 60
       # Optional selectors.
       scope: currentUser
       policy: false
@@ -47,13 +49,14 @@ resources:
 ## Description
 
 The resource reads, tests, replaces, and exports one registry settings file. `scope` defaults to
-`currentUser`; `policy` defaults to `false`. Get and export return the selected file's list,
+`currentUser`; `policy` defaults to `false`. Get and export return the selected file's settings,
 not the merged effective discovery configuration. When the current-user preference file is
 missing, the list defaults to `Microsoft` with location `orasdscartifacts.azurecr.io` and anonymous
 authentication. Discover and Installer use this same default without requiring a settings file
 to be written. Missing all-users preference and policy files return empty lists. Invalid
 JSON, invalid entries, and inaccessible files are errors. Set replaces the selected list
-atomically, and an empty `registries` map (`{}`) clears it.
+atomically, and an empty `registries` map (`{}`) clears it. Set also replaces the selected file's
+Discover retry timeout; omitting the property removes a previously configured value from that file.
 An existing current-user file replaces the default list, including when its map is empty.
 Deleting that file restores the default.
 Set requires a non-null `registries` map even when the selected file is already compliant.
@@ -71,10 +74,12 @@ the existing executable commands instead. You can also continue to invoke the `o
 Version `0.2.0` replaces the `0.1.0` array format with a friendly-name-keyed map.
 Convert existing configurations and settings files to the map format before using this version.
 
-Test compares the entire selected registry map, including optional authentication fields but
-ignoring key order. Removing `authentication` or `secretVault` from the desired map is a
-change that set must apply. Omitting `registries` tests only the selected scope and policy,
-without requesting a list change.
+When `registries` is supplied, test compares the entire selected registry map, including optional
+authentication fields but ignoring key order. Removing `authentication` or `secretVault` from the
+desired map is a change that set must apply. Supplying `registries` without
+`discoverTotalRetryTimeoutSeconds` tests that no timeout override is stored, matching set's
+replacement behavior. To test only the timeout, supply `discoverTotalRetryTimeoutSeconds` and omit
+`registries`. Omitting both properties checks neither value.
 Set reports `registries` in `changedProperties` for any map change, including removing entries
 or clearing the map, and returns an empty changed-properties array when already compliant.
 
@@ -84,8 +89,8 @@ instance properties. Get and set don't return `_name`, and it isn't persisted in
 
 Preference files are named `Microsoft.Registry.OpenContainerInitaitive.settings.json`.
 The spelling `Initaitive` in the filename is intentional. Policy files are named
-`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain only the
-`registries` property, not the `scope` or `policy` selectors.
+`Microsoft.Registry.OpenContainerInitaitive.policy.json`. Both files contain `registries` and can
+include `discoverTotalRetryTimeoutSeconds`. They don't store the `scope` or `policy` selectors.
 
 Current-user files reside in `%LOCALAPPDATA%\dsc` on Windows and `~/.dsc` elsewhere.
 All-users files reside in `%ProgramData%\dsc` on Windows,
@@ -125,9 +130,11 @@ are reported immediately. The first retry waits a random delay from 500 ms to 1 
 additional retry doubles the previous delay. Each retry emits a debug message with the delay and
 the number of retries remaining. When the registry still returns HTTP 429 after all retries, the
 request fails with a rate-limit error. A value of `0` disables retries, and the maximum is `10`.
-Because the delay doubles, a registry that keeps throttling one request with more than `8` retries
-can exceed the extensions' 300-second request deadline; DSC then stops the whole Discover or
-Installer call, including results from other registries.
+Retries can stop sooner when the operation runs out of time for another attempt. Discover shares
+one retry deadline across all configured registries. Installer has a separate fixed retry deadline
+shared across artifact lookup and downloads. Both leave time below the extensions' 300-second
+request timeout for the response. These retry deadlines don't limit initial HTTP attempts or
+other work in the operation.
 
 The OCI Discover manifest sets `discover.network` to `true`. Resource lookups call it only after
 local manifests, non-network Discover extensions, and installed adapters fail to satisfy the
@@ -222,7 +229,8 @@ For more information, see [DSC resource capabilities][01].
 
 The resource has no key properties. `registries` is required for set and optional for get, test,
 and export.
-The optional instance properties are `scope`, `policy`, and `registries`.
+The optional instance properties are `scope`, `policy`, `registries`, and
+`discoverTotalRetryTimeoutSeconds`.
 The read-only `_name` property is returned only by export.
 
 ### _name
@@ -275,6 +283,30 @@ DefaultValue : false
 </details>
 
 Selects machine policy instead of preferences. `true` requires `scope: allUsers`.
+
+### discoverTotalRetryTimeoutSeconds
+
+<details><summary>Expand for <code>discoverTotalRetryTimeoutSeconds</code> property metadata</summary>
+
+```yaml
+Type         : [integer, 'null']
+IsRequired   : false
+IsKey        : false
+IsReadOnly   : false
+IsWriteOnly  : false
+Minimum      : 0
+Maximum      : 300
+DefaultValue : 300
+```
+
+</details>
+
+The elapsed-time limit, in seconds from the start of a Discover call, for retries across all
+registries. Discover uses the first configured value in this order: all-users policy, current-user
+preference, all-users preference. If no scope specifies a value, Discover uses `300`. The extension
+may stop retrying earlier to leave time to respond to DSC. `0` disables all Discover retries but
+still allows initial requests, even if a registry has a nonzero `retries` setting. This property
+doesn't affect Installer and isn't returned by get or export when it isn't set in the selected file.
 
 ### registries
 
@@ -330,9 +362,9 @@ DefaultValue : 5
 </details>
 
 The maximum number of times Discover and Installer retry a request to this registry that returns
-HTTP `429 Too Many Requests`. `0` disables retries, and values above `10` are rejected. Values
-above `8` can exceed the extensions' 300-second request deadline under sustained throttling.
-Other HTTP errors are never retried. When
+HTTP `429 Too Many Requests`. `0` disables retries, and values above `10` are rejected.
+The operation can retry fewer times if it reaches its shared retry deadline. Other HTTP errors
+are never retried. When
 omitted, the registry uses 5 retries, and get doesn't return the property. Test compares
 `retries` as part of the registry entry, so adding, changing, or removing it is a `registries`
 change.
@@ -399,6 +431,7 @@ The following equivalent structure omits descriptive schema metadata:
     "_name": {"type": ["string", "null"], "readOnly": true},
     "scope": {"type": "string", "enum": ["currentUser", "allUsers"], "default": "currentUser"},
     "policy": {"type": "boolean", "default": false},
+    "discoverTotalRetryTimeoutSeconds": {"type": ["integer", "null"], "format": "uint32", "minimum": 0, "maximum": 300},
     "registries": {
       "type": ["object", "null"],
       "additionalProperties": {

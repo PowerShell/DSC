@@ -11,7 +11,7 @@ The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
-Its version is `0.4.1`.
+Its version is `0.5.0`.
 When no current-user registry preference file exists, both extensions use the built-in
 `Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
@@ -51,8 +51,11 @@ definition without evaluating conditions or resolving executable paths. Invalid 
 published and don't prevent a later installation of a corrected artifact.
 An adapter definition must include its `adapter` configuration.
 Registry requests that return HTTP `429 Too Many Requests` are retried according to the
-registry's `retries` setting in the Registry resource, which defaults to `5`. Other HTTP errors
-fail immediately.
+registry's `retries` setting in the Registry resource, which defaults to `5`. Artifact lookup
+and downloads share a fixed retry deadline below the extension's 300-second request timeout.
+The deadline also applies to blob redirects reached by a retry. If a retry can't complete within
+that deadline, the installer reports a rate-limit error.
+The Discover retry timeout setting doesn't affect Installer. Other HTTP errors aren't retried.
 
 ## Cache
 

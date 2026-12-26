@@ -15,6 +15,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use tokio::time::Instant;
 
 const MANIFEST_LIMIT: u64 = 1024 * 1024; // 1 MiB
 const ZIP_LIMIT: u64 = 256 * 1024 * 1024; // 256 MiB
@@ -122,7 +123,8 @@ async fn download(
     let digest = descriptor["digest"].as_str().ok_or_else(invalid)?;
     let mut url = oci::repository_url(base, reference, &[if blob { "blobs" } else { "manifests" }, digest])?;
     let mut redirects = 0;
-    let mut response = loop {
+    let mut redirected_after_retry = false;
+    let response = loop {
         let response = if redirects == 0 {
             oci::send_repository(http, base, reference, token, |client| {
                 let request = client.get(url.clone()).timeout(Duration::from_secs(300));
@@ -130,7 +132,9 @@ async fn download(
             }).await?
         } else {
             // Follow storage redirects without negotiating credentials or sending them cross-origin.
-            http.send(|client| redirected_blob_request(client, base, &url, token.as_deref())).await?
+            http.send_with_retry_context(redirected_after_retry, |client| {
+                redirected_blob_request(client, base, &url, token.as_deref())
+            }).await?
         };
         if blob && response.status().is_redirection() && redirects < 5 {
             let location = response.headers().get(reqwest::header::LOCATION)
@@ -140,29 +144,33 @@ async fn download(
                 || !(next.scheme() == "https" || next.origin() == base.origin()) {
                 return Err(invalid());
             }
+            redirected_after_retry = response.is_retry();
             url = next;
             redirects += 1;
             continue;
         }
         break response;
     };
-    if !response.status().is_success()
-        || response.content_length().is_some_and(|length| length != size) {
-        return Err(t!("install.integrity").to_string());
-    }
-    let mut length = 0_u64;
-    let mut hash = Sha256::new();
-    while let Some(bytes) = response.chunk().await.map_err(|_| t!("oci.transport").to_string())? {
-        length += bytes.len() as u64;
-        if length > size {
+    response.read_body(async |mut response| {
+        if !response.status().is_success()
+            || response.content_length().is_some_and(|length| length != size) {
             return Err(t!("install.integrity").to_string());
         }
-        output.write_all(&bytes).map_err(io_error)?;
-        hash.update(&bytes);
-    }
-    if length != size || format!("sha256:{}", hex(&hash.finalize())) != digest {
-        return Err(t!("install.integrity").to_string());
-    }
+        let mut length = 0_u64;
+        let mut hash = Sha256::new();
+        while let Some(bytes) = response.chunk().await.map_err(|_| t!("oci.transport").to_string())? {
+            length += bytes.len() as u64;
+            if length > size {
+                return Err(t!("install.integrity").to_string());
+            }
+            output.write_all(&bytes).map_err(io_error)?;
+            hash.update(&bytes);
+        }
+        if length != size || format!("sha256:{}", hex(&hash.finalize())) != digest {
+            return Err(t!("install.integrity").to_string());
+        }
+        Ok(())
+    }).await?;
     output.rewind().map_err(io_error)
 }
 
@@ -311,14 +319,16 @@ fn cached_manifest(cache: &Path, destination: &Path, filename: &str, manifest: &
 }
 
 async fn find_artifact(
-    location: &str, token: Option<&str>, retries: u32, request: &Request,
+    http: &oci::Http, location: &str, token: Option<&str>, retries: u32, request: &Request,
 ) -> Result<oci::Artifact, String> {
     let rate_limited_error = t!("oci.rateLimited", retries = retries).to_string();
-    let mut rate_limited = false;
-    let mut artifacts = oci::discover_artifacts(location, token, retries, Some((&request.type_name, &request.version)),
+    let mut rate_limited = None;
+    let mut artifacts = oci::discover_artifacts(http, location, token, Some((&request.type_name, &request.version)),
         |_, tag, error| {
             if tag.is_empty() {
-                rate_limited |= error == rate_limited_error;
+                if error == rate_limited_error || error == t!("oci.retryDeadline") {
+                    rate_limited = Some(error.to_string());
+                }
                 eprintln!("{}", serde_json::json!({"warn": error}));
                 Ok(())
             } else {
@@ -328,26 +338,23 @@ async fn find_artifact(
         .into_iter().filter(|artifact|
             artifact.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
                 && artifact.metadata["version"] == request.version);
-    let artifact = artifacts.next().ok_or_else(|| if rate_limited {
-        rate_limited_error.clone()
-    } else {
-        t!("install.notFound").to_string()
-    })?;
+    let artifact = artifacts.next()
+        .ok_or_else(|| rate_limited.unwrap_or_else(|| t!("install.notFound").to_string()))?;
     if artifacts.next().is_some() {
         return Err(t!("install.ambiguous").to_string());
     }
     Ok(artifact)
 }
 
-pub async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
+pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, request: &Request, cache: &Path) -> Result<Installed, String> {
     let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
     if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
         || !component(&request.version) || semver::Version::parse(&request.version).is_err() {
         return Err(invalid());
     }
-    let artifact = find_artifact(location, token, retries, request).await?;
+    let http = oci::http_client(retries, retry_deadline)?;
+    let artifact = find_artifact(&http, location, token, retries, request).await?;
     let base = oci::registry_url(location)?;
-    let http = oci::http_client(retries)?;
     let mut repository_token = artifact.repository_token.clone();
     let mut bytes = std::io::Cursor::new(Vec::new());
     download(&http, &base, &artifact.reference, &mut repository_token,
@@ -463,10 +470,14 @@ fn publish(cache: &Path, staging: &Path, destination: &Path, filename: &str, man
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::oci::tests::{CATALOG_SCOPE, REPOSITORY_SCOPE, REPOSITORY_TOKEN, RegistryServer, routes};
+    use crate::oci::tests::{CATALOG_SCOPE, REPOSITORY_SCOPE, REPOSITORY_TOKEN, RETRY_DELAY, RegistryServer, routes};
     use serde_json::json;
     use std::{collections::BTreeMap, io::Cursor};
     use zip::write::SimpleFileOptions;
+
+    async fn install(location: &str, token: Option<&str>, retries: u32, request: &Request, cache: &Path) -> Result<Installed, String> {
+        super::install(location, token, retries, oci::retry_deadline(Instant::now(), oci::EXTENSION_TIMEOUT), request, cache).await
+    }
 
     pub(crate) fn test_archive(name: &str) -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -560,6 +571,69 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn blob_redirect_inherits_deadline_only_after_retry() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::{TcpListener, TcpStream};
+
+        async fn read_request(socket: &mut TcpStream) -> String {
+            let mut reader = BufReader::new(socket);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    return request;
+                }
+                request.push_str(&line);
+            }
+        }
+
+        for throttled in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = oci::registry_url(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let reference: Reference = format!("{}/dsc/resource/test.oci:latest", listener.local_addr().unwrap()).parse().unwrap();
+            let (reached_target, target_requested) = tokio::sync::oneshot::channel();
+            let serve = async move {
+                if throttled {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    read_request(&mut socket).await;
+                    socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                }
+                let (mut socket, _) = listener.accept().await.unwrap();
+                read_request(&mut socket).await;
+                socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /payload\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                let (mut target, _) = listener.accept().await.unwrap();
+                assert!(read_request(&mut target).await.starts_with("GET /payload HTTP/1.1\r\n"));
+                reached_target.send(()).unwrap();
+                if throttled {
+                    std::future::pending::<()>().await;
+                } else {
+                    target.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await.unwrap();
+                }
+            };
+            let server = tokio::spawn(serve);
+            let budget = if throttled { Duration::from_secs(1) } else { Duration::ZERO };
+            let http = oci::http_client(1, Instant::now() + budget).unwrap();
+            let mut output = Cursor::new(Vec::new());
+            let blob = descriptor(b"{}", "application/json", None);
+            let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+                Duration::from_millis(10), download(&http, &base, &reference, &mut None, &blob, &mut output),
+            )).await;
+            server.abort();
+            if let Err(error) = server.await {
+                assert!(error.is_cancelled(), "{error}");
+            }
+            target_requested.await.unwrap();
+            if throttled {
+                assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
+            } else {
+                result.unwrap().unwrap();
+                assert_eq!(output.into_inner(), b"{}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn install_reuses_repository_tokens_from_discovery_or_downloads() {
         for (protected, challenged) in [
             ("/v2/dsc/resource/test.oci/", "/tags/list?n=100"),
@@ -627,7 +701,7 @@ pub(crate) mod tests {
     #[test]
     fn blob_redirects_strip_credentials_when_the_origin_changes() {
         let registry = oci::registry_url("https://registry.example").unwrap();
-        let _ = oci::http_client(0).unwrap();
+        let _ = oci::http_client(0, Instant::now()).unwrap();
         let client = reqwest::Client::new();
         for (location, same_origin) in [
             ("https://registry.example/storage", true),
@@ -725,6 +799,7 @@ pub(crate) mod tests {
         for path in blobs.iter().chain([&child]) {
             server.throttled.lock().unwrap().insert(path.clone(), 1);
         }
+
         let cache = tempfile::tempdir().unwrap();
         let installed = install(&server.url, None, 1, &request(), cache.path()).await.unwrap();
         assert!(installed.manifest_path.is_file());
@@ -742,6 +817,39 @@ pub(crate) mod tests {
             assert_eq!(count(&server, path), retries as usize + 1);
             assert!(!cache.path().join("resource").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn install_shares_retry_time_between_lookup_and_download() {
+        let zip = test_archive("implementation");
+        let blob = format!("/v2/dsc/resource/test.oci/blobs/sha256:{}", hex(&Sha256::digest(&zip)));
+        let catalog = "/v2/_catalog?n=100";
+        let server = RegistryServer::new(install_routes(zip), None);
+        server.throttled.lock().unwrap().extend([(catalog.into(), 1), (blob.clone(), 2)]);
+        let cache = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let budget = Duration::from_secs(2);
+        let request = request();
+        let error = RETRY_DELAY.scope(Duration::from_millis(500),
+            super::install(&server.url, None, 2, started + budget, &request, cache.path()))
+            .await.unwrap_err();
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
+        assert!(started.elapsed() < budget, "elapsed: {:?}", started.elapsed());
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.iter().filter(|path| *path == catalog).count(), 2);
+        assert!((1..=2).contains(&requests.iter().filter(|path| *path == &blob).count()));
+        assert!(!cache.path().join("resource").exists());
+    }
+
+    #[tokio::test]
+    async fn install_preserves_catalog_retry_deadline_error() {
+        let server = RegistryServer::new(install_routes(test_archive("implementation")), None);
+        server.throttled.lock().unwrap().insert("/v2/_catalog?n=100".into(), 1);
+        let cache = tempfile::tempdir().unwrap();
+        let error = super::install(&server.url, None, 1, Instant::now(), &request(), cache.path())
+            .await.unwrap_err();
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
+        assert_eq!(*server.requests.lock().unwrap(), ["/v2/_catalog?n=100"]);
     }
 
     #[tokio::test]

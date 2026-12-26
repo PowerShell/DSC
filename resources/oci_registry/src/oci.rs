@@ -9,11 +9,16 @@ use reqwest::{
 use rust_i18n::t;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use tokio::time::{Instant, sleep_until, timeout_at};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
 const LIMIT: usize = 8 * 1024 * 1024;
+// The Discover and Installer extension manifests both allow 300 seconds.
+pub(crate) const EXTENSION_TIMEOUT: Duration = Duration::from_secs(300);
+const RESPONSE_HEADROOM: Duration = Duration::from_secs(1);
+
 #[cfg(not(windows))]
 static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLock::new(|| {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
@@ -23,6 +28,10 @@ static TLS_PROVIDER: std::sync::LazyLock<Result<(), String>> = std::sync::LazyLo
     }
     Ok(())
 });
+
+pub(crate) fn retry_deadline(started: Instant, configured: Duration) -> Instant {
+    started + configured.min(EXTENSION_TIMEOUT.saturating_sub(RESPONSE_HEADROOM))
+}
 
 pub fn registry_url(location: &str) -> Result<Url, String> {
     let url = Url::parse(&if location.contains("://") {
@@ -57,10 +66,48 @@ fn transport_error<T>(_: T) -> String {
 }
 
 /// An HTTP client that retries registry requests throttled with HTTP 429.
+#[derive(Debug)]
 pub(crate) struct Http {
     client: reqwest::Client,
     retries: u32,
+    retry_deadline: Instant,
     debug: fn(&str),
+}
+
+#[derive(Debug)]
+pub(crate) struct Response<'a> {
+    inner: reqwest::Response,
+    retry: Option<&'a Http>,
+}
+
+impl Response<'_> {
+    pub(crate) fn status(&self) -> StatusCode {
+        self.inner.status()
+    }
+
+    pub(crate) fn headers(&self) -> &reqwest::header::HeaderMap {
+        self.inner.headers()
+    }
+
+    pub(crate) fn is_retry(&self) -> bool {
+        self.retry.is_some()
+    }
+
+    pub(crate) async fn read_body<T>(
+        self,
+        read: impl AsyncFnOnce(reqwest::Response) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if let Some(http) = self.retry {
+            if Instant::now() >= http.retry_deadline {
+                return Err(http.retry_deadline_error());
+            }
+            timeout_at(http.retry_deadline, read(self.inner))
+                .await
+                .map_err(|_| http.retry_deadline_error())?
+        } else {
+            read(self.inner).await
+        }
+    }
 }
 
 fn emit_debug(message: &str) {
@@ -68,6 +115,10 @@ fn emit_debug(message: &str) {
 }
 
 fn initial_retry_delay() -> Duration {
+    #[cfg(test)]
+    if let Ok(delay) = tests::RETRY_DELAY.try_with(|delay| *delay) {
+        return delay;
+    }
     use std::hash::{BuildHasher, Hasher};
     // Each RandomState is seeded with fresh random keys, which is sufficient for jitter.
     let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
@@ -75,34 +126,65 @@ fn initial_retry_delay() -> Duration {
 }
 
 impl Http {
+    fn retry_deadline_error(&self) -> String {
+        let error = t!("oci.retryDeadline");
+        (self.debug)(&error);
+        error.to_string()
+    }
+
     /// Sends a request built by `request`, retrying only HTTP 429 responses with exponential backoff.
     ///
     /// # Errors
     ///
     /// Returns an error when the request fails or the registry is still throttling after all retries.
+    /// The shared deadline also bounds retry backoff, headers, and reads of a retried response body.
     pub(crate) async fn send(
         &self,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
-    ) -> Result<reqwest::Response, String> {
+    ) -> Result<Response<'_>, String> {
+        self.send_with_retry_context(false, request).await
+    }
+
+    pub(crate) async fn send_with_retry_context(
+        &self,
+        continuing_retry: bool,
+        request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<Response<'_>, String> {
         let mut delay: Option<Duration> = None;
         for remaining in (0..=self.retries).rev() {
-            let response = request(&self.client).send().await.map_err(transport_error)?;
+            let request = request(&self.client);
+            let is_retry = continuing_retry || delay.is_some();
+            let response = if is_retry {
+                if Instant::now() >= self.retry_deadline {
+                    return Err(self.retry_deadline_error());
+                }
+                timeout_at(self.retry_deadline, request.send())
+                    .await
+                    .map_err(|_| self.retry_deadline_error())?
+            } else {
+                request.send().await
+            }
+            .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
-                return Ok(response);
+                return Ok(Response { inner: response, retry: is_retry.then_some(self) });
             }
             if remaining == 0 {
                 break;
             }
             let next = delay.map_or_else(initial_retry_delay, |delay| delay.saturating_mul(2));
+            let retry_at = Instant::now() + next;
+            if retry_at >= self.retry_deadline {
+                return Err(self.retry_deadline_error());
+            }
             (self.debug)(&t!("oci.retry", delay = next.as_millis(), remaining = remaining - 1));
-            tokio::time::sleep(next).await;
+            sleep_until(retry_at).await;
             delay = Some(next);
         }
         Err(t!("oci.rateLimited", retries = self.retries).to_string())
     }
 }
 
-pub(crate) fn http_client(retries: u32) -> Result<Http, String> {
+pub(crate) fn http_client(retries: u32, retry_deadline: Instant) -> Result<Http, String> {
     #[cfg(not(windows))]
     TLS_PROVIDER.as_ref().map_err(Clone::clone)?;
     let client = reqwest::Client::builder()
@@ -110,7 +192,7 @@ pub(crate) fn http_client(retries: u32) -> Result<Http, String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(transport_error)?;
-    Ok(Http { client, retries, debug: emit_debug })
+    Ok(Http { client, retries, retry_deadline, debug: emit_debug })
 }
 
 fn invalid() -> String {
@@ -195,9 +277,9 @@ fn select_child<'a>(index: &'a Value, platform: (&str, &str)) -> Result<Option<&
 async fn anonymous_token(
     http: &Http,
     base: &Url,
-    response: &reqwest::Response,
+    response: &Response<'_>,
     scope: Option<&str>,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let header = match bearer_challenge(response) {
         Some(header) => header,
         None => response
@@ -237,23 +319,24 @@ async fn anonymous_token(
                 query.append_pair("scope", &value);
             }
         }
-        let grant = http.send(|client| client.get(realm.clone())).await?;
+        let grant = http.send_with_retry_context(response.is_retry(), |client| client.get(realm.clone())).await?;
         if !grant.status().is_success() {
             return Err(t!("oci.token").to_string());
         }
+        let is_retry = grant.is_retry();
         let value = limited_json(grant).await?;
         return value
             .get("token")
             .or_else(|| value.get("access_token"))
             .and_then(Value::as_str)
             .filter(|token| !token.is_empty())
-            .map(str::to_string)
+            .map(|token| (token.to_string(), is_retry))
             .ok_or_else(|| t!("oci.token").to_string());
     }
     Err(t!("oci.token").to_string())
 }
 
-fn bearer_challenge(response: &reqwest::Response) -> Option<&str> {
+fn bearer_challenge<'a>(response: &'a Response<'_>) -> Option<&'a str> {
     response.headers().get_all(WWW_AUTHENTICATE).iter()
         .filter_map(|header| header.to_str().ok())
         .find(|header| http_auth::parser::ChallengeParser::new(header)
@@ -282,7 +365,7 @@ async fn pull_token(
         return Err(transport_error(status));
     }
     let scope = format!("repository:{}:pull", reference.repository());
-    anonymous_token(http, base, &response, Some(&scope)).await.map(Some)
+    anonymous_token(http, base, &response, Some(&scope)).await.map(|(token, _)| Some(token))
 }
 
 fn bearer(request: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
@@ -292,13 +375,13 @@ fn bearer(request: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::Req
     }
 }
 
-pub(crate) async fn send_repository(
-    http: &Http,
+pub(crate) async fn send_repository<'a>(
+    http: &'a Http,
     base: &Url,
     reference: &Reference,
     token: &mut Option<Arc<str>>,
     request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
-) -> Result<reqwest::Response, String> {
+) -> Result<Response<'a>, String> {
     let response = http.send(|client| bearer(request(client), token.as_deref())).await?;
     if token.is_some()
         || response.status() != StatusCode::UNAUTHORIZED
@@ -307,8 +390,9 @@ pub(crate) async fn send_repository(
         return Ok(response);
     }
     let scope = format!("repository:{}:pull", reference.repository());
-    *token = Some(anonymous_token(http, base, &response, Some(&scope)).await?.into());
-    http.send(|client| bearer(request(client), token.as_deref())).await
+    let (grant, continuing_retry) = anonymous_token(http, base, &response, Some(&scope)).await?;
+    *token = Some(grant.into());
+    http.send_with_retry_context(continuing_retry, |client| bearer(request(client), token.as_deref())).await
 }
 
 pub(crate) fn repository_url(base: &Url, reference: &Reference, path: &[&str]) -> Result<Url, String> {
@@ -373,9 +457,9 @@ async fn catalog(
                 .send(|client| bearer(client.get(url.clone()), catalog_token.as_deref()))
                 .await?;
             if response.status() == StatusCode::UNAUTHORIZED && catalog_token.is_none() {
-                let token = anonymous_token(http, base, &response, None).await?;
+                let (token, continuing_retry) = anonymous_token(http, base, &response, None).await?;
                 response = http
-                    .send(|client| client.get(url.clone()).bearer_auth(&token))
+                    .send_with_retry_context(continuing_retry, |client| client.get(url.clone()).bearer_auth(&token))
                     .await?;
                 catalog_token = Some(token);
             }
@@ -418,24 +502,23 @@ async fn catalog(
     Ok(repositories)
 }
 
-async fn limited_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > LIMIT as u64)
-    {
-        return Err(t!("oci.limit").to_string());
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-        if bytes.len() + chunk.len() > LIMIT {
+async fn limited_bytes(response: Response<'_>) -> Result<Vec<u8>, String> {
+    response.read_body(async |mut response| {
+        if response.content_length().is_some_and(|size| size > LIMIT as u64) {
             return Err(t!("oci.limit").to_string());
         }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+            if bytes.len() + chunk.len() > LIMIT {
+                return Err(t!("oci.limit").to_string());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }).await
 }
 
-async fn limited_json(response: reqwest::Response) -> Result<Value, String> {
+async fn limited_json(response: Response<'_>) -> Result<Value, String> {
     serde_json::from_slice(&limited_bytes(response).await?).map_err(|_| invalid())
 }
 
@@ -521,9 +604,11 @@ pub async fn discover(
     location: &str,
     token: Option<&str>,
     retries: u32,
+    retry_deadline: Instant,
     warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
-    Ok(discover_artifacts(location, token, retries, None, warn).await?
+    let http = http_client(retries, retry_deadline)?;
+    Ok(discover_artifacts(&http, location, token, None, warn).await?
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
@@ -560,18 +645,17 @@ fn redact_label<'a>(label: &'a str, token: Option<&str>) -> &'a str {
 }
 
 pub(crate) async fn discover_artifacts(
+    http: &Http,
     location: &str,
     token: Option<&str>,
-    retries: u32,
     requested: Option<(&str, &str)>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
-    let http = http_client(retries)?;
     let platform = host_platform()?;
     let mut resources = Vec::new();
-    for repository in catalog(&http, &base, token, |error| warn("_catalog", "", error)).await? {
+    for repository in catalog(http, &base, token, |error| warn("_catalog", "", error)).await? {
         let reference: Reference = match format!("{authority}/{repository}:latest").parse() {
             Ok(reference) => reference,
             Err(error) => {
@@ -579,14 +663,14 @@ pub(crate) async fn discover_artifacts(
                 continue;
             }
         };
-        let mut repository_token = match pull_token(&http, &base, &reference, token).await {
+        let mut repository_token = match pull_token(http, &base, &reference, token).await {
             Ok(token) => token.map(Arc::from),
             Err(error) => {
                 warn(redact_label(&repository, token), "", &error)?;
                 continue;
             }
         };
-        let (tags, tag_list_error) = repository_tags(&http, &base, &reference, &mut repository_token).await;
+        let (tags, tag_list_error) = repository_tags(http, &base, &reference, &mut repository_token).await;
         let mut warnings = Vec::new();
         if let Some(error) = tag_list_error {
             warnings.push((String::new(), error));
@@ -603,7 +687,7 @@ pub(crate) async fn discover_artifacts(
                     .parse()
                     .map_err(transport_error)?;
                 discover_tag(
-                    &http,
+                    http,
                     &base,
                     &reference,
                     &mut repository_token,
@@ -856,8 +940,25 @@ pub(crate) mod tests {
         static RETRY_MESSAGES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
+    tokio::task_local! {
+        pub(crate) static RETRY_DELAY: Duration;
+    }
+
     fn capture_retry(message: &str) {
         RETRY_MESSAGES.with(|messages| messages.borrow_mut().push(message.to_string()));
+    }
+
+    fn http_client(retries: u32) -> Result<Http, String> {
+        super::http_client(retries, retry_deadline(Instant::now(), EXTENSION_TIMEOUT))
+    }
+
+    async fn discover(
+        location: &str,
+        token: Option<&str>,
+        retries: u32,
+        warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+    ) -> Result<Vec<Value>, String> {
+        super::discover(location, token, retries, retry_deadline(Instant::now(), EXTENSION_TIMEOUT), warn).await
     }
 
     fn take_retry_messages() -> Vec<String> {
@@ -911,6 +1012,24 @@ pub(crate) mod tests {
             assert_eq!(server.requests.lock().unwrap().len(), retries as usize + 1);
             assert_eq!(take_retry_messages().len(), retries as usize);
         }
+    }
+
+    #[tokio::test]
+    async fn zero_retry_timeout_still_allows_initial_requests() {
+        let server = RegistryServer::new(routes(false), None);
+        let path = "/v2/_catalog?n=100";
+        let url = format!("{}{path}", server.url);
+        server.throttled.lock().unwrap().insert(path.into(), 1);
+        let http = Http {
+            debug: capture_retry,
+            ..super::http_client(2, retry_deadline(Instant::now(), Duration::ZERO)).unwrap()
+        };
+        let error = http.send(|client| client.get(&url)).await.unwrap_err();
+        assert_eq!(error, t!("oci.retryDeadline").to_string());
+        assert_eq!(take_retry_messages(), [t!("oci.retryDeadline").to_string()]);
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+        assert_eq!(http.send(|client| client.get(&url)).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -1622,6 +1741,122 @@ pub(crate) mod tests {
             );
             assert_eq!(result.unwrap().unwrap_err(), t!("oci.limit").to_string());
         }
+    }
+
+    #[tokio::test]
+    async fn retry_deadline_applies_after_successful_headers() {
+        assert_stalled_retry_expires(true).await;
+    }
+
+    #[tokio::test]
+    async fn retry_deadline_applies_before_headers() {
+        assert_stalled_retry_expires(false).await;
+    }
+
+    #[tokio::test]
+    async fn catalog_retry_deadline_covers_token_grant_and_authenticated_replay() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        for stall_grant in [true, false] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = registry_url(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            let challenge = format!("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"{}token\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", base);
+            let throttled = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let grant = "HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\n{\"token\":\"test\"}";
+            let (reached_stall, stalled) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                let requests = if stall_grant {
+                    vec![("/v2/_catalog", throttled), ("/v2/_catalog", challenge.as_str()), ("/token", "")]
+                } else {
+                    vec![("/v2/_catalog", challenge.as_str()), ("/token", throttled), ("/token", grant), ("/v2/_catalog", "")]
+                };
+                for (path, response) in requests {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut reader = BufReader::new(&mut socket);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    assert!(line.starts_with(&format!("GET {path}")));
+                    loop {
+                        line.clear();
+                        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    if response.is_empty() {
+                        reached_stall.send(()).unwrap();
+                        std::future::pending::<()>().await;
+                        return;
+                    }
+                    socket.write_all(response.as_bytes()).await.unwrap();
+                }
+            });
+            let http = super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+                Duration::from_millis(10), catalog(&http, &base, None, |error| Err(error.to_string())),
+            )).await;
+            server.abort();
+            assert!(server.await.unwrap_err().is_cancelled());
+            stalled.await.unwrap();
+            assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
+        }
+    }
+
+    async fn assert_stalled_retry_expires(send_retry_headers: bool) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let worker = thread::spawn(move || {
+            for retry in [false, true] {
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            if !matches!(wait.recv_timeout(Duration::from_millis(5)), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                                return;
+                            }
+                        }
+                        Err(error) => panic!("accept failed: {error}"),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                if retry {
+                    if send_retry_headers {
+                        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    let _ = wait.recv_timeout(Duration::from_secs(5));
+                } else {
+                    socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let http = Http {
+            debug: capture_retry,
+            ..super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap()
+        };
+        let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
+            Duration::from_millis(10), async {
+                let response = http.send(|client| client.get(format!("http://{address}/"))).await?;
+                assert!(send_retry_headers);
+                assert_eq!(response.status(), StatusCode::OK);
+                limited_bytes(response).await
+            },
+        )).await;
+        drop(release);
+        worker.join().unwrap();
+        assert_eq!(result.unwrap().unwrap_err(), t!("oci.retryDeadline").to_string());
+        assert_eq!(take_retry_messages().last(), Some(&t!("oci.retryDeadline").to_string()));
     }
 
     #[test]

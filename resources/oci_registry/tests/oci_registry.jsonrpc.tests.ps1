@@ -126,22 +126,26 @@ Describe 'OCI Registry JSON-RPC operations' {
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
             resources = @(@{
                 name = 'Registries'; type = $resource; requireVersion = $version
-                properties = @{ registries = @{ public = @{ location = 'example.com' } } }
+                properties = @{
+                    registries = @{ public = @{ location = 'example.com' } }
+                    discoverTotalRetryTimeoutSeconds = 60
+                }
             })
         } | ConvertTo-Json -Depth 10
 
         $output = $configuration | dsc config set -w -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $result = ($output | ConvertFrom-Json).results[0].result
-        $result.changedProperties | Should -Be @('registries')
+        $result.changedProperties | Should -Be @('registries', 'discoverTotalRetryTimeoutSeconds')
         $result.afterState.registries.public.location | Should -BeExactly 'example.com'
+        $result.afterState.discoverTotalRetryTimeoutSeconds | Should -Be 60
         Test-Path -LiteralPath $settingsPath | Should -BeFalse
 
         $output = $configuration | dsc config set -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $result = $output | ConvertFrom-Json
         $result.hadErrors | Should -BeFalse
-        $result.results[0].result.changedProperties | Should -Be @('registries')
+        $result.results[0].result.changedProperties | Should -Be @('registries', 'discoverTotalRetryTimeoutSeconds')
         Test-Path -LiteralPath $settingsPath | Should -BeTrue
 
         $output = $configuration | dsc config test -f - 2>$TestDrive/error.log
@@ -158,6 +162,7 @@ Describe 'OCI Registry JSON-RPC operations' {
         $exported | Should -HaveCount 1
         $exported[0].name | Should -BeExactly 'OCI Registries'
         $exported[0].properties.registries.public.location | Should -BeExactly 'example.com'
+        $exported[0].properties.discoverTotalRetryTimeoutSeconds | Should -Be 60
 
         $output = dsc resource schema -r $resource -v $version 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
@@ -178,22 +183,26 @@ Describe 'OCI Registry JSON-RPC operations' {
             directives = @{ reuseResources = $false }
             resources = @(@{
                 name = 'Registries'; type = $resource; requireVersion = '=99.0.0'
-                properties = @{ registries = @{ public = @{ location = 'example.com' } } }
+                properties = @{
+                    registries = @{ public = @{ location = 'example.com' } }
+                    discoverTotalRetryTimeoutSeconds = 60
+                }
             })
         } | ConvertTo-Json -Depth 10
 
         $output = $configuration | dsc config set -w -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $result = ($output | ConvertFrom-Json).results[0].result
-        $result.changedProperties | Should -Be @('registries')
+        $result.changedProperties | Should -Be @('registries', 'discoverTotalRetryTimeoutSeconds')
         $result.afterState.registries.public.location | Should -BeExactly 'example.com'
+        $result.afterState.discoverTotalRetryTimeoutSeconds | Should -Be 60
         Test-Path -LiteralPath $settingsPath | Should -BeFalse
 
         $output = $configuration | dsc config set -f - 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $result = $output | ConvertFrom-Json
         $result.hadErrors | Should -BeFalse
-        $result.results[0].result.changedProperties | Should -Be @('registries')
+        $result.results[0].result.changedProperties | Should -Be @('registries', 'discoverTotalRetryTimeoutSeconds')
         Test-Path -LiteralPath $settingsPath | Should -BeTrue
     }
 }
