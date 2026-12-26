@@ -5,12 +5,12 @@ use crate::discovery_cache::{self, Candidate, Freshness, Index, Page, Scan, Stor
 use oci_client::Reference;
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, AGE, CACHE_CONTROL, ETAG, EXPIRES, IF_NONE_MATCH, LINK, WWW_AUTHENTICATE},
+    header::{ACCEPT, AGE, CACHE_CONTROL, DATE, ETAG, EXPIRES, IF_NONE_MATCH, LINK, VARY, WWW_AUTHENTICATE},
 };
 use rust_i18n::t;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, path::Path, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, path::Path, sync::Arc, time::{Duration, SystemTime}};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
@@ -80,6 +80,8 @@ pub(crate) struct Http {
 pub(crate) struct Response<'a> {
     inner: reqwest::Response,
     retry: Option<&'a Http>,
+    received: SystemTime,
+    delay: Duration,
 }
 
 impl Response<'_> {
@@ -156,6 +158,7 @@ impl Http {
         for remaining in (0..=self.retries).rev() {
             let request = request(&self.client);
             let is_retry = continuing_retry || delay.is_some();
+            let sent = Instant::now();
             let response = if is_retry {
                 if Instant::now() >= self.retry_deadline {
                     return Err(self.retry_deadline_error());
@@ -168,7 +171,10 @@ impl Http {
             }
             .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
-                return Ok(Response { inner: response, retry: is_retry.then_some(self) });
+                return Ok(Response {
+                    inner: response, retry: is_retry.then_some(self),
+                    received: SystemTime::now(), delay: sent.elapsed(),
+                });
             }
             if remaining == 0 {
                 break;
@@ -536,9 +542,17 @@ fn freshness(response: &Response<'_>, previous: Option<&Freshness>, ttl: Duratio
     if let Some(expires) = headers.get(EXPIRES) {
         policy.expires = Some(expires.to_str().unwrap_or_default().to_owned());
     }
-    let age = response.headers().get(AGE).map_or(0, |value|
+    if let Some(date) = headers.get(DATE) {
+        policy.date = Some(date.to_str().unwrap_or_default().to_owned());
+    }
+    let date = policy.date.as_deref().and_then(|date| httpdate::parse_http_date(date).ok());
+    let apparent_age = date.and_then(|date| response.received.duration_since(date).ok()).unwrap_or_default();
+    let age = headers.get(AGE).map_or(0, |value|
         value.to_str().ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(u64::MAX)
     );
+    let age = apparent_age.max(Duration::from_secs(age).saturating_add(response.delay));
+    let varies = headers.get_all(VARY).iter().any(|value|
+        value.to_str().map_or(true, |value| value.split(',').any(|field| field.trim() == "*")));
     let mut has_max_age = false;
     let blocked = policy.control.as_deref().unwrap_or_default().split(',').any(|value| {
         let (directive, argument) = value.split_once('=').unwrap_or((value, ""));
@@ -547,15 +561,15 @@ fn freshness(response: &Response<'_>, previous: Option<&Freshness>, ttl: Duratio
             "max-age" => {
                 has_max_age = true;
                 argument.trim().trim_matches('"').parse::<u64>()
-                    .map_or(true, |max_age| max_age.saturating_sub(age) < ttl.as_secs())
+                    .map_or(true, |max_age| Duration::from_secs(max_age).saturating_sub(age) < ttl)
             },
             _ => false,
         }
     });
-    let cacheable = !blocked && (has_max_age || policy.expires.as_ref().is_none_or(|expires|
+    let cacheable = !varies && !blocked && (has_max_age || policy.expires.as_ref().is_none_or(|expires|
         httpdate::parse_http_date(expires).ok()
-            .and_then(|expires| expires.duration_since(std::time::SystemTime::now()).ok())
-            .is_some_and(|remaining| remaining >= ttl)));
+            .and_then(|expires| expires.duration_since(date.unwrap_or(response.received)).ok())
+            .is_some_and(|lifetime| lifetime.saturating_sub(age) >= ttl)));
     (policy, cacheable)
 }
 
@@ -644,7 +658,6 @@ async fn discover_tag(
     let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
     let accept = format!("{INDEX}, {IMAGE}");
     let mut head_usable = previous.is_none_or(|index| index.head_usable);
-    let mut head_failed = false;
     if let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
         let head = send_repository(http, base, reference, token, |client|
             client.head(url.clone()).header(ACCEPT, &accept)).await;
@@ -660,22 +673,11 @@ async fn discover_tag(
             head_usable = digest.and_then(|value| value.strip_prefix("sha256:"))
                 .is_some_and(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
         } else {
-            head_failed = head.is_err();
             head_usable = false;
         }
     }
-    let get = send_repository(http, base, reference, token, |client|
-        conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref())));
-    let response = if head_failed {
-        if Instant::now() >= http.retry_deadline {
-            return Err(http.retry_deadline_error());
-        }
-        let mut response = timeout_at(http.retry_deadline, get).await.map_err(|_| http.retry_deadline_error())??;
-        response.retry = Some(http);
-        response
-    } else {
-        get.await?
-    };
+    let response = send_repository(http, base, reference, token, |client|
+        conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref()))).await?;
     let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
     if response.status() == StatusCode::NOT_MODIFIED {
         let mut index = previous.filter(|index| index.etag.is_some()).ok_or_else(invalid)?.clone();
@@ -942,6 +944,7 @@ pub(crate) async fn discover_cached(
         warn("_cache", "", error);
     let store = match root.map(|root| Store::open(root, &base, token)).transpose() {
         Ok(store) => store,
+        Err(error) if refresh => return Err(error),
         Err(error) => { cache_error(&mut warn, &error)?; None }
     };
     let mut previous = None;
@@ -962,7 +965,13 @@ pub(crate) async fn discover_cached(
                 if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
                     return Ok(snapshot.candidates().map(|candidate| candidate.metadata.clone()).collect());
                 }
+                if refresh {
+                    // Keep the old validators in memory, but do not leave an installable snapshot
+                    // behind if this forced refresh cannot publish a replacement.
+                    store.discard()?;
+                }
             }
+            Err(error) if refresh => return Err(error),
             Err(error) => cache_error(&mut warn, &error)?,
         }
     }
@@ -1266,7 +1275,7 @@ pub(crate) mod tests {
             document: json!({"repositories": ["dsc/resource/test.oci"]}),
             etag: Some("\"old\"".into()),
             link: None,
-            freshness: Freshness { control: Some("max-age=900".into()), expires: None },
+            freshness: Freshness { control: Some("max-age=900".into()), ..Freshness::default() },
         };
         let (page, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
         assert_eq!(page.document, previous.document);
@@ -1326,10 +1335,32 @@ pub(crate) mod tests {
             document: json!({"repositories":[]}),
             etag: Some("\"old\"".into()),
             link: None,
-            freshness: Freshness { control: None, expires: Some("Sun, 06 Nov 1994 08:49:37 GMT".into()) },
+            freshness: Freshness { expires: Some("Sun, 06 Nov 1994 08:49:37 GMT".into()), ..Freshness::default() },
         };
         let (_, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
         assert!(!cacheable);
+    }
+
+    #[tokio::test]
+    async fn registry_freshness_accounts_for_date_and_vary() {
+        let first = "/v2/_catalog?n=100";
+        let now = SystemTime::now();
+        let old = httpdate::fmt_http_date(now - Duration::from_secs(899));
+        let future = httpdate::fmt_http_date(now + Duration::from_mins(30));
+        let expired = httpdate::fmt_http_date(now + Duration::from_mins(31));
+        for headers in [
+            format!("Cache-Control: max-age=900\r\nDate: {old}\r\n"),
+            format!("Date: {future}\r\nExpires: {expired}\r\n"),
+            "Vary: Accept\r\nVary: *\r\n".to_string(),
+        ] {
+            let mut fixture = routes(false);
+            fixture.get_mut(first).unwrap().0.push_str(&headers);
+            let server = RegistryServer::new(fixture, None);
+            let base = registry_url(&server.url).unwrap();
+            let http = http_client(0).unwrap();
+            let (_, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, None).await.unwrap();
+            assert!(!cacheable, "{headers}");
+        }
     }
 
     #[tokio::test]
@@ -1383,7 +1414,7 @@ pub(crate) mod tests {
         let server = RegistryServer::new(routes(false), None);
         let cache = tempfile::tempdir().unwrap();
         let lookup = |refresh| discover_cached(&server.url, None, 0,
-            retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), refresh,
+            retry_deadline(Instant::now(), Duration::ZERO), Some(cache.path()), refresh,
             |_, _, error| { panic!("{error}") });
         let expected = lookup(false).await.unwrap();
         server.throttled.lock().unwrap().insert(tag.into(), 1);
@@ -1396,6 +1427,21 @@ pub(crate) mod tests {
         let methods = server.methods.lock().unwrap();
         assert!(!methods.contains(&format!("HEAD {tag}")));
         assert!(methods.contains(&format!("GET {tag}")));
+    }
+
+    #[tokio::test]
+    async fn force_refresh_does_not_scan_past_a_held_snapshot_lock() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0,
+            Instant::now(), Some(cache.path()), refresh, |_, _, _| Ok(()));
+        assert_eq!(lookup(false).await.unwrap().len(), 1);
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let _lock = store.lock(Instant::now()).await.unwrap();
+        server.requests.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap_err(), discovery_cache::unavailable());
+        assert!(server.requests.lock().unwrap().is_empty());
+        assert!(store.load().unwrap().unwrap().fresh());
     }
 
     #[tokio::test]

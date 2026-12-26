@@ -21,7 +21,7 @@ use tokio::time::{Instant, sleep_until};
 pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
-pub(crate) const DIRECTORY: &str = "oci-discovery-v3";
+pub(crate) const DIRECTORY: &str = "oci-discovery-v4";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -35,6 +35,7 @@ pub(crate) struct Page {
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct Freshness {
     pub control: Option<String>,
+    pub date: Option<String>,
     pub expires: Option<String>,
 }
 

@@ -175,12 +175,14 @@ five minutes. Fresh results require no registry requests. Tags and indexes are r
 five minutes when discovery runs, and repository catalog membership every fifteen minutes.
 Discovery uses `ETag` validators when available and can reuse unchanged indexes by comparing the
 registry's manifest digest. Failed or partial scans don't make a snapshot fresh. Discovery skips
-caching when `Cache-Control` prohibits reuse or when `Cache-Control` or `Expires` would require
-revalidation sooner than the discovery interval. A `304 Not Modified` response retains the previous
-policy for headers it omits. Credentials aren't stored in the cache.
+caching when `Cache-Control` or `Vary: *` prohibits reuse, or when `Cache-Control` or `Expires` would
+require revalidation sooner than the discovery interval. A `304 Not Modified` response retains the
+previous policy for headers it omits. Credentials aren't stored in the cache.
 
 Set `DSC_OCI_DISCOVERY_REFRESH=1` before starting DSC to revalidate discovery metadata immediately.
-This doesn't reinstall or update already installed resources.
+If a registry's cache is locked and can't be invalidated, DSC reports a warning for that registry
+instead of returning results that disagree with its cached installation metadata. This doesn't
+reinstall or update already installed resources.
 
 Annotation metadata is returned through the Discover operation's `resourceMetadata` property.
 DSC imports it without executable commands, resource content, schemas, or local paths. Adapted

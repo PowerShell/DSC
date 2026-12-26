@@ -44,6 +44,74 @@ Describe 'OCI Registry get' {
         '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
     }
+    It 'reuses discovery across processes and revalidates on forced refresh' {
+        $previousAppData = $env:APPDATA
+        $previousRefresh = $env:DSC_OCI_DISCOVERY_REFRESH
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $job = $null
+        try {
+            $env:APPDATA = $TestDrive
+            $listener.Start()
+            $location = "http://127.0.0.1:$($listener.LocalEndpoint.Port)"
+            $requests = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+            $job = Start-ThreadJob -ArgumentList $listener, $requests -ScriptBlock {
+                param($Listener, $Requests)
+                try {
+                    while ($Listener.Server.IsBound) {
+                        if (-not $Listener.Pending()) {
+                            Start-Sleep -Milliseconds 10
+                            continue
+                        }
+                        $client = $Listener.AcceptTcpClient()
+                        try {
+                            $client.ReceiveTimeout = 5000
+                            $stream = $client.GetStream()
+                            $reader = [System.IO.StreamReader]::new($stream)
+                            $Requests.Enqueue($reader.ReadLine())
+                            do { $header = $reader.ReadLine() } while ($header)
+                            $body = '{"repositories":[]}'
+                            $response = "HTTP/1.1 200 OK`r`nConnection: close`r`nContent-Length: $($body.Length)`r`n`r`n$body"
+                            $stream.Write([System.Text.Encoding]::ASCII.GetBytes($response))
+                        }
+                        finally {
+                            $client.Dispose()
+                        }
+                    }
+                }
+                catch [System.Net.Sockets.SocketException] {
+                    if ($Listener.Server.IsBound) { throw }
+                }
+            }
+            $folder = Join-Path $TestDrive $(if ($IsWindows) { 'dsc' } else { '.dsc' })
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            @{ registries = @{ loopback = @{ location = $location; retries = 0 } } } |
+                ConvertTo-Json -Depth 6 |
+                Set-Content -LiteralPath (Join-Path $folder 'Microsoft.Registry.OpenContainerInitaitive.settings.json')
+            $messages = @(
+                '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+                '{"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}'
+                '{"jsonrpc":"2.0","id":3,"method":"shutdown"}'
+                '{"jsonrpc":"2.0","method":"exit"}'
+            ) -join "`n"
+            foreach ($run in @(@{ Refresh = '0'; Count = 1 }, @{ Refresh = '0'; Count = 1 }, @{ Refresh = '1'; Count = 2 })) {
+                $env:DSC_OCI_DISCOVERY_REFRESH = $run.Refresh
+                $responses = $messages | oci_registry discover 2>$TestDrive/cache-error.log | ConvertFrom-Json -AsHashtable
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/cache-error.log)
+                Get-Content -Raw $TestDrive/cache-error.log | Should -BeNullOrEmpty
+                ($responses | Where-Object id -EQ 2).ContainsKey('result') | Should -BeTrue
+                @($requests.ToArray() | Where-Object { $_ -like 'GET /v2/_catalog?*' }) |
+                    Should -HaveCount $run.Count
+            }
+        }
+        finally {
+            $listener.Stop()
+            if ($job) {
+                Remove-Job -Job $job -Force
+            }
+            $env:APPDATA = $previousAppData
+            $env:DSC_OCI_DISCOVERY_REFRESH = $previousRefresh
+        }
+    }
     It 'checks the same machine permissions for set and preview with absent policy <Policy>' -ForEach @(
         @{ Policy = $false }
         @{ Policy = $true }
