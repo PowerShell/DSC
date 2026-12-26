@@ -37,7 +37,7 @@ resources:
       getScript: string
       setScript: string
       testScript: string
-      input: anyOf # string, boolean, integer, object, array, null
+      input: anyOf # string, boolean, integer, number, object, array
       requireProcessIsolation: boolean
       output: array
       _inDesiredState: boolean # or null
@@ -353,11 +353,11 @@ desired state.
 <details><summary>Expand for <code>input</code> property metadata</summary>
 
 ```yaml
-Type             : anyOf (string, boolean, integer, object, array, null)
+Type             : anyOf (string, boolean, integer, number, object, array)
 IsRequired       : false
 IsKey            : false
 IsReadOnly       : false
-IsWriteOnly      : false
+IsWriteOnly      : true
 ```
 
 </details>
@@ -368,6 +368,7 @@ types:
 - `string`
 - `boolean`
 - `integer`
+- `number`
 - `object`
 - `array`
 
@@ -386,18 +387,13 @@ The value for this property affects how it is passed to the PowerShell scripts f
 |    `object`     |        `[PSCustomObject]`        |
 |     `array`     |           `[Object[]]`           |
 |    `integer`    |            `[Int64]`             |
-|    `number`     |             Invalid †            |
+|    `number`     |       Numeric value (for example, `1.23`) |
 |    `boolean`    |           `[Boolean]`            |
 |     `null`      |             Invalid †            |
 
 > [!NOTE]
-> Passing a number with a fractional part, such as `1.23`, or `null` is invalid for the top-level
-> value of the `input` field. However, you can pass numbers and `null` values nested as object
-> properties or array items.
->
-> For example, `input: 1.23` is invalid while `input: {"num": 1.23}` and `input: [1.23]` are valid.
-> Similarly, `input: null` is invalid while `input: {nested: null}` and `input: [null]` are both
-> valid.
+> Fractional values such as `input: 1.23` are valid. A top-level `input: null` is invalid, but
+> `input: {nested: null}` and `input: [null]` are valid.
 
 If you define your scriptblock parameters without providing a type for the input data, like
 `params($inputData)`, the type for that parameter is exactly as described in the prior table. You
@@ -553,7 +549,9 @@ The following snippet contains the JSON Schema that validates an instance of the
 
 ## Exit codes
 
-The resource returns the following exit codes from operations:
+Executable invocations return the process exit codes listed below. For JSON-RPC invocations, the
+resource reports invalid parameters as `-32602` and script failures as `-32000` in the response
+instead of exiting.
 
 - [0](#exit-code-0) - Success
 - [1](#exit-code-1) - PowerShell script execution failed

@@ -99,6 +99,47 @@ Describe 'PSScript JSON-RPC with <Executable>' -ForEach $hosts {
         $responses[-1].Keys | Should -Contain 'result'
         $responses[-1].result | Should -BeNullOrEmpty
     }
+
+    It 'rejects <Scenario> without executing the script or ending the session' -ForEach @(
+        @{ Scenario = 'an unsupported resource type'; Overrides = @{ resourceType = 'Example/WrongResource' } }
+        @{ Scenario = 'a what-if request'; Overrides = @{ executionType = 'whatIf'; operation = 'set' } }
+    ) {
+        $resourceType = "Microsoft.DSC.Transitional/$ResourceName"
+        $markerPath = Join-Path $TestDrive 'unexpected-invocation'
+        $scriptText = 'param($path) Set-Content -LiteralPath $path -Value invoked'
+        $invalidParams = @{
+            resourceType = $resourceType
+            executionType = 'actual'
+            operation = 'get'
+            properties = @{ getScript = $scriptText; setScript = $scriptText; input = $markerPath }
+        }
+        foreach ($key in $Overrides.Keys) {
+            $invalidParams[$key] = $Overrides[$key]
+        }
+        $requests = @(
+            @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } }
+            @{ jsonrpc = '2.0'; id = 1; method = 'dsc_invoke'; params = $invalidParams }
+            @{
+                jsonrpc = '2.0'; id = 2; method = 'dsc_invoke'
+                params = @{ resourceType = $resourceType; executionType = 'actual'; operation = 'get'; properties = @{ getScript = '42' } }
+            }
+            @{ jsonrpc = '2.0'; id = 3; method = 'shutdown' }
+            @{ jsonrpc = '2.0'; method = 'exit' }
+        )
+        $scriptPath = Join-Path $PSScriptRoot 'psscript.ps1'
+        $errorPath = Join-Path $TestDrive 'rpc-rejection.log'
+        $responses = $requests | ForEach-Object { ConvertTo-Json -InputObject $_ -Compress -Depth 10 } |
+            & $Executable -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath jsonrpc 2>$errorPath |
+            ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $responses | Should -HaveCount 4
+        ($responses | Where-Object id -EQ 1).error.code | Should -Be -32602
+        $markerPath | Should -Not -Exist
+        ($responses | Where-Object id -EQ 2).result.output | Should -Be 42
+        $shutdown = $responses | Where-Object id -EQ 3
+        $shutdown.Keys | Should -Contain 'result'
+        $shutdown.result | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
@@ -125,6 +166,8 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
                         $manifest[$operation].Remove($key)
                     }
                 }
+            } else {
+                $manifest.jsonrpc.args = @('-File', './unused-jsonrpc-launcher.ps1')
             }
             $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $resourceDirectory $ManifestName)
             $env:DSC_RESOURCE_PATH = $resourceDirectory
