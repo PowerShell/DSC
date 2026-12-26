@@ -323,6 +323,7 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 #[cfg(unix)]
 fn lookup_keeps_its_installer_after_a_rescan() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use dsc_lib::discovery::cache::{Invalidation, invalidate};
     use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
 
     const CHILD: &str = "DSC_TEST_INSTALLER_SNAPSHOT_ROOT";
@@ -405,6 +406,10 @@ cat "$1/install-result.json"
         let mut changed: serde_json::Value = serde_json::from_slice(&fs::read(installed).unwrap()).unwrap();
         changed["description"] = "still installed".into();
         fs::write(installed, changed.to_string()).unwrap();
+        let platform = installed.parent().unwrap().join(".dsc-install.json");
+        fs::write(&platform, serde_json::json!({
+            "hostOs": env::consts::OS, "hostArch": env::consts::ARCH
+        }).to_string()).unwrap();
         fs::remove_file(root.join("remote.dsc.extension.json")).unwrap();
         let other_path = other_found[&other][0].as_dsc_resource().unwrap().path.as_ref().unwrap().clone();
         drop(other_found);
@@ -415,6 +420,13 @@ cat "$1/install-result.json"
         ]).unwrap();
         assert!(!after.contains_key(&other));
         assert_eq!(after[&remote][0].as_dsc_resource().unwrap().description.as_deref(), Some("still installed"));
+
+        fs::write(platform, serde_json::json!({
+            "hostOs": "windows", "hostArch": env::consts::ARCH
+        }).to_string()).unwrap();
+        invalidate(Invalidation::All).unwrap();
+        let after = discovery.find(&[DiscoveryFilter::new(&remote, None, None)]).unwrap();
+        assert!(!after.contains_key(&remote));
         return;
     }
     let lookup = thread::spawn(|| {
@@ -442,6 +454,7 @@ cat "$1/install-result.json"
 #[cfg(unix)]
 fn local_refresh_keeps_published_adapters_until_providers_finish() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use dsc_lib::discovery::cache::{Invalidation, invalidate};
     use std::{env, fs, path::PathBuf, process::Command, thread, time::{Duration, Instant}};
 
     const CHILD: &str = "DSC_TEST_LOCAL_ADAPTER_REFRESH_ROOT";
@@ -515,10 +528,29 @@ if [ "$provider" = local ]; then cat local.result.json; fi
     wait_for_gate("local");
     fs::write(root.join("network-release"), "release").unwrap();
     let found = lookup.join().unwrap();
+    fs::remove_file(root.join("local.dsc.extension.json")).unwrap();
+    let (done, updated) = std::sync::mpsc::channel();
+    let invalidation = thread::spawn(move || {
+        let result = invalidate(Invalidation::All).and_then(|()| {
+            CommandDiscovery::new(ProgressFormat::None)
+                .list_available(&DiscoveryKind::Extension, &TypeNameFilter::default(), None)
+        });
+        done.send(result).unwrap();
+    });
+    let updated_while_running = updated.recv_timeout(Duration::from_secs(5));
     fs::write(root.join("local-release"), "release").unwrap();
+    invalidation.join().unwrap();
     refresh.join().unwrap().unwrap();
     // The adapter is known even though it doesn't provide the requested resource.
     assert!(found.unwrap().is_empty());
+    let extensions = updated_while_running.expect("invalidation or listing waited for the local Discover command").unwrap();
+    assert!(!extensions.contains_key(&"Test/Local".parse().unwrap()));
+    assert!(extensions.contains_key(&"Test/Network".parse().unwrap()));
+
+    let missing = "Test/Missing".parse().unwrap();
+    let adapter = "Test/LocalAdapter".parse().unwrap();
+    let result = CommandDiscovery::new(ProgressFormat::None).find(&[DiscoveryFilter::new(&missing, None, Some(adapter))]);
+    assert!(matches!(result, Err(dsc_lib::dscerror::DscError::AdapterNotFound(_))), "the invalidated scan republished its adapter");
 }
 
 #[test]

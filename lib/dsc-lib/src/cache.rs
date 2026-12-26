@@ -279,19 +279,22 @@ fn tree_size(directory: &Path) -> Result<u64, DscError> {
     Ok(size)
 }
 
+fn installation_is_compatible(directory: &Path) -> Result<bool, DscError> {
+    let installation = directory.join(".dsc-install.json");
+    let Some(metadata) = metadata(&installation)? else { return Ok(true) };
+    if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
+    let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
+    let host_os = platform["hostOs"].as_str().ok_or_else(|| invalid_path(&installation))?;
+    let host_arch = platform["hostArch"].as_str().ok_or_else(|| invalid_path(&installation))?;
+    Ok(host_os == std::env::consts::OS && host_arch == std::env::consts::ARCH)
+}
+
 fn read_entry(directory: &Path) -> Result<Option<Entry>, DscError> {
     if metadata(&directory.join(REJECTED))?.is_some() {
         return Err(invalid_path(directory));
     }
     let size = tree_size(directory)?;
-    let installation = directory.join(".dsc-install.json");
-    let compatible = if let Some(metadata) = metadata(&installation)? {
-        if is_link(&metadata) || !metadata.is_file() { return Err(invalid_path(&installation)); }
-        let platform: serde_json::Value = serde_json::from_slice(&fs::read(&installation)?)?;
-        let host_os = platform["hostOs"].as_str().ok_or_else(|| invalid_path(&installation))?;
-        let host_arch = platform["hostArch"].as_str().ok_or_else(|| invalid_path(&installation))?;
-        host_os == std::env::consts::OS && host_arch == std::env::consts::ARCH
-    } else { true };
+    let compatible = installation_is_compatible(directory)?;
     let mut manifests = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -408,6 +411,12 @@ pub(crate) fn protect_resource(path: Option<&Path>) -> Result<Option<File>, DscE
     let Some(path) = path else { return Ok(None) };
     let Ok(root) = root() else { return Ok(None) };
     lease_resource_at(&root, path, false)
+}
+
+pub(crate) fn protect_discovered_resource(path: &Path) -> Result<Option<File>, DscError> {
+    let Some(lease) = protect_resource(Some(path))? else { return Ok(None) };
+    let directory = path.parent().ok_or_else(|| invalid_path(path))?;
+    Ok(installation_is_compatible(directory)?.then_some(lease))
 }
 
 pub(crate) fn reject_resource(path: &Path) -> Result<(), DscError> {

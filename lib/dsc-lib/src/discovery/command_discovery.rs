@@ -46,7 +46,9 @@ type ProviderSnapshots = Vec<(DscExtension, Arc<[ImportedManifest]>)>;
 static NETWORK_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
 static NETWORK_DISCOVERY: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
+static LOCAL_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
+static NEXT_LOCAL_DISCOVERY_SCAN: AtomicU64 = AtomicU64::new(1);
 // Extension-only scans can refresh this view without replacing resource discovery's providers.
 static EXTENSIONS: LazyLock<RwLock<ProviderDefinitions>> = LazyLock::new(RwLock::default);
 static INVALIDATION_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -79,6 +81,7 @@ pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
 #[derive(Clone, Default)]
 struct ProviderDefinitions {
     generation: Option<u64>,
+    scan: u64,
     extensions: Arc<DiscoveryExtensionCache>,
 }
 
@@ -188,7 +191,7 @@ impl CommandDiscovery {
                     registry: resource.registry.clone().ok_or_else(||
                         DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?,
                 };
-                let installed = extension.install(&request, &context)?;
+                let mut installed = extension.install(&request, &context)?;
                 if installed.require_adapter != resource.require_adapter {
                     let path = installed.cache_path().ok_or_else(|| DscError::Extension(
                         t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?;
@@ -196,8 +199,9 @@ impl CommandDiscovery {
                     return Err(DscError::Extension(t!("extensions.install.adapterMismatch",
                         resource = resource.type_name, path = path.display()).to_string()));
                 }
-                // Publish after any local scan already in progress, without holding its lock
-                // while calling the installer.
+                // Publish after any local scan in progress, but not after the provider was invalidated.
+                installed.discovery_generation = providers.generation;
+                let _run = LOCAL_DISCOVERY_RUN.lock().unwrap();
                 let _complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
                 if installed.discovery_generation == Some(invalidation_generation()) {
                     let mut local = LOCAL_DISCOVERY.write().unwrap();
@@ -448,6 +452,10 @@ impl CommandDiscovery {
             && !resolved_paths.is_empty() {
                 return Ok(resolved_paths.clone());
             }
+        let mut resolved_paths = RESOLVED_RESOURCE_PATHS.write().unwrap();
+        if !resolved_paths.is_empty() {
+            return Ok(resolved_paths.clone());
+        }
 
         let ResourcePathResolvedSettings{
             directories,
@@ -573,9 +581,7 @@ impl CommandDiscovery {
         }
 
         // Cache the resolved resource paths for future use
-        if let Ok(mut resolved_paths) = RESOLVED_RESOURCE_PATHS.write() {
-            *resolved_paths = dirs.clone();
-        }
+        *resolved_paths = dirs.clone();
 
         Ok(dirs)
     }
@@ -614,23 +620,34 @@ impl Default for CommandDiscovery {
 }
 
 impl CommandDiscovery {
-    #[allow(clippy::too_many_lines)]
     fn discover_local(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter) -> Result<(), DscError> {
-        // Hold completion state until filesystem and non-network extension results are published.
-        let mut local_discovery_complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
-        let generation = invalidation_generation();
-        if self.invalidation_generation != generation {
-            self.adapted_resources.clear();
-            self.network_resources.clear();
-            self.invalidation_generation = generation;
-        }
-        if *kind != DiscoveryKind::Extension {
-            if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && *local_discovery_complete
-                && !crate::cache::has_missing_resources(&local_snapshot().resources)? {
+        loop {
+            // Only resource/action scans and completed installs share this lock.
+            let _run = (*kind != DiscoveryKind::Extension).then(|| LOCAL_DISCOVERY_RUN.lock().unwrap());
+            let generation = invalidation_generation();
+            if self.invalidation_generation != generation {
+                self.adapted_resources.clear();
+                self.network_resources.clear();
+                self.invalidation_generation = generation;
+            }
+            if *kind != DiscoveryKind::Extension {
+                let complete = *LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
+                if self.discovery_mode == ResourceDiscoveryMode::PreDeployment && complete
+                    && !crate::cache::has_missing_resources(&local_snapshot().resources)?
+                    && generation == invalidation_generation() {
+                    return Ok(());
+                }
+                *LOCAL_DISCOVERY_COMPLETE.lock().unwrap() = false;
+            }
+            if self.scan_local(kind, filter, generation)? {
                 return Ok(());
             }
-            *local_discovery_complete = false;
         }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn scan_local(&mut self, kind: &DiscoveryKind, filter: &TypeNameFilter, generation: u64) -> Result<bool, DscError> {
+        let scan = NEXT_LOCAL_DISCOVERY_SCAN.fetch_add(1, Ordering::Relaxed);
         info!("{}", t!("discovery.commandDiscovery.discoverResources", kind = kind : {:?}, filter = filter.to_string()));
 
         debug!("{}", t!("discovery.commandDiscovery.adapterNameFilterForDiscovery", filter = filter));
@@ -731,20 +748,34 @@ impl CommandDiscovery {
             }
         }
 
-        let providers = ProviderDefinitions { generation: Some(generation), extensions: Arc::new(extensions) };
-        if *kind != DiscoveryKind::Extension {
+        let providers = ProviderDefinitions { generation: Some(generation), scan, extensions: Arc::new(extensions) };
+        let discovery = if *kind == DiscoveryKind::Extension {
+            None
+        } else {
             self.discover_extensions(Some((&mut resources, &mut adapters)), None, resource_matches_filter, &providers, &mut manifest_cache)?;
             retain_installed_resources(&local_snapshot().resources, &mut resources, &mut adapters, &lookup_cache);
             // Keep installer definitions paired with the candidates discovered using them.
-            *LOCAL_DISCOVERY.write().unwrap() = Arc::new(LocalDiscovery { providers: providers.clone(), resources, adapters });
-            *local_discovery_complete = *filter == TypeNameFilter::default();
+            Some(Arc::new(LocalDiscovery { providers: providers.clone(), resources, adapters }))
+        };
+        {
+            let mut complete = LOCAL_DISCOVERY_COMPLETE.lock().unwrap();
+            if generation != invalidation_generation() {
+                return Ok(false);
+            }
+            if let Some(discovery) = discovery {
+                *LOCAL_DISCOVERY.write().unwrap() = discovery;
+                *complete = *filter == TypeNameFilter::default();
+            }
+            let mut extensions = EXTENSIONS.write().unwrap();
+            if extensions.scan < scan {
+                *extensions = providers;
+            }
         }
         if let Some(Some(cache)) = manifest_cache {
             cache.finish();
         }
-        *EXTENSIONS.write().unwrap() = providers;
         progress.write_increment(1);
-        Ok(())
+        Ok(true)
     }
 
     fn discover_with_adapters(
@@ -1216,7 +1247,7 @@ fn retain_installed_resources(previous: &DiscoveryCache, resources: &mut Discove
             continue;
         }
         let result = (|| -> Result<_, DscError> {
-            let Some(_lease) = crate::cache::protect_resource(Some(path))? else { return Ok(None) };
+            let Some(_lease) = crate::cache::protect_discovered_resource(path)? else { return Ok(None) };
             Ok(load_discovery_manifest(path, Some(lookup_cache), None)?.into_iter().find_map(|manifest| match manifest {
                 ImportedManifest::Resource(mut resource) if resource.type_name == previous.type_name
                     && resource.version == previous.version && resource.require_adapter == previous.require_adapter => {

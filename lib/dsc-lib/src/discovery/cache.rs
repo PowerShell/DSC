@@ -402,15 +402,17 @@ impl ManifestCache {
         entries.sort_unstable_by_key(|(path, entry)| (std::cmp::Reverse(entry.used_day), entry.new, *path));
         let mut size = 128 + ENGINE_VERSION.len();
         let mut retained = HashMap::new();
+        let mut retained_new = false;
         for (path, entry) in entries {
             let bytes = entry.size(path)?;
             if size + bytes <= MAX_BYTES as usize {
                 size += bytes;
+                retained_new |= entry.new;
                 retained.insert(path, entry);
             }
-            if !force && !self.dirty && !retained.values().any(|entry| entry.new) {
-                return Ok(());
-            }
+        }
+        if !force && !self.dirty && !retained_new {
+            return Ok(());
         }
         let snapshot = DiskCache {
             format: FORMAT_VERSION,
@@ -455,6 +457,29 @@ mod tests {
         let error = ManifestCache::open_at(root.path(), false).err().unwrap();
         assert!(error.to_string().contains(file.to_str().unwrap()));
         assert!(file.is_dir());
+    }
+
+    #[test]
+    fn warm_cache_persists_new_manifests_when_space_remains() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        let original = root.path().join("original.yaml");
+        let added = root.path().join("added.yaml");
+        std::fs::write(&original, "original").unwrap();
+        let mut cache = read_cache(&directory);
+        cache.parse(&original, || Ok("original".to_owned())).unwrap();
+        cache.finish();
+
+        std::fs::write(&added, "added").unwrap();
+        let mut warm = read_cache(&directory);
+        warm.parse(&added, || Ok("added".to_owned())).unwrap();
+        warm.finish();
+
+        let mut reopened = read_cache(&directory);
+        for (path, expected) in [(&original, "original"), (&added, "added")] {
+            let cached = reopened.parse::<String>(path, || panic!("reparsed {}", path.display())).unwrap();
+            assert_eq!(cached, expected);
+        }
     }
 
     #[test]
