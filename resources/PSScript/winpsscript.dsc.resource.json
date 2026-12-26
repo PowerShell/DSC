@@ -3,7 +3,22 @@
     "type": "Microsoft.DSC.Transitional/WindowsPowerShellScript",
     "author": "Microsoft Corporation",
     "description": "Enable running Windows PowerShell 5.1 scripts inline",
-    "version": "0.2.0",
+    "version": "0.3.0",
+    "jsonrpc": {
+        "executable": "powershell",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "./psscript.ps1",
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "powershell",
         "args": [
@@ -133,6 +148,12 @@
                         "object",
                         "array"
                     ]
+                },
+                "requireProcessIsolation": {
+                    "description": "Runs each operation script in a separate PowerShell process instead of a separate runspace in a shared process.",
+                    "type": "boolean",
+                    "default": false,
+                    "writeOnly": true
                 },
                 "output": {
                     "title": "Script output data",

@@ -1,6 +1,6 @@
 ---
 description: Microsoft.DSC.Transitional/PowerShellScript resource reference documentation
-ms.date:     07/07/2025
+ms.date:     12/25/2026
 ms.topic:    reference
 title:       Microsoft.DSC.Transitional/PowerShellScript
 ---
@@ -20,7 +20,7 @@ Enable running PowerShell 7 scripts inline.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.3.0
 Kind       : resource
 Tags       : [Transitional, Windows, Linux, MacOS]
 Author     : Microsoft
@@ -37,7 +37,8 @@ resources:
       getScript: string
       setScript: string
       testScript: string
-      input: anyOf # string, boolean, integer, object, array, null
+      input: anyOf # string, boolean, integer, number, object, array
+      requireProcessIsolation: boolean
       output: array
       _inDesiredState: boolean # or null
 ```
@@ -56,6 +57,15 @@ The resource allows you to:
 - Control the desired state behavior through the `_inDesiredState` property.
 
 The properties you define determine how the resource behaves.
+
+Each operation script runs in a fresh PowerShell runspace. When DSC reuses the JSON-RPC
+resource process, scripts don't share runspace state such as variables and functions, but
+they can share process-wide state such as environment variables. Set
+[`requireProcessIsolation`](#requireprocessisolation) to `true` to run each script in its
+own process. When DSC uses the executable fallback, each invocation already starts a new process.
+Pass script data through [`input`](#input) and return results through the PowerShell success
+stream. When using JSON-RPC, scripts see end-of-file on standard input, and bytes written directly
+to the operating system's standard output are discarded.
 
 - If you don't define `getScript`, the `actualState` field in **Get** operation results and
   `beforeState` field in **Set** operation results is always an empty object (`{}`).
@@ -254,6 +264,7 @@ The following list describes the properties for the resource.
   - [setScript](#setscript) - The PowerShell script to run during the **Set** operation.
   - [testScript](#testscript) - The PowerShell script to run during the **Test** operation.
   - [input](#input) - Input data to pass to the PowerShell scripts.
+  - [requireProcessIsolation](#requireprocessisolation) - Run each script in its own PowerShell process.
   - [output](#output) - Output data returned from the PowerShell scripts.
   - [_inDesiredState](#_indesiredstate) - Indicates whether the resource instance is in the desired state.
 
@@ -342,11 +353,11 @@ desired state.
 <details><summary>Expand for <code>input</code> property metadata</summary>
 
 ```yaml
-Type             : anyOf (string, boolean, integer, object, array, null)
+Type             : anyOf (string, boolean, integer, number, object, array)
 IsRequired       : false
 IsKey            : false
 IsReadOnly       : false
-IsWriteOnly      : false
+IsWriteOnly      : true
 ```
 
 </details>
@@ -357,6 +368,7 @@ types:
 - `string`
 - `boolean`
 - `integer`
+- `number`
 - `object`
 - `array`
 
@@ -375,18 +387,13 @@ The value for this property affects how it is passed to the PowerShell scripts f
 |    `object`     |        `[PSCustomObject]`        |
 |     `array`     |           `[Object[]]`           |
 |    `integer`    |            `[Int64]`             |
-|    `number`     |             Invalid †            |
+|    `number`     |            `[Double]`            |
 |    `boolean`    |           `[Boolean]`            |
 |     `null`      |             Invalid †            |
 
 > [!NOTE]
-> Passing a number with a fractional part, such as `1.23`, or `null` is invalid for the top-level
-> value of the `input` field. However, you can pass numbers and `null` values nested as object
-> properties or array items.
->
-> For example, `input: 1.23` is invalid while `input: {"num": 1.23}` and `input: [1.23]` are valid.
-> Similarly, `input: null` is invalid while `input: {nested: null}` and `input: [null]` are both
-> valid.
+> Fractional values such as `input: 1.23` are valid. A top-level `input: null` is invalid, but
+> `input: {nested: null}` and `input: [null]` are valid.
 
 If you define your scriptblock parameters without providing a type for the input data, like
 `params($inputData)`, the type for that parameter is exactly as described in the prior table. You
@@ -396,6 +403,24 @@ of strings.
 
 For comprehensive examples of how to use input data with this resource, see
 [Invoking the PowerShellScript resource with input data][03].
+
+### requireProcessIsolation
+
+<details><summary>Expand for <code>requireProcessIsolation</code> property metadata</summary>
+
+```yaml
+Type             : boolean
+IsRequired       : false
+IsKey            : false
+IsReadOnly       : false
+IsWriteOnly      : true
+DefaultValue     : false
+```
+
+</details>
+
+Set this property to `true` when a script changes process-wide state that must not carry
+over to other scripts. The default is `false`. Neither mode is a security sandbox.
 
 ### output
 
@@ -466,35 +491,67 @@ The following snippet contains the JSON Schema that validates an instance of the
 
 ```json
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "oneOf": [
+    {
+      "oneOf": [
+        { "required": ["output"] },
+        { "minProperties": 0, "maxProperties": 0 },
+        { "required": ["_inDesiredState"] }
+      ]
+    },
+    {
+      "anyOf": [
+        { "required": ["getScript"] },
+        { "required": ["testScript"] },
+        { "required": ["setScript"] }
+      ]
+    }
+  ],
   "properties": {
-    "getScript": {
-      "type": ["string", "null"]
-    },
-    "setScript": {
-      "type": ["string", "null"]
-    },
-    "testScript": {
-      "type": ["string", "null"]
-    },
+    "getScript": { "$ref": "#/$defs/powershellScript" },
+    "setScript": { "$ref": "#/$defs/powershellScript" },
+    "testScript": { "$ref": "#/$defs/powershellScript" },
     "input": {
-      "type": ["string", "boolean", "integer", "object", "array", "null"]
+      "writeOnly": true,
+      "type": ["string", "boolean", "integer", "number", "object", "array"]
+    },
+    "requireProcessIsolation": {
+      "type": "boolean",
+      "default": false,
+      "writeOnly": true
     },
     "output": {
-      "type": ["array", "null"]
+      "readOnly": true,
+      "type": ["string", "boolean", "integer", "number", "object", "array", "null"]
     },
     "_inDesiredState": {
-      "type": ["boolean", "null"],
-      "default": null
+      "$ref": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json"
     }
   },
-  "additionalProperties": false
+  "$defs": {
+    "powershellScript": {
+      "writeOnly": true,
+      "type": "string",
+      "minLength": 1,
+      "contentMediaType": "text/vnd.microsoft.powershell"
+    },
+    "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://raw.githubusercontent.com/PowerShell/DSC/main/schemas/v3/resource/properties/inDesiredState.json",
+      "type": ["boolean", "null"],
+      "readOnly": true
+    }
+  }
 }
 ```
 
 ## Exit codes
 
-The resource returns the following exit codes from operations:
+Executable invocations return the process exit codes listed below. For JSON-RPC invocations, the
+resource reports invalid parameters as `-32602` and script failures as `-32000` in the response
+instead of exiting.
 
 - [0](#exit-code-0) - Success
 - [1](#exit-code-1) - PowerShell script execution failed

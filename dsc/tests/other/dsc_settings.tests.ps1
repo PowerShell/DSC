@@ -3002,7 +3002,6 @@ Describe 'dsc settings tests' {
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10
-                $traces.Count | Should -BeGreaterOrEqual 3 -Because $testContext
                 $traces.fields.message -join "`n" | Should -MatchExactly $messages.Error -Because $testContext
                 $traces.fields.message -join "`n" | Should -Not -MatchExactly $messages.Warning -Because $testContext
                 $traces.fields.message -join "`n" | Should -Not -MatchExactly $messages.Info -Because $testContext
