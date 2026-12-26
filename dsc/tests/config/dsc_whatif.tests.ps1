@@ -52,9 +52,109 @@ Describe 'whatif tests' {
     }
 
     It 'config set whatif for group resource' {
-        $result = dsc config set -f $PSScriptRoot/../../examples/groups.dsc.yaml -w 2>&1
+        $result = dsc config set -f $PSScriptRoot/../../examples/groups.dsc.yaml -w | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $result.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'whatIf'
+        $result.hadErrors | Should -BeFalse
+        $result.results.name | Should -Be @('First Group', 'Last Group')
+        $result.results[0].result[0].result.afterState.output | Should -BeExactly 'First'
+        $result.results[0].result[1].result.name | Should -Be @('Nested First', 'Nested Second')
+        $result.results[0].result[1].result[1].result.afterState.output | Should -BeExactly 'Nested Second'
+    }
+
+    It 'config set whatif passes what-if to the resources nested in <type>' -TestCases @(
+        @{ type = 'Microsoft.DSC/Group' }
+        @{ type = 'Microsoft.DSC/Include' }
+    ) {
+        param($type)
+        $nested = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{ name = 'nested'; type = 'Test/WhatIfArgKind'; properties = @{ executionType = 'Actual' } })
+        }
+        $properties = if ($type -eq 'Microsoft.DSC/Include') {
+            @{ configurationContent = ($nested | ConvertTo-Json -Depth 10 -Compress) }
+        } else {
+            $nested
+        }
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(@{ name = 'outer'; type = $type; properties = $properties })
+        } | ConvertTo-Json -Depth 10
+
+        foreach ($case in @(
+            @{ arguments = @('--what-if'); expected = 'WhatIf' }
+            @{ arguments = @(); expected = 'Actual' }
+        )) {
+            $arguments = $case.arguments
+            $result = dsc config set @arguments -i $config | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.hadErrors | Should -BeFalse
+            # A group returns the nested results directly, an importer returns them as its state
+            $nestedResult = if ($type -eq 'Microsoft.DSC/Include') {
+                $result.results[0].result.afterState[0]
+            } else {
+                $result.results[0].result[0]
+            }
+            $nestedResult.name | Should -BeExactly 'nested'
+            $nestedResult.result.afterState.executionType | Should -BeExactly $case.expected
+        }
+    }
+
+    It 'config set whatif previews resources that depend on a passing assertion' {
+        $config_yaml = @"
+        `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+        resources:
+        - name: Preconditions
+          type: Microsoft.DSC/Assertion
+          properties:
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: assertion
+              type: Microsoft.DSC.Debug/Echo
+              properties:
+                output: hello
+        - name: dependent
+          type: Test/WhatIfArgKind
+          properties:
+            executionType: Actual
+          dependsOn:
+          - "[resourceId('Microsoft.DSC/Assertion', 'Preconditions')]"
+"@
+        $what_if_result = $config_yaml | dsc config set -w -f - | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $set_result = $config_yaml | dsc config set -f - | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0
+        $what_if_result.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'whatIf'
+        $what_if_result.hadErrors | Should -BeFalse
+        $what_if_result.results.name | Should -Be @('Preconditions', 'dependent')
+        $what_if_result.results[0].result.afterState[0].result.inDesiredState | Should -BeTrue
+        $what_if_result.results[0].result.changedProperties | Should -BeNullOrEmpty
+        $what_if_result.results[0].result.afterState[0].result.actualState.output |
+            Should -BeExactly $set_result.results[0].result.afterState[0].result.actualState.output
+        $what_if_result.results[1].result.afterState.executionType | Should -BeExactly 'WhatIf'
+    }
+
+    It 'config set whatif fails when an assertion fails' {
+        $otherFamily = $IsWindows ? 'Linux' : 'Windows'
+        $config_yaml = @"
+        `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+        resources:
+        - name: Preconditions
+          type: Microsoft.DSC/Assertion
+          properties:
+            `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+            resources:
+            - name: assertion
+              type: Microsoft/OSInfo
+              properties:
+                family: $otherFamily
+"@
+        $result = $config_yaml | dsc config set -w -f - 2> "$TestDrive/assertion.log"
         $LASTEXITCODE | Should -Be 2
-        $result | Should -Match 'ERROR.*?Not implemented.*?what-if'
+        $result | Should -BeNullOrEmpty
+        $log = Get-Content "$TestDrive/assertion.log" -Raw
+        $log | Should -Match 'Assertion failed'
+        $log | Should -Not -Match 'Not implemented'
     }
 
     It 'actual execution of WhatIf resource' {

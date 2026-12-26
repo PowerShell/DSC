@@ -343,6 +343,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     };
 
     let is_resolve = matches!(subcommand, ConfigSubCommand::Resolve { .. });
+    let is_what_if = matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. } | ConfigSubCommand::Test { what_if: true, .. });
     let configuration = if is_resolve && *as_include {
         Configurator::new_for_include(&json_string, current_dsc_version())
     } else if is_resolve {
@@ -350,7 +351,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     } else {
         let mut context = Context::new();
         context.dsc_version = current_dsc_version();
-        if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
+        if is_what_if {
             context.execution_type = ExecutionKind::WhatIf;
         }
         Configurator::new_with_context(&json_string, progress_format, context)
@@ -363,7 +364,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
         }
     };
 
-    if let ConfigSubCommand::Set { what_if , .. } = subcommand && *what_if {
+    if is_what_if {
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
 
