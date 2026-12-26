@@ -11,7 +11,7 @@ The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
-Its version is `0.4.0`.
+Its version is `0.4.1`.
 When no current-user registry preference file exists, both extensions use the built-in
 `Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
