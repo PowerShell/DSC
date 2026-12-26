@@ -320,6 +320,7 @@ resources:
             resources = @(@{
                 name = "[parameters('credential').secureString]"
                 type = 'Microsoft.DSC.Debug/Echo'
+                condition = "[equals(parameters('credential').secureString, 'private-name')]"
                 properties = @{ output = 'public' }
             })
         } | ConvertTo-Json -Depth 20 -Compress
@@ -327,6 +328,71 @@ resources:
         $LASTEXITCODE | Should -Be 0
         ($output | ConvertFrom-Json).resources[0].name | Should -BeExactly 'private-name'
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-name'
+    }
+
+    It 'Does not trace authored or evaluated expressions that construct secure values' {
+        $config = @{
+            '$schema' = $schema
+            resources = @()
+            variables = @{ token = '[json(''{"secureString":"private-variable"}'')]' }
+            outputs = @{
+                token = @{ type = 'string'; value = "[variables('token').secureString]" }
+                direct = @{ type = 'string'; value = '[json(''{"secureString":"private-output"}'').secureString]' }
+            }
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        $resolved = $output | ConvertFrom-Json
+        $resolved.outputs.token.value | Should -Match 'private-variable'
+        $resolved.outputs.direct.value | Should -Match 'private-output'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-variable|private-output'
+    }
+
+    It 'Retains parent redaction while binding an inline Include' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ credential = @{ type = 'secureString'; defaultValue = 'private-include' } }
+            resources = @(@{
+                name = 'Include'
+                type = 'Microsoft.DSC/Include'
+                properties = @{
+                    parameters = @{ text = "[parameters('credential').secureString]" }
+                    configuration = @{
+                        '$schema' = $schema
+                        parameters = @{ text = @{ type = 'string' } }
+                        variables = @{ label = "[parameters('credential').secureString]" }
+                        resources = @(@{
+                            name = "[parameters('credential').secureString]"
+                            type = 'Microsoft.DSC.Debug/Echo'
+                            properties = @{ output = "[[parameters('text')]" }
+                        })
+                    }
+                }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        $child = ($output | ConvertFrom-Json).resources[0].properties.resources[0]
+        $child.name | Should -BeExactly 'private-include'
+        $child.properties.output | Should -BeExactly 'private-include'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-include'
+    }
+
+    It 'Masks a materialized copy name in trace and progress without changing result identity' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ credential = @{ type = 'secureString'; defaultValue = 'private-copy-name' } }
+            resources = @(@{
+                name = "[parameters('credential').secureString]"
+                type = 'Microsoft.DSC.Debug/Echo'
+                copy = @{ name = 'instances'; count = 1 }
+                properties = @{ output = 'public' }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $output = dsc --trace-level trace --progress-format json config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results[0].name | Should -BeExactly 'private-copy-name'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-copy-name'
     }
 
     It 'Does not log a skipped resource condition result derived from a secure parameter' {
@@ -380,7 +446,7 @@ resources:
         $LASTEXITCODE | Should -Not -Be 0
         $output | Should -BeNullOrEmpty
         $diagnostics = Get-Content -LiteralPath $errorLog -Raw
-        $diagnostics | Should -Match 'Failed to evaluate configuration input'
+        $diagnostics | Should -Match "Failed to evaluate configuration input for 'NotInstalled/Resource'"
         $diagnostics | Should -Not -Match 'resolve-private-input'
     }
 

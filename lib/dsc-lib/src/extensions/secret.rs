@@ -429,7 +429,7 @@ impl DscExtension {
             };
             if !redact_errors && let Some(deprecation_message) = extension.deprecation_message.as_ref() {
                 if crate::parser::input_tracing_is_redacted() {
-                    crate::parser::emit_value_free_diagnostic(|| warn!("{}", t!("extensions.jsonrpc.deprecatedSecretProvider")));
+                    crate::parser::emit_value_free_diagnostic(|| warn!("{}", t!("extensions.jsonrpc.deprecatedSecretProvider", extension = self.type_name)));
                 } else {
                     warn!("{}", t!("extensions.dscextension.deprecationMessage", extension = self.type_name, message = deprecation_message));
                 }

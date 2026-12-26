@@ -418,7 +418,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(filter)?);
+            context.set_unclassified_properties(Some(convert_input_to_map(filter)?));
             return self.invoke_get_with_adapter(adapter, filter, &context);
         }
 
@@ -444,7 +444,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(desired)?);
+            context.set_unclassified_properties(Some(convert_input_to_map(desired)?));
             return self.invoke_set_with_adapter(adapter, desired, skip_test, &context);
         }
 
@@ -470,7 +470,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(expected)?);
+            context.set_unclassified_properties(Some(convert_input_to_map(expected)?));
             return self.invoke_test_with_adapter(adapter, expected, &context);
         }
 
@@ -541,7 +541,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(filter)?);
+            context.set_unclassified_properties(Some(convert_input_to_map(filter)?));
             return self.invoke_delete_with_adapter(adapter, filter, &context);
         }
 
@@ -640,7 +640,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(input)?);
+            context.set_unclassified_properties(Some(convert_input_to_map(input)?));
             return self.invoke_export_with_adapter(adapter, input, &context);
         }
 
@@ -853,10 +853,12 @@ fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a
         if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
             || schema.get("$dynamicRef").is_some()
             || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some())
-            || ((!value.is_object() && (walk.expressions || schema.get("type").is_some_and(|kind| kind == "object")))
+            || ((!value.is_object() && (walk.expressions || schema.get("type").is_none_or(|kind| kind == "object"
+                    || kind.as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "object")))))
                 && ["properties", "patternProperties", "additionalProperties", "unevaluatedProperties", "dependentSchemas", "dependencies"]
                     .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive)))
-            || ((!value.is_array() && (walk.expressions || schema.get("type").is_some_and(|kind| kind == "array")))
+            || ((!value.is_array() && (walk.expressions || schema.get("type").is_none_or(|kind| kind == "array"
+                    || kind.as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "array")))))
                 && ["items", "prefixItems", "additionalItems", "contains", "unevaluatedItems"]
                     .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -1246,9 +1248,12 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
     }
     // if so, see if it implements validate via the resource manifest
     let type_name = resource.type_name();
+    let sensitive = context.has_sensitive_expression_inputs()
+        || crate::configure::has_unclassified_input_envelope(resource)
+        || crate::parser::Statement::new()?.value_may_produce_sensitive_value(properties);
     let validate = |schema: &Value| {
         validate_json_with_diagnostics(&type_name, schema, properties, |value| {
-            if context.has_sensitive_expression_inputs() || crate::configure::has_unclassified_input_envelope(resource) {
+            if sensitive {
                 Value::String(SECURE_VALUE_REDACTED.to_string())
             } else {
                 redact_expression_inputs(value, schema)
@@ -1953,6 +1958,22 @@ fn schema_redaction_resolves_site_relative_references_in_current_origin() {
     let error = validate_json("test", &schema, &input).unwrap_err().to_string();
     assert!(error.contains("redacted"), "{error}");
     assert!(!error.contains("origin-canary"), "{error}");
+}
+
+#[test]
+fn config_diagnostics_mask_wrong_shaped_sensitive_containers() {
+    use serde_json::json;
+    let input = json!({"settings": "private-container", "public": "public-value"});
+    for keywords in [
+        json!({"type": ["object", "null"], "properties": {"token": {"writeOnly": true}}}),
+        json!({"properties": {"token": {"writeOnly": true}}}),
+        json!({"type": ["array", "null"], "items": {"writeOnly": true}}),
+        json!({"items": {"writeOnly": true}}),
+    ] {
+        let schema = json!({"properties": {"settings": keywords}});
+        let diagnostic = redact_with_schema(&input, &schema);
+        assert_eq!(diagnostic, json!({"settings": SECURE_VALUE_REDACTED, "public": "public-value"}));
+    }
 }
 
 #[test]

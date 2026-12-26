@@ -71,7 +71,7 @@ pub fn get(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     let properties = convert_input_to_map(input)?;
     let progress = create_resource_progress(&t!("resource_command.progressGet", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
-    context.properties = Some(properties);
+    context.set_unclassified_properties(Some(properties));
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(resource.get(input, &context));
     context.set_resource_progress(None);
@@ -127,7 +127,7 @@ pub fn get_all(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, ver
     let properties = convert_input_to_map(&input)?;
     let progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
-    context.properties = Some(properties);
+    context.set_unclassified_properties(Some(properties));
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(resource.export(&input, &context));
     context.set_resource_progress(None);
@@ -211,7 +211,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
     let progress = create_resource_progress(&t!("resource_command.progressSet", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.execution_type = execution_kind;
-    context.properties = Some(properties);
+    context.set_unclassified_properties(Some(properties));
     context.set_resource_progress(Some(progress.clone()));
     if !exist && resource.has_resource_capability(&ResourceCapability::Delete) && !resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
         debug!("{}", t!("resource_command.routingToDelete"));
@@ -302,7 +302,7 @@ pub fn test(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, versio
     let properties = convert_input_to_map(input)?;
     let progress = create_resource_progress(&t!("resource_command.progressTest", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
-    context.properties = Some(properties);
+    context.set_unclassified_properties(Some(properties));
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(resource.test(input, &context));
     context.set_resource_progress(None);
@@ -342,7 +342,7 @@ pub fn delete(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
     let progress = create_resource_progress(&t!("resource_command.progressDelete", resource = resource_type), resource_type, progress_format)?;
     let mut context = Context::new();
     context.execution_type = execution_kind;
-    context.properties = Some(properties);
+    context.set_unclassified_properties(Some(properties));
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(resource.delete(input, &context));
     context.set_resource_progress(None);
@@ -424,9 +424,9 @@ pub fn export(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, vers
     let progress = create_resource_progress(&t!("resource_command.progressExport", resource = resource_type), resource_type, progress_format)?;
     let mut conf = Configuration::new();
     let mut context = Context::new();
-    context.properties = serde_json::from_str::<Value>(input)
+    context.set_unclassified_properties(serde_json::from_str::<Value>(input)
         .ok()
-        .and_then(|value| value.as_object().cloned());
+        .and_then(|value| value.as_object().cloned()));
     context.set_resource_progress(Some(progress.clone()));
     let op_result = context.complete_resource_operation(add_resource_export_results_to_configuration(&*dsc_resource, &mut conf, input, &context));
     context.set_resource_progress(None);

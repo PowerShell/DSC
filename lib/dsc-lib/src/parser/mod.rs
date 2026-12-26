@@ -46,13 +46,55 @@ impl Statement {
     ///
     /// This function will return an error if the statement fails to parse or execute.
     pub fn parse_and_execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
-        if !input_tracing_is_redacted() && statement.trim_start().starts_with('[')
-            && (context.properties.is_some() || context.has_sensitive_expression_inputs()) {
+        if !input_tracing_is_redacted() && self.redacts_expression_diagnostics(statement, context) {
             return evaluate_with_redacted_diagnostics(|| self.execute(statement, context), || {
                 t!("parser.sensitiveExpressionFailed").to_string()
             });
         }
         self.execute(statement, context)
+    }
+
+    pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
+        context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
+            || self.expression_may_produce_sensitive_value(statement)
+    }
+
+    pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
+        if !crate::configure::value_is_expression(statement) {
+            return false;
+        }
+        let Some(tree) = self.parser.parse(statement, None) else { return true; };
+        let root = tree.root_node();
+        if root.has_error() {
+            return true;
+        }
+        let mut cursor = root.walk();
+        loop {
+            let node = cursor.node();
+            if node.kind() == "functionName"
+                && node.utf8_text(statement.as_bytes()).is_ok_and(|name| {
+                    ["secret", "json", "createObject"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
+                }) {
+                return true;
+            }
+            if cursor.goto_first_child() {
+                continue;
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return false;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn value_may_produce_sensitive_value(&mut self, value: &Value) -> bool {
+        match value {
+            Value::String(statement) => self.expression_may_produce_sensitive_value(statement),
+            Value::Object(map) => map.values().any(|value| self.value_may_produce_sensitive_value(value)),
+            Value::Array(values) => values.iter().any(|value| self.value_may_produce_sensitive_value(value)),
+            _ => false,
+        }
     }
 
     fn execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
@@ -130,7 +172,7 @@ thread_local! {
     static SAFE_DIAGNOSTIC_DISPATCH: std::cell::RefCell<Option<Dispatch>> = const { std::cell::RefCell::new(None) };
 }
 
-fn without_input_tracing<T>(evaluate: impl FnOnce() -> T) -> T {
+pub(crate) fn without_input_tracing<T>(evaluate: impl FnOnce() -> T) -> T {
     struct ResetDispatch;
     impl Drop for ResetDispatch {
         fn drop(&mut self) {
@@ -143,7 +185,7 @@ fn without_input_tracing<T>(evaluate: impl FnOnce() -> T) -> T {
     let dispatch = dispatcher::get_default(Clone::clone);
     SAFE_DIAGNOSTIC_DISPATCH.with(|slot| *slot.borrow_mut() = Some(dispatch));
     let _reset = ResetDispatch;
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
+    dispatcher::with_default(&Dispatch::none(), evaluate)
 }
 
 pub(crate) fn input_tracing_is_redacted() -> bool {
@@ -193,7 +235,7 @@ mod tests {
         context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
         let secret = serde_json::json!({"secureString": "private"});
         context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
-        context.variables.insert("secret".to_string(), secret.clone());
+        context.insert_variable("secret".to_string(), secret.clone(), true);
         assert_eq!(parser.parse_and_execute("[parameters('secret')]", &context).unwrap(), secret);
         for expression in [
             "[string(parameters('secret'))]",

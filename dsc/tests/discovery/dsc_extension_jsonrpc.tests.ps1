@@ -1566,7 +1566,7 @@ param([string]$Name)
         $null = dsc -l warn config get -i ($configuration | ConvertTo-Json -Depth 10) 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive/error.log -Raw)
         $diagnostics = Get-Content -LiteralPath $TestDrive/error.log -Raw
-        $diagnostics | Should -Match 'The secret provider is deprecated'
+        $diagnostics | Should -Match "The secret provider is deprecated: 'Test/DeprecatedSecret'"
         $diagnostics | Should -Not -Match ([regex]::Escape($provider.deprecationMessage))
     }
 

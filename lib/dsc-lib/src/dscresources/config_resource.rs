@@ -306,7 +306,7 @@ impl ConfigResource {
 
     pub(crate) fn evaluate_properties(&self, parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
         let parameters = self.configuration.parameters.as_ref();
-        let mut result = invoke_resource_property_expressions(parser, context, properties, Some(&self.resource_schema()?))?;
+        let mut result = invoke_resource_property_expressions(parser, context, properties, Some(&self.resource_schema()?), Some(&self.manifest.type_name))?;
         if let Some(properties) = &mut result {
             for (name, value) in properties {
                 if let Some(key) = parameters.and_then(|parameters| parameters.get(name))
@@ -347,6 +347,13 @@ impl ConfigResource {
             }
         }
         let mut context = Context::new();
+        context.inherited_sensitive_inputs = parent.has_sensitive_expression_inputs()
+            || (!input.is_empty() && self.configuration.parameters.as_ref().is_some_and(|parameters| {
+                parameters.keys().any(|name| input.contains_key(name)
+                    && !self.configuration.outputs.as_ref().is_some_and(|outputs| {
+                        outputs.get(name).is_some_and(Self::is_public_output)
+                    }))
+            }));
         // Discovery runs while the configurator is constructed, so it has to know about a what-if
         // by then. Otherwise it installs children that aren't available yet.
         context.execution_type.clone_from(&parent.execution_type);
@@ -482,13 +489,13 @@ impl ConfigResource {
             for child in &result.results {
                 let id = resource_id(&child.resource_type, &child.name);
                 let simulated = config.context.simulated_sets.contains(&id);
-                config.context.references.insert(id, what_if_view(&child.result, simulated)?);
+                config.context.insert_reference(id, what_if_view(&child.result, simulated)?, true);
             }
             config.project_outputs()?;
         }
         let mut after_state = Self::outputs(&config)?;
         for child in &result.results {
-            config.context.references.insert(resource_id(&child.resource_type, &child.name), set_view(&child.result)?);
+            config.context.insert_reference(resource_id(&child.resource_type, &child.name), set_view(&child.result)?, true);
         }
         config.context.outputs.clear();
         config.project_outputs()?;
@@ -556,7 +563,7 @@ impl ConfigResource {
         let result = config.invoke_test()?;
         let actual_state = Self::observed_outputs(&mut config)?;
         for child in &result.results {
-            config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
+            config.context.insert_reference(resource_id(&child.resource_type, &child.name), test_view(&child.result)?, true);
         }
         config.context.outputs.clear();
         config.process_parameter_outputs()?;
@@ -995,12 +1002,12 @@ mod tests {
         let resource = resource(definition()).unwrap();
         let mut parent = Context::new();
         parent.parameters.insert("parent".to_string(), (json!("private"), DataType::String));
-        parent.references.insert("parent".to_string(), json!("private"));
+        parent.insert_reference("parent".to_string(), json!("private"), false);
         parent.reuse_resources = false;
         let config_resource = resource.config_resource.as_ref().unwrap();
         let child = config_resource.prepare(&resource, "", &parent).unwrap();
         assert!(!child.context.parameters.contains_key("parent"));
-        assert!(child.context.references.is_empty());
+        assert!(child.context.reference("parent").is_none());
         assert!(!child.context.reuse_resources);
         assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));
         assert!(config_resource.prepare(&resource, "", &child.context).is_err());

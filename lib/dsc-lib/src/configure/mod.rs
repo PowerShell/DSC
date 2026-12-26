@@ -68,13 +68,22 @@ pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<V
 }
 
 fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Context) -> Value {
-    if context.has_sensitive_expression_inputs() {
+    if context.has_sensitive_evaluated_inputs() {
         return Value::String(parameters::SECURE_VALUE_REDACTED.to_string());
     }
     match (input_diagnostic_schema(resource), serde_json::from_str::<Value>(state)) {
         (Some(schema), Ok(value)) => redact_expression_inputs(&value, &schema),
         _ => Value::String(parameters::SECURE_VALUE_REDACTED.to_string()),
     }
+}
+
+fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
+    let sensitive = context.has_sensitive_evaluated_inputs()
+        || input_diagnostic_schema(resource).is_none_or(|schema| {
+            let is_sensitive = |state: &Value| redact_with_schema(state, &schema) != *state;
+            is_sensitive(&value) || value.as_array().is_some_and(|states| states.iter().any(is_sensitive))
+        });
+    context.insert_reference(id, value, sensitive);
 }
 
 /// Validate the original configuration document without exposing unclassified inputs.
@@ -100,7 +109,7 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
                     } else if key.eq_ignore_ascii_case("resources") {
                         redact_resource_inputs(value, hidden);
                     } else if !matches!(key.as_str(), "name" | "type" | "requireVersion" | "apiVersion"
-                        | "condition" | "directives" | "executionInformation" | "dependsOn" | "copy" | "metadata") {
+                        | "directives" | "executionInformation") {
                         *value = hidden.clone();
                     }
                 }
@@ -167,10 +176,10 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
         for (key, value) in fields {
             match key.as_str() {
                 "parameters" => redact_declarations(value, &hidden),
-                "outputs" => redact_declarations(value, &hidden),
+                "outputs" | "variables" => *value = hidden.clone(),
                 "functions" => redact_function_outputs(value, &hidden),
                 "resources" => redact_resource_inputs(value, &hidden),
-                "$schema" | "contentVersion" | "directives" | "executionInformation" | "metadata" | "variables" => {},
+                "$schema" | "contentVersion" | "directives" | "executionInformation" | "metadata" => {},
                 _ => *value = hidden.clone(),
             }
         }
@@ -267,6 +276,7 @@ struct PendingRemoval {
     invoker: Box<dyn ResourceInvoke>,
     /// The evaluated properties, with `_exist` set to `false`.
     properties: Map<String, Value>,
+    property_sensitivity: (bool, bool),
     /// Whether the instance existed before the removal.
     existed: bool,
 }
@@ -300,7 +310,7 @@ pub fn add_resource_export_results_to_configuration(
     if !input.is_empty() && !resource_supports_export_filtering(resource) {
         input_filters = Some(parse_export_filter_input(input)?);
         resource_input = "";
-        context.properties = None;
+        context.set_properties(None, false);
         info!("{}", t!("configure.mod.engineExportFiltering", resource = resource.type_name()));
     }
 
@@ -831,20 +841,37 @@ impl Configurator {
                 self.context.restore_copy_loops(copy_loops);
         }
 
+        let config_resource = dsc_resource.as_dsc_resource().map(|resource| resource.as_config_resource())
+            .transpose()?.flatten();
+        let schema = if let Some(config_resource) = &config_resource {
+            Some(config_resource.resource_schema()?)
+        } else {
+            input_diagnostic_schema(dsc_resource)
+        };
+        let may_derive_sensitive = resource.properties.as_ref().is_some_and(|properties| {
+            properties.values().any(|value| {
+                value_contains_expression(value)
+                    && (schema.is_none() || self.context.has_sensitive_expression_inputs()
+                        || self.statement_parser.value_may_produce_sensitive_value(value))
+            })
+        });
         let result = if dsc_resource.is_group() {
             // if Group resource, we leave it to the resource to handle expressions
             resource.properties.clone()
-        } else if let Some(resource_definition) = dsc_resource.as_dsc_resource()
-            && let Some(config_resource) = resource_definition.as_config_resource()? {
+        } else if let Some(config_resource) = config_resource {
             config_resource.evaluate_properties(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         } else {
             invoke_resource_property_expressions(
                 &mut self.statement_parser, &self.context, resource.properties.as_ref(),
-                input_diagnostic_schema(dsc_resource).as_ref(),
+                schema.as_ref(), Some(&resource.resource_type),
             )?
         };
 
-        self.context.properties = result.clone();
+        let sensitive = result.as_ref().is_some_and(|properties| {
+            let value = Value::Object(properties.clone());
+            schema.as_ref().is_none_or(|schema| redact_expression_inputs(&value, schema) != value)
+        });
+        self.context.set_evaluated_properties(result.clone(), sensitive, may_derive_sensitive);
 
         // Clear copy loop context after processing resource
         self.context.copy.clear();
@@ -877,8 +904,9 @@ impl Configurator {
         for resource in resources {
             let evaluated_name = self.evaluate_resource_name(&resource.name)?;
 
-            progress.set_resource(&evaluated_name, &resource.resource_type);
-            progress.write_activity(format!("Get '{evaluated_name}'").as_str());
+            let display_name = self.context.diagnostic_name(&evaluated_name);
+            progress.set_resource(display_name, &resource.resource_type);
+            progress.write_activity(format!("Get '{display_name}'").as_str());
             self.context.resource_progress = Some(progress.clone());
             self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
             if self.skip_resource(&resource)? {
@@ -911,7 +939,7 @@ impl Configurator {
 
             match get_result {
                 GetResult::Resource(ref mut resource_result) => {
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_result.actual_state)?);
+                    store_reference(&mut self.context, &*dsc_resource, resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_result.actual_state)?);
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 GetResult::Group(ref group) => {
@@ -921,7 +949,7 @@ impl Configurator {
                     for result in group {
                         results.push(serde_json::to_value(&result.result)?);
                     }
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
+                    self.context.insert_reference(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results), true);
                 },
             }
 
@@ -983,8 +1011,9 @@ impl Configurator {
         for resource in resources {
             let evaluated_name = self.evaluate_resource_name(&resource.name)?;
 
-            progress.set_resource(&evaluated_name, &resource.resource_type);
-            progress.write_activity(format!("Set '{evaluated_name}'").as_str());
+            let display_name = self.context.diagnostic_name(&evaluated_name);
+            progress.set_resource(display_name, &resource.resource_type);
+            progress.write_activity(format!("Set '{display_name}'").as_str());
             self.context.resource_progress = Some(progress.clone());
             self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
             if self.skip_resource(&resource)? {
@@ -1129,7 +1158,7 @@ impl Configurator {
             };
             match &mut set_result {
                 SetResult::Resource(resource_result) => {
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_result.after_state)?);
+                    store_reference(&mut self.context, &*dsc_resource, resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_result.after_state)?);
                     get_metadata_from_result(Some(&mut self.context), &mut resource_result.after_state, &mut metadata, &mut execution_information)?;
                 },
                 SetResult::Group(group) => {
@@ -1139,7 +1168,7 @@ impl Configurator {
                     for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
+                    self.context.insert_reference(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results), true);
                 },
             }
 
@@ -1197,8 +1226,9 @@ impl Configurator {
         for resource in resources {
             let evaluated_name = self.evaluate_resource_name(&resource.name)?;
 
-            progress.set_resource(&evaluated_name, &resource.resource_type);
-            progress.write_activity(format!("Test '{evaluated_name}'").as_str());
+            let display_name = self.context.diagnostic_name(&evaluated_name);
+            progress.set_resource(display_name, &resource.resource_type);
+            progress.write_activity(format!("Test '{display_name}'").as_str());
             self.context.resource_progress = Some(progress.clone());
             self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
             if self.skip_resource(&resource)? {
@@ -1235,7 +1265,7 @@ impl Configurator {
             };
             match &mut test_result {
                 TestResult::Resource(resource_test_result) => {
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_test_result.actual_state)?);
+                    store_reference(&mut self.context, &*dsc_resource, resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&resource_test_result.actual_state)?);
                     get_metadata_from_result(Some(&mut self.context), &mut resource_test_result.actual_state, &mut metadata, &mut execution_information)?;
                 },
                 TestResult::Group(group) => {
@@ -1245,7 +1275,7 @@ impl Configurator {
                     for result in group.iter() {
                         results.push(serde_json::to_value(&result.result)?);
                     }
-                    self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results.clone()));
+                    self.context.insert_reference(resource_id(&resource.resource_type, &evaluated_name), Value::Array(results), true);
                 },
             }
 
@@ -1304,8 +1334,9 @@ impl Configurator {
         for resource in &resources {
             let evaluated_name = self.evaluate_resource_name(&resource.name)?;
 
-            progress.set_resource(&evaluated_name, &resource.resource_type);
-            progress.write_activity(format!("Export '{evaluated_name}'").as_str());
+            let display_name = self.context.diagnostic_name(&evaluated_name);
+            progress.set_resource(display_name, &resource.resource_type);
+            progress.write_activity(format!("Export '{display_name}'").as_str());
             self.context.resource_progress = Some(progress.clone());
             self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
             if self.skip_resource(resource)? {
@@ -1332,7 +1363,7 @@ impl Configurator {
                     return Err(e);
                 },
             };
-            self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&export_result.actual_state)?);
+            store_reference(&mut self.context, &*dsc_resource, resource_id(&resource.resource_type, &evaluated_name), serde_json::to_value(&export_result.actual_state)?);
             if progress.format() == ProgressFormat::Json {
                 progress.set_result(&serde_json::to_value(export_result)?);
             }
@@ -1412,17 +1443,17 @@ impl Configurator {
             };
             take_config_resource_outcome(&mut self.context, &mut ExecutionInformation::new());
             let existed = current.actual_state.get("_exist") != Some(&Value::Bool(false));
-            self.context.references.insert(resource_id(&resource.resource_type, &evaluated_name), current.actual_state);
-            removals.push(PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed });
+            store_reference(&mut self.context, &*dsc_resource, resource_id(&resource.resource_type, &evaluated_name), current.actual_state);
+            removals.push(PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, property_sensitivity: self.context.property_sensitivity(), existed });
         }
 
         let what_if = self.context.execution_type == ExecutionKind::WhatIf;
         let mut messages = Vec::new();
         let mut changed = false;
-        for PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, existed } in removals.into_iter().rev() {
+        for PendingRemoval { resource, name: evaluated_name, invoker: dsc_resource, properties, property_sensitivity, existed } in removals.into_iter().rev() {
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
             self.context.reuse_resource = resource.directives.as_ref().and_then(|directives| directives.reuse_resource).unwrap_or(true);
-            self.context.properties = Some(properties.clone());
+            self.context.set_evaluated_properties(Some(properties.clone()), property_sensitivity.0, property_sensitivity.1);
             let desired = add_metadata(&*dsc_resource, Some(properties), resource.metadata.clone(), &self.context)?;
             let (reported, would_remove) = if dsc_resource.has_resource_capability(&ResourceCapability::SetHandlesExist) {
                 debug!("{}", t!("configure.mod.handlesExist"));
@@ -1474,13 +1505,20 @@ impl Configurator {
 
     fn skip_resource(&mut self, resource: &Resource) -> Result<bool, DscError> {
         if let Some(condition) = &resource.condition {
+            let redact = self.statement_parser.redacts_expression_diagnostics(condition, &self.context);
             let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
             if condition_result != Value::Bool(true) {
-                if self.context.has_sensitive_expression_inputs() || self.context.properties.is_some() {
-                    let hidden = parameters::SECURE_VALUE_REDACTED;
-                    info!("{}", t!("configure.config_doc.skippingResource", name = resource.name, condition = hidden, result = hidden));
+                let name = if self.statement_parser.redacts_expression_diagnostics(&resource.name, &self.context)
+                    && value_is_expression(&resource.name) {
+                    parameters::SECURE_VALUE_REDACTED
                 } else {
-                    info!("{}", t!("configure.config_doc.skippingResource", name = resource.name, condition = condition, result = condition_result));
+                    self.context.diagnostic_name(&resource.name)
+                };
+                if redact {
+                    let hidden = parameters::SECURE_VALUE_REDACTED;
+                    info!("{}", t!("configure.config_doc.skippingResource", name = name, condition = hidden, result = hidden));
+                } else {
+                    info!("{}", t!("configure.config_doc.skippingResource", name = name, condition = condition, result = condition_result));
                 }
                 return Ok(true);
             }
@@ -1592,6 +1630,7 @@ impl Configurator {
     pub fn set_context(&mut self, parameters_input: Option<&Value>) -> Result<(), DscError> {
         let config = serde_json::from_str::<Configuration>(self.json.as_str())?;
 
+        self.context.classify_configuration_inputs(&config);
         self.context.extensions = self.discovery.extensions.values().cloned().collect();
         if self.context.process_mode.is_static_resolution() {
             self.set_user_functions(&config)?;
@@ -1649,7 +1688,8 @@ impl Configurator {
                         _ => value.clone(),
                     };
                     validate_parameter_type(&name, &value, &constraint.parameter_type)?;
-                    if constraint.parameter_type == DataType::SecureString || constraint.parameter_type == DataType::SecureObject {
+                    if self.context.inherited_sensitive_inputs || matches!(constraint.parameter_type, DataType::SecureString | DataType::SecureObject)
+                        || crate::util::contains_secure_value(&value) {
                         info!("{}", t!("configure.mod.setSecureParameter", name = name));
                     } else {
                         info!("{}", t!("configure.mod.setParameter", name = name, value = value));
@@ -1693,7 +1733,7 @@ impl Configurator {
                     };
                     // Defaults are still plaintext until secure parameter wrapping below.
                     let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
-                        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate_default)
+                        crate::parser::without_input_tracing(evaluate_default)
                             .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
                     } else {
                         evaluate_default()
@@ -1757,6 +1797,8 @@ impl Configurator {
         };
 
         for (name, value) in variables {
+            let sensitive = self.statement_parser.value_may_produce_sensitive_value(value)
+                || (value_contains_expression(value) && self.context.has_sensitive_expression_inputs());
             let new_value = if self.context.process_mode.is_static_resolution() {
                 resolve::evaluate_value(&mut self.statement_parser, &self.context, value)?
             } else if let Some(string) = value.as_str() {
@@ -1765,13 +1807,13 @@ impl Configurator {
             else {
                 value.clone()
             };
-            let logged_value = if self.context.has_sensitive_expression_inputs() || crate::util::contains_secure_value(&new_value) {
+            let logged_value = if sensitive || self.context.inherited_sensitive_inputs || crate::util::contains_secure_value(&new_value) {
                 Value::String(parameters::SECURE_VALUE_REDACTED.to_string())
             } else {
                 new_value.clone()
             };
             info!("{}", t!("configure.mod.setVariable", name = name, value = logged_value));
-            self.context.variables.insert(name.to_string(), new_value);
+            self.context.insert_variable(name.to_string(), new_value, sensitive);
         }
         Ok(())
     }
@@ -1917,23 +1959,29 @@ impl Configurator {
         }
 
         // evaluate the resource name (handles both expressions and literals)
+        let sensitive = value_is_expression(name) && self.statement_parser.redacts_expression_diagnostics(name, &self.context);
         let Value::String(evaluated_name) = self.statement_parser.parse_and_execute(name, &self.context)? else {
             return Err(DscError::Parser(t!("configure.mod.nameResultNotString").to_string()))
         };
 
+        if sensitive {
+            self.context.mark_sensitive_name(evaluated_name.clone());
+        }
         Ok(evaluated_name)
     }
 }
 
 pub(crate) fn invoke_resource_property_expressions(
     parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>, schema: Option<&Value>,
+    resource_type: Option<&FullyQualifiedTypeName>,
 ) -> Result<Option<Map<String, Value>>, DscError> {
     let Some(properties) = properties else { return Ok(None); };
     let diagnostics = schema.map(|schema| redact_expression_inputs(&Value::Object(properties.clone()), schema));
     if diagnostics.as_ref().and_then(Value::as_object).is_none() {
         return evaluate_with_redacted_diagnostics(|| {
             evaluate_property_map(parser, context, properties, None).map(Some)
-        }, || t!("configure.mod.sensitivePropertiesEvaluationFailed").to_string());
+        }, || resource_type.map_or_else(|| t!("configure.mod.sensitivePropertiesEvaluationFailed").to_string(),
+            |kind| t!("configure.mod.resourceInputEvaluationFailed", resource_type = kind).to_string()));
     }
     evaluate_property_map(parser, context, properties, diagnostics.as_ref().and_then(Value::as_object))
         .map(Some)
@@ -1950,9 +1998,9 @@ fn evaluate_property_map(
 ) -> Result<Map<String, Value>, DscError> {
     debug!("{}", t!("configure.mod.invokePropertyExpressions"));
     let mut result: Map<String, Value> = Map::new();
-    let hide_values = context.has_sensitive_expression_inputs() || context.properties.is_some();
     for (name, value) in properties {
         let diagnostic = diagnostics.and_then(|values| values.get(name));
+        let hide_values = context.has_sensitive_expression_inputs() || parser.value_may_produce_sensitive_value(value);
         if let Some(diagnostic) = diagnostic && !hide_values {
             trace!("{}", t!("configure.mod.invokeExpression", name = name, value = diagnostic));
         } else {
@@ -1969,6 +2017,20 @@ fn evaluate_property_map(
         result.insert(name.clone(), evaluated);
     }
     Ok(result)
+}
+
+pub(crate) fn value_is_expression(value: &str) -> bool {
+    let value = value.trim_start();
+    value.starts_with('[') && !value.starts_with("[[")
+}
+
+fn value_contains_expression(value: &Value) -> bool {
+    match value {
+        Value::String(value) => value_is_expression(value),
+        Value::Array(values) => values.iter().any(value_contains_expression),
+        Value::Object(values) => values.values().any(value_contains_expression),
+        _ => false,
+    }
 }
 
 fn evaluate_property_value(parser: &mut Statement, context: &Context, value: &Value) -> Result<Value, DscError> {
@@ -2072,7 +2134,7 @@ mod tests {
         let mut parser = Statement::new().unwrap();
         let context = Context::new();
         for schema in [Some(&schema), None] {
-            let error = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), schema)
+            let error = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), schema, None)
                 .unwrap_err().to_string();
             if schema.is_some() {
                 assert!(error.contains("Failed to evaluate property 'account'"), "{error}");
@@ -2088,7 +2150,7 @@ mod tests {
         let diagnostics = redact_expression_inputs(&properties, &schema);
         assert_eq!(diagnostics["account"], parameters::SECURE_VALUE_REDACTED);
         assert_eq!(diagnostics["public"], properties["public"]);
-        let result = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), Some(&schema))
+        let result = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), Some(&schema), None)
             .unwrap().unwrap();
         assert_eq!(result["account"], json!([{"token": "private-canary"}]));
         assert_eq!(result["public"], "public-value");
@@ -2098,11 +2160,11 @@ mod tests {
     fn configuration_sensitive_expression_errors_keep_known_property_locations() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
-        context.properties = json!({"token": "private-canary"}).as_object().cloned();
+        context.set_unclassified_properties(json!({"token": "private-canary"}).as_object().cloned());
         let properties = json!({"public": "[int(properties().token)]"});
         let schema = json!({"properties": {"public": {"type": "integer"}}});
         let error = invoke_resource_property_expressions(
-            &mut parser, &context, properties.as_object(), Some(&schema),
+            &mut parser, &context, properties.as_object(), Some(&schema), None,
         ).unwrap_err().to_string();
         assert!(error.contains("Failed to evaluate property 'public'"), "{error}");
         assert!(!error.contains("private-canary"), "{error}");
@@ -2151,7 +2213,7 @@ mod tests {
         let mut parser = Statement::new().unwrap();
         let properties = json!({"private-key-canary": "[int('invalid')]"});
         let error = invoke_resource_property_expressions(&mut parser, &Context::new(), properties.as_object(),
-            Some(&json!({"writeOnly": true}))).unwrap_err().to_string();
+            Some(&json!({"writeOnly": true})), None).unwrap_err().to_string();
         assert!(error.contains("expression details are redacted"), "{error}");
         assert!(!error.contains("private-key-canary"), "{error}");
     }

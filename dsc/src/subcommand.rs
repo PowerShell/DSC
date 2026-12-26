@@ -588,6 +588,7 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
         };
 
         let mut context = Context::new();
+        context.classify_configuration_inputs(config);
         context.restrict_resource_reuse(
             config.directives.as_ref().and_then(|directives| directives.reuse_resources),
             resource_block["directives"]["reuseResource"].as_bool(),
