@@ -164,11 +164,13 @@ changes since the last release, see the [diff on GitHub][unreleased].
   `NestedModules = @('Classes.psm1')`).
 
   When a user attempted to use one of these resources, they'd receive an error
-  `Can not find type` because the adapter was looking for the module in the same place as the file.
-  The adapter now looks for the module by name (and version) which contains the file. Note that
-  resources in nested modules used to have version `0.0.0`. The adapter will now list resources from
-  nested module files alongside the module manifest if the manifest explicitly lists all of its
-  exports.
+  `Can not find type` because the adapter used the name of the file as the name of the module. The
+  adapter now identifies these resources by the module that contains the file, and reports the
+  version of that module. The adapter will now also list resources from nested module files alongside
+  the module manifest if the manifest explicitly lists all of its exports.
+
+  Resources in nested modules used to have version `0.0.0`. If your configuration pins one of these
+  resources to that version, update it to the version of the module.
 
   <details><summary>Related work items</summary>
 
