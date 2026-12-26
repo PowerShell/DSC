@@ -267,8 +267,10 @@ function Resolve-NestedModule {
         [PSModuleInfo]$nestedModule
     )
 
+    # Take both folders from a file path, so that a file system root keeps its separator on both sides
     $currentLocation = (Get-Location -PSProvider FileSystem).ProviderPath
-    if ($null -ne $nestedModule.Version -or [System.IO.Path]::GetDirectoryName($nestedModule.Path) -ne $currentLocation.TrimEnd([System.IO.Path]::DirectorySeparatorChar)) {
+    $unresolvedFolder = [System.IO.Path]::GetDirectoryName((Join-Path $currentLocation 'module'))
+    if ($null -ne $nestedModule.Version -or [System.IO.Path]::GetDirectoryName($nestedModule.Path) -ne $unresolvedFolder) {
         return $nestedModule
     }
 
@@ -485,17 +487,16 @@ function Invoke-DscCacheRefresh {
             $dscResourceModulePsd1s = Get-DscModuleManifestList
             if ($null -ne $dscResourceModulePsd1s) {
                 $modules = Get-Module -ListAvailable -Name ($dscResourceModulePsd1s) -ErrorAction Ignore
-                $processedModuleNames = @{}
+                $modulePaths = @{}
                 foreach ($mod in $modules) {
-                    if (-not ($processedModuleNames.ContainsKey($mod.Name))) {
-                        $processedModuleNames.Add($mod.Name, $true)
-
+                    if (-not ($modulePaths.ContainsKey($mod.Name))) {
                         # from several modules with the same name select the one with the highest version
                         $selectedMod = $modules | Where-Object Name -EQ $mod.Name
                         if ($selectedMod.Count -gt 1) {
                             Write-Debug -Debug -Message "Found $($selectedMod.Count) modules with name '$($mod.Name)'"
                             $selectedMod = $selectedMod | Sort-Object -Property Version -Descending | Select-Object -First 1
                         }
+                        $modulePaths.Add($mod.Name, $selectedMod.Path)
 
                         [System.Collections.Generic.List[DscResourceInfo]]$r = LoadPowerShellClassResourcesFromModule -moduleInfo $selectedMod
                         if ($r) {
@@ -513,6 +514,9 @@ function Invoke-DscCacheRefresh {
                 Get-ChildItem -Recurse -File -LiteralPath $dscResource.ParentPath -Include "*.ps1", "*.psd1", "*.psm1", "*.mof" -ErrorAction Ignore | ForEach-Object {
                     $lastWriteTimes.Add($_.FullName, $_.LastWriteTime)
                 }
+                # the version comes from the module manifest, which can be outside the folder of the class file
+                $modulePath = $modulePaths[$moduleName]
+                $lastWriteTimes[$modulePath] = (Get-Item -LiteralPath $modulePath).LastWriteTime
 
                 $dscResourceCacheEntries += [dscResourceCacheEntry]@{
                     Type            = "$moduleName/$($dscResource.Name)"

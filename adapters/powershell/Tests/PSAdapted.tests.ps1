@@ -117,12 +117,10 @@ class $Name {
                     requireAdapter = 'Microsoft.Adapter/PowerShell'
                     path = "$ModuleName.psd1"
                     schema = @{
-                        embedded = @{
-                            '$schema' = 'https://json-schema.org/draft/2020-12/schema'
-                            type = 'object'
-                            required = @('Name')
-                            properties = @{ Name = @{ type = 'string' }; Value = @{ type = 'string' } }
-                        }
+                        '$schema' = 'https://json-schema.org/draft/2020-12/schema'
+                        type = 'object'
+                        required = @('name')
+                        properties = @{ name = @{ type = 'string' }; value = @{ type = 'string' } }
                     }
                 } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $modulePath "$($file.Value).dsc.adaptedResource.json")
             }
@@ -140,20 +138,24 @@ class $Name {
 
             $errorLog = Join-Path $TestDrive 'module-name-error.log'
             $oldPath = $env:PATH
+            $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
             try {
+                # a restricted path replaces PATH during discovery and would hide the generated manifests
+                $env:DSC_RESTRICTED_PATH = $null
                 $env:PATH = $modulePath + [System.IO.Path]::PathSeparator + $env:PATH
                 foreach ($resource in $Files.Values) {
-                    $out = dsc resource get -r "$ModuleName/$resource" -i '{"Name":"a"}' 2> $errorLog | ConvertFrom-Json
+                    $out = dsc resource get -r "$ModuleName/$resource" -i '{"name":"a"}' 2> $errorLog | ConvertFrom-Json
                     $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorLog)
-                    $out.actualState.Name | Should -BeExactly 'a'
-                    $out.actualState.Value | Should -BeExactly 'Current'
+                    $out.actualState.name | Should -BeExactly 'a'
+                    $out.actualState.value | Should -BeExactly 'Current'
 
-                    $out = dsc resource test -r "$ModuleName/$resource" -i '{"Name":"a","Value":"Current"}' 2> $errorLog | ConvertFrom-Json
+                    $out = dsc resource test -r "$ModuleName/$resource" -i '{"name":"a","value":"Current"}' 2> $errorLog | ConvertFrom-Json
                     $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorLog)
                     $out.inDesiredState | Should -BeTrue
                 }
             } finally {
                 $env:PATH = $oldPath
+                $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
             }
         }
     }

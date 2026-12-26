@@ -505,7 +505,7 @@ class SampleResource {
         }
     }
 
-    It 'Discovery uses the module name and version when the class files have other names' {
+    It 'Discovery and invocation use the module name and version when the class files have other names' {
         $modulePath = Join-Path $TestDrive 'RenamedDiscovery'
         New-Item -Path (Join-Path $modulePath 'parts') -ItemType Directory -Force | Out-Null
         $classFiles = [ordered]@{
@@ -551,9 +551,96 @@ class $($file.Value) {
             $out.type | Sort-Object | Should -BeExactly ($classFiles.Values | ForEach-Object { "RenamedDiscovery/$_" } | Sort-Object)
             $out.version | Sort-Object -Unique | Should -BeExactly '1.2.3'
             $out.directory | Sort-Object -Unique | Should -BeExactly @($modulePath, (Join-Path $modulePath 'parts'))
+
+            # no adapted manifests here, so these calls use the class file paths that discovery returned
+            foreach ($type in $out.type) {
+                $result = dsc resource get -r $type -i '{"name":"a"}' 2> $TestDrive/error.log | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.log -Raw)
+                $result.actualState.name | Should -BeExactly 'a' -Because $type
+
+                $result = dsc resource test -r $type -i '{"name":"a"}' 2> $TestDrive/error.log | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.log -Raw)
+                $result.inDesiredState | Should -BeTrue -Because $type
+            }
         }
         finally {
             $env:PSModulePath = $oldModulePath
+        }
+    }
+
+    Context 'Nested module files' {
+        BeforeAll {
+            function New-NestedClassModule {
+                param([string]$Name, [string]$NestedModule)
+
+                $modulePath = Join-Path $TestDrive $Name
+                $classFile = Join-Path $modulePath $NestedModule
+                New-Item -Path (Split-Path $classFile) -ItemType Directory -Force | Out-Null
+                @'
+[DscResource()]
+class PartResource {
+    [DscProperty(Key)]
+    [string] $Name
+
+    [PartResource] Get() { return $this }
+    [bool] Test() { return $true }
+    [void] Set() { }
+}
+'@ | Set-Content -Path $classFile
+                $manifestPath = Join-Path $modulePath "$Name.psd1"
+                @"
+@{
+    NestedModules = @('$NestedModule')
+    ModuleVersion = '1.2.3'
+    GUID = '$((New-Guid).Guid)'
+    DscResourcesToExport = @('PartResource')
+    FunctionsToExport = @()
+    CmdletsToExport = @()
+    AliasesToExport = @()
+}
+"@ | Set-Content -Path $manifestPath
+                return $manifestPath
+            }
+        }
+
+        It 'Changing only the module version refreshes the cache for class files in a subfolder' {
+            $manifestPath = New-NestedClassModule -Name 'NestedCache' -NestedModule 'parts/Part.psm1'
+            $oldModulePath = $env:PSModulePath
+            try {
+                $env:PSModulePath = "$TestDrive" + [System.IO.Path]::PathSeparator + $env:PSModulePath
+                $out = dsc resource list -a Microsoft.Adapter/PowerShell 'NestedCache/*' 2> $TestDrive/error.log | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.log -Raw)
+                $out.version | Should -BeExactly '1.2.3'
+
+                (Get-Content -Path $manifestPath -Raw).Replace('1.2.3', '1.2.4') | Set-Content -Path $manifestPath
+                # the cache compares whole seconds, so make sure that the time differs
+                (Get-Item -Path $manifestPath).LastWriteTime = (Get-Date).AddMinutes(1)
+
+                $out = dsc resource list -a Microsoft.Adapter/PowerShell 'NestedCache/*' 2> $TestDrive/error.log | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Path $TestDrive/error.log -Raw)
+                $out.version | Should -BeExactly '1.2.4'
+            }
+            finally {
+                $env:PSModulePath = $oldModulePath
+            }
+        }
+
+        It 'Finds nested module files when the current location is a file system root' {
+            $manifestPath = New-NestedClassModule -Name 'NestedRoot' -NestedModule 'Part.psm1'
+            $adapterPath = Join-Path $PSScriptRoot '..' 'psDscAdapter' 'psDscAdapter.psm1'
+            $adapter = Import-Module -Name $adapterPath -Force -PassThru
+            Push-Location -Path ([System.IO.Path]::GetPathRoot($manifestPath))
+            try {
+                $module = Get-Module -ListAvailable -Name $manifestPath
+                $resources = & $adapter { param($moduleInfo) LoadPowerShellClassResourcesFromModule -moduleInfo $moduleInfo } $module 5> $null
+                $resources.Name | Should -BeExactly 'PartResource'
+                $resources.ModuleName | Should -BeExactly 'NestedRoot'
+                $resources.Version | Should -BeExactly '1.2.3'
+            }
+            finally {
+                Pop-Location
+                Remove-Module -ModuleInfo $adapter -Force
+            }
         }
     }
 }
