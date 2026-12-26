@@ -97,8 +97,6 @@ public sealed class DscPSScriptProtocol
                 throw new Win32Exception();
             try
             {
-                if (!SetHandleInformation(original, 1, 0))
-                    throw new Win32Exception();
                 using (SafeFileHandle replacement = CreateFileW("NUL", reading ? 0x80000000u : 0x40000000u,
                     3, IntPtr.Zero, 3, 0, IntPtr.Zero))
                 {
@@ -109,6 +107,9 @@ public sealed class DscPSScriptProtocol
                     // Leave the replacement owned by the process, not this wrapper.
                     replacement.SetHandleAsInvalid();
                 }
+                // The private duplicate is now the sole owner of the protocol pipe.
+                if (!CloseHandle(original))
+                    throw new Win32Exception();
             }
             catch
             {
@@ -154,6 +155,7 @@ public sealed class DscPSScriptProtocol
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int handle, IntPtr value);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DuplicateHandle(
         IntPtr source, IntPtr handle, IntPtr target, out SafeFileHandle duplicate, uint access, bool inherit, uint options);

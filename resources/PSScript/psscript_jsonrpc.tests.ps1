@@ -243,7 +243,7 @@ try {
             $process.WaitForExit(15000) | Should -BeTrue -Because 'stdin is still open and the oversized frame has no newline'
             $write.GetAwaiter().GetResult()
             $process.ExitCode | Should -Not -Be 0
-            $stderr.GetAwaiter().GetResult() | Should -Match 'JSON-RPC request exceeds 16 MiB'
+            $stderr.GetAwaiter().GetResult() | Should -Match 'JSON-RPC\s+request\s+exceeds\s+16\s+MiB'
         } finally {
             if (-not $process.HasExited) { $process.Kill() }
             $process.Dispose()
