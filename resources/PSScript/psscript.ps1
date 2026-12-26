@@ -97,6 +97,7 @@ public sealed class DscPSScriptProtocol
                 throw new Win32Exception();
             try
             {
+                PreventPipeHandleInheritance(self, original);
                 using (SafeFileHandle replacement = CreateFileW("NUL", reading ? 0x80000000u : 0x40000000u,
                     3, IntPtr.Zero, 3, 0, IntPtr.Zero))
                 {
@@ -107,9 +108,6 @@ public sealed class DscPSScriptProtocol
                     // Leave the replacement owned by the process, not this wrapper.
                     replacement.SetHandleAsInvalid();
                 }
-                // The private duplicate is now the sole owner of the protocol pipe.
-                if (!CloseHandle(original))
-                    throw new Win32Exception();
             }
             catch
             {
@@ -148,6 +146,48 @@ public sealed class DscPSScriptProtocol
         }
     }
 
+    private static void PreventPipeHandleInheritance(IntPtr process, IntPtr pipe)
+    {
+        // Windows PowerShell can retain aliases of a redirected handle from startup.
+        // Keep those aliases valid for the host, but do not let children inherit them.
+        const int CaptureHandles = 4;
+        const int WalkHandles = 2;
+        const int NoMoreItems = 259;
+        IntPtr snapshot;
+        int error = PssCaptureSnapshot(process, CaptureHandles, 0, out snapshot);
+        if (error != 0)
+            throw new Win32Exception(error);
+        try
+        {
+            IntPtr marker;
+            error = PssWalkMarkerCreate(IntPtr.Zero, out marker);
+            if (error != 0)
+                throw new Win32Exception(error);
+            try
+            {
+                // PSS_HANDLE_ENTRY begins with the handle. Reserve space for the rest of the entry.
+                const int EntryBufferSize = 512;
+                IntPtr entry = Marshal.AllocHGlobal(EntryBufferSize);
+                try
+                {
+                    while ((error = PssWalkSnapshot(snapshot, WalkHandles, marker, entry, EntryBufferSize)) == 0)
+                    {
+                        IntPtr handle = Marshal.ReadIntPtr(entry);
+                        uint flags;
+                        if (GetHandleInformation(handle, out flags) && (flags & 1) != 0 &&
+                            CompareObjectHandles(handle, pipe) && !SetHandleInformation(handle, 1, 0))
+                            throw new Win32Exception();
+                    }
+                    if (error != NoMoreItems)
+                        throw new Win32Exception(error);
+                }
+                finally { Marshal.FreeHGlobal(entry); }
+            }
+            finally { PssWalkMarkerFree(marker); }
+        }
+        finally { PssFreeSnapshot(process, snapshot); }
+    }
+
     // The .NET PAL duplicates with close-on-exec using the platform's fcntl calling convention.
     [DllImport("System.Native", EntryPoint = "SystemNative_Dup", SetLastError = true)]
     private static extern IntPtr DuplicateCloseOnExec(IntPtr fd);
@@ -155,8 +195,15 @@ public sealed class DscPSScriptProtocol
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int handle, IntPtr value);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetHandleInformation(IntPtr handle, out uint flags);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+    [DllImport("kernelbase.dll")] private static extern bool CompareObjectHandles(IntPtr first, IntPtr second);
+    [DllImport("kernel32.dll")] private static extern int PssCaptureSnapshot(IntPtr process, int flags, int contextFlags, out IntPtr snapshot);
+    [DllImport("kernel32.dll")] private static extern int PssFreeSnapshot(IntPtr process, IntPtr snapshot);
+    [DllImport("kernel32.dll")] private static extern int PssWalkMarkerCreate(IntPtr allocator, out IntPtr marker);
+    [DllImport("kernel32.dll")] private static extern int PssWalkMarkerFree(IntPtr marker);
+    [DllImport("kernel32.dll")] private static extern int PssWalkSnapshot(IntPtr snapshot, int informationClass,
+        IntPtr marker, IntPtr buffer, int bufferLength);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DuplicateHandle(
         IntPtr source, IntPtr handle, IntPtr target, out SafeFileHandle duplicate, uint access, bool inherit, uint options);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
