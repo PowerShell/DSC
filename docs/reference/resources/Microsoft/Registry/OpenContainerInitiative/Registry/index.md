@@ -174,9 +174,10 @@ Completed discovery results are cached per user, registry URL, credential, and h
 five minutes. Fresh results require no registry requests. Tags and indexes are revalidated every
 five minutes when discovery runs, and repository catalog membership every fifteen minutes.
 Discovery uses `ETag` validators when available and can reuse unchanged indexes by comparing the
-registry's manifest digest. Failed or
-partial scans don't make a snapshot fresh. Discovery honors directives that prohibit caching or
-require earlier revalidation. Credentials aren't stored in the cache.
+registry's manifest digest. Failed or partial scans don't make a snapshot fresh. Discovery skips
+caching when `Cache-Control` prohibits reuse or when `Cache-Control` or `Expires` would require
+revalidation sooner than the discovery interval. A `304 Not Modified` response retains the previous
+policy for headers it omits. Credentials aren't stored in the cache.
 
 Set `DSC_OCI_DISCOVERY_REFRESH=1` before starting DSC to revalidate discovery metadata immediately.
 This doesn't reinstall or update already installed resources.

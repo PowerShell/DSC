@@ -1,11 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::discovery_cache::{self, Candidate, Index, Page, Scan, Store};
+use crate::discovery_cache::{self, Candidate, Freshness, Index, Page, Scan, Store};
 use oci_client::Reference;
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, AGE, CACHE_CONTROL, ETAG, IF_NONE_MATCH, LINK, WWW_AUTHENTICATE},
+    header::{ACCEPT, AGE, CACHE_CONTROL, ETAG, EXPIRES, IF_NONE_MATCH, LINK, WWW_AUTHENTICATE},
 };
 use rust_i18n::t;
 use serde_json::{Value, json};
@@ -526,25 +526,40 @@ fn conditional(request: reqwest::RequestBuilder, etag: Option<&str>) -> reqwest:
     }
 }
 
-fn cacheable(response: &Response<'_>, ttl: Duration) -> bool {
+fn freshness(response: &Response<'_>, previous: Option<&Freshness>, ttl: Duration) -> (Freshness, bool) {
+    let headers = response.headers();
+    let mut policy = previous.cloned().unwrap_or_default();
+    if headers.contains_key(CACHE_CONTROL) {
+        policy.control = Some(headers.get_all(CACHE_CONTROL).iter()
+            .map(|value| value.to_str().unwrap_or("no-store")).collect::<Vec<_>>().join(","));
+    }
+    if let Some(expires) = headers.get(EXPIRES) {
+        policy.expires = Some(expires.to_str().unwrap_or_default().to_owned());
+    }
     let age = response.headers().get(AGE).map_or(0, |value|
         value.to_str().ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(u64::MAX)
     );
-    !response.headers().get_all(CACHE_CONTROL).iter().filter_map(|header| header.to_str().ok())
-        .flat_map(|header| header.split(','))
-        .any(|value| {
-            let (directive, argument) = value.split_once('=').unwrap_or((value, ""));
-            match directive.trim().to_ascii_lowercase().as_str() {
-                "no-store" | "no-cache" => true,
-                "max-age" => argument.trim().trim_matches('"').parse::<u64>()
-                    .map_or(true, |max_age| max_age.saturating_sub(age) < ttl.as_secs()),
-                _ => false,
-            }
-        })
+    let mut has_max_age = false;
+    let blocked = policy.control.as_deref().unwrap_or_default().split(',').any(|value| {
+        let (directive, argument) = value.split_once('=').unwrap_or((value, ""));
+        match directive.trim().to_ascii_lowercase().as_str() {
+            "no-store" | "no-cache" => true,
+            "max-age" => {
+                has_max_age = true;
+                argument.trim().trim_matches('"').parse::<u64>()
+                    .map_or(true, |max_age| max_age.saturating_sub(age) < ttl.as_secs())
+            },
+            _ => false,
+        }
+    });
+    let cacheable = !blocked && (has_max_age || policy.expires.as_ref().is_none_or(|expires|
+        httpdate::parse_http_date(expires).ok()
+            .and_then(|expires| expires.duration_since(std::time::SystemTime::now()).ok())
+            .is_some_and(|remaining| remaining >= ttl)));
+    (policy, cacheable)
 }
 
 async fn read_page(response: Response<'_>, previous: Option<&Page>, ttl: Duration) -> Result<(Page, bool), String> {
-    let cacheable = cacheable(&response, ttl);
     let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
     let link = response.headers().get(LINK).map(|header| header.to_str().map(str::to_owned))
         .transpose().map_err(transport_error)?;
@@ -552,12 +567,15 @@ async fn read_page(response: Response<'_>, previous: Option<&Page>, ttl: Duratio
         let mut page = previous.filter(|page| page.etag.is_some()).ok_or_else(invalid)?.clone();
         page.etag = etag.or(page.etag);
         page.link = link.or(page.link);
+        let (policy, cacheable) = freshness(&response, Some(&page.freshness), ttl);
+        page.freshness = policy;
         return Ok((page, cacheable));
     }
     if !response.status().is_success() {
         return Err(transport_error(response.status()));
     }
-    Ok((Page { document: limited_json(response).await?, etag, link }, cacheable))
+    let (freshness, cacheable) = freshness(&response, None, ttl);
+    Ok((Page { document: limited_json(response).await?, etag, link, freshness }, cacheable))
 }
 
 fn record_page(scan: &mut Option<&mut Scan>, url: &Url, page: Page, cacheable: bool, token: Option<&str>) {
@@ -626,31 +644,50 @@ async fn discover_tag(
     let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
     let accept = format!("{INDEX}, {IMAGE}");
     let mut head_usable = previous.is_none_or(|index| index.head_usable);
+    let mut head_failed = false;
     if let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
-        let response = send_repository(http, base, reference, token, |client|
-            client.head(url.clone()).header(ACCEPT, &accept)).await?;
-        if response.status().is_success() {
+        let head = send_repository(http, base, reference, token, |client|
+            client.head(url.clone()).header(ACCEPT, &accept)).await;
+        if let Ok(response) = &head
+            && response.status().is_success() {
             let digest = response.headers().get("Docker-Content-Digest").and_then(|value| value.to_str().ok());
             if digest == Some(&previous.digest) {
-                return record_index(scan, key, previous.clone(), cacheable(&response, discovery_cache::TTL), token.as_deref());
+                let mut index = previous.clone();
+                let (policy, cacheable) = freshness(response, Some(&index.freshness), discovery_cache::TTL);
+                index.freshness = policy;
+                return record_index(scan, key, index, cacheable, token.as_deref());
             }
             head_usable = digest.and_then(|value| value.strip_prefix("sha256:"))
                 .is_some_and(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
         } else {
+            head_failed = head.is_err();
             head_usable = false;
         }
     }
-    let response = send_repository(http, base, reference, token, |client|
-        conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref()))).await?;
-    let cacheable = cacheable(&response, discovery_cache::TTL);
+    let get = send_repository(http, base, reference, token, |client|
+        conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref())));
+    let response = if head_failed {
+        if Instant::now() >= http.retry_deadline {
+            return Err(http.retry_deadline_error());
+        }
+        let mut response = timeout_at(http.retry_deadline, get).await.map_err(|_| http.retry_deadline_error())??;
+        response.retry = Some(http);
+        response
+    } else {
+        get.await?
+    };
+    let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
     if response.status() == StatusCode::NOT_MODIFIED {
-        let previous = previous.filter(|index| index.etag.is_some()).ok_or_else(invalid)?.clone();
-        return record_index(scan, key, previous, cacheable, token.as_deref());
+        let mut index = previous.filter(|index| index.etag.is_some()).ok_or_else(invalid)?.clone();
+        let (policy, cacheable) = freshness(&response, Some(&index.freshness), discovery_cache::TTL);
+        index.freshness = policy;
+        index.etag = etag.or(index.etag);
+        return record_index(scan, key, index, cacheable, token.as_deref());
     }
     if !response.status().is_success() {
         return Err(transport_error(response.status()));
     }
-    let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
+    let (freshness, cacheable) = freshness(&response, None, discovery_cache::TTL);
     let bytes = limited_bytes(response).await?;
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let artifact = parse_index(reference, platform, requested, &index)?;
@@ -658,7 +695,7 @@ async fn discover_tag(
         let digest = format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes)));
         // Don't keep trying HEAD when this registry doesn't supply usable validators.
         let candidate = artifact.as_ref().map(Artifact::candidate);
-        return record_index(scan, key, Index { digest, etag, head_usable, candidate }, cacheable, token.as_deref());
+        return record_index(scan, key, Index { digest, etag, head_usable, candidate, freshness }, cacheable, token.as_deref());
     }
     Ok(artifact)
 }
@@ -980,8 +1017,11 @@ pub(crate) mod tests {
     pub(crate) const CATALOG_TOKEN: &str = "catalog-scoped-token";
     pub(crate) const REPOSITORY_TOKEN: &str = "repository-scoped-token";
 
+    type Routes = BTreeMap<String, (String, Vec<u8>)>;
+
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
+        routes: Arc<Mutex<Routes>>,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
         methods: Arc<Mutex<Vec<String>>>,
         pub(crate) authorized_requests: Arc<Mutex<Vec<(String, String)>>>,
@@ -1014,6 +1054,8 @@ pub(crate) mod tests {
             required_scopes: &[(&str, &'static str)],
         ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let routes = Arc::new(Mutex::new(routes));
+            let worker_routes = routes.clone();
             let address = listener.local_addr().unwrap();
             listener.set_nonblocking(true).unwrap();
             let stop = Arc::new(AtomicBool::new(false));
@@ -1083,6 +1125,7 @@ pub(crate) mod tests {
                     let expected_token = scope.and_then(scoped_token).or(token.as_deref());
                     let authorized = expected_token.is_none_or(|token|
                         authorization.as_deref() == Some(format!("Bearer {token}").as_str()));
+                    let routes = worker_routes.lock().unwrap();
                     let grant = routes
                         .get("/oauth2/token")
                         .filter(|_| path.starts_with("/oauth2/token?"));
@@ -1164,6 +1207,7 @@ pub(crate) mod tests {
                 url: format!("http://{address}"),
                 requests,
                 methods,
+                routes,
                 authorized_requests,
                 throttled,
                 statuses,
@@ -1213,7 +1257,7 @@ pub(crate) mod tests {
         let first = "/v2/_catalog?n=100";
         let next = "/v2/_catalog?n=100&last=one";
         let mut fixture = routes(false);
-        fixture.get_mut(first).unwrap().0.push_str("ETag: \"updated\"\r\nCache-Control: max-age=900\r\nAge: 899\r\n");
+        fixture.get_mut(first).unwrap().0.push_str("ETag: \"updated\"\r\nAge: 899\r\n");
         let server = RegistryServer::new(fixture, None);
         server.statuses.lock().unwrap().insert(first.into(), "304 Not Modified");
         let base = registry_url(&server.url).unwrap();
@@ -1222,6 +1266,7 @@ pub(crate) mod tests {
             document: json!({"repositories": ["dsc/resource/test.oci"]}),
             etag: Some("\"old\"".into()),
             link: None,
+            freshness: Freshness { control: Some("max-age=900".into()), expires: None },
         };
         let (page, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
         assert_eq!(page.document, previous.document);
@@ -1242,6 +1287,7 @@ pub(crate) mod tests {
                 headers.push_str(&format!("Docker-Content-Digest: sha256:{}\r\n",
                     discovery_cache::hex(&Sha256::digest(body))));
             }
+
             let server = RegistryServer::new(routes, None);
             let cache = tempfile::tempdir().unwrap();
             let lookup = |refresh| discover_cached(&server.url, None, 0,
@@ -1267,6 +1313,89 @@ pub(crate) mod tests {
             assert!(calls.contains(&format!("{} {tag}", if etag { "GET" } else { "HEAD" })));
             assert_eq!(calls.iter().filter(|call| call.ends_with(tag)).count(), 1);
         }
+    }
+
+    #[tokio::test]
+    async fn not_modified_does_not_extend_stored_expires() {
+        let first = "/v2/_catalog?n=100";
+        let server = RegistryServer::new(routes(false), None);
+        server.statuses.lock().unwrap().insert(first.into(), "304 Not Modified");
+        let base = registry_url(&server.url).unwrap();
+        let http = http_client(0).unwrap();
+        let previous = Page {
+            document: json!({"repositories":[]}),
+            etag: Some("\"old\"".into()),
+            link: None,
+            freshness: Freshness { control: None, expires: Some("Sun, 06 Nov 1994 08:49:37 GMT".into()) },
+        };
+        let (_, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
+        assert!(!cacheable);
+    }
+
+    #[tokio::test]
+    async fn persisted_refresh_replaces_changed_and_removed_tags() {
+        let catalog = "/v2/_catalog?n=100";
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        fixture.get_mut(tag).unwrap().0.push_str("ETag: \"old\"\r\n");
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = || discover_cached(&server.url, None, 0,
+            retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), false,
+            |_, _, error| { panic!("{error}") });
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        assert_eq!(lookup().await.unwrap().len(), 1);
+        let mut snapshot = store.load().unwrap().unwrap();
+        snapshot.expire_catalog();
+        store.save(snapshot).unwrap();
+        {
+            let mut next = version_routes(false, "2.0.0");
+            let (mut headers, body) = routes(false).remove(tag).unwrap();
+            headers.push_str("ETag: \"updated\"\r\n");
+            let mut index: Value = serde_json::from_slice(&body).unwrap();
+            let digest = format!("sha256:{}", "b".repeat(64));
+            index["manifests"][0]["digest"] = json!(digest);
+            next.insert(tag.into(), (headers, serde_json::to_vec(&index).unwrap()));
+            let list = "/v2/dsc/resource/test.oci/tags/list?n=100";
+            let tags = json!({"name":"dsc/resource/test.oci","tags":["example-1.0.0","example-2.0.0"]});
+            next.get_mut(list).unwrap().1 = serde_json::to_vec(&tags).unwrap();
+            *server.routes.lock().unwrap() = next;
+        }
+        server.methods.lock().unwrap().clear();
+        lookup().await.unwrap();
+        assert!(server.methods.lock().unwrap().contains(&format!("GET {catalog}")));
+        let mut snapshot = store.load().unwrap().unwrap();
+        assert_eq!(snapshot.indexes.len(), 2);
+        let updated = snapshot.indexes.values().find(|index| index.etag.as_deref() == Some("\"updated\"")).unwrap();
+        assert_eq!(updated.candidate.as_ref().unwrap().descriptor["digest"], format!("sha256:{}", "b".repeat(64)));
+        snapshot.checked = 1;
+        store.save(snapshot).unwrap();
+        *server.routes.lock().unwrap() = version_routes(false, "2.0.0");
+        assert_eq!(lookup().await.unwrap()[0]["version"], "2.0.0");
+        let snapshot = store.load().unwrap().unwrap();
+        assert_eq!(snapshot.indexes.len(), 1);
+        assert!(snapshot.indexes.keys().all(|key| key.ends_with(":example-2.0.0")));
+    }
+
+    #[tokio::test]
+    async fn rate_limited_head_falls_back_to_get_and_disables_head() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0,
+            retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), refresh,
+            |_, _, error| { panic!("{error}") });
+        let expected = lookup(false).await.unwrap();
+        server.throttled.lock().unwrap().insert(tag.into(), 1);
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        assert!(server.methods.lock().unwrap().contains(&format!("HEAD {tag}")));
+        assert!(server.methods.lock().unwrap().contains(&format!("GET {tag}")));
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        let methods = server.methods.lock().unwrap();
+        assert!(!methods.contains(&format!("HEAD {tag}")));
+        assert!(methods.contains(&format!("GET {tag}")));
     }
 
     #[tokio::test]

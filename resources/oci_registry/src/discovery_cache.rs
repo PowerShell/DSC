@@ -21,7 +21,7 @@ use tokio::time::{Instant, sleep_until};
 pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
-pub(crate) const DIRECTORY: &str = "oci-discovery-v2";
+pub(crate) const DIRECTORY: &str = "oci-discovery-v3";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -29,6 +29,13 @@ pub(crate) struct Page {
     pub document: Value,
     pub etag: Option<String>,
     pub link: Option<String>,
+    pub freshness: Freshness,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub(crate) struct Freshness {
+    pub control: Option<String>,
+    pub expires: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -44,6 +51,7 @@ pub(crate) struct Index {
     pub etag: Option<String>,
     pub head_usable: bool,
     pub candidate: Option<Candidate>,
+    pub freshness: Freshness,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -63,6 +71,11 @@ impl Snapshot {
 
     fn catalog_fresh(&self) -> bool {
         within(self.catalog_checked, CATALOG_TTL)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn expire_catalog(&mut self) {
+        self.catalog_checked = 0;
     }
 
     pub fn candidates(&self) -> impl Iterator<Item = &Candidate> {
@@ -248,10 +261,23 @@ impl Scan {
             let matcher = aho_corasick::AhoCorasick::new(self.credentials.iter().map(AsRef::as_ref)).ok()?;
             let value = serde_json::to_value(&self.next).ok()?;
             Some(crate::oci::matches_credential(&value, &|text| {
-                matcher.is_match(text)
-                    || (text.contains('%') && matcher.is_match(&percent_encoding::percent_decode_str(text).collect::<Vec<_>>()))
-                    || (text.contains('+') && matcher.is_match(
-                        &percent_encoding::percent_decode_str(&text.replace('+', " ")).collect::<Vec<_>>()))
+                let mut decoded = std::borrow::Cow::Borrowed(text.as_bytes());
+                for _ in 0..8 {
+                    if matcher.is_match(decoded.as_ref())
+                        || (decoded.contains(&b'+') && matcher.is_match(&decoded.iter()
+                            .map(|&byte| if byte == b'+' { b' ' } else { byte }).collect::<Vec<_>>())) {
+                        return true;
+                    }
+                    if !decoded.contains(&b'%') {
+                        return false;
+                    }
+                    let next: Vec<_> = percent_encoding::percent_decode(&decoded).collect();
+                    if next == decoded.as_ref() {
+                        return false;
+                    }
+                    decoded = std::borrow::Cow::Owned(next);
+                }
+                true
             }))
         })().unwrap_or(true);
     }
@@ -265,10 +291,11 @@ mod tests {
     fn completed_snapshot_rejects_earlier_grants_in_encoded_pagination() {
         let mut scan = Scan::default();
         scan.remember_credential(Arc::from("earlier/grant"));
-        scan.next.pages.insert("https://registry.test/v2/_catalog?last=earlier%2fgrant".into(), Page {
+        scan.next.pages.insert("https://registry.test/v2/_catalog?last=earlier%252fgrant".into(), Page {
             document: serde_json::json!({"repositories": []}),
             etag: None,
             link: None,
+            freshness: Freshness::default(),
         });
         scan.remember_credential(Arc::from("later-grant"));
         scan.check_credentials();
