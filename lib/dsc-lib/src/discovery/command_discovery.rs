@@ -269,11 +269,6 @@ impl CommandDiscovery {
                 })).cloned());
             }
         }
-        for (_, manifests) in &snapshots {
-            for manifest in manifests.iter() {
-                Self::insert_extension_candidate(resources, manifest);
-            }
-        }
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
@@ -288,7 +283,11 @@ impl CommandDiscovery {
             if manifest.discover.as_ref().is_none_or(|discover| discover.network != network) {
                 continue;
             }
-            if snapshots.iter().any(|(provider, _)| provider.type_name == extension.type_name) {
+            // Replay at this provider's position so earlier providers keep precedence.
+            if let Some((_, manifests)) = snapshots.iter().find(|(provider, _)| provider.type_name == extension.type_name) {
+                for manifest in manifests.iter() {
+                    Self::insert_extension_candidate(resources, manifest);
+                }
                 continue;
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
@@ -707,7 +706,7 @@ impl CommandDiscovery {
                             (kind == &DiscoveryKind::Extension && DSC_EXTENSION_EXTENSIONS.iter().any(|ext| file_name_lowercase.ends_with(ext))) {
                             trace!("{}", t!("discovery.commandDiscovery.foundManifest", path = path.to_string_lossy()));
                             let cache = manifest_cache.get_or_insert_with(ManifestCache::for_discovery);
-                            let imported_manifests = match load_discovery_manifest(&path, Some(&lookup_cache), cache.as_mut()) {
+                            let imported_manifests = match load_scan_manifest(&path, Some(&lookup_cache), cache.as_mut(), *kind == DiscoveryKind::Extension) {
                                 Ok(r) => r,
                                 Err(e) => {
                                     // At this point we can't determine whether or not the bad manifest contains
@@ -1437,9 +1436,15 @@ pub(crate) fn load_manifest_with_cache(path: &Path, lookup_cache: Option<&Arc<Lo
 pub(crate) fn load_discovery_manifest(
     path: &Path, lookup_cache: Option<&Arc<LookupCache>>, cache: Option<&mut ManifestCache>,
 ) -> Result<Vec<ImportedManifest>, DscError> {
+    load_scan_manifest(path, lookup_cache, cache, false)
+}
+
+fn load_scan_manifest(
+    path: &Path, lookup_cache: Option<&Arc<LookupCache>>, cache: Option<&mut ManifestCache>, extensions_only: bool,
+) -> Result<Vec<ImportedManifest>, DscError> {
     let generation = invalidation_generation();
     let installed = crate::cache::is_resource_path(path);
-    let mut manifests = load_manifest_file(path, lookup_cache, if installed { None } else { cache })?;
+    let mut manifests = load_manifest_file(path, lookup_cache, if installed { None } else { cache }, extensions_only)?;
     for manifest in &mut manifests {
         if let ImportedManifest::Resource(resource) = manifest {
             resource.discovery_generation = Some(generation);
@@ -1476,7 +1481,7 @@ fn is_file_backed(manifest: &AdaptedDscResourceManifest) -> bool {
 }
 
 fn load_manifest_file(
-    path: &Path, lookup_cache: Option<&Arc<LookupCache>>, cache: Option<&mut ManifestCache>,
+    path: &Path, lookup_cache: Option<&Arc<LookupCache>>, cache: Option<&mut ManifestCache>, extensions_only: bool,
 ) -> Result<Vec<ImportedManifest>, DscError> {
     let Some(file_name_lowercase) = path.file_name().and_then(OsStr::to_str).map(|s| s.to_lowercase()) else {
         return Err(DscError::InvalidManifest(t!("discovery.commandDiscovery.invalidManifestFileName", path = path.to_string_lossy()).to_string()));
@@ -1531,7 +1536,7 @@ fn load_manifest_file(
         let manifest_list: ManifestList = parse_manifest(path, cache, |err| DscError::InvalidManifest(
             t!("discovery.commandDiscovery.invalidManifestList", resource = path.to_string_lossy(), err = err).to_string()),
             |list: &ManifestList| list.adapted_resources.iter().flatten().all(is_file_backed))?;
-        if let Some(actions) = &manifest_list.actions {
+        if !extensions_only && let Some(actions) = &manifest_list.actions {
             for action in actions {
                 if !evaluate_condition(action.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = action.condition.as_ref() : {:?}, resource = action.type_name));
@@ -1541,7 +1546,7 @@ fn load_manifest_file(
                 resources.push(ImportedManifest::Action(action));
             }
         }
-        if let Some(adapted_resources) = &manifest_list.adapted_resources {
+        if !extensions_only && let Some(adapted_resources) = &manifest_list.adapted_resources {
             for resource in adapted_resources {
                 if !evaluate_condition(resource.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = resource.condition.as_ref() : {:?}, resource = resource.type_name));
@@ -1551,7 +1556,7 @@ fn load_manifest_file(
                 resources.push(ImportedManifest::Resource(resource));
             }
         }
-        if let Some(resource_manifests) = &manifest_list.resources {
+        if !extensions_only && let Some(resource_manifests) = &manifest_list.resources {
             for res_manifest in resource_manifests {
                 if !evaluate_condition(res_manifest.condition.as_deref(), lookup_cache)? {
                     debug!("{}", t!("discovery.commandDiscovery.conditionNotMet", path = path.to_string_lossy(), condition = res_manifest.condition.as_ref() : {:?}, resource = res_manifest.resource_type));

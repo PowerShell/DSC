@@ -320,6 +320,92 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 }
 
 #[test]
+#[cfg(unix)]
+fn overlapping_network_discovery_preserves_provider_order() {
+    use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
+    use serde_json::json;
+    use std::{env, fs, path::PathBuf, process::Command, sync::{Arc, Barrier}, thread, time::{Duration, Instant}};
+
+    const CHILD: &str = "DSC_TEST_NETWORK_PROVIDER_ORDER_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::overlapping_network_discovery_preserves_provider_order", "--nocapture"])
+            .env(CHILD, dir.path()).env("DSC_RESTRICTED_PATH", env::join_paths([dir.path(), std::path::Path::new("/bin")]).unwrap())
+            .env("HOME", dir.path()).env("LOCALAPPDATA", dir.path()).env("ProgramData", dir.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    fs::write(root.join("provider.sh"), r#"
+set -eu
+printf 'called\n' >> "$1.calls"
+if [ "$1" = B ]; then
+    attempts=0
+    while [ ! -f release ]; do
+        [ "$attempts" -lt 300 ] || exit 1
+        /bin/sleep 0.1
+        attempts=$((attempts + 1))
+    done
+fi
+/bin/cat "$1.jsonl"
+"#).unwrap();
+    let write_provider = |name, types: &[&str]| {
+        let results = types.iter().map(|resource_type| json!({
+            "manifestContent": {
+                "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+                "type": resource_type, "version": "1.0.0", "description": name,
+                "get": { "executable": "/bin/sh" }
+            }
+        }).to_string()).collect::<Vec<_>>().join("\n");
+        fs::write(root.join(format!("{name}.jsonl")), results).unwrap();
+        fs::write(root.join(format!("{name}.dsc.extension.json")), json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json",
+            "type": format!("Test/{name}"), "version": "1.0.0",
+            "discover": { "executable": "/bin/sh", "args": ["./provider.sh", name], "network": true }
+        }).to_string()).unwrap();
+    };
+    write_provider("B", &["Test/Shared", "Test/OnlyB"]);
+    dsc_lib::settings::global::get_or_init().load();
+    let first = thread::spawn(|| CommandDiscovery::new(ProgressFormat::None)
+        .list_available(&DiscoveryKind::Resource, &TypeNameFilter::default(), None));
+    let called = root.join("B.calls");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !called.exists() && !first.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(called.exists(), "first lookup did not reach provider B");
+
+    write_provider("A", &["Test/Shared"]);
+    let mut refresh = CommandDiscovery::new(ProgressFormat::None);
+    refresh.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
+    refresh.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
+
+    let started = Arc::new(Barrier::new(2));
+    let second = {
+        let started = Arc::clone(&started);
+        thread::spawn(move || {
+            let shared = "Test/Shared".parse().unwrap();
+            let only_b = "Test/OnlyB".parse().unwrap();
+            started.wait();
+            CommandDiscovery::new(ProgressFormat::None).find(&[
+                DiscoveryFilter::new(&shared, None, None),
+                DiscoveryFilter::new(&only_b, None, None),
+            ])
+        })
+    };
+    started.wait();
+    thread::sleep(Duration::from_secs(1));
+    fs::write(root.join("release"), "").unwrap();
+    first.join().unwrap().unwrap();
+    let found = second.join().unwrap().unwrap();
+    assert_eq!(found[&"Test/Shared".parse().unwrap()][0].as_dsc_resource().unwrap().description.as_deref(), Some("A"));
+    assert!(found.contains_key(&"Test/OnlyB".parse().unwrap()));
+    assert_eq!(fs::read_to_string(called).unwrap(), "called\n", "the overlapping lookup should reuse provider B's results");
+}
+
+#[test]
 fn standalone_reverse_requests_refresh_secret_providers_after_invalidation() {
     use dsc_lib::{configure::context::Context, discovery::cache::{Invalidation, invalidate}, resources::invoke_result::GetResult};
     use serde_json::json;
@@ -377,10 +463,29 @@ fn standalone_reverse_requests_refresh_secret_providers_after_invalidation() {
     assert!(matches!(resource.get("", &context).unwrap(), GetResult::Resource(result)
         if result.actual_state == json!({"authenticated": true})));
 
-    fs::remove_file(root.join("secret.dsc.extension.json")).unwrap();
+    let original = root.join("secret.dsc.extension.json");
+    let mut provider: serde_json::Value = serde_json::from_slice(&fs::read(&original).unwrap()).unwrap();
+    provider["type"] = json!("Test/ReplacementSecret");
+    provider["secret"]["jsonrpc"]["args"].as_array_mut().unwrap().extend([json!("-ValueOverride"), json!("replacement")]);
+    let pwsh = &provider["secret"]["jsonrpc"]["executable"];
+    fs::write(root.join("mixed.dsc.manifests.json"), json!({
+        "actions": [{
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/action/manifest.json",
+            "type": "Test/ActionWithSchema", "version": "1.0.0",
+            "invoke": {
+                "executable": pwsh,
+                "inputSchema": { "command": {
+                    "executable": pwsh,
+                    "args": ["-NoProfile", "-Command", r#"Set-Content -LiteralPath 'schema-called' -Value 'ran'; '{"type":"object"}'"#]
+                } }
+            }
+        }],
+        "extensions": [provider]
+    }).to_string()).unwrap();
+    fs::remove_file(original).unwrap();
     invalidate(Invalidation::All).unwrap();
     fs::write(root.join("settings.json"), json!({
-        "requests": [{"name": "test", "expectedError": -32001}],
+        "requests": [{"name": "test", "expected": {"secureString": "replacement"}}],
         "secrets": {"/test": {"secureString": "fixture"}}
     }).to_string()).unwrap();
     assert!(matches!(context.complete_resource_operation(resource.get("", &context)).unwrap(), GetResult::Resource(result)
@@ -389,6 +494,10 @@ fn standalone_reverse_requests_refresh_secret_providers_after_invalidation() {
     let starts = log.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
         .filter(|event| event["role"] == "discover" && event["event"] == "start").count();
     assert_eq!(starts, 1, "the resource process should be reused across invalidation");
+    let marker = root.join("schema-called");
+    assert!(!marker.exists(), "extension refresh ran an action schema command");
+    discovery.discover(&DiscoveryKind::Action, &TypeNameFilter::default()).unwrap();
+    assert!(marker.exists(), "action discovery should still load the action schema");
 }
 
 #[test]
