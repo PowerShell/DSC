@@ -19,7 +19,7 @@ use command_discovery::{CommandDiscovery, ImportedManifest};
 use tracing::error;
 
 pub(crate) type DiscoveryCache = BTreeMap<FullyQualifiedTypeName, Vec<Box<dyn ResourceInvoke>>>;
-type DiscoveryExtensionCache = BTreeMap<FullyQualifiedTypeName, DscExtension>;
+pub(crate) type DiscoveryExtensionCache = BTreeMap<FullyQualifiedTypeName, DscExtension>;
 type DiscoveryManifestCache = BTreeMap<FullyQualifiedTypeName, Vec<ImportedManifest>>;
 
 #[derive(PartialEq)]

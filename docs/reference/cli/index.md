@@ -42,6 +42,8 @@ next discovery. This does not remove installed resources or clear caches owned b
 For a running DSC MCP server, use `invalidate_dsc_discovery_cache` with the optional `path`
 argument to refresh its in-memory discovery results without waiting for in-flight Discover
 commands. Results from those commands aren't published to the invalidated cache.
+New standalone JSON-RPC resource invocations use refreshed Secret extension definitions.
+An invocation already in flight keeps the definitions it started with.
 
 DSC caches parsed file manifests from the resource search path and from local Discover extensions
 when they return file paths. A discovery scan still checks the current search paths, files, and

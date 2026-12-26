@@ -320,6 +320,78 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 }
 
 #[test]
+fn standalone_reverse_requests_refresh_secret_providers_after_invalidation() {
+    use dsc_lib::{configure::context::Context, discovery::cache::{Invalidation, invalidate}, resources::invoke_result::GetResult};
+    use serde_json::json;
+    use std::{env, fs, path::{Path, PathBuf}, process::Command};
+
+    const CHILD: &str = "DSC_TEST_SECRET_SNAPSHOT_ROOT";
+    let Some(root) = env::var_os(CHILD) else {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+        let fixtures = repo.join("extensions/test/jsonrpc");
+        let pwsh = which::which("pwsh").unwrap();
+        fs::write(root.join("consumer.dsc.resource.json"), json!({
+            "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+            "type": "Test/JsonRpcSecretConsumer", "version": "0.1.0",
+            "jsonrpc": {
+                "executable": pwsh, "args": ["-NoProfile", "-File", fixtures.join("discover/discover.ps1"), "-ResourceMode"],
+                "initializeTimeoutMS": 5000, "requestTimeoutMS": 5000, "shutdownTimeoutMS": 5000
+            },
+            "get": {}, "schema": { "embedded": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                "properties": { "authenticated": { "type": "boolean" } }
+            } }
+        }).to_string()).unwrap();
+        let mut provider: serde_json::Value = serde_json::from_slice(&fs::read(
+            fixtures.join("secret/secret.dsc.extension.json")
+        ).unwrap()).unwrap();
+        provider["secret"]["jsonrpc"]["executable"] = json!(pwsh);
+        provider["secret"]["jsonrpc"]["args"][4] = json!(fixtures.join("secret/secret.ps1"));
+        fs::write(root.join("secret.dsc.extension.json"), provider.to_string()).unwrap();
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "discovery::standalone_reverse_requests_refresh_secret_providers_after_invalidation", "--nocapture"])
+            .env(CHILD, root)
+            .env("DSC_RESTRICTED_PATH", env::join_paths([root, pwsh.parent().unwrap()]).unwrap())
+            .env("HOME", root).env("LOCALAPPDATA", root).env("ProgramData", root)
+            .env("DSC_TEST_EXTENSION_RPC_SETTINGS", root.join("settings.json"))
+            .env("DSC_TEST_EXTENSION_RPC_LOG", root.join("rpc.log"))
+            .env("DSC_RESOURCE_REUSE", "true")
+            .env_remove("DSC_RESOURCE_REUSE_FORBIDDEN").env_remove("DSC_TEST_SECRET_RPC_FAULT")
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    dsc_lib::settings::global::get_or_init().load();
+    let mut discovery = CommandDiscovery::new(ProgressFormat::None);
+    let consumer = "Test/JsonRpcSecretConsumer".parse().unwrap();
+    let resources = discovery.find(&[DiscoveryFilter::new(&consumer, None, None)]).unwrap();
+    let resource = &resources[&consumer][0];
+    let context = Context::new();
+    fs::write(root.join("settings.json"), json!({
+        "requests": [{"name": "test", "expected": {"secureString": "fixture"}}],
+        "secrets": {"/test": {"secureString": "fixture"}}
+    }).to_string()).unwrap();
+    assert!(matches!(resource.get("", &context).unwrap(), GetResult::Resource(result)
+        if result.actual_state == json!({"authenticated": true})));
+
+    fs::remove_file(root.join("secret.dsc.extension.json")).unwrap();
+    invalidate(Invalidation::All).unwrap();
+    fs::write(root.join("settings.json"), json!({
+        "requests": [{"name": "test", "expectedError": -32001}],
+        "secrets": {"/test": {"secureString": "fixture"}}
+    }).to_string()).unwrap();
+    assert!(matches!(context.complete_resource_operation(resource.get("", &context)).unwrap(), GetResult::Resource(result)
+        if result.actual_state == json!({"authenticated": true})));
+    let log = fs::read_to_string(root.join("rpc.log")).unwrap();
+    let starts = log.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| event["role"] == "discover" && event["event"] == "start").count();
+    assert_eq!(starts, 1, "the resource process should be reused across invalidation");
+}
+
+#[test]
 #[cfg(unix)]
 fn lookup_keeps_its_installer_after_a_rescan() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
@@ -347,7 +419,11 @@ mkdir -p "$directory"
 cp "$1/template.json" "$directory/remote.dsc.resource.json"
 cat "$1/install-result.json"
 "#;
-        for (mode, discover) in [("local", r#"cat "$1/remote.json""#), ("network", gated_discover)] {
+        let local_discover = r#"cat "$1/remote.json""#;
+        for (mode, discover) in [
+            ("incompatible", local_discover), ("malformed", local_discover),
+            ("wrong-identity", local_discover), ("network", gated_discover),
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path();
             let installed = root.join(".config/dsc/cache/resource/test-package/Test/Remote/1.0.0/remote.dsc.resource.json");
@@ -355,13 +431,16 @@ cat "$1/install-result.json"
             fs::write(root.join("template.json"), serde_json::json!({
                 "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
                 "type": "Test/Remote", "version": "1.0.0", "get": { "executable": "/bin/sh" },
-                "schema": { "embedded": { "type": "object" } }
+                "schema": { "embedded": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+                    "properties": { "installed": { "type": "boolean" } }
+                } }
             }).to_string()).unwrap();
             let metadata = serde_json::json!({
                 "resourceMetadata": { "type": "Test/Remote", "version": "1.0.0", "kind": "resource", "capabilities": ["get"] },
                 "registry": "test-registry", "installer": "Test/Installer"
             });
-            if mode == "local" {
+            if mode != "network" {
                 let other = root.join(".config/dsc/cache/resource/test-package/Test/Other/1.0.0/other.dsc.resource.json");
                 fs::create_dir_all(other.parent().unwrap()).unwrap();
                 fs::write(&other, serde_json::json!({
@@ -386,13 +465,14 @@ cat "$1/install-result.json"
                 .env(CHILD, root).env(MODE, mode).env("HOME", root).env("PATH", "/bin").env("DSC_RESOURCE_PATH", root)
                 .env_remove("DSC_RESTRICTED_PATH").env_remove("DSC_RESOURCE_INSTALL_FORBIDDEN")
                 .status().unwrap();
-            assert!(status.success(), "{mode} discovery did not retain the installer");
+            assert!(status.success(), "{mode} installation discovery failed");
         }
         return;
     };
     let root = PathBuf::from(root);
     dsc_lib::settings::global::get_or_init().load();
-    if env::var(MODE).unwrap() == "local" {
+    let mode = env::var(MODE).unwrap();
+    if mode != "network" {
         let mut discovery = CommandDiscovery::new(ProgressFormat::None);
         discovery.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
         fs::remove_file(root.join("installer.dsc.extension.json")).unwrap();
@@ -428,9 +508,18 @@ cat "$1/install-result.json"
         assert!(!after.contains_key(&other));
         assert_eq!(after[&remote][0].as_dsc_resource().unwrap().description.as_deref(), Some("still installed"));
 
-        fs::write(platform, serde_json::json!({
-            "hostOs": "windows", "hostArch": env::consts::ARCH
-        }).to_string()).unwrap();
+        let sibling = installed.with_file_name("sibling.dsc.resource.json");
+        match mode.as_str() {
+            "incompatible" => fs::write(platform, serde_json::json!({
+                "hostOs": "windows", "hostArch": env::consts::ARCH
+            }).to_string()).unwrap(),
+            "malformed" => fs::write(sibling, "{").unwrap(),
+            "wrong-identity" => {
+                changed["type"] = "Test/Other".into();
+                fs::write(sibling, changed.to_string()).unwrap();
+            },
+            _ => unreachable!(),
+        }
         invalidate(Invalidation::All).unwrap();
         let after = discovery.find(&[DiscoveryFilter::new(&remote, None, None)]).unwrap();
         assert!(!after.contains_key(&remote));

@@ -416,7 +416,8 @@ pub(crate) fn protect_resource(path: Option<&Path>) -> Result<Option<File>, DscE
 pub(crate) fn protect_discovered_resource(path: &Path) -> Result<Option<File>, DscError> {
     let Some(lease) = protect_resource(Some(path))? else { return Ok(None) };
     let directory = path.parent().ok_or_else(|| invalid_path(path))?;
-    Ok(installation_is_compatible(directory)?.then_some(lease))
+    Ok(read_entry(directory)?.is_some_and(|entry| entry.compatible
+        && entry.manifests.iter().any(|manifest| manifest == path)).then_some(lease))
 }
 
 pub(crate) fn reject_resource(path: &Path) -> Result<(), DscError> {

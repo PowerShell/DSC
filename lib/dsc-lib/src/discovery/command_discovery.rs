@@ -73,9 +73,18 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
     INVALIDATION_GENERATION.store(generation, Ordering::Release);
 }
 
-/// Snapshot providers without starting discovery again during a reverse request.
-pub(crate) fn loaded_extensions() -> Vec<DscExtension> {
-    EXTENSIONS.read().unwrap().extensions.values().cloned().collect()
+/// Capture definitions before a request begins, refreshing invalidated definitions without running Discover providers.
+pub(crate) fn current_extensions() -> Result<Arc<DiscoveryExtensionCache>, DscError> {
+    loop {
+        {
+            let providers = EXTENSIONS.read().unwrap();
+            // Before any discovery or invalidation, preserve the empty fallback.
+            if providers.generation.unwrap_or_default() == invalidation_generation() {
+                return Ok(Arc::clone(&providers.extensions));
+            }
+        }
+        CommandDiscovery::new(ProgressFormat::None).discover_local(&DiscoveryKind::Extension, &TypeNameFilter::default())?;
+    }
 }
 
 #[derive(Clone, Default)]
