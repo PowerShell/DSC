@@ -44,7 +44,7 @@ impl McpServer {
         let result = task::spawn_blocking(move || {
             let mut statement = Statement::new().map_err(|e| McpError::internal_error(t!("server.invoke_dsc_expression.parserInitializationFailed", error = e), None))?;
             let result = statement.parse_and_execute(&expression, &Context::new())
-                .map_err(|e| McpError::invalid_request(t!("server.invoke_dsc_expression.expressionEvaluationFailed", expression = expression, error = e), None))?;
+                .map_err(|e| McpError::invalid_request(t!("server.invoke_dsc_expression.expressionEvaluationFailed", error = e), None))?;
             Ok(ExpressionResponse { result: ExpressionResult::Value(result) })
         }).await.map_err(|e| McpError::internal_error(e.to_string(), None))??;
 

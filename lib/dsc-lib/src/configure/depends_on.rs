@@ -56,7 +56,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                     };
 
                     if dependency_resource.resource_type != resource_type {
-                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyTypeMismatch", resource_type = resource_type, dependency_type = dependency_resource.resource_type, resource_name = context.diagnostic_expression(&resource.name)).to_string()));
+                        return Err(DscError::Validation(t!("configure.dependsOn.dependencyTypeMismatch", resource_type = diagnostic_dependency(resource_type.as_ref(), redact), dependency_type = dependency_resource.resource_type, resource_name = context.diagnostic_expression(&resource.name)).to_string()));
                     }
 
                     unroll_and_push(&mut order, dependency_resource, parser, context, config)?;
@@ -94,7 +94,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
     }
 
     debug!("{}: {:?}", t!("configure.dependsOn.invocationOrder"),
-        order.iter().map(|resource| (&resource.resource_type, context.diagnostic_name(&resource.name))).collect::<Vec<_>>());
+        order.iter().map(|resource| (&resource.resource_type, context.diagnostic_expression(&resource.name))).collect::<Vec<_>>());
     Ok(order)
 }
 
@@ -142,7 +142,7 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
 fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut Statement, context: &mut Context, config: &Configuration) -> Result<(), DscError> {
   // if the resource contains `Copy`, unroll it
   if let Some(copy) = &resource.copy {
-      debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = copy.count));
+      debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = super::diagnostic_copy_count(&copy.count)));
       warn!("{}", t!("configure.mod.copyDeprecated", name = &copy.name));
       context.process_mode.set(ProcessMode::Copy);
       context.copy_current_loop_name.clone_from(&copy.name);
@@ -150,10 +150,11 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
       let count: i64 = match &copy.count {
           IntOrExpression::Int(i) => *i,
           IntOrExpression::Expression(e) => {
+              let diagnostic = context.diagnostic_expression(e);
               let Value::Number(n) = parser.parse_and_execute(e, context)? else {
-                  return Err(DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = e).to_string()))
+                  return Err(DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = diagnostic).to_string()))
               };
-              n.as_i64().ok_or_else(|| DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = e).to_string()))?
+              n.as_i64().ok_or_else(|| DscError::Parser(t!("configure.mod.copyCountResultNotInteger", expression = diagnostic).to_string()))?
           },
       };
       for i in 0..count {

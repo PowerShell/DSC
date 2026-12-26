@@ -418,7 +418,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.set_unclassified_properties(Some(convert_input_to_map(filter)?));
+            context.transfer_adapter_properties(convert_input_to_map(filter)?);
             return self.invoke_get_with_adapter(adapter, filter, &context);
         }
 
@@ -444,7 +444,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.set_unclassified_properties(Some(convert_input_to_map(desired)?));
+            context.transfer_adapter_properties(convert_input_to_map(desired)?);
             return self.invoke_set_with_adapter(adapter, desired, skip_test, &context);
         }
 
@@ -470,7 +470,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.set_unclassified_properties(Some(convert_input_to_map(expected)?));
+            context.transfer_adapter_properties(convert_input_to_map(expected)?);
             return self.invoke_test_with_adapter(adapter, expected, &context);
         }
 
@@ -541,7 +541,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.set_unclassified_properties(Some(convert_input_to_map(filter)?));
+            context.transfer_adapter_properties(convert_input_to_map(filter)?);
             return self.invoke_delete_with_adapter(adapter, filter, &context);
         }
 
@@ -640,7 +640,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.set_unclassified_properties(Some(convert_input_to_map(input)?));
+            context.transfer_adapter_properties(convert_input_to_map(input)?);
             return self.invoke_export_with_adapter(adapter, input, &context);
         }
 

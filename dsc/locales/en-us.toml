@@ -102,7 +102,7 @@ preservePropertiesOnlyResolve = "preserve_properties is only supported for the '
 
 [server.invoke_dsc_expression]
 parserInitializationFailed = "Failed to initialize parser: %{error}"
-expressionEvaluationFailed = "Failed to evaluate expression '%{expression}': %{error}"
+expressionEvaluationFailed = "Expression evaluation failed: %{error}"
 
 [server.parse_dsc_expression]
 parserInitializationFailed = "Failed to initialize parser: %{error}"

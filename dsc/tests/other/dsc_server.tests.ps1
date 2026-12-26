@@ -1085,7 +1085,7 @@ resources:
             params  = @{
                 name      = "invoke_dsc_expression"
                 arguments = @{
-                    expression = "[invalid expression]"
+                    expression = "[invalid private-expression]"
                 }
             }
         }
@@ -1093,7 +1093,8 @@ resources:
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 21
         $response.error.code | Should -Be -32600
-        $response.error.message | Should -BeExactly "Failed to evaluate expression '[invalid expression]': Parser: Unable to parse statement root: [invalid expression]"
+        $response.error.message | Should -Match 'expression details are redacted'
+        $response.error.message | Should -Not -Match 'private-expression'
     }
 
     It 'Calling invoke_dsc_function works: <function>' -TestCases @(

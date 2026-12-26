@@ -1637,16 +1637,27 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     };
 
     // An adapter's input validator does not define the target's returned-state contract.
-    let adapter_output = is_single_resource_adapter(resource, context)
-        && matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    let returned_state = matches!(validation_kind, ValidationKind::Output | ValidationKind::Export);
+    let adapter_output = is_single_resource_adapter(resource, context) && returned_state;
+    let hide_values = context.has_sensitive_evaluated_inputs()
+        || (returned_state && context.has_sensitive_expression_inputs());
     if manifest.validate.is_some() && !adapter_output {
-        trace!("{}", t!("dscresources.commandResource.validateJson",
-            json = validation_input_diagnostics(resource, json, context) : {:?}));
+        if tracing::enabled!(tracing::Level::TRACE) {
+            let diagnostic = if hide_values {
+                Value::String(SECURE_VALUE_REDACTED.to_string())
+            } else {
+                validation_input_diagnostics(resource, json, context)?
+            };
+            trace!("{}", t!("dscresources.commandResource.validateJson", json = diagnostic : {:?}));
+        }
         let result = invoke_validate(resource, json, context)?;
         if result.valid {
             return Ok(());
         }
 
+        if returned_state && hide_values {
+            return Err(DscError::Validation(t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()));
+        }
         let reason = result
             .reason
             .map(|s| s.trim().to_string())
@@ -1665,7 +1676,7 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
     let compiled = context.schema_validators.get_or_compile(schema, variant)?;
     let json: Value = serde_json::from_str(json)?;
     let diagnostic = || {
-        if context.has_sensitive_evaluated_inputs() {
+        if hide_values {
             Value::String(SECURE_VALUE_REDACTED.to_string())
         } else if matches!(validation_kind, ValidationKind::Output | ValidationKind::Export) {
             redact_with_schemas(&json, [&compiled.schema])

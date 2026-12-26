@@ -78,12 +78,27 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Contex
 }
 
 fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
-    let sensitive = context.has_sensitive_evaluated_inputs()
-        || input_diagnostic_schema(resource).is_none_or(|schema| {
-            let is_sensitive = |state: &Value| redact_with_schema(state, &schema) != *state;
-            is_sensitive(&value) || value.as_array().is_some_and(|states| states.iter().any(is_sensitive))
-        });
+    let sensitive = context.has_sensitive_expression_inputs()
+        || reference_output_is_sensitive(context, resource, &value);
     context.insert_reference(id, value, sensitive);
+}
+
+fn reference_output_is_sensitive(context: &Context, resource: &dyn ResourceInvoke, value: &Value) -> bool {
+    let is_sensitive = |schema: &Value| {
+        let redacts = |state: &Value| redact_with_schema(state, schema) != *state;
+        redacts(value) || value.as_array().is_some_and(|states| states.iter().any(redacts))
+    };
+    let Some(schema) = input_diagnostic_schema(resource) else { return true; };
+    if is_sensitive(&schema) {
+        return true;
+    }
+    if let Some(output) = resource.as_action().and_then(|action| action.output_schema.as_ref()) {
+        return is_sensitive(&Value::Object(output.clone()));
+    }
+    resource.as_dsc_resource().is_some_and(|resource| resource.require_adapter.is_some())
+        && schema.get("x-dsc-outputSchema").is_some()
+        && context.schema_validators.get_or_compile(schema.to_string(), schema_cache::SchemaVariant::AdapterOutput)
+            .map_or(true, |compiled| is_sensitive(&compiled.schema))
 }
 
 /// Validate the original configuration document without exposing unclassified inputs.
@@ -104,7 +119,8 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
                     continue;
                 };
                 for (key, value) in fields {
-                    if key.eq_ignore_ascii_case("properties") {
+                    if key.eq_ignore_ascii_case("properties")
+                        || (key == "name" && value.as_str().is_some_and(value_is_expression)) {
                         *value = hidden.clone();
                     } else if key.eq_ignore_ascii_case("resources") {
                         redact_resource_inputs(value, hidden);
@@ -132,7 +148,15 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
                 }
             },
             None => *declaration = hidden.clone(),
-            _ => {},
+            _ => {
+                if let Some(declaration) = declaration.as_object_mut() {
+                    for (key, value) in declaration {
+                        if matches!(key.as_str(), "defaultValue" | "value") && value_contains_expression(value) {
+                            *value = hidden.clone();
+                        }
+                    }
+                }
+            },
         }
     }
 
@@ -1908,7 +1932,7 @@ impl Configurator {
                 }
                 // defer actual unrolling until parameters are available
                 if let Some(copy) = &resource.copy {
-                    debug!("{}", t!("configure.mod.validateCopy", name = &copy.name, count = copy.count));
+                    debug!("{}", t!("configure.mod.validateCopy", name = &copy.name, count = diagnostic_copy_count(&copy.count)));
                     if copy.mode.is_some() {
                         return Err(DscError::Validation(t!("configure.mod.copyModeNotSupported").to_string()));
                     }
@@ -2022,6 +2046,13 @@ fn evaluate_property_map(
 pub(crate) fn value_is_expression(value: &str) -> bool {
     let value = value.trim_start();
     value.starts_with('[') && !value.starts_with("[[")
+}
+
+fn diagnostic_copy_count(count: &IntOrExpression) -> String {
+    match count {
+        IntOrExpression::Int(count) => count.to_string(),
+        IntOrExpression::Expression(_) => parameters::SECURE_VALUE_REDACTED.to_string(),
+    }
 }
 
 fn value_contains_expression(value: &Value) -> bool {
@@ -2216,6 +2247,39 @@ mod tests {
             Some(&json!({"writeOnly": true})), None).unwrap_err().to_string();
         assert!(error.contains("expression details are redacted"), "{error}");
         assert!(!error.contains("private-key-canary"), "{error}");
+    }
+
+    #[test]
+    fn configuration_references_classify_action_and_adapter_output_schemas() {
+        let private = json!({"observed": "private-output"});
+        let public = json!({"name": "public-output"});
+        let mut action = crate::actions::dscaction::DscAction::new();
+        action.input_schema = json!({"type": "object"}).as_object().cloned();
+        action.output_schema = json!({"properties": {"observed": {"writeOnly": true}}}).as_object().cloned();
+        let mut adapted = crate::dscresources::dscresource::DscResource::new();
+        adapted.require_adapter = Some("Test/Adapter".parse().unwrap());
+        adapted.schema = json!({
+            "$defs": {"secret": {"writeOnly": true}},
+            "x-dsc-outputSchema": {"properties": {"observed": {"$ref": "#/$defs/secret"}}}
+        }).as_object().cloned();
+        for resource in [&action as &dyn ResourceInvoke, &adapted] {
+            let mut context = Context::new();
+            store_reference(&mut context, resource, "instance".to_string(), public.clone());
+            assert!(!context.has_sensitive_expression_inputs());
+            store_reference(&mut context, resource, "instance".to_string(), private.clone());
+            assert!(context.has_sensitive_expression_inputs());
+            assert_eq!(context.reference("instance"), Some(&private));
+        }
+    }
+
+    #[test]
+    fn configuration_adapter_transfer_keeps_derived_input_sensitivity() {
+        let mut context = Context::new();
+        let inputs = json!({"public": "private-derived"}).as_object().unwrap().clone();
+        context.set_evaluated_properties(Some(inputs.clone()), false, true);
+        context.transfer_adapter_properties(inputs.clone());
+        assert!(context.has_sensitive_evaluated_inputs());
+        assert_eq!(context.properties(), Some(&inputs));
     }
 
     #[test]

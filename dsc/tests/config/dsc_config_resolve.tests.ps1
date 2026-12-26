@@ -348,6 +348,75 @@ resources:
         Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-variable|private-output'
     }
 
+    It 'Does not trace sensitive values produced by <source>' -ForEach @(
+        @{ source = 'public parameter defaults'; declaration = 'parameters'; expression = "[parameters('text')]"; canary = 'private-default' }
+        @{ source = 'public function bodies'; declaration = 'functions'; expression = '[example.text()]'; canary = 'private-function' }
+    ) {
+        $value = '[json(''{{"secureString":"{0}"}}'').secureString]' -f $canary
+        $config = @{
+            '$schema' = $schema
+            resources = @()
+            outputs = @{ text = @{ type = 'string'; value = $expression } }
+        }
+        if ($declaration -eq 'parameters') {
+            $config.parameters = @{ text = @{ type = 'string'; defaultValue = $value } }
+        }
+        else {
+            $config.functions = @(@{
+                namespace = 'example'
+                members = @{ text = @{ parameters = @(); output = @{ type = 'string'; value = $value } } }
+            })
+        }
+        $output = dsc --trace-level trace config resolve -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).outputs.text.value | Should -Match $canary
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match $canary
+    }
+
+    It 'Masks authored resource names and invalid copy counts in diagnostics' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = '[json(''{"secureString":"private-authored-name"}'').secureString]'
+                type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = 'public' }
+            })
+        }
+        $output = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results[0].name | Should -BeExactly 'private-authored-name'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-authored-name'
+
+        $config.resources[0].copy = @{
+            name = 'loop'
+            count = '[json(''{"secureString":"private-count"}'').secureString]'
+        }
+        $null = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-count|private-authored-name'
+    }
+
+    It 'Does not expose a sensitive computed dependency type on mismatch' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ kind = @{ type = 'secureString'; defaultValue = 'PrivateCanary/Resource' } }
+            resources = @(
+                @{ name = 'First'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'public' } }
+                @{
+                    name = 'Second'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    dependsOn = @("[resourceId(parameters('kind').secureString, 'First')]")
+                    properties = @{ output = 'public' }
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $null = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostics = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostics | Should -Match 'does not match'
+        $diagnostics | Should -Not -Match 'PrivateCanary/Resource'
+    }
+
     It 'Retains parent redaction while binding an inline Include' {
         $config = @{
             '$schema' = $schema
