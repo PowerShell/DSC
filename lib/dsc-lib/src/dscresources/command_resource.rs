@@ -708,9 +708,7 @@ pub fn get_schema(resource: &DscResource, context: &Context) -> Result<String, D
 
     let schema = get_uncached_schema(resource, target, context)?;
     let schema_text = serde_json::to_string(&schema)?;
-    if target.schema.is_none() {
-        cache_resource_schema(resource, target, schema);
-    }
+    cache_resource_schema(resource, target, schema);
     Ok(schema_text)
 }
 

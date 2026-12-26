@@ -324,7 +324,23 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 fn overlapping_network_discovery_preserves_provider_order() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use serde_json::json;
-    use std::{env, fs, path::PathBuf, process::Command, sync::{Arc, Barrier}, thread, time::{Duration, Instant}};
+    use std::{env, fs, path::PathBuf, process::Command, sync::mpsc, thread, time::{Duration, Instant}};
+    use tracing::{Event, Metadata, Subscriber, span::{Attributes, Id, Record}};
+
+    struct NotifyNetworkWait(mpsc::Sender<()>);
+    impl Subscriber for NotifyNetworkWait {
+        fn enabled(&self, metadata: &Metadata<'_>) -> bool { metadata.name() == "network_discovery_wait" }
+        fn new_span(&self, _: &Attributes<'_>) -> Id { Id::from_u64(1) }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            if self.enabled(event.metadata()) {
+                self.0.send(()).unwrap();
+            }
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
 
     const CHILD: &str = "DSC_TEST_NETWORK_PROVIDER_ORDER_ROOT";
     let Some(root) = env::var_os(CHILD) else {
@@ -382,24 +398,22 @@ fi
     refresh.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
     refresh.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
 
-    let started = Arc::new(Barrier::new(2));
-    let second = {
-        let started = Arc::clone(&started);
-        thread::spawn(move || {
+    let (entered, wait_for_overlap) = mpsc::channel();
+    let second = thread::spawn(move || {
+        tracing::subscriber::with_default(NotifyNetworkWait(entered), || {
             let shared = "Test/Shared".parse().unwrap();
             let only_b = "Test/OnlyB".parse().unwrap();
-            started.wait();
             CommandDiscovery::new(ProgressFormat::None).find(&[
                 DiscoveryFilter::new(&shared, None, None),
                 DiscoveryFilter::new(&only_b, None, None),
             ])
         })
-    };
-    started.wait();
-    thread::sleep(Duration::from_secs(1));
+    });
+    let entered = wait_for_overlap.recv_timeout(Duration::from_secs(10));
     fs::write(root.join("release"), "").unwrap();
     first.join().unwrap().unwrap();
     let found = second.join().unwrap().unwrap();
+    entered.expect("second lookup did not reach network discovery while B was running");
     assert_eq!(found[&"Test/Shared".parse().unwrap()][0].as_dsc_resource().unwrap().description.as_deref(), Some("A"));
     assert!(found.contains_key(&"Test/OnlyB".parse().unwrap()));
     assert_eq!(fs::read_to_string(called).unwrap(), "called\n", "the overlapping lookup should reuse provider B's results");

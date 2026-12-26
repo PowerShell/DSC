@@ -45,6 +45,7 @@ commands. Results from those commands aren't published to the invalidated cache.
 New standalone JSON-RPC resource invocations refresh Secret extension definitions without running
 Discover providers or action schema commands. An invocation already in flight keeps the definitions
 it started with.
+Inline schemas supplied by adapters aren't shared across resource lookups.
 
 DSC caches parsed file manifests from the resource search path and from local Discover extensions
 when they return file paths. A discovery scan still checks the current search paths, files, and

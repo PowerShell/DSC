@@ -16,13 +16,22 @@ struct ResourceSchemaCache {
 static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(RwLock::default);
 
 impl ResourceSchemaCache {
-    fn is_current(&self, source: &DscResource, target: &DscResource) -> bool {
+    fn is_eligible(&self, source: &DscResource, target: &DscResource) -> bool {
         let current = Some(self.generation);
-        source.discovery_generation == current && target.discovery_generation == current
+        target.schema.is_none()
+            && source.discovery_generation == current && target.discovery_generation == current
     }
 
-    fn insert_if_current(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
-        if self.is_current(source, target) {
+    fn get(&self, source: &DscResource, target: &DscResource) -> Option<Value> {
+        if self.is_eligible(source, target) {
+            self.entries.get(&target.type_name).and_then(|schemas| schemas.get(&target.version)).cloned()
+        } else {
+            None
+        }
+    }
+
+    fn insert(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
+        if self.is_eligible(source, target) {
             self.entries.entry(target.type_name.clone()).or_default().insert(target.version.clone(), schema);
         }
     }
@@ -34,16 +43,11 @@ impl ResourceSchemaCache {
 }
 
 pub(crate) fn get_resource_schema(source: &DscResource, target: &DscResource) -> Option<Value> {
-    let cache = RESOURCE_SCHEMAS.read().unwrap();
-    if cache.is_current(source, target) {
-        cache.entries.get(&target.type_name).and_then(|schemas| schemas.get(&target.version)).cloned()
-    } else {
-        None
-    }
+    RESOURCE_SCHEMAS.read().unwrap().get(source, target)
 }
 
 pub(crate) fn cache_resource_schema(source: &DscResource, target: &DscResource, schema: Value) {
-    RESOURCE_SCHEMAS.write().unwrap().insert_if_current(source, target, schema);
+    RESOURCE_SCHEMAS.write().unwrap().insert(source, target, schema);
 }
 
 pub(crate) fn invalidate_resource_schemas(generation: u64) {
@@ -228,17 +232,39 @@ mod tests {
         source.type_name = "Test/Adapter".parse().unwrap();
         let old_schema = json!({"type": "string"});
         let new_schema = json!({"type": "object"});
-        cache.insert_if_current(&source, &target, old_schema.clone());
+        cache.insert(&source, &target, old_schema.clone());
         cache.invalidate(1);
         assert!(!cache.entries.contains_key(&target.type_name));
         let mut current_source = source.clone();
         current_source.discovery_generation = Some(1);
         let mut current_target = target.clone();
         current_target.discovery_generation = Some(1);
-        cache.insert_if_current(&current_source, &current_target, new_schema.clone());
-        cache.insert_if_current(&source, &current_target, old_schema.clone());
-        cache.insert_if_current(&current_source, &target, old_schema);
+        cache.insert(&current_source, &current_target, new_schema.clone());
+        cache.insert(&source, &current_target, old_schema.clone());
+        cache.insert(&current_source, &target, old_schema);
         assert_eq!(cache.entries[&target.type_name][&target.version], new_schema);
+    }
+
+    #[test]
+    fn inline_target_schema_neither_reads_nor_overwrites_shared_schema() {
+        let mut cache = ResourceSchemaCache::default();
+        let mut target = DscResource::new();
+        target.type_name = "Test/Resource".parse().unwrap();
+        target.version = "1.0.0".parse().unwrap();
+        target.discovery_generation = Some(0);
+        let mut adapter = target.clone();
+        adapter.type_name = "Test/Adapter".parse().unwrap();
+        let mut other_adapter = adapter.clone();
+        other_adapter.type_name = "Test/OtherAdapter".parse().unwrap();
+        let shared = json!({"type": "object"});
+        let inline = json!({"type": "string"});
+        let mut inline_target = target.clone();
+        inline_target.schema = inline.as_object().cloned();
+
+        cache.insert(&adapter, &target, shared.clone());
+        assert_eq!(cache.get(&other_adapter, &inline_target), None);
+        cache.insert(&other_adapter, &inline_target, inline);
+        assert_eq!(cache.get(&adapter, &target), Some(shared));
     }
 
     #[test]

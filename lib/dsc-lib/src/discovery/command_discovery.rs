@@ -239,7 +239,10 @@ impl CommandDiscovery {
         let network = local.is_none();
         // Overlapping MCP requests must wait until network results have been published.
         let generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
-        let _network_run = network.then(|| NETWORK_DISCOVERY_RUN.lock().unwrap());
+        let _network_run = network.then(|| {
+            trace!(name: "network_discovery_wait", generation, "Acquiring the network discovery lock");
+            NETWORK_DISCOVERY_RUN.lock().unwrap()
+        });
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
