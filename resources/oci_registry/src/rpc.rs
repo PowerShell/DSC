@@ -283,22 +283,22 @@ mod tests {
             assert_eq!(records.len(), 2);
             assert!(records.iter().all(|record| record.get("installContext").is_none()));
         }
+    }
 
-        #[tokio::test]
-        async fn partial_discovery_keeps_metadata_without_pinning_it() {
-            let mut fixture = routes(false);
-            fixture.get_mut("/v2/_catalog?n=100").unwrap().1 =
-                json!({"repositories":["dsc/resource/test.oci","dsc/resource/unavailable"]}).to_string().into_bytes();
-            let server = RegistryServer::new(fixture, None);
-            for cache in [None, Some(tempfile::tempdir().unwrap())] {
-                let (artifacts, complete) = crate::oci::discover_with_pins(&server.url, None, 0, Instant::now(),
-                    cache.as_ref().map(|root| root.path()), false, |_, _, _| Ok(())).await.unwrap();
-                assert!(!complete);
-                let records = discovery_records("registry", artifacts, complete);
-                assert_eq!(records.len(), 1);
-                assert_eq!(records[0]["resourceMetadata"]["type"], "Test.Oci/Example");
-                assert!(records[0].get("installContext").is_none());
-            }
+    #[tokio::test]
+    async fn partial_discovery_keeps_metadata_without_pinning_it() {
+        let mut fixture = routes(false);
+        fixture.get_mut("/v2/_catalog?n=100").unwrap().1 =
+            json!({"repositories":["dsc/resource/test.oci","dsc/resource/unavailable"]}).to_string().into_bytes();
+        let server = RegistryServer::new(fixture, None);
+        for cache in [None, Some(tempfile::tempdir().unwrap())] {
+            let (artifacts, complete) = crate::oci::discover_with_pins(&server.url, None, 0, Instant::now(),
+                cache.as_ref().map(|root| root.path()), false, |_, _, _| Ok(())).await.unwrap();
+            assert!(!complete);
+            let records = discovery_records("registry", artifacts, complete);
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0]["resourceMetadata"]["type"], "Test.Oci/Example");
+            assert!(records[0].get("installContext").is_none());
         }
     }
     use std::io::Cursor;
