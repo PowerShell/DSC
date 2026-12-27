@@ -304,6 +304,30 @@ mod tests {
     }
 
     #[test]
+    fn completed_snapshot_rejects_grants_reflected_as_json_scalars() {
+        for (credential, echo) in [
+            ("123456", serde_json::json!(123456)),
+            ("true", serde_json::json!(true)),
+            ("null", serde_json::Value::Null),
+        ] {
+            let mut scan = Scan::default();
+            scan.next.pages.insert("page".into(), Page {
+                document: serde_json::json!({"repositories": [], "echo": echo}),
+                etag: Some("validator".into()),
+                link: Some("next".into()),
+                freshness: Freshness {
+                    control: Some("max-age=900".into()),
+                    date: Some("date".into()),
+                    expires: Some("expires".into()),
+                },
+            });
+            scan.remember_credential(Arc::from(credential));
+            scan.check_credentials();
+            assert!(scan.incomplete, "cache accepted a reflected {echo}");
+        }
+    }
+
+    #[test]
     fn credential_slots_keep_independent_snapshots_and_locks() {
         let root = tempfile::tempdir().unwrap();
         let base = Url::parse("https://registry.test/").unwrap();

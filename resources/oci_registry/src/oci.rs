@@ -971,8 +971,7 @@ pub(crate) async fn discover_cached(
                     store.discard()?;
                 }
             }
-            Err(error) if refresh => return Err(error),
-            Err(error) => cache_error(&mut warn, &error)?,
+            Err(error) => return Err(error),
         }
     }
     let http = http_client(retries, retry_deadline)?;
@@ -1002,7 +1001,9 @@ pub(crate) fn matches_credential(value: &Value, matches: &impl Fn(&str) -> bool)
         Value::String(text) => matches(text),
         Value::Array(values) => values.iter().any(|value| matches_credential(value, matches)),
         Value::Object(values) => values.iter().any(|(key, value)| matches(key) || matches_credential(value, matches)),
-        _ => false,
+        Value::Number(number) => matches(&number.to_string()),
+        Value::Bool(value) => matches(if *value { "true" } else { "false" }),
+        Value::Null => matches("null"),
     }
 }
 
@@ -1430,7 +1431,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn force_refresh_does_not_scan_past_a_held_snapshot_lock() {
+    async fn discovery_does_not_scan_past_a_held_snapshot_lock() {
         let server = RegistryServer::new(routes(false), None);
         let cache = tempfile::tempdir().unwrap();
         let lookup = |refresh| discover_cached(&server.url, None, 0,
@@ -1441,7 +1442,12 @@ pub(crate) mod tests {
         server.requests.lock().unwrap().clear();
         assert_eq!(lookup(true).await.unwrap_err(), discovery_cache::unavailable());
         assert!(server.requests.lock().unwrap().is_empty());
-        assert!(store.load().unwrap().unwrap().fresh());
+        let mut expired = store.load().unwrap().unwrap();
+        assert!(expired.fresh());
+        expired.checked = 1;
+        store.save(expired).unwrap();
+        assert_eq!(lookup(false).await.unwrap_err(), discovery_cache::unavailable());
+        assert!(server.requests.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

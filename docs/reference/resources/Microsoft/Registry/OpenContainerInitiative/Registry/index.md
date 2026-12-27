@@ -180,9 +180,9 @@ require revalidation sooner than the discovery interval. A `304 Not Modified` re
 previous policy for headers it omits. Credentials aren't stored in the cache.
 
 Set `DSC_OCI_DISCOVERY_REFRESH=1` before starting DSC to revalidate discovery metadata immediately.
-If a registry's cache is locked and can't be invalidated, DSC reports a warning for that registry
-instead of returning results that disagree with its cached installation metadata. This doesn't
-reinstall or update already installed resources.
+If discovery needs to refresh a registry and can't acquire its cache lock, DSC warns and skips
+that registry instead of returning results that may disagree with cached installation metadata.
+Refreshing doesn't reinstall or update already installed resources.
 
 Annotation metadata is returned through the Discover operation's `resourceMetadata` property.
 DSC imports it without executable commands, resource content, schemas, or local paths. Adapted

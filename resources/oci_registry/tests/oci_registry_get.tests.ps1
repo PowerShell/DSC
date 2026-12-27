@@ -44,7 +44,7 @@ Describe 'OCI Registry get' {
         '{"policy":true}' | dsc resource get -r Microsoft.Registry.OpenContainerInitiative/Registry -f - 2>$TestDrive\error.log
         $LASTEXITCODE | Should -Not -Be 0
     }
-    It 'reuses discovery across processes and revalidates on forced refresh' {
+    It 'reuses discovery across processes and revalidates on forced refresh' -Skip:(-not $canIsolateMachineSettings) {
         $previousAppData = $env:APPDATA
         $previousRefresh = $env:DSC_OCI_DISCOVERY_REFRESH
         $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
