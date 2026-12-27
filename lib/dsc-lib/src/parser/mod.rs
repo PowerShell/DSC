@@ -57,8 +57,12 @@ impl Statement {
     pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
         context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
             || self.expression_may_produce_sensitive_value(statement)
-            || (crate::configure::value_is_expression(statement) && context.user_functions.values()
-                .any(|function| self.expression_may_produce_sensitive_value(&function.output.value)))
+            || (crate::configure::value_is_expression(statement) && self.live_function_bodies_may_produce_sensitive_values(context))
+    }
+
+    pub(crate) fn live_function_bodies_may_produce_sensitive_values(&mut self, context: &Context) -> bool {
+        context.user_functions.values()
+            .any(|function| self.expression_may_produce_sensitive_value(&function.output.value))
     }
 
     pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {

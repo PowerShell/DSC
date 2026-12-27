@@ -905,10 +905,14 @@ impl Configurator {
             && config_resource.is_none() && export_input_adds_sensitivity(dsc_resource, properties);
         let export_hidden = resource.properties.as_ref().is_some_and(export_adds_sensitivity);
         let may_derive_sensitive = resource.properties.as_ref().is_some_and(|properties| {
+            let mut live_functions_sensitive = None;
             properties.values().any(|value| {
                 value_contains_expression(value)
                     && (export_hidden || schema.is_none() || self.context.has_sensitive_expression_inputs()
-                        || self.statement_parser.value_may_produce_sensitive_value(value))
+                        || self.statement_parser.value_may_produce_sensitive_value(value)
+                        || *live_functions_sensitive.get_or_insert_with(|| {
+                            self.statement_parser.live_function_bodies_may_produce_sensitive_values(&self.context)
+                        }))
             })
         });
         let result = if dsc_resource.is_group() {
@@ -2325,6 +2329,23 @@ mod tests {
             assert!(context.has_sensitive_expression_inputs());
             assert_eq!(context.reference("instance"), Some(&private));
         }
+    }
+
+    #[test]
+    fn configuration_classifies_properties_derived_from_live_function_bodies() {
+        let document = json!({"$schema": Configuration::default_schema_id_uri(), "resources": []});
+        let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
+        configurator.context.user_functions.insert("example.token".to_string(), serde_json::from_value(json!({
+            "output": {"type": "string", "value": r#"[json('{"secureString":"private-live-value"}').secureString]"#},
+        })).unwrap());
+        let mut target = crate::dscresources::dscresource::DscResource::new();
+        target.schema = json!({"type": "object"}).as_object().cloned();
+        let resource = serde_json::from_value(json!({
+            "type": "Test/Resource", "name": "Example", "properties": {"nested": {"token": "[example.token()]"}},
+        })).unwrap();
+        let result = configurator.get_properties(&resource, &target, Operation::Get).unwrap().unwrap();
+        assert_eq!(result["nested"]["token"], "private-live-value");
+        assert_eq!(configurator.context.property_sensitivity(), (false, true));
     }
 
     #[test]
