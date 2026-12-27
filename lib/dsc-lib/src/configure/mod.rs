@@ -1807,9 +1807,22 @@ impl Configurator {
                     } else {
                         &value
                     };
-                    check_length(name, constraint_value, parameter)?;
-                    check_allowed_values(name, constraint_value, parameter)?;
-                    check_number_limits(name, constraint_value, parameter)?;
+                    let sensitive = matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject)
+                        || (value_contains_expression(default_value) && self.context.has_sensitive_expression_inputs())
+                        || self.statement_parser.value_may_produce_sensitive_value(default_value)
+                        || crate::util::contains_secure_value(&value);
+                    let check_constraints = || {
+                        check_length(name, constraint_value, parameter)?;
+                        check_allowed_values(name, constraint_value, parameter)?;
+                        check_number_limits(name, constraint_value, parameter)
+                    };
+                    check_constraints().map_err(|error| {
+                        if sensitive {
+                            DscError::Validation(t!("configure.mod.sensitiveDefaultConstraintFailed", name = name).to_string())
+                        } else {
+                            error
+                        }
+                    })?;
 
                     if parameter.parameter_type == DataType::SecureString && value.is_string() && !is_secure_value(&value){
                         let secure_string = SecureString {
@@ -2405,6 +2418,24 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn sensitive_default_constraint_errors_omit_the_rejected_value() {
+        for (default, sensitive) in [
+            (json!(54321), false),
+            (json!(r#"[int(json('{"secureString":"54321"}').secureString)]"#), true),
+        ] {
+            let document = json!({
+                "$schema": Configuration::default_schema_id_uri(),
+                "parameters": {"count": {"type": "int", "minValue": 60000, "defaultValue": default}},
+                "resources": [],
+            });
+            let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
+            let error = configurator.set_context(None).unwrap_err().to_string();
+            assert_eq!(error.contains("54321"), !sensitive, "{error}");
+            assert_eq!(error.contains("constraint details are redacted"), sensitive, "{error}");
         }
     }
 

@@ -57,6 +57,8 @@ impl Statement {
     pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
         context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
             || self.expression_may_produce_sensitive_value(statement)
+            || (crate::configure::value_is_expression(statement) && context.user_functions.values()
+                .any(|function| self.expression_may_produce_sensitive_value(&function.output.value)))
     }
 
     pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
@@ -227,6 +229,22 @@ mod tests {
             assert!(error.contains(expected), "{error}");
             assert!(!error.contains("private-canary"), "{error}");
         }
+    }
+
+    #[test]
+    fn live_user_function_bodies_protect_the_callers_diagnostics() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        let function = serde_json::from_value(serde_json::json!({
+            "output": {
+                "type": "string",
+                "value": r#"[json('{"secureString":"private-live-function"}').secureString]"#,
+            },
+        })).unwrap();
+        let expression = "[example.token()]";
+        context.user_functions.insert("example.token".to_string(), function);
+        assert!(parser.redacts_expression_diagnostics(expression, &context));
+        assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "private-live-function");
     }
 
     #[test]

@@ -79,6 +79,11 @@ changes since the last release, see the [diff on GitHub][unreleased].
   unknown. Use `insert_reference` and `insert_variable` to keep diagnostic sensitivity synchronized
   with those values, and `properties`, `reference`, and `variable` to read them. This does not
   change the DSC CLI or configuration format.
+- **Breaking library API change:** `DscError` adds `ValueFreeFunctionArg`,
+  `RuntimeFunctionDuringResolve`, and `SecureValueTransformation`. Update exhaustive matches to
+  handle these variants. Invalid JSON text passed to `json()` now returns `ValueFreeFunctionArg`
+  instead of `Parser`; rejected counts or integer overflow in `range()` now return
+  `ValueFreeFunctionArg` instead of `FunctionArg`. Argument type and arity errors are unchanged.
 
 <!-- Unreleased change links -->
 
