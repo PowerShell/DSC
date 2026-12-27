@@ -204,15 +204,26 @@ impl ManifestCache {
         let revision = Self::read_revision(&lock)?;
         let file = directory.join("manifests.json");
         let (mut entries, mut dirty) = match std::fs::symlink_metadata(&file) {
-            Ok(metadata)
-                if metadata.is_file()
-                    && dsc_lib_security_context::has_user_tree_permissions(&file) =>
-            {
+            Ok(metadata) if metadata.is_file() => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if metadata.file_attributes() & 0x400 != 0 {
+                        return Err(crate::cache::invalid_path(&file));
+                    }
+                }
+                #[cfg(not(windows))]
+                if !dsc_lib_security_context::has_user_tree_permissions(&file) {
+                    return Err(crate::cache::invalid_path(&file));
+                }
+                let snapshot_file = File::open(&file)?;
+                #[cfg(windows)]
+                if !dsc_lib_security_context::has_private_user_file_permissions(&snapshot_file) {
+                    return Err(crate::cache::invalid_path(&file));
+                }
                 let snapshot = (metadata.len() <= MAX_BYTES).then(|| {
                     let mut bytes = Vec::new();
-                    File::open(&file)?
-                        .take(MAX_BYTES + 1)
-                        .read_to_end(&mut bytes)?;
+                    snapshot_file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
                     Ok::<_, DscError>(serde_json::from_slice::<
                         DiskCache<String, HashMap<PathBuf, Entry>>,
                     >(&bytes)?)
@@ -422,8 +433,18 @@ impl ManifestCache {
             engine: ENGINE_VERSION,
             entries: retained,
         };
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(self.file.parent().expect("cache file has a parent"))?;
+        let directory = self.file.parent().expect("cache file has a parent");
+        #[cfg(not(windows))]
+        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+        #[cfg(windows)]
+        let mut temporary = {
+            let temporary = tempfile::Builder::new()
+                .make_in(directory, dsc_lib_security_context::create_private_user_file)?;
+            if !dsc_lib_security_context::has_private_user_file_permissions(temporary.as_file()) {
+                return Err(crate::cache::invalid_path(temporary.path()));
+            }
+            temporary
+        };
         let mut writer = BufWriter::new(temporary.as_file_mut());
         serde_json::to_writer(&mut writer, &snapshot)?;
         writer.flush()?;
@@ -460,6 +481,32 @@ mod tests {
         let error = ManifestCache::open_at(root.path(), false).err().unwrap();
         assert!(error.to_string().contains(file.to_str().unwrap()));
         assert!(file.is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_snapshots_do_not_inherit_read_access() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        std::fs::create_dir(&directory).unwrap();
+        let output = std::process::Command::new("icacls.exe")
+            .arg(&directory)
+            .args(["/grant", "*S-1-5-32-545:(OI)(CI)(RX)"])
+            .output().unwrap();
+        assert!(output.status.success(), "icacls: {}", String::from_utf8_lossy(&output.stderr));
+
+        let snapshot = directory.join("manifests.json");
+        std::fs::write(&snapshot, "{}").unwrap();
+        assert!(ManifestCache::open_at(&directory, true).is_err(), "accepted a snapshot with inherited read access");
+        std::fs::remove_file(&snapshot).unwrap();
+
+        let manifest = root.path().join("manifest.yaml");
+        std::fs::write(&manifest, "manifest").unwrap();
+        let mut cache = read_cache(&directory);
+        cache.parse(&manifest, |_| true, || Ok("parsed".to_owned())).unwrap();
+        cache.finish();
+        let mut reopened = read_cache(&directory);
+        assert_eq!(reopened.parse::<String>(&manifest, |_| true, || panic!("expected a private cache hit")).unwrap(), "parsed");
     }
 
     #[test]

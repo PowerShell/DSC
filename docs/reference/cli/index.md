@@ -53,9 +53,12 @@ manifest conditions. The per-user store is limited to 8 MiB and expires entries 
 days. When the cache fills, it keeps manifests already used that day rather than rewriting the
 snapshot for each new miss. It lives under `%LOCALAPPDATA%\dsc\discovery-cache` on Windows and
 `~/.dsc/discovery-cache` on Linux and macOS, separate from DSC settings and installed resources.
-Discovery runs without this cache if the directory fails permission checks, in restricted resource-path mode, or when
-DSC is elevated. Configuration resource definitions, adapted manifests with inline `content`,
-manifest lists containing them, and network discovery results aren't persisted.
+Discovery runs without this cache if the directory or snapshot fails permission checks, in
+restricted resource-path mode, or when DSC is elevated. On Windows, snapshots don't inherit
+directory permissions and grant access only to the current user and trusted system principals.
+Configuration resource definitions, adapted manifests with inline `content`, manifest lists
+containing them, and network discovery results aren't persisted. In-memory network results can be
+reused only by lookups that overlapped the original provider discovery.
 
 ### function
 

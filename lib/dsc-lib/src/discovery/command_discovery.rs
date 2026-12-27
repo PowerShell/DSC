@@ -42,9 +42,15 @@ pub const DSC_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.resource.json", ".dsc.reso
 pub const DSC_CONFIG_RESOURCE_EXTENSIONS: [&str; 3] = [".dsc.configresource.json", ".dsc.configresource.yaml", ".dsc.configresource.yml"];
 
 static LOCAL_DISCOVERY: LazyLock<RwLock<Arc<LocalDiscovery>>> = LazyLock::new(RwLock::default);
-type ProviderSnapshots = Vec<(DscExtension, Arc<[ImportedManifest]>)>;
+#[derive(Clone)]
+struct NetworkSnapshot {
+    provider: DscExtension,
+    manifests: Arc<[ImportedManifest]>,
+    generation: u64,
+}
+
 static NETWORK_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
-static NETWORK_DISCOVERY: Mutex<ProviderSnapshots> = Mutex::new(Vec::new());
+static NETWORK_DISCOVERY: Mutex<Vec<NetworkSnapshot>> = Mutex::new(Vec::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
@@ -63,7 +69,7 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
     *complete = false;
     match scope {
         Invalidation::All | Invalidation::Path(_) => network.clear(),
-        Invalidation::Extension(name) => network.retain(|(extension, _)| &extension.type_name != *name),
+        Invalidation::Extension(name) => network.retain(|snapshot| &snapshot.provider.type_name != *name),
     }
     if matches!(scope, Invalidation::All) {
         RESOLVED_RESOURCE_PATHS.write().unwrap().clear();
@@ -243,6 +249,7 @@ impl CommandDiscovery {
             trace!(name: "network_discovery_wait", generation, "Acquiring the network discovery lock");
             NETWORK_DISCOVERY_RUN.lock().unwrap()
         });
+        let published_generation = NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire);
         let mut discovery_progress = if network {
             let mut progress = ProgressBar::new(1, self.progress_format)?;
             progress.write_activity(&t!("discovery.commandDiscovery.progressSearching"));
@@ -260,18 +267,18 @@ impl CommandDiscovery {
             None => (&mut network_resources, None),
         };
         let mut snapshots = Vec::new();
-        if network {
+        let mut reusable = if network && generation != published_generation
+            && self.discovery_mode != ResourceDiscoveryMode::DuringDeployment {
             // Only snapshot reads and publication synchronize with invalidation, not provider calls.
             let published = NETWORK_DISCOVERY.lock().unwrap();
-            if provider_generation == Some(invalidation_generation())
-                && generation != NETWORK_DISCOVERY_GENERATION.load(Ordering::Acquire)
-                && self.discovery_mode != ResourceDiscoveryMode::DuringDeployment {
-                snapshots.extend(published.iter().filter(|(provider, _)| context.extensions.iter().any(|extension| {
-                    extension.type_name == provider.type_name && extension.version == provider.version
-                        && extension.path == provider.path && extension.manifest == provider.manifest
-                })).cloned());
+            if provider_generation == Some(invalidation_generation()) {
+                published.clone()
+            } else {
+                Vec::new()
             }
-        }
+        } else {
+            Vec::new()
+        };
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
                 resources.get(filter.resource_type()).is_some_and(|resources|
@@ -287,10 +294,18 @@ impl CommandDiscovery {
                 continue;
             }
             // Replay at this provider's position so earlier providers keep precedence.
-            if let Some((_, manifests)) = snapshots.iter().find(|(provider, _)| provider.type_name == extension.type_name) {
-                for manifest in manifests.iter() {
+            if let Some(index) = reusable.iter().position(|snapshot| {
+                let provider = &snapshot.provider;
+                snapshot.generation > generation && extension.type_name == provider.type_name
+                    && extension.version == provider.version && extension.path == provider.path
+                    && extension.manifest == provider.manifest
+            }) {
+                let snapshot = reusable.swap_remove(index);
+                for manifest in snapshot.manifests.iter() {
                     Self::insert_extension_candidate(resources, manifest);
                 }
+                // Keep the originating generation: a replay must not extend its lifetime.
+                snapshots.push(snapshot);
                 continue;
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
@@ -324,7 +339,11 @@ impl CommandDiscovery {
                 Self::insert_extension_candidate(resources, manifest);
             }
             if network {
-                snapshots.push((extension.clone(), discovered_resources.into()));
+                snapshots.push(NetworkSnapshot {
+                    provider: extension.clone(),
+                    manifests: discovered_resources.into(),
+                    generation: published_generation + 1,
+                });
             }
         }
         if network {
@@ -332,7 +351,7 @@ impl CommandDiscovery {
             let mut published = NETWORK_DISCOVERY.lock().unwrap();
             if provider_generation == Some(invalidation_generation()) {
                 *published = snapshots;
-                NETWORK_DISCOVERY_GENERATION.fetch_add(1, Ordering::Release);
+                NETWORK_DISCOVERY_GENERATION.store(published_generation + 1, Ordering::Release);
             }
         }
         progress.write_increment(1);
