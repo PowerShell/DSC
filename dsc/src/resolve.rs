@@ -11,5 +11,5 @@ pub fn get_contents(input: &str) -> Result<(Option<String>, String), String> {
         Ok(root) => PathBuf::from(root),
         Err(_) => std::env::current_dir().map_err(|err| err.to_string())?,
     };
-    dsc_lib::configure::include::get_contents(input, &base)
+    dsc_lib::configure::include::get_contents_redacted(input, &base)
 }

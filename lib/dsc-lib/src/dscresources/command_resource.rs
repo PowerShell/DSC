@@ -39,9 +39,18 @@ fn invoke_native(
     returns: Option<&ReturnKind>, schema_kind: Option<&str>, executable: &str,
     fallback: impl FnOnce() -> Result<(i32, String, String), DscError>,
 ) -> Result<(i32, String, String), DscError> {
+    invoke_native_with_diagnostics(resource, operation, input, context, returns, schema_kind, executable, false, fallback)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn invoke_native_with_diagnostics(
+    resource: &DscResource, operation: &str, input: Option<&str>, context: &Context,
+    returns: Option<&ReturnKind>, schema_kind: Option<&str>, executable: &str, redact_diagnostics: bool,
+    fallback: impl FnOnce() -> Result<(i32, String, String), DscError>,
+) -> Result<(i32, String, String), DscError> {
     resource.manifest.as_ref().ok_or_else(|| DscError::MissingManifest(resource.type_name.to_string()))?.validate_transport()?;
     if use_jsonrpc(resource, executable, context) {
-        if let Some(result) = super::jsonrpc::invoke(resource, operation, input, schema_kind, returns, context)? {
+        if let Some(result) = super::jsonrpc::invoke(resource, operation, input, schema_kind, returns, context, redact_diagnostics)? {
             return Ok(result);
         }
         if executable.is_empty() {
@@ -684,13 +693,38 @@ fn invoke_validate_with_diagnostics(resource: &DscResource, config: &str, contex
 
     let target_resource = context.target_resource.as_ref().unwrap_or(resource);
     info!("{}", t!("dscresources.commandResource.invokeValidateUsing", resource = &resource.type_name, executable = &validate.executable));
-    let (_exit_code, stdout, _stderr) = invoke_native(resource, "validate", Some(config), context, None, None, &validate.executable, || {
-        let args = process_get_args(validate.args.as_ref(), config, target_resource, context)?;
-        let command_input = get_command_input(validate.input.as_ref(), config)?;
-        invoke_command(&validate.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
-    })?;
-    let result: ValidateResult = serde_json::from_str(&stdout)?;
-    Ok(result)
+    let redact_diagnostics = hide_values || validation_input_is_sensitive(resource, config, context);
+    let invoke = || {
+        let (_, stdout, _) = invoke_native_with_diagnostics(resource, "validate", Some(config), context, None, None,
+            &validate.executable, redact_diagnostics, || {
+                let prepare = || -> Result<_, DscError> {
+                    Ok((process_get_args(validate.args.as_ref(), config, target_resource, context)?,
+                        get_command_input(validate.input.as_ref(), config)?))
+                };
+                let (args, command_input) = if redact_diagnostics {
+                    crate::parser::without_input_tracing(prepare)?
+                } else {
+                    prepare()?
+                };
+                invoke_command_with_options(&validate.executable, args, command_input.stdin.as_deref(),
+                    resource.directory.as_deref(), resource_environment(context, command_input.env),
+                    manifest.exit_codes.as_ref(), CommandInvocationOptions { redact_diagnostics, ..Default::default() })
+            })?;
+        Ok(serde_json::from_str(&stdout)?)
+    };
+    if redact_diagnostics {
+        invoke().map_err(|error| {
+            let message = t!("dscresources.commandResource.sensitiveValidatorInvocationFailed").to_string();
+            match error {
+                DscError::JsonRpc { resource, code, .. } => DscError::JsonRpc { resource, code, message, data: None },
+                DscError::Command(_, code, _) | DscError::CommandExitFromManifest(_, code, _) =>
+                    DscError::Command(validate.executable.clone(), code, message),
+                _ => DscError::Operation(message),
+            }
+        })
+    } else {
+        invoke()
+    }
 }
 
 /// Get the JSON schema for a resource
@@ -1115,7 +1149,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         let mut filtered_stderr = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(stderr_line)) = stderr_reader.next_line().await {
             if redact_diagnostics {
-                warn!("{}", t!("extensions.jsonrpc.secretFailed"));
+                warn!("{}", t!("dscresources.commandResource.redactedChildDiagnostic"));
                 continue;
             }
             let filtered_stderr_line = log_stderr_line(&child_id, &stderr_line);
@@ -1244,7 +1278,7 @@ pub(crate) fn invoke_command_with_options(executable: &str, args: Option<Vec<Str
             },
             Err(err) => {
                 if options.redact_diagnostics {
-                    error!("{}", t!("extensions.jsonrpc.secretFailed"));
+                    error!("{}", t!("dscresources.commandResource.redactedChildDiagnostic"));
                 } else {
                     error!("{}", t!("dscresources.commandResource.runProcessError", executable = executable, error = err));
                 }

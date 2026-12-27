@@ -23,6 +23,7 @@ existRequiresDelete = "Configuration resource '%{resource}' was asked to set '_e
 secureOutput = "A configuration resource output must not contain a secure value"
 
 [dscresources.jsonrpc]
+redactedDiagnostic = "JSON-RPC resource diagnostic details are redacted"
 applicationError = "JSON-RPC resource error"
 protocolError = "Invalid JSON-RPC resource protocol message"
 invalidManifest = "Invalid JSON-RPC transport or executable fallback declaration for '%{resource}'"
@@ -69,9 +70,11 @@ maxLengthNotStringOrArray = "Parameter '%{name}' has maximum length constraint b
 
 minValueIsNull = "Parameter '%{name}' has minimum value constraint but is null"
 notMinValue = "Parameter '%{name}' has minimum value constraint of %{min_value} but is %{value}"
+belowMinimum = "Parameter '%{name}' is below its minimum value"
 minValueNotInteger = "Parameter '%{name}' has minimum value constraint but is not an integer"
 maxValueIsNull = "Parameter '%{name}' has maximum value constraint but is null"
 notMaxValue = "Parameter '%{name}' has maximum value constraint of %{max_value} but is %{value}"
+aboveMaximum = "Parameter '%{name}' is above its maximum value"
 maxValueNotInteger = "Parameter '%{name}' has maximum value constraint but is not an integer"
 
 allowedValuesIsNull = "Parameter '%{name}' has allowed values constraint but is null"
@@ -115,11 +118,10 @@ processingParameter = "Processing parameter '%{name}'"
 setDefaultParameter = "Set default parameter '%{name}'"
 secureDefaultEvaluationFailed = "Failed to evaluate the default for secure parameter '%{name}'"
 sensitiveDefaultConstraintFailed = "The default for parameter '%{name}' failed validation; constraint details are redacted"
-setSecureParameter = "Set secure parameter '%{name}'"
-setParameter = "Set parameter '%{name}' to '%{value}'"
+boundParameter = "Set parameter '%{name}'"
 parameterNotDefined = "Parameter '%{name}' is not defined in configuration"
 noVariables = "No variables defined in configuration"
-setVariable = "Set variable '%{name}' to '%{value}'"
+boundVariable = "Set variable '%{name}'"
 parameterNotSecureString = "Parameter '%{name}' is not a secure string"
 parameterNotSecureObject = "Parameter '%{name}' is not a secure object"
 parameterNotString = "Parameter '%{name}' is not a string"
@@ -303,6 +305,8 @@ processTrace = "PID %{process_id}: %{message}"
 processTraceWithTarget = "PID %{process_id}: %{target}: %{line_number}: %{message}"
 redactedSchemaErrorMessage = "'secureString' and 'secureObject' values are not compatible with the schema, use '.secureString' or '.secureObject' in an expression to convert to string or object"
 sensitiveSchemaErrorMessage = "Resource data does not match the schema; sensitive values have been redacted"
+sensitiveValidatorInvocationFailed = "Resource validation failed; invocation details are redacted"
+redactedChildDiagnostic = "Child process diagnostic details are redacted"
 schemaErrorLocation = "%{message}; instance path '%{instancePath}', schema path '%{schemaPath}'"
 invokeNotSupportedForResources = "Operation argument 'invoke' is not supported for resources"
 
@@ -1002,6 +1006,7 @@ batchCallNameBudgetExceeded = "Batch exceeds maximum cumulative call-name metada
 
 [parser]
 sensitiveExpressionFailed = "Failed to evaluate expression; expression details are redacted"
+redactedSyntaxError = "Expression syntax error at line %{line}, column %{column}; expression details are redacted"
 secureValueTransformation = "Secure values must be passed intact; converting them or accessing their contents in expressions is not supported"
 parsingStatement = "Parsing statement: %{statement}"
 failedToParse = "Unable to parse: %{statement}"
@@ -1220,6 +1225,7 @@ noParameters = "No parameters specified"
 [configure.resolve]
 inputEvaluationFailed = "Failed to evaluate configuration input for '%{resource_type}'; expression details are redacted"
 childInputBindingFailed = "Failed to bind child configuration inputs; binding details are redacted"
+includeLoadFailed = "Failed to load configuration include; input details are redacted"
 secureOutputEvaluationFailed = "Failed to evaluate secure output '%{name}'; expression details are redacted"
 staticContextRequired = "Configuration resolution requires a context created with new_for_resolve."
 resourceError = "Failed to resolve resource '%{name}': %{error}"

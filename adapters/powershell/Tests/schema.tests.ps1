@@ -1142,7 +1142,7 @@ class Schema_ObservedResource : OMI_BaseResource
         $diagnostic | Should -Not -Match $Canary
         $diagnostic | Should -Match 'redacted|<secureValue>'
         if ($InputKind -eq 'expression') {
-            $diagnostic | Should -Match "Failed to evaluate property 'credential'"
+            $diagnostic | Should -Match 'Expression syntax error at line 1, column \d+'
         }
     }
 

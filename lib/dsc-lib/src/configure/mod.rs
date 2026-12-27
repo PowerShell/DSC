@@ -26,7 +26,7 @@ use crate::util::{resource_id, is_secure_value};
 use self::config_doc::{Configuration, DataType, MicrosoftDscMetadata, Operation, SecurityContextKind};
 use self::depends_on::get_resource_invocation_order;
 use self::config_result::{ConfigurationExportResult, ConfigurationGetResult, ConfigurationSetResult, ConfigurationTestResult};
-use self::constraints::{check_length, check_number_limits, check_allowed_values};
+use self::constraints::{check_length, check_number_limits, check_number_limits_redacted, check_allowed_values};
 use dsc_lib_security_context::{SecurityContext, get_security_context};
 use rust_i18n::t;
 use serde::Deserialize;
@@ -98,7 +98,15 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Contex
 }
 
 fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
-    let sensitive = context.has_sensitive_expression_inputs()
+    let (properties_sensitive, _) = context.property_sensitivity();
+    let properties_sensitive = properties_sensitive && !(context.properties_awaiting_schema
+        && context.properties().is_some_and(|properties| {
+            input_diagnostic_schema(resource).is_some_and(|schema| {
+                let input = Value::Object(properties.clone());
+                redact_expression_inputs(&input, &schema) == input
+            })
+        }));
+    let sensitive = context.has_sensitive_evaluated_inputs() || properties_sensitive
         || reference_output_is_sensitive(context, resource, &value);
     context.insert_reference(id, value, sensitive);
 }
@@ -905,14 +913,10 @@ impl Configurator {
             && config_resource.is_none() && export_input_adds_sensitivity(dsc_resource, properties);
         let export_hidden = resource.properties.as_ref().is_some_and(export_adds_sensitivity);
         let may_derive_sensitive = resource.properties.as_ref().is_some_and(|properties| {
-            let mut live_functions_sensitive = None;
             properties.values().any(|value| {
                 value_contains_expression(value)
                     && (export_hidden || schema.is_none() || self.context.has_sensitive_expression_inputs()
-                        || self.statement_parser.value_may_produce_sensitive_value(value)
-                        || *live_functions_sensitive.get_or_insert_with(|| {
-                            self.statement_parser.live_function_bodies_may_produce_sensitive_values(&self.context)
-                        }))
+                        || self.statement_parser.value_may_produce_sensitive_value(value))
             })
         });
         let result = if dsc_resource.is_group() {
@@ -933,6 +937,9 @@ impl Configurator {
                 || schema.as_ref().is_none_or(|schema| redact_expression_inputs(&value, schema) != value)
         });
         self.context.set_evaluated_properties(result.clone(), sensitive, may_derive_sensitive);
+        self.context.properties_awaiting_schema = schema.is_none() && !export_hidden && !may_derive_sensitive
+            && result.as_ref().is_some_and(|properties| !export_adds_sensitivity(properties)
+                && !self.statement_parser.value_may_produce_sensitive_value(&Value::Object(properties.clone())));
 
         // Clear copy loop context after processing resource
         self.context.copy.clear();
@@ -1689,6 +1696,15 @@ impl Configurator {
     ///
     /// This function will return an error if the parameters are invalid.
     pub fn set_context(&mut self, parameters_input: Option<&Value>) -> Result<(), DscError> {
+        if self.context.inherited_sensitive_inputs {
+            return evaluate_with_redacted_diagnostics(|| self.bind_context(parameters_input), || {
+                t!("configure.resolve.childInputBindingFailed").to_string()
+            });
+        }
+        self.bind_context(parameters_input)
+    }
+
+    fn bind_context(&mut self, parameters_input: Option<&Value>) -> Result<(), DscError> {
         let config = serde_json::from_str::<Configuration>(self.json.as_str())?;
 
         self.context.classify_configuration_inputs(&config);
@@ -1721,7 +1737,7 @@ impl Configurator {
                     debug!("{}", t!("configure.mod.validatingParameter", name = name));
                     check_length(&name, &value, constraint)?;
                     check_allowed_values(&name, &value, constraint)?;
-                    check_number_limits(&name, &value, constraint)?;
+                    check_number_limits_redacted(&name, &value, constraint)?;
                     // TODO: additional array constraints
                     // TODO: object constraints
 
@@ -1749,12 +1765,7 @@ impl Configurator {
                         _ => value.clone(),
                     };
                     validate_parameter_type(&name, &value, &constraint.parameter_type)?;
-                    if self.context.inherited_sensitive_inputs || matches!(constraint.parameter_type, DataType::SecureString | DataType::SecureObject)
-                        || crate::util::contains_secure_value(&value) {
-                        info!("{}", t!("configure.mod.setSecureParameter", name = name));
-                    } else {
-                        info!("{}", t!("configure.mod.setParameter", name = name, value = value));
-                    }
+                    info!("{}", t!("configure.mod.boundParameter", name = name));
 
                     self.context.parameters.insert(name.clone(), (value.clone(), constraint.parameter_type.clone()));
                     if let Some(parameters) = &mut self.config.parameters
@@ -1782,8 +1793,12 @@ impl Configurator {
                 debug!("{}", t!("configure.mod.processingParameter", name = name));
                 if let Some(default_value) = &parameter.default_value {
                     debug!("{}", t!("configure.mod.setDefaultParameter", name = name));
+                    let secure_type = matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject);
+                    let sensitive_source = secure_type
+                        || (value_contains_expression(default_value) && self.context.has_sensitive_expression_inputs())
+                        || self.statement_parser.value_may_produce_sensitive_value(default_value);
                     self.context.process_mode.set(ProcessMode::ParametersDefault);
-                    let mut evaluate_default = || {
+                    let evaluate_default = || {
                         if self.context.process_mode.is_static_resolution() {
                             resolve::evaluate_value(&mut self.statement_parser, &self.context, default_value)
                         } else if let Some(value) = default_value.as_str() {
@@ -1793,11 +1808,14 @@ impl Configurator {
                         }
                     };
                     // Defaults are still plaintext until secure parameter wrapping below.
-                    let result = if matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject) {
+                    let result = if secure_type {
                         crate::parser::without_input_tracing(evaluate_default)
-                            .map_err(|_| DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()))
+                            .map_err(|error| match error {
+                                DscError::ExpressionSyntax { .. } => error,
+                                _ => DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()),
+                            })
                     } else {
-                        evaluate_default()
+                        evaluate_with_redacted_diagnostics(evaluate_default, || t!("parser.sensitiveExpressionFailed").to_string())
                     };
                     self.context.process_mode.set(ProcessMode::Normal);
                     let mut value = result?;
@@ -1811,14 +1829,16 @@ impl Configurator {
                     } else {
                         &value
                     };
-                    let sensitive = matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject)
-                        || (value_contains_expression(default_value) && self.context.has_sensitive_expression_inputs())
-                        || self.statement_parser.value_may_produce_sensitive_value(default_value)
+                    let sensitive = sensitive_source
                         || crate::util::contains_secure_value(&value);
                     let check_constraints = || {
                         check_length(name, constraint_value, parameter)?;
                         check_allowed_values(name, constraint_value, parameter)?;
-                        check_number_limits(name, constraint_value, parameter)
+                        if config.resources.is_empty() {
+                            check_number_limits(name, constraint_value, parameter)
+                        } else {
+                            check_number_limits_redacted(name, constraint_value, parameter)
+                        }
                     };
                     check_constraints().map_err(|error| {
                         if sensitive {
@@ -1873,24 +1893,16 @@ impl Configurator {
         for (name, value) in variables {
             let sensitive = self.statement_parser.value_may_produce_sensitive_value(value)
                 || (value_contains_expression(value) && self.context.has_sensitive_expression_inputs());
-            let new_value = if self.context.process_mode.is_static_resolution() {
-                let mut evaluate = || resolve::evaluate_value(&mut self.statement_parser, &self.context, value);
-                if sensitive {
-                    evaluate_with_redacted_diagnostics(evaluate, || t!("parser.sensitiveExpressionFailed").to_string())?
+            let new_value = evaluate_with_redacted_diagnostics(|| {
+                if self.context.process_mode.is_static_resolution() {
+                    resolve::evaluate_value(&mut self.statement_parser, &self.context, value)
+                } else if let Some(string) = value.as_str() {
+                    self.statement_parser.parse_and_execute(string, &self.context)
                 } else {
-                    evaluate()?
+                    Ok(value.clone())
                 }
-            } else if let Some(string) = value.as_str() {
-                self.statement_parser.parse_and_execute(string, &self.context)?
-            } else {
-                value.clone()
-            };
-            let logged_value = if sensitive || self.context.inherited_sensitive_inputs || crate::util::contains_secure_value(&new_value) {
-                Value::String(parameters::SECURE_VALUE_REDACTED.to_string())
-            } else {
-                new_value.clone()
-            };
-            info!("{}", t!("configure.mod.setVariable", name = name, value = logged_value));
+            }, || t!("parser.sensitiveExpressionFailed").to_string())?;
+            info!("{}", t!("configure.mod.boundVariable", name = name));
             self.context.insert_variable(name.to_string(), new_value, sensitive);
         }
         Ok(())
@@ -2226,12 +2238,8 @@ mod tests {
         for schema in [Some(&schema), None] {
             let error = invoke_resource_property_expressions(&mut parser, &context, properties.as_object(), schema, None)
                 .unwrap_err().to_string();
-            if schema.is_some() {
-                assert!(error.contains("Failed to evaluate property 'account'"), "{error}");
-            } else {
-                assert!(error.contains("expression details are redacted"), "{error}");
-                assert!(!error.contains("account"), "{error}");
-            }
+            assert!(error.contains("Expression syntax error at line 1, column"), "{error}");
+            assert!(!error.contains("account"), "{error}");
             assert!(!error.contains("private-canary"), "{error}");
         }
 
@@ -2328,6 +2336,26 @@ mod tests {
             store_reference(&mut context, resource, "instance".to_string(), private.clone());
             assert!(context.has_sensitive_expression_inputs());
             assert_eq!(context.reference("instance"), Some(&private));
+        }
+
+        #[test]
+        fn configuration_reference_rechecks_inputs_only_when_the_schema_was_missing() {
+            let mut resource = crate::actions::dscaction::DscAction::new();
+            resource.input_schema = json!({"properties": {"secret": {"writeOnly": true}}}).as_object().cloned();
+            for (input, awaiting_schema, derived, sensitive) in [
+                (json!({"name": "public"}), true, false, false),
+                (json!({"secret": "private"}), true, false, true),
+                (json!({"name": "derived"}), false, true, true),
+            ] {
+                let mut context = Context::new();
+                context.set_evaluated_properties(input.as_object().cloned(), true, derived);
+                context.properties_awaiting_schema = awaiting_schema;
+                let output = json!({"name": "result"});
+                store_reference(&mut context, &resource, "instance".to_string(), output.clone());
+                context.set_evaluated_properties(None, false, false);
+                assert_eq!(context.has_sensitive_evaluated_inputs(), sensitive);
+                assert_eq!(context.reference("instance"), Some(&output));
+            }
         }
     }
 

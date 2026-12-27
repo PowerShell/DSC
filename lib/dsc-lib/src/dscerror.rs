@@ -131,6 +131,10 @@ pub enum DscError {
     #[error("{t}: {0}", t = t!("dscerror.parser"))]
     Parser(String),
 
+    #[error("{t}: {reason}", t = t!("dscerror.parser"),
+        reason = t!("parser.redactedSyntaxError", line = .line, column = .column))]
+    ExpressionSyntax { line: usize, column: usize },
+
     #[error("{t}: {message}", t = t!("dscerror.parser"))]
     RuntimeFunctionDuringResolve { message: String },
 

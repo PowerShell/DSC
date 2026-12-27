@@ -56,13 +56,18 @@ impl Configurator {
     /// # Errors
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_include(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
-        Self::new_for_include_with_sensitivity(json, dsc_version, false)
+        Self::new_for_include_with_sensitivity(json, dsc_version, true)
     }
 
     fn new_for_include_with_sensitivity(json: &str, dsc_version: SemanticVersion, sensitive: bool) -> Result<Self, DscError> {
         let value: Value = serde_json::from_str(json)?;
         validate_document(&value, sensitive)?;
-        let config: Configuration = serde_json::from_value(value)?;
+        let config = || Ok(serde_json::from_value::<Configuration>(value)?);
+        let config = if sensitive {
+            evaluate_with_redacted_diagnostics(config, || t!("configure.resolve.includeLoadFailed").to_string())?
+        } else {
+            config()?
+        };
         if let Some(required) = config.directives.as_ref().and_then(|d| d.version.as_ref())
             && !required.matches(&dsc_version)
         {
@@ -368,47 +373,59 @@ impl Configurator {
         });
         resource.properties = if resource.resource_type == INCLUDE {
             let mut descriptor = properties.unwrap_or_default();
+            let sensitive_path = sensitive || ["configurationFile", "parametersFile"].iter().any(|key| {
+                descriptor.get(*key).is_some_and(super::value_contains_expression)
+            });
             // Includes are ordinary resources: inline configurations receive a parent pass.
             for value in descriptor.values_mut() {
                 *value = evaluate_without_input_diagnostics(&resource.resource_type, || {
                     evaluate_value(&mut self.statement_parser, property_context, value)
                 })?;
             }
-            let input = serde_json::to_string(&descriptor)?;
-            let include: Include = serde_json::from_str(&input)?;
-            let (parameters, document) =
-                include::get_contents(&input, base).map_err(DscError::Validation)?;
-            let parameters = parameters
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?;
-            let child_base;
-            let mut path = None;
-            if let IncludeKind::ConfigurationFile(file) = include.configuration {
-                let file = include::normalize_path(Path::new(&file), base)
-                    .map_err(DscError::Validation)?
-                    .canonicalize()?;
-                if files.contains(&file) {
-                    let mut chain: Vec<_> = files.iter().map(|p| p.display().to_string()).collect();
-                    chain.push(file.display().to_string());
+            let load = || {
+                let input = serde_json::to_string(&descriptor)?;
+                let include: Include = serde_json::from_str(&input)?;
+                let (parameters, document) =
+                    include::get_contents(&input, base).map_err(DscError::Validation)?;
+                let parameters = parameters.as_deref().map(serde_json::from_str).transpose()?;
+                let path = if let IncludeKind::ConfigurationFile(file) = include.configuration {
+                    Some(include::normalize_path(Path::new(&file), base)
+                        .map_err(DscError::Validation)?.canonicalize()?)
+                } else {
+                    None
+                };
+                Ok((parameters, document, path))
+            };
+            let (parameters, document, path) = if sensitive_path {
+                evaluate_with_redacted_diagnostics(load, || t!("configure.resolve.includeLoadFailed").to_string())?
+            } else {
+                load()?
+            };
+            let child_base = if let Some(file) = &path {
+                if files.contains(file) {
+                    let chain = if sensitive_path {
+                        crate::configure::parameters::SECURE_VALUE_REDACTED.to_string()
+                    } else {
+                        files.iter().chain(std::iter::once(file))
+                            .map(|p| p.display().to_string()).collect::<Vec<_>>().join(" -> ")
+                    };
                     return Err(DscError::Validation(
-                        t!("configure.resolve.includeCycle", chain = chain.join(" -> "))
+                        t!("configure.resolve.includeCycle", chain = chain)
                             .to_string(),
                     ));
                 }
-                child_base = file.parent().unwrap_or(base).to_path_buf();
                 files.push(file.clone());
-                path = Some(file);
+                file.parent().unwrap_or(base)
             } else {
-                child_base = base.to_path_buf();
-            }
+                base
+            };
             let child = self.resolve_child(
                 &document,
                 parameters.as_ref(),
-                &child_base,
+                child_base,
                 files,
                 preserve_properties,
-                sensitive,
+                true,
             )?;
             if path.is_some() {
                 files.pop();
@@ -468,15 +485,15 @@ impl Configurator {
         preserve_properties: &[FullyQualifiedTypeName],
         sensitive: bool,
     ) -> Result<Configuration, DscError> {
-        let json = parse_input_to_json(document)?;
-        let mut child = Self::new_for_resolve_with_sensitivity(&json, self.context.dsc_version.clone(), sensitive)?;
-        if sensitive {
-            evaluate_with_redacted_diagnostics(|| child.set_context(parameters), || {
-                t!("configure.resolve.childInputBindingFailed").to_string()
-            })?;
+        let json = if sensitive {
+            evaluate_with_redacted_diagnostics(|| parse_input_to_json(document), || {
+                t!("configure.resolve.includeLoadFailed").to_string()
+            })?
         } else {
-            child.set_context(parameters)?;
-        }
+            parse_input_to_json(document)?
+        };
+        let mut child = Self::new_for_resolve_with_sensitivity(&json, self.context.dsc_version.clone(), sensitive)?;
+        child.set_context(parameters)?;
         child.resolve_inner(base, files, preserve_properties)
     }
 }
@@ -797,7 +814,7 @@ mod tests {
         for (parameters, rejected) in [(Some(&supplied), "65432"), (None, "54321")] {
             let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], false)
                 .unwrap_err().to_string();
-            assert!(error.contains(rejected), "{error}");
+            assert!(error.contains("minimum value"), "{error}");
             let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], true)
                 .unwrap_err().to_string();
             assert!(error.contains("binding details are redacted"), "{error}");

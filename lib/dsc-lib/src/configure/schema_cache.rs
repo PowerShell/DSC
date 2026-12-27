@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use std::{collections::{BTreeMap, HashMap}, sync::{Arc, LazyLock, Mutex, RwLock}};
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, LazyLock, Mutex, RwLock}};
 use jsonschema::{Draft, Registry, Validator, uri};
 use serde_json::{Value, json};
 
@@ -10,7 +10,28 @@ use crate::{dscerror::DscError, dscresources::dscresource::DscResource, types::{
 #[derive(Default)]
 struct ResourceSchemaCache {
     generation: u64,
-    entries: BTreeMap<FullyQualifiedTypeName, HashMap<ResourceVersion, Value>>,
+    entries: HashMap<(SchemaResourceIdentity, SchemaResourceIdentity), Value>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct SchemaResourceIdentity {
+    type_name: FullyQualifiedTypeName,
+    version: ResourceVersion,
+    path: Option<PathBuf>,
+    cache_manifest: Option<PathBuf>,
+    adapter: Option<FullyQualifiedTypeName>,
+}
+
+impl From<&DscResource> for SchemaResourceIdentity {
+    fn from(resource: &DscResource) -> Self {
+        Self {
+            type_name: resource.type_name.clone(),
+            version: resource.version.clone(),
+            path: resource.path.clone(),
+            cache_manifest: resource.cache_manifest.clone(),
+            adapter: resource.require_adapter.clone(),
+        }
+    }
 }
 
 static RESOURCE_SCHEMAS: LazyLock<RwLock<ResourceSchemaCache>> = LazyLock::new(RwLock::default);
@@ -24,7 +45,7 @@ impl ResourceSchemaCache {
 
     fn get(&self, source: &DscResource, target: &DscResource) -> Option<Value> {
         if self.is_eligible(source, target) {
-            self.entries.get(&target.type_name).and_then(|schemas| schemas.get(&target.version)).cloned()
+            self.entries.get(&(source.into(), target.into())).cloned()
         } else {
             None
         }
@@ -32,7 +53,7 @@ impl ResourceSchemaCache {
 
     fn insert(&mut self, source: &DscResource, target: &DscResource, schema: Value) {
         if self.is_eligible(source, target) {
-            self.entries.entry(target.type_name.clone()).or_default().insert(target.version.clone(), schema);
+            self.entries.insert((source.into(), target.into()), schema);
         }
     }
 
@@ -51,7 +72,6 @@ pub(crate) fn cache_resource_schema(source: &DscResource, target: &DscResource, 
 }
 
 pub(crate) fn invalidate_resource_schemas(generation: u64) {
-    // The type/version key does not identify the manifest path or provider.
     RESOURCE_SCHEMAS.write().unwrap().invalidate(generation);
 }
 
@@ -234,7 +254,7 @@ mod tests {
         let new_schema = json!({"type": "object"});
         cache.insert(&source, &target, old_schema.clone());
         cache.invalidate(1);
-        assert!(!cache.entries.contains_key(&target.type_name));
+        assert!(cache.entries.is_empty());
         let mut current_source = source.clone();
         current_source.discovery_generation = Some(1);
         let mut current_target = target.clone();
@@ -242,7 +262,7 @@ mod tests {
         cache.insert(&current_source, &current_target, new_schema.clone());
         cache.insert(&source, &current_target, old_schema.clone());
         cache.insert(&current_source, &target, old_schema);
-        assert_eq!(cache.entries[&target.type_name][&target.version], new_schema);
+        assert_eq!(cache.get(&current_source, &current_target), Some(new_schema));
     }
 
     #[test]
@@ -265,6 +285,29 @@ mod tests {
         assert_eq!(cache.get(&other_adapter, &inline_target), None);
         cache.insert(&other_adapter, &inline_target, inline);
         assert_eq!(cache.get(&adapter, &target), Some(shared));
+    }
+
+    #[test]
+    fn resource_schemas_are_isolated_by_provider_and_manifest() {
+        let mut cache = ResourceSchemaCache::default();
+        let mut target = DscResource::new();
+        target.type_name = "Test/Resource".parse().unwrap();
+        target.discovery_generation = Some(0);
+        let mut adapter = target.clone();
+        adapter.type_name = "Test/Adapter".parse().unwrap();
+        adapter.path = Some("first/adapter.dsc.resource.json".into());
+        let mut other_manifest = adapter.clone();
+        other_manifest.path = Some("second/adapter.dsc.resource.json".into());
+        let mut other_provider = adapter.clone();
+        other_provider.type_name = "Test/OtherAdapter".parse().unwrap();
+        let public = json!({"type": "object"});
+        let sensitive = json!({"properties": {"token": {"writeOnly": true}}});
+        cache.insert(&adapter, &target, public.clone());
+        assert_eq!(cache.get(&other_manifest, &target), None);
+        assert_eq!(cache.get(&other_provider, &target), None);
+        cache.insert(&other_manifest, &target, sensitive.clone());
+        assert_eq!(cache.get(&adapter, &target), Some(public));
+        assert_eq!(cache.get(&other_manifest, &target), Some(sensitive));
     }
 
     #[test]

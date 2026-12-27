@@ -8,7 +8,7 @@ use crate::resources::resource_invoke::ResourceInvoke;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
-use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
 
 use super::config_doc::{Configuration, DataType, RestartRequired, SecurityContextKind};
 use super::parameters::SECURE_VALUE_REDACTED;
@@ -88,6 +88,7 @@ pub struct Context {
     pub processing_parameter_defaults: bool,
     properties: Option<Map<String, Value>>,
     properties_sensitive: bool,
+    pub(super) properties_awaiting_schema: bool,
     evaluated_properties_sensitive: bool,
     references: Map<String, Value>,
     sensitive_references: HashSet<String>,
@@ -108,10 +109,16 @@ pub struct Context {
     pub system_root: PathBuf,
     pub target_resource: Option<DscResource>,
     pub user_functions: HashMap<String, UserFunctionDefinition>,
+    function_body_sensitivity: RefCell<HashMap<String, (String, bool)>>,
     variables: Map<String, Value>,
 }
 
 impl Context {
+    /// Treat inputs inherited from an unclassified parent envelope as sensitive.
+    pub fn mark_inherited_inputs_sensitive(&mut self) {
+        self.inherited_sensitive_inputs = true;
+    }
+
     /// Record declared diagnostic sensitivity without binding or evaluating values.
     pub fn classify_configuration_inputs(&mut self, config: &Configuration) {
         let mut parser = crate::parser::Statement::new().ok();
@@ -121,7 +128,6 @@ impl Context {
                     parser.as_mut().is_none_or(|parser| parser.value_may_produce_sensitive_value(value))
                 }))
             || config.functions.iter().flatten().flat_map(|function| function.members.values())
-                .chain(self.user_functions.values())
                 .any(|function| has_secure_function_signature(function)
                     || parser.as_mut().is_none_or(|parser| parser.expression_may_produce_sensitive_value(&function.output.value)));
     }
@@ -136,7 +142,26 @@ impl Context {
             || self.parameters.values().any(|(value, kind)| {
                 is_secure_type(kind) || crate::util::contains_secure_value(value)
             })
-            || self.user_functions.values().any(has_secure_function_signature)
+            || self.has_sensitive_functions()
+    }
+
+    fn has_sensitive_functions(&self) -> bool {
+        let mut cache = self.function_body_sensitivity.borrow_mut();
+        cache.retain(|name, _| self.user_functions.contains_key(name));
+        let mut parser = None;
+        self.user_functions.iter().any(|(name, function)| {
+            if has_secure_function_signature(function) {
+                return true;
+            }
+            let body = &function.output.value;
+            if let Some((previous, sensitive)) = cache.get(name) && previous == body {
+                return *sensitive;
+            }
+            let sensitive = parser.get_or_insert_with(|| crate::parser::Statement::new().ok())
+                .as_mut().is_none_or(|parser| parser.expression_may_produce_sensitive_value(body));
+            cache.insert(name.clone(), (body.clone(), sensitive));
+            sensitive
+        })
     }
 
     /// Borrow the current resource inputs.
@@ -171,6 +196,7 @@ impl Context {
 
     pub(super) fn set_evaluated_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool, derived: bool) {
         self.properties_sensitive = properties.is_some() && sensitive;
+        self.properties_awaiting_schema = false;
         self.evaluated_properties_sensitive = properties.is_some() && derived;
         self.properties = properties;
     }
@@ -301,6 +327,7 @@ impl Context {
             processing_parameter_defaults: false,
             properties: None,
             properties_sensitive: false,
+            properties_awaiting_schema: false,
             evaluated_properties_sensitive: false,
             references: Map::new(),
             sensitive_references: HashSet::new(),
@@ -308,6 +335,7 @@ impl Context {
             sensitive_names: HashSet::new(),
             sensitive_declarations: false,
             inherited_sensitive_inputs: false,
+            function_body_sensitivity: RefCell::default(),
             restart_required: None,
             security_context: match get_security_context() {
                 SecurityContext::Admin => SecurityContextKind::Elevated,

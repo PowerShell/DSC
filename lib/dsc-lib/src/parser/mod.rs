@@ -5,7 +5,7 @@ use expressions::Expression;
 use rust_i18n::t;
 use serde_json::Value;
 use tracing::{Dispatch, debug, dispatcher};
-use tree_sitter::Parser;
+use tree_sitter::{Node, Parser};
 
 use crate::configure::context::{Context, ProcessMode};
 use crate::dscerror::DscError;
@@ -57,12 +57,6 @@ impl Statement {
     pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
         context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
             || self.expression_may_produce_sensitive_value(statement)
-            || (crate::configure::value_is_expression(statement) && self.live_function_bodies_may_produce_sensitive_values(context))
-    }
-
-    pub(crate) fn live_function_bodies_may_produce_sensitive_values(&mut self, context: &Context) -> bool {
-        context.user_functions.values()
-            .any(|function| self.expression_may_produce_sensitive_value(&function.output.value))
     }
 
     pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
@@ -120,6 +114,23 @@ impl Statement {
             return Err(DscError::Parser(t!("parser.failedToParse", statement = statement).to_string()));
         };
         let root_node = tree.root_node();
+        let result = Self::execute_tree(root_node, statement, &self.function_dispatcher, context);
+        if result.is_err() && root_node.has_error() && crate::configure::value_is_expression(statement) {
+            let mut node = root_node;
+            while !node.is_error() && !node.is_missing() {
+                let mut cursor = node.walk();
+                let Some(child) = node.children(&mut cursor).find(|child| child.has_error() || child.is_missing()) else {
+                    break;
+                };
+                node = child;
+            }
+            let position = node.start_position();
+            return Err(DscError::ExpressionSyntax { line: position.row + 1, column: position.column + 1 });
+        }
+        result
+    }
+
+    fn execute_tree(root_node: Node<'_>, statement: &str, functions: &FunctionDispatcher, context: &Context) -> Result<Value, DscError> {
         if root_node.is_error() {
             return Err(DscError::Parser(t!("parser.failedToParseRoot", statement = statement).to_string()));
         }
@@ -153,7 +164,7 @@ impl Statement {
                 "expression" => {
                     debug!("{}", t!("parser.parsingExpression"));
                     let expression = Expression::new(statement_bytes, &child_node)?;
-                    return_value = expression.invoke(&self.function_dispatcher, context)?;
+                    return_value = expression.invoke(functions, context)?;
                 },
                 _ => {
                     return Err(DscError::Parser(t!("parser.unknownExpressionType", kind = child_node.kind()).to_string()));
@@ -170,7 +181,7 @@ pub(crate) fn evaluate_with_redacted_diagnostics<T>(
 ) -> Result<T, DscError> {
     without_input_tracing(evaluate).map_err(|error| match error {
         DscError::SecureValueTransformation | DscError::ValueFreeFunctionArg(..)
-        | DscError::RuntimeFunctionDuringResolve { .. } => error,
+        | DscError::RuntimeFunctionDuringResolve { .. } | DscError::ExpressionSyntax { .. } => error,
         _ => DscError::Parser(message()),
     })
 }
@@ -236,6 +247,14 @@ mod tests {
     }
 
     #[test]
+    fn malformed_expression_preserves_only_its_syntax_location() {
+        let mut parser = Statement::new().unwrap();
+        let error = parser.parse_and_execute("[concat('private-syntax-canary',)]", &Context::new()).unwrap_err();
+        assert!(matches!(error, DscError::ExpressionSyntax { line: 1, column } if column > 0), "{error}");
+        assert!(!error.to_string().contains("private-syntax-canary"));
+    }
+
+    #[test]
     fn live_user_function_bodies_protect_the_callers_diagnostics() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
@@ -249,6 +268,9 @@ mod tests {
         context.user_functions.insert("example.token".to_string(), function);
         assert!(parser.redacts_expression_diagnostics(expression, &context));
         assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "private-live-function");
+        context.user_functions.get_mut("example.token").unwrap().output.value = "public".to_string();
+        assert!(!parser.redacts_expression_diagnostics(expression, &context));
+        assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "public");
     }
 
     #[test]

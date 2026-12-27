@@ -153,7 +153,7 @@ Describe 'JSON-RPC resource lifecycle' {
     }
 
     It 'handles <Fault> during a synthetic test schema request' -ForEach @(
-        @{ Fault = 'schemaError'; ExpectedError = 'Requested schema error' }
+        @{ Fault = 'schemaError'; ExpectedError = '\(-32001\): JSON-RPC resource diagnostic details are redacted' }
         @{ Fault = 'schemaTimeout'; ExpectedError = 'timed out' }
         @{ Fault = 'noSchema'; ExpectedError = $null }
     ) {
@@ -209,6 +209,27 @@ Describe 'JSON-RPC resource lifecycle' {
         @((Get-RpcEvent) | Where-Object event -EQ initialize) | Should -HaveCount 2
     }
 
+    It 'redacts unclassified validator diagnostics over <Transport>' -ForEach @(
+        @{ Transport = 'JSON-RPC'; Reuse = $true }
+        @{ Transport = 'executable'; Reuse = $false }
+    ) {
+        $canary = 'private-validator-canary'
+        $configuration = New-RpcConfiguration -ResourceType 'Test/JsonRpcValidate' `
+            -Properties @{ validatorDiagnostic = $canary } -Directives @{ reuseResources = $Reuse }
+        $output = dsc --trace-level trace config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
+        $LASTEXITCODE | Should -Not -Be 0
+        $output | Should -Match 'invocation details are redacted'
+        $output | Should -Not -Match $canary
+        if ($Reuse) {
+            $output | Should -Match 'JSON-RPC resource diagnostic details are redacted'
+            $validation = (Get-RpcEvent) | Where-Object { $_.params.operation -eq 'validate' } | Select-Object -First 1
+            $validation.params.properties.validatorDiagnostic | Should -BeExactly $canary
+        } else {
+            $output | Should -Match 'Child process diagnostic details are redacted'
+            @((Get-RpcEvent) | Where-Object event -EQ fallback) | Should -Not -BeNullOrEmpty
+        }
+    }
+
     It 'applies reuse restrictions during config validate from <Scope>' -ForEach @(
         @{ Scope = 'document' }
         @{ Scope = 'instance' }
@@ -227,10 +248,10 @@ Describe 'JSON-RPC resource lifecycle' {
         @((Get-RpcEvent) | Where-Object event -EQ fallback) | Should -HaveCount 2
     }
 
-    It 'preserves JSON-RPC <Fault> errors while probing metadata for <ResourceType>' -ForEach @(
-        @{ ResourceType = 'Test/JsonRpc'; Fault = 'initializeError' }
-        @{ ResourceType = 'Test/JsonRpcValidate'; Fault = 'initializeError' }
-        @{ ResourceType = 'Test/JsonRpcValidate'; Fault = 'error' }
+    It 'reports JSON-RPC <Fault> errors safely while probing metadata for <ResourceType>' -ForEach @(
+        @{ ResourceType = 'Test/JsonRpc'; Fault = 'initializeError'; Redacted = $false }
+        @{ ResourceType = 'Test/JsonRpcValidate'; Fault = 'initializeError'; Redacted = $true }
+        @{ ResourceType = 'Test/JsonRpcValidate'; Fault = 'error'; Redacted = $true }
     ) {
         $configuration = New-RpcConfiguration -ResourceType $ResourceType -Properties @{ fault = $Fault }
         $configuration.resources[0].metadata = @{ example = 'metadata probe' }
@@ -239,7 +260,12 @@ Describe 'JSON-RPC resource lifecycle' {
         }
         $output = dsc config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
         $LASTEXITCODE | Should -Not -Be 0
-        $output | Should -Match 'Requested (lifecycle|test) error'
+        if ($Redacted) {
+            $output | Should -Match 'invocation details are redacted'
+            $output | Should -Not -Match 'Requested (lifecycle|test) error'
+        } else {
+            $output | Should -Match 'Requested lifecycle error'
+        }
         $output | Should -Not -Match 'scope has already failed'
         @((Get-RpcEvent) | Where-Object { $_.event -eq 'dsc_invoke' -and $_.params.operation -eq 'get' }) |
             Should -HaveCount 0

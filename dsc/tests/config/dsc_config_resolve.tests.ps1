@@ -519,6 +519,67 @@ resources:
         $diagnostics | Should -Not -Match 'PrivateCanary/Resource'
     }
 
+    It 'Omits computed Include paths from lookup failures' -ForEach @(
+        @{ Key = 'configurationFile' }
+        @{ Key = 'parametersFile' }
+    ) {
+        $properties = @{ configurationFile = $leafPath }
+        $properties[$Key] = "[parameters('path').secureString]"
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ path = @{ type = 'secureString'; defaultValue = 'missing-private-include-canary.json' } }
+            resources = @(@{ name = 'Include'; type = 'Microsoft.DSC/Include'; properties = $properties })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $null = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostic = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostic | Should -Match 'Failed to load configuration include'
+        $diagnostic | Should -Not -Match 'missing-private-include-canary'
+    }
+
+    It 'Hides parameter and variable values before resource expression evaluation' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ text = @{ type = 'string'; defaultValue = "[concat('private-default', '-canary')]" } }
+            variables = @{ label = "[concat('private-variable', '-canary')]" }
+            resources = @(@{
+                name = 'Echo'
+                type = 'Microsoft.DSC.Debug/Echo'
+                properties = @{ output = "[concat(parameters('text'), variables('label'))]" }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).resources[0].properties.output | Should -BeExactly 'private-default-canaryprivate-variable-canary'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-default|private-variable'
+    }
+
+    It 'Hides unclassified parameters in a subprocess-backed Include without changing the result' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Include'
+                type = 'Microsoft.DSC/Include'
+                properties = @{
+                    parameters = @{ text = 'private-subprocess-include-canary' }
+                    configuration = @{
+                        '$schema' = $schema
+                        parameters = @{ text = @{ type = 'string' } }
+                        resources = @(@{
+                            name = 'Echo'
+                            type = 'Microsoft.DSC.Debug/Echo'
+                            properties = @{ output = "[[parameters('text')]" }
+                        })
+                    }
+                }
+            })
+        } | ConvertTo-Json -Depth 30 -Compress
+        $output = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        ($output -join "`n") | Should -Match 'private-subprocess-include-canary'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-subprocess-include-canary'
+    }
+
     It 'Retains parent redaction while binding an inline Include' {
         $config = @{
             '$schema' = $schema

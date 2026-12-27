@@ -350,6 +350,9 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     } else {
         let mut context = Context::new();
         context.dsc_version = current_dsc_version();
+        if *as_include {
+            context.mark_inherited_inputs_sensitive();
+        }
         if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
             context.execution_type = ExecutionKind::WhatIf;
         }
@@ -358,11 +361,14 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
-            error!("Error: {err}");
+            if *as_include && matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
+                error!("{}", t!("subcommand.invalidInclude"));
+            } else {
+                error!("Error: {err}");
+            }
             return Err(ExitCode::from(EXIT_DSC_ERROR));
         }
     };
-
     if let ConfigSubCommand::Set { what_if , .. } = subcommand && *what_if {
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
@@ -452,8 +458,8 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
                     Ok(_) => {
                         // valid, so do nothing
                     },
-                    Err(err) => {
-                        error!("{}: {err}", t!("subcommand.invalidInclude"));
+                    Err(_) => {
+                        error!("{}", t!("subcommand.invalidInclude"));
                         result.valid = false;
                     }
                 }

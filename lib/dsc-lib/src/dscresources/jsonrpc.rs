@@ -7,7 +7,7 @@ use std::{
     num::NonZeroU64,
     path::Path,
     process::{Child, Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver}},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -77,18 +77,18 @@ impl ProcessPool {
         failure.map_or(Ok(()), Err)
     }
 
-    fn invoke(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Option<Value>, DscError> {
+    fn invoke(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context, redact_diagnostics: bool) -> Result<Option<Value>, DscError> {
         if self.failed {
             return Err(DscError::Operation(t!("dscresources.jsonrpc.runFailed").to_string()));
         }
-        let result = self.invoke_inner(resource, operation, input, schema_kind, context);
+        let result = self.invoke_inner(resource, operation, input, schema_kind, context, redact_diagnostics);
         if result.is_err() {
             self.failed = true;
         }
         result
     }
 
-    fn invoke_inner(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context) -> Result<Option<Value>, DscError> {
+    fn invoke_inner(&mut self, resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>, context: &Context, redact_diagnostics: bool) -> Result<Option<Value>, DscError> {
         for process in self.processes.values_mut() {
             process.check_alive()?;
         }
@@ -144,14 +144,18 @@ impl ProcessPool {
         if let Some(key) = key {
             let process = match self.processes.entry(key) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RpcProcess::start(resource, rpc, context)?),
+                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(RpcProcess::start(resource, rpc, context, redact_diagnostics)?),
             };
+            if redact_diagnostics {
+                // A reused process may emit diagnostics for this request after it returns.
+                process.redact_diagnostics.store(true, Ordering::Release);
+            }
             if process._cache_lease.is_none() {
                 process._cache_lease = target_lease;
             }
             process.request_serialized("dsc_invoke", request, process.request_timeout, Some(context)).map(Some)
         } else {
-            let mut process = RpcProcess::start(resource, rpc, context)?;
+            let mut process = RpcProcess::start(resource, rpc, context, redact_diagnostics)?;
             let result = process.request_serialized("dsc_invoke", request, process.request_timeout, Some(context));
             let cleanup = process.shutdown();
             match (result, cleanup) {
@@ -190,7 +194,7 @@ struct RpcProcess {
     exit_codes: ExitCodesMap,
     deadline: Option<Instant>,
     reverse_requests: bool,
-    redact_diagnostics: bool,
+    redact_diagnostics: Arc<AtomicBool>,
 }
 
 type WriteRequest = (Vec<u8>, mpsc::SyncSender<std::io::Result<()>>);
@@ -204,10 +208,10 @@ fn lifecycle_timeout(setting: &DscSettingsResolvedField<NonZeroU64>, manifest: O
 }
 
 impl RpcProcess {
-    fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context) -> Result<Self, DscError> {
+    fn start(resource: &DscResource, rpc: &JsonRpc, context: &Context, redact_diagnostics: bool) -> Result<Self, DscError> {
         let cache_lease = crate::cache::use_resource(resource.cache_path())?;
         let exit_codes = resource.manifest.as_ref().ok_or_else(protocol_error)?.exit_codes.clone();
-        let mut process = Self::spawn(&resource.type_name, resource.directory.as_deref(), rpc, context, exit_codes, false)?;
+        let mut process = Self::spawn(&resource.type_name, resource.directory.as_deref(), rpc, context, exit_codes, redact_diagnostics)?;
         process._cache_lease = cache_lease;
         process.reverse_requests = true;
         let result = process.initialize(rpc, context)?;
@@ -279,12 +283,14 @@ impl RpcProcess {
         });
         let pid = child.id();
         let dispatcher = tracing::dispatcher::get_default(Clone::clone);
+        let redact_diagnostics = Arc::new(AtomicBool::new(redact_diagnostics));
+        let redact_stderr = Arc::clone(&redact_diagnostics);
         let stderr_reader = thread::spawn(move || tracing::dispatcher::with_default(&dispatcher, || {
             for line in BufReader::new(stderr).lines() {
                 match line {
                     Ok(line) => {
-                        if redact_diagnostics {
-                            tracing::warn!(pid, "{}", t!("extensions.jsonrpc.secretFailed"));
+                        if redact_stderr.load(Ordering::Acquire) {
+                            tracing::warn!(pid, "{}", t!("dscresources.jsonrpc.redactedDiagnostic"));
                             continue;
                         }
                         let diagnostic = log_stderr_line(&pid, &line);
@@ -440,8 +446,8 @@ impl RpcProcess {
                 }
                 let params = &value["params"];
                 let message = params["message"].as_str().ok_or_else(protocol_error)?;
-                let redacted_message = t!("extensions.jsonrpc.secretFailed");
-                let message = if self.redact_diagnostics { redacted_message.as_ref() } else { message };
+                let redacted_message = t!("dscresources.jsonrpc.redactedDiagnostic");
+                let message = if self.redact_diagnostics.load(Ordering::Acquire) { redacted_message.as_ref() } else { message };
                 match value["method"].as_str() {
                     Some("dsc_trace") => {
                         let pid = self.child.id();
@@ -494,16 +500,17 @@ impl RpcProcess {
                 let code = error["code"].as_i64().and_then(|code| i32::try_from(code).ok()).ok_or_else(protocol_error)?;
                 if value["id"].is_null() && !matches!(code, -32700 | -32600) { return Err(protocol_error()); }
                 let message = error["message"].as_str().ok_or_else(protocol_error)?;
-                let mut message = if self.redact_diagnostics {
-                    t!("extensions.jsonrpc.secretFailed").to_string()
+                let redact_diagnostics = self.redact_diagnostics.load(Ordering::Acquire);
+                let mut message = if redact_diagnostics {
+                    t!("dscresources.jsonrpc.redactedDiagnostic").to_string()
                 } else { message.to_string() };
-                if !self.redact_diagnostics && code != 0 && !(-32768..=-32000).contains(&code)
+                if !redact_diagnostics && code != 0 && !(-32768..=-32000).contains(&code)
                     && let Some(description) = self.exit_codes.get_code(code) {
                         message.push_str(": ");
                         message.push_str(description);
                 }
                 return Err(DscError::JsonRpc { resource: self.type_name.to_string(), code,
-                    message, data: if self.redact_diagnostics { None } else {
+                    message, data: if redact_diagnostics { None } else {
                         error.get("data").map(|data| Box::new(redact(data)))
                     } });
             }
@@ -648,10 +655,10 @@ pub(crate) fn invoke_extension(extension: &DscExtension, rpc: &JsonRpc, operatio
 
 /// Normalize the wire result, or return `None` if the request exceeds the frame limit.
 pub(crate) fn invoke(resource: &DscResource, operation: &str, input: Option<&str>, schema_kind: Option<&str>,
-    returns: Option<&ReturnKind>, context: &Context) -> Result<Option<(i32, String, String)>, DscError>
+    returns: Option<&ReturnKind>, context: &Context, redact_diagnostics: bool) -> Result<Option<(i32, String, String)>, DscError>
 {
     let mut pool = context.resource_processes.lock().unwrap();
-    let Some(value) = pool.invoke(resource, operation, input, schema_kind, context)? else { return Ok(None); };
+    let Some(value) = pool.invoke(resource, operation, input, schema_kind, context, redact_diagnostics)? else { return Ok(None); };
     let result = normalize_result(resource, operation, returns, context, value);
     if result.is_err() { pool.failed = true; }
     result.map(Some)
