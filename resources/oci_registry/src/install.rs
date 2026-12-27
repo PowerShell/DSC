@@ -28,6 +28,8 @@ pub struct Request {
     pub type_name: String,
     pub version: String,
     pub registry: String,
+    #[serde(rename = "installContext")]
+    pub install_context: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -372,14 +374,23 @@ fn cached_artifact(
     let Some(snapshot) = store.load()?.filter(crate::discovery_cache::Snapshot::fresh) else {
         return Ok(None);
     };
-    let mut candidates = snapshot.candidates().filter(|candidate|
-        candidate.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
-            && candidate.metadata["version"] == request.version);
-    let Some(candidate) = candidates.next() else { return Ok(None); };
-    if candidates.next().is_some() {
-        return Err(t!("install.ambiguous").to_string());
+    let mut found = None;
+    for index in snapshot.indexes.values() {
+        let Some(candidate) = &index.candidate else { continue; };
+        if !candidate.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
+            || candidate.metadata["version"] != request.version {
+            continue;
+        }
+        let artifact = oci::Artifact::from_candidate(candidate, &index.digest)?;
+        if let Some(context) = &request.install_context {
+            if artifact.install_context() == *context {
+                return Ok(Some((artifact, store)));
+            }
+        } else if found.replace(artifact).is_some() {
+            return Err(t!("install.ambiguous").to_string());
+        }
     }
-    Ok(Some((oci::Artifact::from_candidate(candidate)?, store)))
+    Ok(found.map(|artifact| (artifact, store)))
 }
 
 async fn fetch_artifact(
@@ -402,9 +413,16 @@ async fn fetch_artifact(
         if download_if_present(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await? {
             return Ok((artifact, repository_token, bytes.into_inner()));
         }
+        if request.install_context.is_some() {
+            return Err(t!("install.integrity").to_string());
+        }
         invalidate_artifact(&store, &artifact).await?;
     }
-    let artifact = find_artifact(http, base.as_str(), token, retries, request).await?;
+    let artifact = if let Some(context) = &request.install_context {
+        oci::pinned_artifact(http, base, token, context, &request.type_name, &request.version).await?
+    } else {
+        find_artifact(http, base.as_str(), token, retries, request).await?
+    };
     let mut repository_token = artifact.repository_token.clone();
     download(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await?;
     Ok((artifact, repository_token, bytes.into_inner()))
@@ -637,7 +655,46 @@ pub(crate) mod tests {
     }
 
     fn request() -> Request {
-        Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into() }
+        Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into(), install_context: None }
+    }
+
+    #[tokio::test]
+    async fn selected_discovery_pin_survives_a_repointed_tag_but_never_substitutes() {
+        const PREFIX: &str = "/v2/dsc/resource/test.oci/manifests/";
+        let tag = format!("{PREFIX}example-1.0.0");
+        let mut routes = install_routes(test_archive("original"));
+        let old_index = routes[&tag].clone();
+        let old_digest = format!("sha256:{}", hex(&Sha256::digest(&old_index.1)));
+        let pinned_path = format!("{PREFIX}{old_digest}");
+        routes.insert(pinned_path.clone(), old_index);
+        let server = RegistryServer::new(routes, None);
+        let cache = tempfile::tempdir().unwrap();
+        let discover = |refresh| oci::discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let pin = discover(false).await.unwrap()[0].install_context();
+        assert_eq!(pin, format!("dsc/resource/test.oci@{old_digest}"));
+        server.requests.lock().unwrap().clear();
+        assert_eq!(discover(false).await.unwrap()[0].install_context(), pin);
+        assert!(server.requests.lock().unwrap().is_empty());
+
+        server.routes.lock().unwrap().extend(install_routes(test_archive("replacement")));
+        assert_ne!(discover(true).await.unwrap()[0].install_context(), pin);
+        let mut request = request();
+        request.install_context = Some(pin);
+        server.requests.lock().unwrap().clear();
+        let installed = install(&server.url, None, 0, &request, cache.path()).await.unwrap();
+        assert!(installed.manifest_path.with_file_name("original").is_file());
+        assert!(!installed.manifest_path.with_file_name("replacement").exists());
+        {
+            let requests = server.requests.lock().unwrap();
+            assert!(requests.contains(&pinned_path));
+            assert!(!requests.contains(&tag));
+            assert!(!requests.iter().any(|path| path.contains("_catalog")));
+        }
+        server.requests.lock().unwrap().clear();
+        server.routes.lock().unwrap().remove(&pinned_path);
+        assert!(install(&server.url, None, 0, &request, cache.path()).await.is_err());
+        assert!(!server.requests.lock().unwrap().contains(&tag));
     }
 
     #[tokio::test]

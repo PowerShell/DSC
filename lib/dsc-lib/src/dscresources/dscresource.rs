@@ -68,6 +68,8 @@ pub struct DscResource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
     #[serde(skip)]
+    pub(crate) install_context: Option<String>,
+    #[serde(skip)]
     pub(crate) cache_manifest: Option<PathBuf>,
     #[serde(skip)]
     pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
@@ -184,6 +186,7 @@ impl DscResource {
             author: None,
             registry: local_registry(),
             installer: None,
+            install_context: None,
             cache_manifest: None,
             cache_lease: None,
             properties: None,

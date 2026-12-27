@@ -185,7 +185,7 @@ async fn serve_with_cache(
                                 secret_service, &mut callback_id);
                             let discovered = match token {
                                 Ok(token) => {
-                                    crate::oci::discover_cached(&registry.location, token.as_deref(), registry.retries(), retry_deadline, root, refresh, |repository, tag, error| {
+                                    crate::oci::discover_with_pins(&registry.location, token.as_deref(), registry.retries(), retry_deadline, root, refresh, |repository, tag, error| {
                                         let reference = if tag.is_empty() {
                                             repository.to_string()
                                         } else {
@@ -201,8 +201,8 @@ async fn serve_with_cache(
                                 Err(error) => Err(error),
                             };
                             match discovered {
-                                Ok(manifests) => results.extend(manifests.into_iter().map(|manifest|
-                                    json!({"resourceMetadata": manifest, "registry": name,
+                                Ok(artifacts) => results.extend(artifacts.into_iter().map(|artifact|
+                                    json!({"resourceMetadata": artifact.metadata, "registry": name, "installContext": artifact.install_context(),
                                         "installer": "Microsoft.Registry.OpenContainerInitiative/Installer"}))),
                                 Err(error) => {
                                     writeln!(diagnostics, "{}", json!({

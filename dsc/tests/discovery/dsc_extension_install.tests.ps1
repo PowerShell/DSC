@@ -75,13 +75,17 @@ Describe 'Install extensions' {
                 network = $true
                 executable = (Get-Command pwsh).Source
                 args = @('-NoProfile', '-NonInteractive', '-Command', @'
-@{
+$discovered = @{
     resourceMetadata = @{
         type = 'Test.Install/Example'; version = '1.2.3'; kind = 'resource'; capabilities = @('get')
     }
     registry = 'install-test'
     installer = 'Test/Installer'
-} | ConvertTo-Json -Depth 10 -Compress
+}
+if ($env:DSC_INSTALL_TEST_MODE -eq 'pin') {
+    $discovered.installContext = 'opaque discovery context'
+}
+$discovered | ConvertTo-Json -Depth 10 -Compress
 '@)
             }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json')
@@ -378,10 +382,14 @@ if (Test-Path -LiteralPath $VersionDirectory) {
         }
     }
 
-    It 'Installs using <Transport> and reuses the cached resource without either extension' -ForEach @(
-        @{ Transport = 'command' }
-        @{ Transport = 'JSON-RPC' }
+    It 'Installs using <Transport> with context=<WithContext> and reuses the cached resource' -ForEach @(
+        @{ Transport = 'command'; WithContext = $false }
+        @{ Transport = 'command'; WithContext = $true }
+        @{ Transport = 'JSON-RPC'; WithContext = $true }
     ) {
+        if ($WithContext) {
+            $env:DSC_INSTALL_TEST_MODE = 'pin'
+        }
         if ($Transport -eq 'JSON-RPC') {
             @'
 $ErrorActionPreference = 'Stop'
@@ -419,10 +427,15 @@ while ($line = [Console]::ReadLine()) {
         $result = & $dscCommand config get --input $configuration 2> (Join-Path $fixture 'error.log') | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath (Join-Path $fixture 'error.log') -Raw)
         $result.results[0].result.actualState.installed | Should -BeTrue
-        $request = Get-Content -LiteralPath (Join-Path $fixture 'install.log') | ConvertFrom-Json
+        $request = Get-Content -LiteralPath (Join-Path $fixture 'install.log') | ConvertFrom-Json -AsHashtable
         $request.type | Should -BeExactly 'Test.Install/Example'
         $request.version | Should -BeExactly '1.2.3'
         $request.registry | Should -BeExactly 'install-test'
+        if ($WithContext) {
+            $request.installContext | Should -BeExactly 'opaque discovery context'
+        } else {
+            $request.ContainsKey('installContext') | Should -BeFalse
+        }
         Join-Path $cache 'resource\test-package\Test.Install\Example\1.2.3\example.dsc.resource.json' | Should -Exist
         Remove-Item -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json'), (Join-Path $fixture 'installer.dsc.extension.json')
         $result = & $dscCommand config get --input $configuration | ConvertFrom-Json

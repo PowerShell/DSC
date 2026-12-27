@@ -208,15 +208,15 @@ fn invalid() -> String {
     t!("oci.document").to_string()
 }
 
+fn digest_valid(digest: &str) -> bool {
+    digest.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
 pub(crate) fn descriptor_valid(descriptor: &Value) -> bool {
-    descriptor["digest"].as_str().is_some_and(|digest| {
-        digest.strip_prefix("sha256:").is_some_and(|hex| {
-            hex.len() == 64
-                && hex
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-    }) && descriptor["size"].as_u64().is_some_and(|size| size > 0)
+    descriptor["digest"].as_str().is_some_and(digest_valid)
+        && descriptor["size"].as_u64().is_some_and(|size| size > 0)
 }
 
 pub(crate) fn identity(document: &Value) -> Result<(&str, &str), String> {
@@ -629,7 +629,6 @@ async fn limited_json(response: Response<'_>) -> Result<Value, String> {
     serde_json::from_slice(&limited_bytes(response).await?).map_err(|_| invalid())
 }
 
-#[cfg(test)]
 async fn manifest(
     http: &Http,
     base: &Url,
@@ -644,6 +643,31 @@ async fn manifest(
         return Err(transport_error(response.status()));
     }
     limited_bytes(response).await
+}
+
+pub(crate) async fn pinned_artifact(
+    http: &Http, base: &Url, token: Option<&str>, context: &str, name: &str, version: &str,
+) -> Result<Artifact, String> {
+    let (repository, digest) = context.split_once('@').ok_or_else(invalid)?;
+    if !digest_valid(digest) { return Err(invalid()); }
+    let authority = format!("{}:{}", base.host_str().ok_or_else(invalid)?,
+        base.port_or_known_default().ok_or_else(invalid)?);
+    let immutable: Reference = format!("{authority}/{repository}@{digest}").parse().map_err(|_| invalid())?;
+    if immutable.repository() != repository || immutable.digest() != Some(digest) {
+        return Err(invalid());
+    }
+    let slug = name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
+    let tagged: Reference = format!("{authority}/{repository}:{slug}-{version}").parse().map_err(|_| invalid())?;
+    let mut repository_token = pull_token(http, base, &immutable, token).await?.map(Arc::from);
+    let bytes = manifest(http, base, &immutable, &mut repository_token).await?;
+    if format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes))) != digest {
+        return Err(invalid());
+    }
+    let document = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let mut artifact = parse_index(&tagged, host_platform()?, Some((name, version)), &document, digest.to_owned())?
+        .ok_or_else(invalid)?;
+    artifact.repository_token = repository_token;
+    Ok(artifact)
 }
 
 async fn discover_tag(
@@ -661,24 +685,31 @@ async fn discover_tag(
     let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
     let accept = format!("{INDEX}, {IMAGE}");
     let mut head_usable = previous.is_none_or(|index| index.head_usable);
-    if let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
-        let head = tokio::time::timeout(HEAD_PROBE_TIMEOUT, send_repository(http, base, reference, token, |client|
+    let budget = scan.as_ref().map_or(Duration::ZERO, |scan| scan.head_budget()).min(HEAD_PROBE_TIMEOUT);
+    if !budget.is_zero()
+        && let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
+        let started = Instant::now();
+        let head = tokio::time::timeout(budget, send_repository(http, base, reference, token, |client|
             client.head(url.clone()).header(ACCEPT, &accept).header(CACHE_CONTROL, "no-cache"))).await;
-        if let Ok(Ok(response)) = &head
-            && response.status().is_success() {
-            let digest = response.headers().get("Docker-Content-Digest").and_then(|value| value.to_str().ok());
-            if digest == Some(&previous.digest) {
-                let mut index = previous.clone();
-                let (policy, cacheable) = freshness(response, Some(&index.freshness), discovery_cache::TTL);
-                index.freshness = policy;
-                return record_index(scan, key, index, cacheable, token.as_deref());
-            }
-            head_usable = digest.and_then(|value| value.strip_prefix("sha256:"))
-                .is_some_and(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        } else {
-            head_usable = false;
+        let response = head.as_ref().ok().and_then(|result| result.as_ref().ok())
+            .filter(|response| response.status().is_success());
+        let digest = response.and_then(|response| response.headers().get("Docker-Content-Digest"))
+            .and_then(|value| value.to_str().ok()).filter(|digest| digest_valid(digest));
+        head_usable = digest.is_some();
+        let unchanged = response.filter(|_| digest == Some(previous.digest.as_str())).map(|response| {
+            let mut index = previous.clone();
+            let (policy, cacheable) = freshness(response, Some(&index.freshness), discovery_cache::TTL);
+            index.freshness = policy;
+            (index, cacheable)
+        });
+        if let Some(scan) = scan {
+            scan.record_head_probe(started.elapsed(), head_usable);
+        }
+        if let Some((index, cacheable)) = unchanged {
+            return record_index(scan, key, index, cacheable, token.as_deref());
         }
     }
+    let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
     let response = send_repository(http, base, reference, token, |client|
         conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref()))).await?;
     let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
@@ -695,9 +726,9 @@ async fn discover_tag(
     let (freshness, cacheable) = freshness(&response, None, discovery_cache::TTL);
     let bytes = limited_bytes(response).await?;
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let artifact = parse_index(reference, platform, requested, &index)?;
+    let digest = format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes)));
+    let artifact = parse_index(reference, platform, requested, &index, digest.clone())?;
     if scan.is_some() {
-        let digest = format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes)));
         // Don't keep trying HEAD when this registry doesn't supply usable validators.
         let candidate = artifact.as_ref().map(Artifact::candidate);
         return record_index(scan, key, Index { digest, etag, head_usable, candidate, freshness }, cacheable, token.as_deref());
@@ -706,7 +737,7 @@ async fn discover_tag(
 }
 
 fn record_index(scan: &mut Option<&mut Scan>, key: String, index: Index, cacheable: bool, token: Option<&str>) -> Result<Option<Artifact>, String> {
-    let artifact = index.candidate.as_ref().map(Artifact::from_candidate).transpose()?;
+    let artifact = index.candidate.as_ref().map(|candidate| Artifact::from_candidate(candidate, &index.digest)).transpose()?;
     if let Some(scan) = scan {
         if !cacheable || token.filter(|token| !token.is_empty()).is_some_and(|token|
             key.contains(token) || index.etag.as_ref().is_some_and(|etag| etag.contains(token))
@@ -719,7 +750,14 @@ fn record_index(scan: &mut Option<&mut Scan>, key: String, index: Index, cacheab
     Ok(artifact)
 }
 
-fn parse_index(reference: &Reference, platform: (&str, &str), requested: Option<(&str, &str)>, index: &Value) -> Result<Option<Artifact>, String> {
+fn cached_artifacts(snapshot: &discovery_cache::Snapshot) -> Result<Vec<Artifact>, String> {
+    snapshot.indexes.values().filter_map(|index| {
+        index.candidate.as_ref().map(|candidate| Artifact::from_candidate(candidate, &index.digest))
+    }).collect()
+}
+
+fn parse_index(reference: &Reference, platform: (&str, &str), requested: Option<(&str, &str)>, index: &Value,
+    index_digest: String) -> Result<Option<Artifact>, String> {
     if index["mediaType"] != INDEX || index["artifactType"] != ARTIFACT {
         return Ok(None);
     }
@@ -746,7 +784,8 @@ fn parse_index(reference: &Reference, platform: (&str, &str), requested: Option<
     let optional = |key: &str| -> Result<Option<&str>, String> {
         annotations.get(key).map(|value| value.as_str().ok_or_else(invalid)).transpose()
     };
-    Ok(Some(Artifact { reference: reference.clone(), descriptor: child.clone(), repository_token: None, metadata: json!({
+    let descriptor = json!({"mediaType": child["mediaType"], "digest": child["digest"], "size": child["size"]});
+    Ok(Some(Artifact { reference: reference.clone(), index_digest, descriptor, repository_token: None, metadata: json!({
         "type": name,
         "version": version,
         "kind": kind,
@@ -760,6 +799,7 @@ fn parse_index(reference: &Reference, platform: (&str, &str), requested: Option<
 pub(crate) struct Artifact {
     pub metadata: Value,
     pub reference: Reference,
+    index_digest: String,
     pub descriptor: Value,
     pub repository_token: Option<Arc<str>>,
 }
@@ -769,13 +809,21 @@ impl Artifact {
         Candidate { reference: self.reference.to_string(), metadata: self.metadata.clone(), descriptor: self.descriptor.clone() }
     }
 
-    pub(crate) fn from_candidate(candidate: &Candidate) -> Result<Self, String> {
-        Ok(Self { reference: candidate.reference.parse().map_err(transport_error)?,
+    pub(crate) fn from_candidate(candidate: &Candidate, digest: &str) -> Result<Self, String> {
+        if !digest_valid(digest) || candidate.descriptor["mediaType"] != IMAGE
+            || !descriptor_valid(&candidate.descriptor) { return Err(invalid()); }
+        Ok(Self { reference: candidate.reference.parse().map_err(|_| invalid())?,
+            index_digest: digest.to_owned(),
             metadata: candidate.metadata.clone(), descriptor: candidate.descriptor.clone(), repository_token: None })
+    }
+
+    pub(crate) fn install_context(&self) -> String {
+        format!("{}@{}", self.reference.repository(), self.index_digest)
     }
 
     pub(crate) fn contains_credential(&self, token: &str) -> bool {
         self.reference.to_string().contains(token)
+            || self.index_digest.contains(token)
             || contains_credential(&self.metadata, token)
             || contains_credential(&self.descriptor, token)
     }
@@ -933,7 +981,16 @@ async fn scan_artifacts(
     Ok(resources)
 }
 
+#[cfg(test)]
 pub(crate) async fn discover_cached(
+    location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, root: Option<&Path>, refresh: bool,
+    warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+) -> Result<Vec<Value>, String> {
+    Ok(discover_with_pins(location, token, retries, retry_deadline, root, refresh, warn).await?
+        .into_iter().map(|artifact| artifact.metadata).collect())
+}
+
+pub(crate) async fn discover_with_pins(
     location: &str,
     token: Option<&str>,
     retries: u32,
@@ -941,7 +998,7 @@ pub(crate) async fn discover_cached(
     root: Option<&Path>,
     refresh: bool,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let cache_error = |warn: &mut dyn FnMut(&str, &str, &str) -> Result<(), String>, error: &str|
         warn("_cache", "", error);
@@ -959,14 +1016,24 @@ pub(crate) async fn discover_cached(
         };
         previous = read(&mut warn)?;
         if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
-            return Ok(snapshot.candidates().map(|candidate| candidate.metadata.clone()).collect());
+            match cached_artifacts(snapshot) {
+                Ok(artifacts) => return Ok(artifacts),
+                Err(error) => cache_error(&mut warn, &error)?,
+            }
         }
         match store.lock(Instant::now() + discovery_cache::LOCK_WAIT).await {
             Ok(guard) => {
                 lock = Some(guard);
                 previous = read(&mut warn)?;
                 if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
-                    return Ok(snapshot.candidates().map(|candidate| candidate.metadata.clone()).collect());
+                    match cached_artifacts(snapshot) {
+                        Ok(artifacts) => return Ok(artifacts),
+                        Err(error) => {
+                            cache_error(&mut warn, &error)?;
+                            previous = None;
+                            store.discard()?;
+                        }
+                    }
                 }
                 if refresh {
                     // Keep the old validators in memory, but do not leave an installable snapshot
@@ -992,7 +1059,7 @@ pub(crate) async fn discover_cached(
             cache_error(&mut warn, &error)?;
         }
     }
-    Ok(artifacts?.into_iter().map(|artifact| artifact.metadata).collect())
+    artifacts
 }
 
 pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
@@ -1034,7 +1101,7 @@ pub(crate) mod tests {
 
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
-        routes: Arc<Mutex<Routes>>,
+        pub(crate) routes: Arc<Mutex<Routes>>,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
         methods: Arc<Mutex<Vec<String>>>,
         revalidations: Arc<Mutex<Vec<String>>>,
@@ -1454,6 +1521,73 @@ pub(crate) mod tests {
         let methods = server.methods.lock().unwrap();
         assert!(!methods.contains(&format!("HEAD {tag}")));
         assert!(methods.contains(&format!("GET {tag}")));
+    }
+
+    #[tokio::test]
+    async fn unusable_head_skips_remaining_probes_in_the_refresh() {
+        let prefix = "/v2/dsc/resource/test.oci";
+        let mut fixture = routes(false);
+        let first = format!("{prefix}/manifests/example-1.0.0");
+        let second = format!("{prefix}/manifests/example-2.0.0");
+        fixture.extend(version_routes(false, "2.0.0"));
+        fixture.get_mut(&format!("{prefix}/tags/list?n=100")).unwrap().1 =
+            serde_json::to_vec(&json!({"tags":["example-1.0.0","example-2.0.0"]})).unwrap();
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let expected = lookup(false).await.unwrap();
+        assert_eq!(expected.len(), 2);
+        server.throttled.lock().unwrap().insert(first.clone(), 1);
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        let methods = server.methods.lock().unwrap();
+        assert!(methods.contains(&format!("HEAD {first}")));
+        assert!(!methods.contains(&format!("HEAD {second}")));
+        assert!(methods.contains(&format!("GET {second}")));
+    }
+
+    #[tokio::test]
+    async fn discovery_ignores_unused_child_descriptor_fields_with_or_without_cache() {
+        let mut fixture = routes(false);
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let credential = "unused-descriptor-fixture-token";
+        let bytes = &mut fixture.get_mut(tag).unwrap().1;
+        let mut index: Value = serde_json::from_slice(bytes).unwrap();
+        index["manifests"][0]["annotations"] = json!({"unused": credential});
+        *bytes = serde_json::to_vec(&index).unwrap();
+        let server = RegistryServer::new(fixture, Some(credential));
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |root| discover_with_pins(&server.url, Some(credential), 0, Instant::now(),
+            root, false, |_, _, error| panic!("{error}"));
+        let uncached = lookup(None).await.unwrap();
+        let cached = lookup(Some(cache.path())).await.unwrap();
+        assert_eq!(cached.len(), 1);
+        assert_eq!(uncached[0].metadata, cached[0].metadata);
+        assert_eq!(uncached[0].install_context(), cached[0].install_context());
+        server.requests.lock().unwrap().clear();
+        assert_eq!(lookup(Some(cache.path())).await.unwrap()[0].metadata, cached[0].metadata);
+        assert!(server.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn invalid_cached_artifact_does_not_hide_live_discovery_results() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = || discover_cached(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), false, |repository, _, _| {
+                assert_eq!(repository, "_cache");
+                Ok(())
+            });
+        let expected = lookup().await.unwrap();
+        assert_eq!(expected.len(), 1);
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let mut snapshot = store.load().unwrap().unwrap();
+        snapshot.indexes.values_mut().next().unwrap().digest = "invalid".into();
+        store.save(snapshot).unwrap();
+        server.requests.lock().unwrap().clear();
+        assert_eq!(lookup().await.unwrap(), expected);
+        assert!(server.requests.lock().unwrap().iter().any(|path| path.starts_with("/v2/_catalog")));
     }
 
     #[tokio::test]

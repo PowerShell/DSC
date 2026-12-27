@@ -76,6 +76,8 @@ pub struct InstallRequest {
     pub version: ResourceVersion,
     /// The registered registry's friendly name, not a credential or arbitrary URL.
     pub registry: String,
+    #[serde(rename = "installContext", default, skip_serializing_if = "Option::is_none")]
+    pub install_context: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
@@ -202,7 +204,7 @@ fn load_installed_resource(result: &InstallResult, request: &InstallRequest, cac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn install_arguments_require_both_dynamic_inputs_once() {
@@ -219,9 +221,16 @@ mod tests {
         let request = InstallRequest {
             type_name: "Test/Resource".parse().unwrap(),
             version: "1.0.0".parse().unwrap(), registry: "test".into(),
+            install_context: Some("repository@sha256:example".into()),
         };
         let args = method.command_args(&request, Path::new("cache with spaces")).unwrap();
         assert_eq!(args, vec!["install", &serde_json::to_string(&request).unwrap(), "--cache", "cache with spaces"]);
+        let input: Value = serde_json::from_str(&args[1]).unwrap();
+        assert_eq!(input["installContext"], "repository@sha256:example");
+        let unpinned = InstallRequest { install_context: None, ..request };
+        assert_eq!(serde_json::to_value(unpinned).unwrap(), json!({
+            "type": "Test/Resource", "version": "1.0.0", "registry": "test"
+        }));
         assert!(serde_json::from_value::<InstallArgKind>(json!({"cacheArg":"-c","unknown":true})).is_err());
     }
 
@@ -240,6 +249,7 @@ mod tests {
         let request = InstallRequest {
             type_name: "Test/Resource".parse().unwrap(),
             version: "1.0.0".parse().unwrap(), registry: "test".into(),
+            install_context: None,
         };
         assert!(load_installed_resource(&InstallResult { manifest_path: path.clone() }, &request, cache).is_ok());
         let wrong = InstallRequest { version: "2.0.0".parse().unwrap(), ..request.clone() };
@@ -268,6 +278,7 @@ mod tests {
         let request = InstallRequest {
             type_name: "Test/Resource".parse().unwrap(),
             version: "1.0.0".parse().unwrap(), registry: "test".into(),
+            install_context: None,
         };
         for content in [true, false] {
             let mut manifest = json!({

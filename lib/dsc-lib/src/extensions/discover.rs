@@ -116,6 +116,8 @@ pub struct DiscoverResult {
     /// The extension that installs this remote resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
+    #[serde(rename = "installContext", default, skip_serializing_if = "Option::is_none")]
+    pub install_context: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -215,6 +217,7 @@ impl DscExtension {
                             resource.author = metadata.author;
                             resource.registry = Some(registry);
                             resource.installer = discover_result.installer.clone();
+                            resource.install_context = discover_result.install_context;
                             resource.implemented_as = None;
                             resources.push(ImportedManifest::Resource(resource));
                         }
@@ -243,6 +246,9 @@ impl DscExtension {
                                     && let Some(registry) = &discover_result.registry {
                                     resource.registry = Some(registry.clone());
                                     resource.installer = discover_result.installer.clone();
+                                    if registry != "local" {
+                                        resource.install_context.clone_from(&discover_result.install_context);
+                                    }
                                 }
                                 if matches!(imported_manifest, ImportedManifest::Resource(_) | ImportedManifest::Action(_)) {
                                     resources.push(imported_manifest);

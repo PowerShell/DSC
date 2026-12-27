@@ -22,7 +22,8 @@ use tokio::time::{Instant, sleep_until};
 pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
-pub(crate) const DIRECTORY: &str = "oci-discovery-v5";
+const HEAD_BUDGET: Duration = Duration::from_secs(4);
+pub(crate) const DIRECTORY: &str = "oci-discovery-v6";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -112,11 +113,25 @@ pub(crate) struct Store {
 
 fn trusted_file(path: &Path) -> Result<Option<File>, String> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() && dsc_lib_security_context::has_user_tree_permissions(path) =>
+        Ok(metadata) if metadata.is_file()
+            && dsc_lib_security_context::has_user_tree_permissions(path) && private_permissions(path) =>
             File::open(path).map(Some).map_err(|_| unavailable()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         _ => Err(unavailable()),
     }
+}
+
+fn private_permissions(path: &Path) -> bool {
+    #[cfg(windows)]
+    { dsc_lib_security_context::has_private_user_permissions(path) }
+    #[cfg(not(windows))]
+    { let _ = path; true }
+}
+
+fn private_tempfile(directory: &Path) -> Result<tempfile::NamedTempFile, String> {
+    let file = tempfile::NamedTempFile::new_in(directory).map_err(|_| unavailable())?;
+    if !private_permissions(file.path()) { return Err(unavailable()); }
+    Ok(file)
 }
 
 fn local_key(directory: &Path) -> Result<[u8; 32], String> {
@@ -124,7 +139,7 @@ fn local_key(directory: &Path) -> Result<[u8; 32], String> {
     if trusted_file(&path)?.is_none() {
         let mut key = [0; 32];
         SystemRandom::new().fill(&mut key).map_err(|_| unavailable())?;
-        let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|_| unavailable())?;
+        let mut file = private_tempfile(directory)?;
         file.write_all(&key).map_err(|_| unavailable())?;
         if let Err(error) = file.persist_noclobber(&path)
             && error.error.kind() != std::io::ErrorKind::AlreadyExists {
@@ -142,29 +157,51 @@ impl Store {
         let slot = format!("{}-{}-{}", hex(&Sha256::digest(base.as_str())), std::env::consts::OS, std::env::consts::ARCH);
         let directory = cache.join(slot);
         check_path(&directory, root).map_err(|_| unavailable())?;
+        #[cfg(windows)]
+        if !cache.is_dir() {
+            create_directory(root).map_err(|_| unavailable())?;
+            check_path(root, root).map_err(|_| unavailable())?;
+            if let Err(error) = dsc_lib_security_context::create_private_user_directory(&cache)
+                && error.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(unavailable());
+            }
+        }
+        #[cfg(windows)]
+        if cache.is_dir() {
+            check_path(&cache, root).map_err(|_| unavailable())?;
+            if !private_permissions(&cache) { return Err(unavailable()); }
+        }
         create_directory(&directory).map_err(|_| unavailable())?;
         check_path(&directory, root).map_err(|_| unavailable())?;
+        if !private_permissions(&directory) { return Err(unavailable()); }
         let binding = if let Some(token) = token {
             let key = hmac::Key::new(hmac::HMAC_SHA256, &local_key(&directory)?);
             hex(hmac::sign(&key, token.as_bytes()).as_ref())
         } else {
             String::new()
         };
-        let directory = directory.join(if binding.is_empty() { "anonymous" } else { &binding });
+        // One hex digit gives sixteen reusable credential slots. A collision shares
+        // the same lock, but never hits a snapshot bound to the other credential.
+        let directory = directory.join(if binding.is_empty() { "anonymous" } else { &binding[..1] });
         check_path(&directory, root).map_err(|_| unavailable())?;
+        if !private_permissions(&directory) { return Err(unavailable()); }
         create_directory(&directory).map_err(|_| unavailable())?;
         check_path(&directory, root).map_err(|_| unavailable())?;
         Ok(Self { directory, binding })
     }
 
     pub fn load(&self) -> Result<Option<Snapshot>, String> {
+        Ok(self.read_snapshot()?.filter(|snapshot| snapshot.binding == self.binding))
+    }
+
+    fn read_snapshot(&self) -> Result<Option<Snapshot>, String> {
         let Some(file) = trusted_file(&self.directory.join("snapshot.json"))? else { return Ok(None); };
         if file.metadata().map_err(|_| unavailable())?.len() > MAX_BYTES {
             return Err(unavailable());
         }
         let snapshot: Snapshot = serde_json::from_reader(BufReader::new(file.take(MAX_BYTES)))
             .map_err(|_| unavailable())?;
-        Ok((snapshot.binding == self.binding).then_some(snapshot))
+        Ok(Some(snapshot))
     }
 
     pub async fn lock(&self, deadline: Instant) -> Result<File, String> {
@@ -172,7 +209,7 @@ impl Store {
         let file = if let Some(file) = trusted_file(&path)? {
             file
         } else {
-            let file = tempfile::NamedTempFile::new_in(&self.directory).map_err(|_| unavailable())?;
+            let file = private_tempfile(&self.directory)?;
             match file.persist_noclobber(&path) {
                 Ok(file) => file,
                 Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists =>
@@ -205,13 +242,16 @@ impl Store {
         if bytes.len() as u64 > MAX_BYTES {
             return Err(unavailable());
         }
-        let mut file = tempfile::NamedTempFile::new_in(&self.directory).map_err(|_| unavailable())?;
+        let mut file = private_tempfile(&self.directory)?;
         file.write_all(&bytes).map_err(|_| unavailable())?;
         file.persist(self.directory.join("snapshot.json")).map_err(|_| unavailable())?;
         Ok(())
     }
 
     pub fn discard(&self) -> Result<(), String> {
+        if self.read_snapshot().is_ok_and(|snapshot| snapshot.is_some_and(|snapshot| snapshot.binding != self.binding)) {
+            return Ok(());
+        }
         match fs::remove_file(self.directory.join("snapshot.json")) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -227,10 +267,19 @@ pub(crate) struct Scan {
     pub reuse_catalog: bool,
     bytes: u64,
     credentials: BTreeSet<Arc<str>>,
+    head_elapsed: Duration,
     pub incomplete: bool,
 }
 
 impl Scan {
+    pub fn head_budget(&self) -> Duration {
+        HEAD_BUDGET.saturating_sub(self.head_elapsed)
+    }
+
+    pub fn record_head_probe(&mut self, elapsed: Duration, usable: bool) {
+        self.head_elapsed = if usable { self.head_elapsed.saturating_add(elapsed) } else { HEAD_BUDGET };
+    }
+
     pub fn new(previous: Snapshot, refresh: bool) -> Self {
         let reuse_catalog = !refresh && previous.catalog_fresh();
         let checked = now().unwrap_or_default();
@@ -382,12 +431,41 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let base = Url::parse("https://registry.test/").unwrap();
         let first = Store::open(root.path(), &base, Some("first")).unwrap();
-        let second = Store::open(root.path(), &base, Some("second")).unwrap();
+        let second = Store::open(root.path(), &base, None).unwrap();
         for store in [&first, &second] {
             store.save(Scan::new(Snapshot::default(), false).next).unwrap();
         }
         assert_ne!(first.directory, second.directory);
         assert!(first.load().unwrap().unwrap().fresh());
         assert!(second.load().unwrap().unwrap().fresh());
+    }
+
+    #[tokio::test]
+    async fn rotating_credentials_reuse_bounded_slots_without_racing_refresh() {
+        let root = tempfile::tempdir().unwrap();
+        let base = Url::parse("https://registry.test/").unwrap();
+        let mut used = BTreeMap::new();
+        for rotation in 0..64 {
+            let store = Store::open(root.path(), &base, Some(&format!("rotated-token-{rotation}"))).unwrap();
+            if let Some(previous) = used.get(&store.directory) {
+                let previous: &Store = previous;
+                let guard = previous.lock(Instant::now()).await.unwrap();
+                assert!(store.lock(Instant::now()).await.is_err());
+                assert!(store.load().unwrap().is_none());
+                assert!(previous.load().unwrap().is_some());
+                drop(guard);
+            }
+            let _guard = store.lock(Instant::now()).await.unwrap();
+            store.discard().unwrap();
+            if let Some(previous) = used.get(&store.directory) {
+                assert!(previous.load().unwrap().is_some());
+            }
+            store.save(Scan::new(Snapshot::default(), false).next).unwrap();
+            if let Some(previous) = used.insert(store.directory.clone(), store) {
+                assert!(previous.load().unwrap().is_none());
+            }
+        }
+        let directory = used.keys().next().unwrap().parent().unwrap();
+        assert!(fs::read_dir(directory).unwrap().count() <= 16 + 1); // Credential slots and HMAC key.
     }
 }
