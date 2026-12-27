@@ -184,9 +184,9 @@ impl Store {
         // the same lock, but never hits a snapshot bound to the other credential.
         let directory = directory.join(if binding.is_empty() { "anonymous" } else { &binding[..1] });
         check_path(&directory, root).map_err(|_| unavailable())?;
-        if !private_permissions(&directory) { return Err(unavailable()); }
         create_directory(&directory).map_err(|_| unavailable())?;
         check_path(&directory, root).map_err(|_| unavailable())?;
+        if !private_permissions(&directory) { return Err(unavailable()); }
         Ok(Self { directory, binding })
     }
 

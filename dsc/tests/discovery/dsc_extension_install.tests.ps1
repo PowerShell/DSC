@@ -168,7 +168,7 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $LASTEXITCODE | Should -Be 0
         $resource.installer | Should -BeExactly 'Test/Installer'
         Join-Path $fixture 'install.log' | Should -Not -Exist
-        $cache | Should -Not -Exist
+        Join-Path $cache 'resource' | Should -Not -Exist
     }
 
     It 'Validates command and JSON-RPC installers with the <SchemaKind> schema' -ForEach @(
@@ -275,13 +275,58 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
                 Join-Path $schemaDirectory 'extension\input\install.json'
             ) -Raw)
         )
-        $json = @{
+        $request = @{
             type = 'Test/Resource'
             version = $Version
             registry = 'test'
-        } | ConvertTo-Json
-        $instance = [System.Text.Json.Nodes.JsonNode]::Parse($json)
-        $schema.Evaluate($instance, $options).IsValid | Should -BeTrue
+        }
+        foreach ($case in @(
+            @{ Valid = $true }
+            @{ Value = 'opaque discovery context'; Valid = $true }
+            @{ Value = 42; Valid = $false }
+        )) {
+            if ($case.ContainsKey('Value')) {
+                $request.installContext = $case.Value
+            }
+            $instance = [System.Text.Json.Nodes.JsonNode]::Parse(($request | ConvertTo-Json))
+            $schema.Evaluate($instance, $options).IsValid | Should -Be $case.Valid
+        }
+    }
+
+    It 'Validates install context in the regenerated discovery schemas' {
+        $forms = @{
+            Canonical = 'extension/stdout/discover.json'
+            Bundle = 'bundled/extension/stdout/discover.json'
+            EditorBundle = 'bundled/extension/stdout/discover.vscode.json'
+        }
+        $sets = foreach ($form in $forms.Keys) {
+            @{ Name = $form; Root = $schemaDirectory; Form = $form }
+        }
+        $cases = foreach ($case in @(
+            @{ Id = 'omitted'; Valid = $true }
+            @{ Id = 'string'; Value = 'opaque discovery context'; Valid = $true }
+            @{ Id = 'number'; Value = 42; Valid = $false }
+        )) {
+            $record = @{
+                registry = 'test'
+                resourceMetadata = @{ type = 'Test/Resource'; version = '1.2.3'; kind = 'resource'; capabilities = @('get') }
+            }
+            if ($case.ContainsKey('Value')) {
+                $record.installContext = $case.Value
+            }
+            $expect = @{}
+            foreach ($form in $forms.Keys) {
+                $expect[$form] = @{ valid = $case.Valid }
+                if (!$case.Valid) {
+                    $expect[$form].diagnostic = @{ instancePointer = '/installContext'; keyword = 'type' }
+                }
+            }
+            @{ id = $case.Id; instance = $record; checks = @(@{ schema = $forms; expect = $expect }) }
+        }
+        $caseFile = Join-Path $TestDrive 'discover-install-context.json'
+        @{ cases = $cases } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $caseFile
+        $result = & "$PSScriptRoot\..\..\..\.github\skills\update-schemas\tools\Test-DscSchemaCase.ps1" -CaseFile $caseFile -SchemaSet $sets
+        $result.Outcome | Should -Be 'Passed' -Because ($result.Cases | ConvertTo-Json -Depth 12 -Compress)
     }
 
     It 'Reacquires a cached version evicted during adapter discovery before selection protection' {

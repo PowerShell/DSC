@@ -12,6 +12,24 @@ use std::{
 };
 use tokio::time::Instant;
 
+fn discovery_records(registry: &str, artifacts: Vec<crate::oci::Artifact>) -> Vec<Value> {
+    let mut counts = BTreeMap::new();
+    let identity = |artifact: &crate::oci::Artifact| (
+        artifact.metadata["type"].as_str().unwrap_or_default().to_ascii_lowercase(),
+        artifact.metadata["version"].as_str().unwrap_or_default().to_owned(),
+    );
+    for artifact in &artifacts {
+        *counts.entry(identity(artifact)).or_insert(0usize) += 1;
+    }
+    artifacts.into_iter().map(|artifact| {
+        let context = (counts[&identity(&artifact)] == 1).then(|| artifact.install_context());
+        let mut record = json!({"resourceMetadata": artifact.metadata, "registry": registry,
+            "installer": "Microsoft.Registry.OpenContainerInitiative/Installer"});
+        if let Some(context) = context { record["installContext"] = json!(context); }
+        record
+    }).collect()
+}
+
 fn read(input: &mut impl BufRead) -> Result<Value, String> {
     let mut line = String::new();
     input
@@ -201,9 +219,7 @@ async fn serve_with_cache(
                                 Err(error) => Err(error),
                             };
                             match discovered {
-                                Ok(artifacts) => results.extend(artifacts.into_iter().map(|artifact|
-                                    json!({"resourceMetadata": artifact.metadata, "registry": name, "installContext": artifact.install_context(),
-                                        "installer": "Microsoft.Registry.OpenContainerInitiative/Installer"}))),
+                                Ok(artifacts) => results.extend(discovery_records(&name, artifacts)),
                                 Err(error) => {
                                     writeln!(diagnostics, "{}", json!({
                                         "warn": t!("rpc.operation", registry = name, error = error).to_string()
@@ -245,6 +261,26 @@ async fn serve_with_cache(
 mod tests {
     use super::*;
     use crate::oci::tests::{RETRY_DELAY, RegistryServer, routes};
+
+    #[tokio::test]
+    async fn duplicate_discovery_identities_do_not_get_pins() {
+        let mut fixture = routes(false);
+        let second: Vec<_> = fixture.iter().filter(|(path, _)| path.contains("/dsc/resource/test.oci/"))
+            .map(|(path, response)| (path.replace("/dsc/resource/test.oci/", "/dsc/resource/second/"), response.clone()))
+            .collect();
+        fixture.extend(second);
+        fixture.get_mut("/v2/_catalog?n=100").unwrap().1 =
+            json!({"repositories":["dsc/resource/test.oci","dsc/resource/second"]}).to_string().into_bytes();
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            let artifacts = crate::oci::discover_with_pins(&server.url, None, 0, Instant::now(),
+                Some(cache.path()), false, |_, _, error| panic!("{error}")).await.unwrap();
+            let records = discovery_records("registry", artifacts);
+            assert_eq!(records.len(), 2);
+            assert!(records.iter().all(|record| record.get("installContext").is_none()));
+        }
+    }
     use std::io::Cursor;
 
     fn settings(registries: BTreeMap<String, Registry>) -> Settings {

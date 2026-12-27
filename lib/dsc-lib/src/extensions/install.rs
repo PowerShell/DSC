@@ -64,7 +64,7 @@ pub enum InstallArgKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[dsc_repo_schema(base_name = "install", folder_path = "extension/input")]
 #[schemars(
     transform = Self::transform_export_schema_uris,
@@ -76,7 +76,7 @@ pub struct InstallRequest {
     pub version: ResourceVersion,
     /// The registered registry's friendly name, not a credential or arbitrary URL.
     pub registry: String,
-    #[serde(rename = "installContext", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_context: Option<String>,
 }
 

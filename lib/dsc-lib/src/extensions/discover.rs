@@ -108,6 +108,7 @@ pub struct ResourceMetadata {
     transform = DiscoverResult::transform_export_schema_uris,
     transform = DiscoverResult::transform_schema_docs
 )]
+#[serde(rename_all = "camelCase")]
 pub struct DiscoverResult {
     #[serde(flatten)]
     pub path_or_content: ManifestKind,
@@ -117,7 +118,7 @@ pub struct DiscoverResult {
     /// The extension that installs this remote resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
-    #[serde(rename = "installContext", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_context: Option<String>,
 }
 

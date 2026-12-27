@@ -453,7 +453,7 @@ async fn catalog(
     token: Option<&str>,
     scan: &mut Option<&mut Scan>,
     mut warn: impl FnMut(&str) -> Result<(), String>,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<(BTreeSet<String>, Option<String>), String> {
     let mut next = Some(base.join("v2/_catalog?n=100").map_err(transport_error)?);
     let mut pages = BTreeSet::new();
     let mut repositories = BTreeSet::new();
@@ -503,10 +503,7 @@ async fn catalog(
             break;
         }
     }
-    if let Some(scan) = scan && let Some(token) = catalog_token.as_deref() {
-        scan.remember_credential(Arc::from(token));
-    }
-    Ok(repositories)
+    Ok((repositories, catalog_token))
 }
 
 async fn fetch_catalog_page(
@@ -710,8 +707,16 @@ async fn discover_tag(
         }
     }
     let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
-    let response = send_repository(http, base, reference, token, |client|
-        conditional(client.get(url.clone()).header(ACCEPT, &accept), previous.and_then(|index| index.etag.as_deref()))).await?;
+    let validator = previous.and_then(|index| index.etag.as_deref()).filter(|tag| strong_etag(tag));
+    let mut response = send_repository(http, base, reference, token, |client|
+        conditional(client.get(url.clone()).header(ACCEPT, &accept), validator)).await?;
+    if response.status() == StatusCode::NOT_MODIFIED
+        && (validator.is_none() || response.headers().get(ETAG)
+            .is_some_and(|tag| !tag.to_str().is_ok_and(strong_etag))) {
+        response = send_repository(http, base, reference, token, |client|
+            conditional(client.get(url.clone()).header(ACCEPT, &accept), None)).await?;
+        if response.status() == StatusCode::NOT_MODIFIED { return Err(invalid()); }
+    }
     let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
     if response.status() == StatusCode::NOT_MODIFIED {
         let mut index = previous.filter(|index| index.etag.is_some()).ok_or_else(invalid)?.clone();
@@ -734,6 +739,11 @@ async fn discover_tag(
         return record_index(scan, key, Index { digest, etag, head_usable, candidate, freshness }, cacheable, token.as_deref());
     }
     Ok(artifact)
+}
+
+fn strong_etag(tag: &str) -> bool {
+    tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"'))
+        .is_some_and(|opaque| opaque.bytes().all(|byte| byte == b'!' || (b'#'..=b'~').contains(&byte)))
 }
 
 fn record_index(scan: &mut Option<&mut Scan>, key: String, index: Index, cacheable: bool, token: Option<&str>) -> Result<Option<Artifact>, String> {
@@ -893,16 +903,17 @@ async fn scan_artifacts(
     mut scan: Option<&mut Scan>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
-    let original_token = token;
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
     let platform = host_platform()?;
     let mut resources = Vec::new();
     let mut catalog_incomplete = false;
-    let repositories = catalog(http, &base, token, &mut scan, |error| {
+    let (repositories, catalog_token) = catalog(http, &base, token, &mut scan, |error| {
         catalog_incomplete = true;
         warn("_catalog", "", error)
     }).await?;
+    let mut credentials: BTreeSet<Arc<str>> = token.into_iter().chain(catalog_token.as_deref())
+        .filter(|token| !token.is_empty()).map(Arc::from).collect();
     if let Some(scan) = &mut scan {
         scan.incomplete |= catalog_incomplete;
     }
@@ -911,7 +922,7 @@ async fn scan_artifacts(
             Ok(reference) => reference,
             Err(error) => {
                 if let Some(scan) = &mut scan { scan.incomplete = true; }
-                warn(redact_label(&repository, token), "", &transport_error(error))?;
+                warn(redact_label(&repository, catalog_token.as_deref()), "", &transport_error(error))?;
                 continue;
             }
         };
@@ -919,7 +930,7 @@ async fn scan_artifacts(
             Ok(token) => token.map(Arc::from),
             Err(error) => {
                 if let Some(scan) = &mut scan { scan.incomplete = true; }
-                warn(redact_label(&repository, token), "", &error)?;
+                warn(redact_label(&repository, catalog_token.as_deref()), "", &error)?;
                 continue;
             }
         };
@@ -957,26 +968,34 @@ async fn scan_artifacts(
                 Err(error) => warnings.push((tag, error)),
             }
         }
-        // A later manifest can negotiate a token reflected in earlier metadata or warning labels.
         for (tag, mut resource) in candidates {
-            if let Some(token) = repository_token.as_deref().filter(|token| !token.is_empty())
-                && resource.contains_credential(token) {
+            if repository_token.as_deref().is_some_and(|token| !token.is_empty() && resource.contains_credential(token)) {
                 warnings.push((tag, t!("oci.credentialMetadata").to_string()));
             } else {
                 resource.repository_token.clone_from(&repository_token);
                 resources.push(resource);
             }
         }
+        if let Some(grant) = &repository_token && !grant.is_empty() {
+            credentials.insert(grant.clone());
+        }
         let token = repository_token.as_deref();
         if let Some(scan) = &mut scan {
             scan.incomplete |= !warnings.is_empty();
-            if let Some(grant) = &repository_token && Some(grant.as_ref()) != original_token {
-                scan.remember_credential(grant.clone());
-            }
         }
         for (tag, error) in warnings {
-            warn(redact_label(&repository, token), redact_label(&tag, token), &error)?;
+            warn(redact_label(redact_label(&repository, token), catalog_token.as_deref()),
+                redact_label(redact_label(&tag, token), catalog_token.as_deref()), &error)?;
         }
+    }
+    let original_len = resources.len();
+    resources.retain(|artifact| !credentials.iter().any(|token| artifact.contains_credential(token)));
+    if resources.len() != original_len {
+        if let Some(scan) = scan.as_mut() { scan.incomplete = true; }
+        warn("_metadata", "", &t!("oci.credentialMetadata"))?;
+    }
+    if let Some(scan) = scan {
+        for token in credentials { scan.remember_credential(token); }
     }
     Ok(resources)
 }
@@ -1911,6 +1930,38 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn negotiated_catalog_credential_is_not_returned_with_or_without_cache() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        let mut index: Value = serde_json::from_slice(&fixture[tag].1).unwrap();
+        index["annotations"]["org.opencontainers.image.description"] = json!(CATALOG_TOKEN);
+        fixture.get_mut(tag).unwrap().1 = index.to_string().into_bytes();
+        let server = RegistryServer::new_scoped(fixture, &[("/v2/_catalog", CATALOG_SCOPE)]);
+        let cache = tempfile::tempdir().unwrap();
+        for root in [None, Some(cache.path())] {
+            let mut warnings = Vec::new();
+            let artifacts = discover_with_pins(&server.url, None, 0, Instant::now(), root, false,
+                |_, _, error| { warnings.push(error.to_owned()); Ok(()) }).await.unwrap();
+            assert!(artifacts.is_empty());
+            assert_eq!(warnings, [t!("oci.credentialMetadata").to_string()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn weak_index_etag_does_not_reuse_a_pin_when_bytes_change() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        fixture.get_mut(tag).unwrap().0.push_str("ETag: W/\"stable\"\r\n");
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let discover = |refresh| discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let original = discover(false).await.unwrap()[0].install_context();
+        server.routes.lock().unwrap().get_mut(tag).unwrap().1.push(b' ');
+        assert_ne!(discover(true).await.unwrap()[0].install_context(), original);
+    }
+
+    #[tokio::test]
     async fn repository_warnings_redact_tokens_negotiated_before_or_after_an_error() {
         let repository = format!("dsc/resource/{REPOSITORY_TOKEN}");
         let tag_before = format!("aaa-{REPOSITORY_TOKEN}");
@@ -2138,7 +2189,7 @@ pub(crate) mod tests {
             );
             let server = RegistryServer::new(routes, Some("catalog-token"));
             let http = http_client(0).unwrap();
-            let repositories = catalog(&http, &registry_url(&server.url).unwrap(), None, &mut None, |error| {
+            let (repositories, _) = catalog(&http, &registry_url(&server.url).unwrap(), None, &mut None, |error| {
                 panic!("{error}")
             })
             .await
@@ -2172,7 +2223,7 @@ pub(crate) mod tests {
         );
         let server = RegistryServer::new(routes, Some("catalog-token"));
         let mut warnings = Vec::new();
-        let repositories = catalog(
+        let (repositories, _) = catalog(
             &http_client(0).unwrap(),
             &registry_url(&server.url).unwrap(),
             None,
