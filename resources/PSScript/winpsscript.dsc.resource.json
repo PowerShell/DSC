@@ -16,7 +16,7 @@
             "./psscript.ps1",
             "jsonrpc"
         ],
-        "initializeTimeoutMS": 5000,
+        "initializeTimeoutMS": 10000,
         "shutdownTimeoutMS": 5000
     },
     "get": {
