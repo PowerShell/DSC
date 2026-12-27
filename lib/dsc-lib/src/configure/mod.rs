@@ -64,7 +64,7 @@ pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<V
     if let Some(SchemaKind::Embedded(schema)) = resource.manifest.as_ref().and_then(|manifest| manifest.schema.as_ref()) {
         return Some(schema.clone());
     }
-    schema_cache::get_resource_schema(&resource.type_name, &resource.version)
+    schema_cache::get_resource_schema(resource, resource)
 }
 
 fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Context) -> Value {
