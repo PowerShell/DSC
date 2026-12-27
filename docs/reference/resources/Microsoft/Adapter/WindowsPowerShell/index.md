@@ -80,7 +80,7 @@ The following table defines the cache path for the Windows platform.
 | :------: | :---------------------------------------------- |
 | Windows  | `%LOCALAPPDATA%\dsc\WindowsPSAdapterCache.json` |
 
-The adapter versions the cache. The current version is `7`. If the version of the cache on a
+The adapter versions the cache. The current version is `9`. If the version of the cache on a
 machine differs from the current version, the adapter refreshes the cache.
 
 The adapter checks whether the cache is stale on each run and refreshes it if:
@@ -90,6 +90,12 @@ The adapter checks whether the cache is stale on each run and refreshes it if:
 - Any related file in a cached PSDSC resource module has been updated since the cache was written.
   The adapter watches the `LastWriteTime` property of module files with the following extensions:
   `.ps1`, `.psd1`, `.psm1`, and `.mof`.
+
+The cache also stores the JSON Schema that the adapter generates for each resource. The adapter
+generates the schema the first time it lists a resource and reuses the stored schema for later
+listings. It generates the schema again when it refreshes the cache entry of the resource, and
+when the adapter script changes, for example after you update DSC. The adapter doesn't store a
+schema that it generated with a warning, so every listing reports the warning for that resource.
 
 You can directly call the adapter script to clear the cache with the **Operation** parameter value
 set to `ClearCache`:
