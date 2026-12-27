@@ -680,6 +680,32 @@
         "args": [
           "get",
           {
+            "jsonInputArg": "--input"
+          }
+        ]
+      },
+      "schema": {
+        "command": {
+          "executable": "dsctest",
+          "args": [
+            "schema",
+            "-s",
+            "get"
+          ]
+        }
+      }
+    },
+    {
+      "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+      "type": "Test/GetRequiresInput",
+      "author": "Microsoft Corporation",
+      "version": "0.1.0",
+      "description": "Resource without export whose get operation always requires an instance.",
+      "get": {
+        "executable": "dsctest",
+        "args": [
+          "get",
+          {
             "jsonInputArg": "--input",
             "mandatory": true
           }

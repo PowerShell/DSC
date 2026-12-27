@@ -143,7 +143,7 @@ pub enum SubCommand {
 
     #[clap(name = "get", about = "Get a resource")]
     Get {
-        #[clap(name = "input", short, long, help = "The input to the get command as JSON")]
+        #[clap(name = "input", short, long, default_value = "", help = "The input to the get command as JSON")]
         input: String,
     },
 

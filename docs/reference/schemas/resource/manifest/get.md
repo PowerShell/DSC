@@ -45,6 +45,15 @@ DSC only sends input to the `get` command when the user or configuration documen
 instance properties for the operation. When there's no input, DSC omits the JSON input argument
 unless the argument is defined as mandatory.
 
+When a manifest doesn't define the [export][03] property, DSC invokes the `get` command as a
+fallback for the **Export** operation. DSC only invokes the fallback without input when the `get`
+command doesn't require input. DSC considers the input as required when `input` is `stdin` or
+`env`, or when the JSON input argument is defined as mandatory. In that case, DSC raises an error
+that tells the user to provide an instance for the export instead of invoking the command. If your
+resource can return its current state without input, don't define `input` and don't define the
+JSON input argument as mandatory. These settings don't apply when DSC invokes the resource over
+JSON-RPC.
+
 ## Examples
 
 ### Example 1 - Minimal definition
@@ -368,3 +377,4 @@ ValidValues: [current, elevated, restricted]
 <!-- Link reference definitions -->
 [01]: adapter.md
 [02]: ../stdout/list.md#path
+[03]: export.md
