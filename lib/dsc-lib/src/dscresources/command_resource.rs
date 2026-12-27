@@ -1651,7 +1651,7 @@ pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Conte
 
 pub(super) fn validation_input_diagnostics(resource: &DscResource, input: &str, context: &Context, hide_values: bool) -> Value {
     let hidden = || Value::String(SECURE_VALUE_REDACTED.to_string());
-    if hide_values || context.has_sensitive_evaluated_inputs() {
+    if hide_values || context.has_sensitive_expression_inputs() {
         return hidden();
     }
     let target = if is_single_resource_adapter(resource, context) {
@@ -1715,6 +1715,14 @@ fn configuration_validation_traces_mask_sensitive_and_unclassified_inputs() {
     let mut sensitive_context = context.clone();
     sensitive_context.insert_reference("prior".to_string(), json!({"token": {"secureString": "private-canary"}}), false);
     assert_eq!(validation_input_diagnostics(&resource, input, &sensitive_context, false), hidden);
+    resource.schema = json!({"type": "object"}).as_object().cloned();
+    let mut export_context = Context::new();
+    export_context.set_properties(serde_json::from_str(input).unwrap(), true);
+    assert!(!export_context.has_sensitive_evaluated_inputs());
+    assert_eq!(validation_input_diagnostics(&resource, input, &export_context, false), hidden);
+    let result = ValidateResult { valid: false, reason: Some("invalid filter: private-canary".to_string()) };
+    let error = validation_failure(&resource, input, &export_context, false, result).to_string();
+    assert!(!error.contains("private-canary"), "{error}");
     for kind in [Kind::Group, Kind::Importer] {
         resource.kind = kind;
         assert_eq!(validation_input_diagnostics(&resource, input, &context, false), hidden);

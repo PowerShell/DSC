@@ -1218,6 +1218,7 @@ noParameters = "No parameters specified"
 
 [configure.resolve]
 inputEvaluationFailed = "Failed to evaluate configuration input for '%{resource_type}'; expression details are redacted"
+childInputBindingFailed = "Failed to bind child configuration inputs; binding details are redacted"
 secureOutputEvaluationFailed = "Failed to evaluate secure output '%{name}'; expression details are redacted"
 staticContextRequired = "Configuration resolution requires a context created with new_for_resolve."
 resourceError = "Failed to resolve resource '%{name}': %{error}"

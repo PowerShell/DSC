@@ -470,7 +470,13 @@ impl Configurator {
     ) -> Result<Configuration, DscError> {
         let json = parse_input_to_json(document)?;
         let mut child = Self::new_for_resolve_with_sensitivity(&json, self.context.dsc_version.clone(), sensitive)?;
-        child.set_context(parameters)?;
+        if sensitive {
+            evaluate_with_redacted_diagnostics(|| child.set_context(parameters), || {
+                t!("configure.resolve.childInputBindingFailed").to_string()
+            })?;
+        } else {
+            child.set_context(parameters)?;
+        }
         child.resolve_inner(base, files, preserve_properties)
     }
 }
@@ -776,6 +782,26 @@ mod tests {
             config["parameters"]["values"]["defaultValue"] = value;
             let error = resolve(&config, None).unwrap_err().to_string();
             assert!(error.contains("requires runtime information"), "{error}");
+        }
+    }
+
+    #[test]
+    fn static_resolve_hides_sensitive_child_binding_errors() {
+        let parent = Configurator::new_for_resolve(
+            &document(json!([])).to_string(), "3.4.0".parse().unwrap(),
+        ).unwrap();
+        let mut child = document(json!([]));
+        child["parameters"] = json!({"count": {"type": "int", "minValue": 90000, "defaultValue": 54321}});
+        let child = child.to_string();
+        let supplied = json!({"parameters": {"count": 65432}});
+        for (parameters, rejected) in [(Some(&supplied), "65432"), (None, "54321")] {
+            let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], false)
+                .unwrap_err().to_string();
+            assert!(error.contains(rejected), "{error}");
+            let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], true)
+                .unwrap_err().to_string();
+            assert!(error.contains("binding details are redacted"), "{error}");
+            assert!(!error.contains(rejected), "{error}");
         }
     }
 
