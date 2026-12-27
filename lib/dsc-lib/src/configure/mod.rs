@@ -2332,6 +2332,22 @@ mod tests {
     }
 
     #[test]
+    fn configuration_classifies_host_functions_before_binding_defaults() {
+        let document = json!({
+            "$schema": Configuration::default_schema_id_uri(),
+            "parameters": {"count": {"type": "int", "minValue": 60000, "defaultValue": "[example.count()]"}},
+            "resources": [],
+        });
+        let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
+        configurator.context.user_functions.insert("example.count".to_string(), serde_json::from_value(json!({
+            "output": {"type": "int", "value": r#"[int(json('{"secureString":"54321"}').secureString)]"#},
+        })).unwrap());
+        let error = configurator.set_context(None).unwrap_err().to_string();
+        assert!(error.contains("constraint details are redacted"), "{error}");
+        assert!(!error.contains("54321"), "{error}");
+    }
+
+    #[test]
     fn configuration_classifies_properties_derived_from_live_function_bodies() {
         let document = json!({"$schema": Configuration::default_schema_id_uri(), "resources": []});
         let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();

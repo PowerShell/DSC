@@ -121,6 +121,7 @@ impl Context {
                     parser.as_mut().is_none_or(|parser| parser.value_may_produce_sensitive_value(value))
                 }))
             || config.functions.iter().flatten().flat_map(|function| function.members.values())
+                .chain(self.user_functions.values())
                 .any(|function| has_secure_function_signature(function)
                     || parser.as_mut().is_none_or(|parser| parser.expression_may_produce_sensitive_value(&function.output.value)));
     }
