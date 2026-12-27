@@ -19,6 +19,7 @@ use dsc_lib_jsonrpc::MAX_REQUEST_BYTES;
 use crate::{
     DscError,
     configure::{config_doc::ExecutionKind, context::Context},
+    discovery::{DiscoveryExtensionCache, command_discovery::current_extensions},
     progress::{ProgressBar, ResourceProgress, ResourceProgressScope},
     util::canonicalize_which,
     settings::{DscSettingsResolvedField, DscSettingsScope},
@@ -389,6 +390,12 @@ impl RpcProcess {
         if id != self.next_id {
             return Err(protocol_error());
         }
+        let providers = if self.reverse_requests && method == "dsc_invoke"
+            && context.is_some_and(|context| context.extensions.is_empty()) {
+            Some(current_extensions()?)
+        } else {
+            None
+        };
         self.next_id = id.checked_add(1).ok_or_else(protocol_error)?;
         let start = Instant::now();
         let deadline = if timeout_ms == 0 { self.deadline } else {
@@ -422,7 +429,7 @@ impl RpcProcess {
             if !value.is_object() || value["jsonrpc"] != "2.0" { return Err(protocol_error()); }
             if value.get("method").is_some() {
                 if value.get("id").is_some() {
-                    self.reverse_request(&value, method, context, deadline, timeout_ms)?;
+                    self.reverse_request(&value, method, context, providers.as_deref(), deadline, timeout_ms)?;
                     continue;
                 }
                 if method != "dsc_invoke" || value.get("id").is_some()
@@ -506,7 +513,7 @@ impl RpcProcess {
     }
 
     fn reverse_request(&mut self, value: &Value, method: &str, context: Option<&Context>,
-        deadline: Option<Instant>, timeout_ms: u64) -> Result<(), DscError>
+        providers: Option<&DiscoveryExtensionCache>, deadline: Option<Instant>, timeout_ms: u64) -> Result<(), DscError>
     {
         let id = &value["id"];
         if !(id.is_string() || id.is_i64() || id.is_u64())
@@ -529,12 +536,8 @@ impl RpcProcess {
             match serde_json::from_value::<SecretRequest>(value["params"].clone()) {
                 Ok(params) if !params.name.is_empty() => {
                     let context = context.ok_or_else(protocol_error)?;
-                    let extensions = if context.extensions.is_empty() {
-                        crate::discovery::command_discovery::loaded_extensions()
-                    } else {
-                        context.extensions.clone()
-                    };
-                    match resolve_secret(&extensions, &params.name, params.vault.as_deref(), context, deadline, true) {
+                    let extensions = providers.into_iter().flat_map(|providers| providers.values()).chain(&context.extensions);
+                    match resolve_secret(extensions, &params.name, params.vault.as_deref(), context, deadline, true) {
                         Ok(secret) => json!({"jsonrpc": "2.0", "id": id, "result": secret}),
                         Err(_) => {
                             // Provider diagnostics can contain plaintext; don't forward them to the wire.

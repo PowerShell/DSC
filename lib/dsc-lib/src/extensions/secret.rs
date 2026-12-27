@@ -494,12 +494,12 @@ impl DscExtension {
 
 /// Resolve against the already-discovered providers, sharing secret() conflict semantics.
 /// Callback diagnostics omit provider-controlled error text, which might contain credentials.
-pub(crate) fn resolve_secret(extensions: &[DscExtension], name: &str, vault: Option<&str>,
+pub(crate) fn resolve_secret<'a>(extensions: impl IntoIterator<Item = &'a DscExtension>, name: &str, vault: Option<&str>,
     context: &Context, deadline: Option<Instant>, redact_errors: bool) -> Result<Value, DscError>
 {
-    let providers: Vec<_> = extensions.iter().filter(|extension|
-        extension.capabilities.contains(&Capability::Secret)).collect();
-    if providers.is_empty() {
+    let mut providers = extensions.into_iter().filter(|extension|
+        extension.capabilities.contains(&Capability::Secret)).peekable();
+    if providers.peek().is_none() {
         return Err(DscError::Function("secret".to_string(), t!("functions.secret.noExtensions").to_string()));
     }
     let mut result = None;
