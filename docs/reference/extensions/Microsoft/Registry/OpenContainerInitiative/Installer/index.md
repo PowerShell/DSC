@@ -29,8 +29,10 @@ name. Only registered registries are accepted. Private registries use the same `
 callback and secret references as discovery; credentials aren't stored in the cache.
 Parsed metadata, including JSON keys and cache-path components, is checked for supplied and
 exchanged bearer tokens before publication.
-The installer reuses the selected repository and platform manifest digest from a fresh discovery
-snapshot, avoiding a second catalog and tag walk. If no matching fresh entry exists, it locates the
+The installer reuses the repository and platform manifest digest for the requested type and
+version from the fresh snapshot available at install time, avoiding a second catalog and tag walk.
+The install request doesn't pin a discovery snapshot, so a concurrent refresh can change the
+package selected for a mutable tag. If no matching fresh entry exists, the installer locates the
 package through OCI discovery rather than inferring a package name from the resource type.
 Multiple packages advertising the same requested identity are an error. The installer still
 requires registry access to fetch a package; cached discovery metadata doesn't grant access.

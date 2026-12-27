@@ -958,7 +958,7 @@ pub(crate) async fn discover_cached(
         if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
             return Ok(snapshot.candidates().map(|candidate| candidate.metadata.clone()).collect());
         }
-        match store.lock(retry_deadline.min(Instant::now() + discovery_cache::LOCK_WAIT)).await {
+        match store.lock(Instant::now() + discovery_cache::LOCK_WAIT).await {
             Ok(guard) => {
                 lock = Some(guard);
                 previous = read(&mut warn)?;
@@ -1431,6 +1431,23 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn discovery_waits_for_cache_lock_with_zero_retry_budget() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let lock = store.lock(Instant::now()).await.unwrap();
+        let (result, ()) = tokio::join!(
+            discover_cached(&server.url, None, 0, Instant::now(), Some(cache.path()), false,
+                |_, _, error| { panic!("{error}") }),
+            async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                drop(lock);
+            }
+        );
+        assert_eq!(result.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn discovery_does_not_scan_past_a_held_snapshot_lock() {
         let server = RegistryServer::new(routes(false), None);
         let cache = tempfile::tempdir().unwrap();
@@ -1440,13 +1457,14 @@ pub(crate) mod tests {
         let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
         let _lock = store.lock(Instant::now()).await.unwrap();
         server.requests.lock().unwrap().clear();
-        assert_eq!(lookup(true).await.unwrap_err(), discovery_cache::unavailable());
-        assert!(server.requests.lock().unwrap().is_empty());
         let mut expired = store.load().unwrap().unwrap();
         assert!(expired.fresh());
         expired.checked = 1;
         store.save(expired).unwrap();
-        assert_eq!(lookup(false).await.unwrap_err(), discovery_cache::unavailable());
+        let (forced, ordinary) = tokio::join!(lookup(true), lookup(false));
+        for result in [forced, ordinary] {
+            assert_eq!(result.unwrap_err(), discovery_cache::unavailable());
+        }
         assert!(server.requests.lock().unwrap().is_empty());
     }
 
