@@ -107,13 +107,6 @@ changes since the last release, see the [diff on GitHub][unreleased].
 
   </details>
 
-- Added what-if support to the MCP server tools. The `invoke_dsc_config` tool now accepts a
-  `what_if` option for the `set` operation, and the `invoke_dsc_resource` tool accepts `what_if`
-  for the `set` and `delete` operations. This mirrors the `--what-if` flag on the `dsc config set`,
-  `dsc resource set`, and `dsc resource delete` commands, enabling AI agents to preview changes
-  before applying them. Passing `what_if` with an operation that doesn't support it returns an
-  invalid parameters error.
-
 ### Changed
 
 - Extensions that implement the `secret` capability must now define the `args` property for the
@@ -138,7 +131,7 @@ in this release, see the [diff on GitHub][compare-v3.3.0].
 
 <!-- Release links -->
 [release-v3.3.0]: https://github.com/PowerShell/DSC/releases/tag/v3.3.0 "Link to the DSC v3.3.0 release on GitHub"
-[compare-v3.3.0]: https://github.com/PowerShell/DSC/compare/v3.3.0-rc.2...v3.3.0
+[compare-v3.3.0]: https://github.com/PowerShell/DSC/compare/v3.2.3...v3.3.0
 
 ### Added
 
