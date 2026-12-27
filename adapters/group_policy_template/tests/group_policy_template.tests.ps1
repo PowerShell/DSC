@@ -3,6 +3,8 @@
 
 Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
     BeforeDiscovery {
+        $arpTemplateMissing = !$IsWindows -or
+            !(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'PolicyDefinitions/AddRemovePrograms.admx'))
         $isAdmin = if ($IsWindows) {
             $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
             $principal = [Security.Principal.WindowsPrincipal]$identity
@@ -33,6 +35,13 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
             return ($out | ConvertFrom-Json).actualState
         }
+
+        function Assert-ResourceDiscovered {
+            $out = dsc resource list $resourceType --adapter $adapterType 2>$TestDrive/error.log
+            $errorLog = Get-Content -Raw $TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because $errorLog
+            ($out | ConvertFrom-Json).type | Should -BeExactly $resourceType -Because $errorLog
+        }
     }
 
     It 'Lists resources corresponding to installed ADMX templates' {
@@ -48,12 +57,8 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
         }
     }
 
-    It 'Publishes the JSON Schema of an adapted resource without a wrapper' {
-        $resources = @(dsc resource list $resourceType --adapter $adapterType | ConvertFrom-Json)
-        if ($resources.Count -eq 0) {
-            Set-ItResult -Skipped -Because 'AddRemovePrograms.admx is not installed.'
-            return
-        }
+    It 'Publishes the JSON Schema of an adapted resource without a wrapper' -Skip:$arpTemplateMissing {
+        Assert-ResourceDiscovered
 
         $out = dsc resource schema -r $resourceType 2>$TestDrive/error.log
 
@@ -61,23 +66,19 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
         $schema = $out | ConvertFrom-Json
         $schema.psobject.Properties.Name | Should -Not -Contain 'embedded'
         $schema.type | Should -BeExactly 'object'
-        $schema.additionalProperties | Should -BeFalse
-        $schema.properties.scope.enum | Should -Be 'allUsers', 'currentUser'
-        $schema.properties.NoAddPage.enum | Should -Be 'enabled', 'disabled', 'notConfigured'
+        $schema.additionalProperties | Should -BeExactly $false
+        $schema.properties.scope.enum | Should -BeExactly 'allUsers', 'currentUser'
+        $schema.properties.NoAddPage.enum | Should -BeExactly 'enabled', 'disabled', 'notConfigured'
     }
 
-    It 'Rejects desired state with <reason>' -TestCases @(
+    It 'Rejects desired state with <reason>' -Skip:$arpTemplateMissing -TestCases @(
         @{ reason = 'an invalid policy state'; json = '{"NoAddPage":"bogus"}'; expectedError = '"bogus" is not one of' }
         @{ reason = 'an unknown policy'; json = '{"UnknownPolicy":"enabled"}'; expectedError = "'UnknownPolicy' was unexpected" }
         @{ reason = 'an invalid scope'; json = '{"scope":"everyone"}'; expectedError = '"everyone" is not one of' }
     ) {
         param($json, $expectedError)
 
-        $resources = @(dsc resource list $resourceType --adapter $adapterType | ConvertFrom-Json)
-        if ($resources.Count -eq 0) {
-            Set-ItResult -Skipped -Because 'AddRemovePrograms.admx is not installed.'
-            return
-        }
+        Assert-ResourceDiscovered
 
         $json | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log | Out-Null
 

@@ -480,7 +480,6 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
         });
         let is_simple = policy.elements.is_empty();
         let mut property = Map::new();
-        property.insert("type".to_string(), json!(if is_simple { "string" } else { "object" }));
         property.insert("title".to_string(), json!(policy.display_name));
         // A policy without help text has no description. A null `description` isn't valid JSON
         // Schema and would make DSC reject the whole resource schema.
@@ -488,15 +487,26 @@ fn create_listed_resource(resource: &CategoryResource, path: &Path) -> ListedRes
             property.insert("description".to_string(), json!(description));
         }
         if is_simple {
+            property.insert("type".to_string(), json!("string"));
             property.insert("enum".to_string(), json!(["enabled", "disabled", "notConfigured"]));
         } else {
             let mut element_properties = Map::new();
-            element_properties.insert("state".to_string(), state_schema);
+            element_properties.insert("state".to_string(), state_schema.clone());
             for element in &policy.elements {
                 element_properties.insert(element.id.clone(), element_schema(element));
             }
-            property.insert("additionalProperties".to_string(), json!(false));
-            property.insert("properties".to_string(), Value::Object(element_properties));
+            // The adapter also accepts only the state as shorthand for an object that has no elements.
+            property.insert(
+                "anyOf".to_string(),
+                json!([
+                    state_schema,
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": element_properties
+                    }
+                ]),
+            );
         }
         properties.insert(policy.name.clone(), Value::Object(property));
     }
@@ -550,9 +560,11 @@ fn element_schema(element: &PolicyElement) -> Value {
             }
             Value::Object(schema)
         }
+        // Choices can share a JSON value, such as a decimal and a longDecimal that are both 1. With
+        // `oneOf`, that value would match more than one choice and fail validation.
         ElementKind::Enum(items) => json!({
             "title": element.id,
-            "oneOf": items.iter().map(|item| json!({
+            "anyOf": items.iter().map(|item| json!({
                 "const": policy_value_to_json(&item.value),
                 "title": item.title
             })).collect::<Vec<_>>()
@@ -847,6 +859,7 @@ mod tests {
       <string id="ComplexHelp">Localized policy help</string>
       <string id="ChoiceOne">First choice</string>
       <string id="ChoiceTwo">Second choice</string>
+      <string id="ChoiceThree">Third choice</string>
       <string id="Simple">Simple Policy</string>
     </stringTable>
   </resources>
@@ -876,6 +889,7 @@ mod tests {
         <enum id="EnumValue" valueName="Enum">
           <item displayName="$(string.ChoiceOne)"><value><decimal value="1" /></value></item>
           <item displayName="$(string.ChoiceTwo)"><value><string>two</string></value></item>
+          <item displayName="$(string.ChoiceThree)"><value><longDecimal value="1" /></value></item>
         </enum>
         <list id="ListValue" key="Software\Fixture\List" />
         <multiText id="MultiValue" valueName="Multi" />
@@ -1009,17 +1023,23 @@ mod tests {
             listed.schema["properties"]["scope"]["default"],
             "currentUser"
         );
+        let complex_schemas = &listed.schema["properties"]["ComplexPolicy"]["anyOf"];
         assert_eq!(
-            listed.schema["properties"]["ComplexPolicy"]["properties"]["NumberValue"]["minimum"],
-            1
+            complex_schemas[0]["enum"],
+            json!(["Enabled", "Disabled", "NotConfigured"])
+        );
+        let element_schemas = &complex_schemas[1]["properties"];
+        assert_eq!(element_schemas["NumberValue"]["minimum"], 1);
+        assert_eq!(
+            element_schemas["EnumValue"]["anyOf"],
+            json!([
+                { "const": 1, "title": "First choice" },
+                { "const": "two", "title": "Second choice" },
+                { "const": 1, "title": "Third choice" }
+            ])
         );
         assert_eq!(
-            listed.schema["properties"]["ComplexPolicy"]["properties"]["EnumValue"]["oneOf"]
-                [1]["title"],
-            "Second choice"
-        );
-        assert_eq!(
-            listed.schema["properties"]["ComplexPolicy"]["properties"]["ListValue"],
+            element_schemas["ListValue"],
             json!({
                 "type": "array",
                 "title": "ListValue",
@@ -1044,7 +1064,12 @@ mod tests {
         for valid in [
             json!({"scope": "currentUser"}),
             json!({"scope": "allUsers", "SimplePolicy": "notConfigured"}),
+            json!({"ComplexPolicy": "Enabled"}),
+            json!({"ComplexPolicy": "Disabled"}),
+            json!({"ComplexPolicy": "NotConfigured"}),
             json!({"ComplexPolicy": {"state": "NotConfigured"}}),
+            // Both the decimal and the longDecimal choice of the fixture have this value.
+            json!({"ComplexPolicy": {"state": "Enabled", "EnumValue": 1}}),
             json!({"ComplexPolicy": {
                 "state": "Enabled",
                 "NumberValue": 10,
