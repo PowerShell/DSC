@@ -419,43 +419,38 @@ impl DscSettings {
     }
 
     /// Checks whether the policy folder has secure permissions.
-    /// 
-    /// DSC requires that the policy folder has secure permissions to prevent
-    /// unauthorized access or modifications. If the folder doesn't have secure
-    /// permissions, DSC won't load the policy file.
-    /// 
-    /// This function checks the permissions for the folder depending on the
-    /// platform:
-    /// 
-    /// - On Windows:
-    /// 
-    ///   1. The folder must be owned by the Administrators group or the Local
-    ///      System account.
-    ///   1. The write permissions for the folder must be limited to the owner.
-    ///   1. No inheritedd ACEs (Access Control Entries) should grant write
-    ///      permissions to other users.
-    /// 
-    /// - On Linux and macOS:
     ///
-    ///   1. The folder must be owned by the root user.
-    ///   1. The folder must not have group or other write permissions.
-    /// 
+    /// DSC requires that the policy folder has secure permissions to prevent
+    /// unauthorized access or modifications. If the folder does not have secure
+    /// permissions, DSC will not load the policy file.
+    ///
+    /// The check is delegated to the `dsc_lib_path_security` crate at machine
+    /// scope, which applies these rules:
+    ///
+    /// 1. On Windows, the folder must be owned by the Administrators group or
+    ///    the Local System account, and no access control entry that applies
+    ///    to the folder itself may grant write permissions to any other
+    ///    principal. Inherit only entries and deny entries are ignored.
+    /// 1. On Linux and macOS, the folder must be owned by the root user and
+    ///    must not have group or other write permissions.
+    ///
     /// # Returns
-    /// 
+    ///
     /// If the policy folder has secure permissions, this function returns
-    /// `Ok(())`. If the folder doesn't have secure permissions, the function
-    /// returns an `Err` with [`DscSettingsError::PolicyFolderNotSecure`].
+    /// `Ok(())`. If the folder does not have secure permissions, the function
+    /// returns an `Err` with [`DscSettingsError::PolicyFolderNotSecure`] that
+    /// includes the reason reported by the check.
     pub fn validate_policy_folder_security() -> Result<(), DscSettingsError> {
         let folder_path = POLICY_SETTINGS_FILE_PATH.as_path().parent()
             .expect("policy settings file always has a parent folder");
-        
-        // The folder not existing is fine, since we won't try to load the
+
+        // The folder not existing is fine, since we will not try to load the
         // policy file.
         if !folder_path.exists() {
             return Ok(());
         }
-        
-        if !Self::policy_folder_has_secure_permissions(folder_path) {
+
+        if let Err(reason) = Self::policy_folder_has_secure_permissions(folder_path) {
             #[cfg(target_os = "windows")]
             let required = t!(
                 "settings.dsc_settings.policyFolderNotSecureWindows",
@@ -469,6 +464,7 @@ impl DscSettings {
 
             return Err(DscSettingsError::PolicyFolderNotSecure {
                 path: folder_path.display().to_string(),
+                reason,
                 required: required.to_string(),
             });
         }
@@ -1385,63 +1381,56 @@ impl DscSettings {
 
     /// Indicates whether the folder containing the DSC policy settings file has
     /// secure permissions.
-    /// 
-    /// This function verifies the following ACL rules:
-    /// 
-    /// 1. The folder is owned by the Administrators group or the Local System
-    ///    account.
-    /// 1. Only the owner has write permissions.
-    /// 1. No inherited ACEs grant write permissions to other users.
-    /// 
+    ///
+    /// The check is delegated to `dsc_lib_path_security::validate_path` at
+    /// machine scope, so only administrators may own or write to the folder.
+    ///
     /// # Arguments
-    /// 
-    /// - `folder_path`: The path to the folder containing the DSC policy
-    ///   settings file.
     ///
-    /// # Returns
+    /// 1. `folder_path`: the path to the folder containing the DSC policy
+    ///    settings file.
     ///
-    /// `true` if the folder has secure permissions according to the rules and
-    /// `false` otherwise.
-    #[cfg(all(target_os = "windows", not(test)))]
-    fn policy_folder_has_secure_permissions(folder_path: &Path) -> bool {
-        dsc_lib_security_context::has_admin_permissions(folder_path, false)
+    /// # Errors
+    ///
+    /// Returns the rendered validation error when the folder is not secure or
+    /// when its permissions cannot be read.
+    #[cfg(not(test))]
+    fn policy_folder_has_secure_permissions(folder_path: &Path) -> Result<(), String> {
+        use dsc_lib_path_security::{PathSecurityScope, validate_path};
+
+        validate_path(folder_path, PathSecurityScope::Machine).map_err(|error| error.to_string())
     }
 
     /// Indicates whether the folder containing the DSC policy settings file has
     /// secure permissions.
-    /// 
-    /// This function verifies the following permissions per Unix conventions:
-    /// 
-    /// - The folder must be owned by the root user.
-    /// - The folder must not have group or other write permissions.
-    /// 
+    ///
+    /// In tests the result is controlled by [`TEST_POLICY_FOLDER_IS_SECURE`].
+    ///
     /// # Arguments
     ///
-    /// - `folder_path`: The path to the folder containing the DSC policy
-    ///   settings file.
-    /// 
-    /// # Returns
+    /// 1. `_folder_path`: ignored, the stub does not inspect the filesystem.
     ///
-    /// `true` if the folder has secure permissions according to the rules and
-    /// `false` otherwise.
-    #[cfg(all(not(target_os = "windows"), not(test)))]
-    fn policy_folder_has_secure_permissions(folder_path: &Path) -> bool {
-        dsc_lib_security_context::has_admin_permissions(folder_path, false)
-    }
-
-    /// Indicates whether the folder containing the DSC policy settings file has
-    /// secure permissions.
+    /// # Errors
+    ///
+    /// Returns a placeholder reason when the stub is set to insecure.
+    ///
+    /// # Panics
+    ///
+    /// Panics when [`TEST_POLICY_FOLDER_IS_SECURE`] has not been initialized.
     #[cfg(test)]
-    fn policy_folder_has_secure_permissions(_folder_path: &Path) -> bool {
-        // In tests, we can assume the folder has secure permissions
+    fn policy_folder_has_secure_permissions(_folder_path: &Path) -> Result<(), String> {
         match TEST_POLICY_FOLDER_IS_SECURE.get() {
-                Some(mutex) => {
-                    *mutex.lock().unwrap()
-                },
-                None => {
-                    panic!("TEST_POLICY_FOLDER_IS_SECURE has not been initialized");
+            Some(mutex) => {
+                if *mutex.lock().unwrap() {
+                    Ok(())
+                } else {
+                    Err(String::from("stubbed insecure policy folder"))
                 }
+            },
+            None => {
+                panic!("TEST_POLICY_FOLDER_IS_SECURE has not been initialized");
             }
+        }
     }
 }
 

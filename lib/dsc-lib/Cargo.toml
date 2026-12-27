@@ -47,6 +47,7 @@ which = { workspace = true }
 ipnetwork = { workspace = true }
 # workspace crate dependencies
 dsc-lib-osinfo = { workspace = true }
+dsc-lib-path_security = { workspace = true }
 dsc-lib-security_context = { workspace = true }
 dsc-lib-jsonschema = { workspace = true }
 dsc-lib-jsonrpc = { workspace = true }
