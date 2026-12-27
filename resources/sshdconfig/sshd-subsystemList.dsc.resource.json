@@ -3,8 +3,16 @@
     "type": "Microsoft.OpenSSH.SSHD/SubsystemList",
     "author": "Microsoft Corporation",
     "description": "Manage SSH Server Subsystem keyword (accepts multiple entries)",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "condition": "[not(equals(tryWhich('sshd'), null()))]",
+    "jsonrpc": {
+        "executable": "sshdconfig",
+        "args": [
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "sshdconfig",
         "args": [
@@ -16,6 +24,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "sshdconfig",
         "args": [
             "set",

@@ -1,0 +1,6 @@
+_version = 1
+
+[fixture]
+unsupportedInvocation = "Unsupported operation, resource type, or execution type."
+missingValue = "Get requires a string value property."
+getTrace = "Test JSON-RPC resource received a get request."

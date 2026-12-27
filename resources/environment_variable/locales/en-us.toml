@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-missingOperation = "Missing operation. Usage: environment_variable get|set|test|export [--path|--list] --input <json>"
-unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, test, or export"
+missingOperation = "Missing operation. Usage: environment_variable get|set|test|export [--path|--list] --input <json> or environment_variable jsonrpc"
+unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, test, export, or jsonrpc"
 missingInput = "Missing --input argument"
 missingInputValue = "Missing value for --input argument"
 invalidJson = "Invalid JSON input: %{error}"
@@ -33,3 +33,10 @@ removeError = "Failed to remove environment variable '%{name}' in scope '%{scope
 [export]
 registryError = "Failed to open the environment variables in scope '%{scope}': %{error}"
 readError = "Failed to enumerate the environment variables in scope '%{scope}': %{error}"
+
+[jsonrpc]
+invoking = "Invoking JSON-RPC %{operation} for %{resource}"
+missingProperties = "The JSON-RPC invocation must specify properties for this operation."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+whatIfNotSupported = "The environment variable resources don't support native what-if operations."

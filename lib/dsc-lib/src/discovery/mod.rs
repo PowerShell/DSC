@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 pub mod command_discovery;
+pub mod cache;
 pub mod discovery_trait;
 
 use crate::configure::config_doc::ResourceDiscoveryMode;
@@ -18,7 +19,7 @@ use command_discovery::{CommandDiscovery, ImportedManifest};
 use tracing::error;
 
 pub(crate) type DiscoveryCache = BTreeMap<FullyQualifiedTypeName, Vec<Box<dyn ResourceInvoke>>>;
-type DiscoveryExtensionCache = BTreeMap<FullyQualifiedTypeName, DscExtension>;
+pub(crate) type DiscoveryExtensionCache = BTreeMap<FullyQualifiedTypeName, DscExtension>;
 type DiscoveryManifestCache = BTreeMap<FullyQualifiedTypeName, Vec<ImportedManifest>>;
 
 #[derive(PartialEq)]
@@ -54,6 +55,16 @@ impl Discovery {
             discovery_completed: false,
             execution_type: crate::configure::config_doc::ExecutionKind::Actual,
         }
+    }
+
+    /// Drop the resource and extension selections held by this instance.
+    ///
+    /// After calling [`cache::invalidate`], call this on any directly managed `Discovery`
+    /// instances before reusing them. [`crate::DscManager`] refreshes its selections automatically.
+    pub fn clear_cache(&mut self) {
+        self.resources.clear();
+        self.extensions.clear();
+        self.discovery_completed = false;
     }
 
     /// List operation for getting available resources based on the filters.
@@ -108,7 +119,7 @@ impl Discovery {
             };
 
             if let Ok(extensions) = discovery_type.extensions() {
-                self.extensions.extend(extensions);
+                self.extensions = extensions;
             }
         }
 
@@ -216,7 +227,7 @@ impl Discovery {
             }
 
             if let Ok(extensions) = discovery_type.extensions() {
-                self.extensions.extend(extensions);
+                self.extensions = extensions;
             }
         }
         self.discovery_completed = true;

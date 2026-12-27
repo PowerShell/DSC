@@ -60,9 +60,9 @@ properties:
       ```yaml
       resourceReuse: true
       resourceTimeouts:
-        initializeTimeoutMS: 250
+        initializeTimeoutMS: 1000
         requestTimeoutMS: 0
-        shutdownTimeoutMS: 250
+        shutdownTimeoutMS: 1000
       forbidIgnoreSettingsFile: false
       ignoreSettingsFile: false
       tracing:

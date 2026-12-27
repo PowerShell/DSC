@@ -55,6 +55,7 @@ pub struct Context {
     pub(crate) config_resource_stack: Vec<(String, String)>,
     pub config_root: Option<PathBuf>,
     pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
+    pub(crate) schema_validators: Arc<super::schema_cache::ValidatorCache>,
     pub(crate) reuse_resources: bool,
     pub(crate) reuse_resource: bool,
     pub(crate) resource_progress: Option<crate::progress::ProgressBar>,
@@ -141,6 +142,7 @@ impl Context {
             config_resource_stack: Vec::new(),
             config_root: None,
             resource_processes: Default::default(),
+            schema_validators: Default::default(),
             reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")
                 && crate::settings::global::get_or_init().resolved().resource_reuse.value,
             reuse_resource: true,

@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-missingOperation = "Missing operation. Usage: windows_audit_policy <get|set|export> <subcategory|subcategory-list|option> [--input <json>] [--what-if]"
-unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, or export"
+missingOperation = "Missing operation. Usage: windows_audit_policy <get|set|export> <subcategory|subcategory-list|option> [--input <json>] [--what-if], or windows_audit_policy jsonrpc"
+unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, export, or jsonrpc"
 missingTarget = "Missing resource target. Expected: subcategory, subcategory-list or option"
 unknownTarget = "Unknown resource target: '%{target}'. Expected: subcategory, subcategory-list or option"
 missingInput = "Missing --input argument"
@@ -38,3 +38,10 @@ unsupportedType = "Audit policy option '%{name}' has an unsupported registry val
 whatIfChangeEnabled = "Would change audit policy option '%{name}' from enabled %{current} to %{desired}"
 whatIfNormalizeType = "Would rewrite audit policy option '%{name}' as %{kind}, the registry type the Local Security Authority reads"
 restartRequired = "A restart is required for the change to audit policy option '%{name}' to take effect"
+
+[jsonrpc]
+invalidParams = "Invalid JSON-RPC parameters."
+unexpectedArgument = "Unexpected argument: '%{argument}'. The jsonrpc subcommand accepts no additional arguments"
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+emptyPolicies = "The 'policies' list must contain at least one entry."

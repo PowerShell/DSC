@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod jsonrpc;
 mod process_info;
 
 use process_info::{ProcessInfo, TerminateInput, matching, snapshot, terminate};
 use rust_i18n::t;
 use serde::{Serialize, de::DeserializeOwned};
-use std::{env, process::ExitCode};
+use std::{env, io, process::ExitCode};
 
 rust_i18n::i18n!("locales", fallback = "en-us");
 
@@ -51,6 +52,12 @@ fn run() -> Result<(), u8> {
         write_error(&t!("main.usage"));
         EXIT_INVALID_ARGS
     })?;
+    if operation == "jsonrpc" && args.next().is_none() {
+        return dsc_lib_jsonrpc::serve(io::stdin().lock(), &mut io::stdout().lock(), |params, _| jsonrpc::invoke(params)).map_err(|error| {
+            write_error(&error.to_string());
+            EXIT_RESOURCE_ERROR
+        });
+    }
     if !matches!(operation.as_str(), "get" | "export" | "terminate") {
         write_error(&t!("main.unknownOperation", operation = operation));
         return Err(EXIT_INVALID_ARGS);
@@ -74,33 +81,47 @@ fn run() -> Result<(), u8> {
         return print_json(&serde_json::json!({ "terminated": terminated }));
     }
 
-    let mut input: ProcessInfo = require_input(&input)?;
+    let input: ProcessInfo = require_input(&input)?;
     if operation == "get" {
-        input.validate_identity()
+        print_json(&get(input).map_err(OperationError::report)?)
     } else {
-        input.validate()
-    }
-    .map_err(|message| invalid_input(&message))?;
-    if operation == "get" {
-        input.cmdline = None;
-    }
-    let system = snapshot().map_err(|message| resource_error(&message))?;
-    let processes = matching(&system, &input).map_err(|message| resource_error(&message))?;
-    if operation == "get" {
-        if processes.len() != 1 {
-            return Err(resource_error(&if processes.is_empty() {
-                t!("process.notFound").to_string()
-            } else {
-                t!("process.ambiguous").to_string()
-            }));
-        }
-        print_json(&processes[0])
-    } else {
-        for process in processes {
+        for process in export(input).map_err(OperationError::report)? {
             print_json(&process)?;
         }
         Ok(())
     }
+}
+
+pub(crate) enum OperationError {
+    InvalidInput(String),
+    Resource(String),
+}
+
+impl OperationError {
+    fn report(self) -> u8 {
+        match self {
+            Self::InvalidInput(message) => invalid_input(&message),
+            Self::Resource(message) => resource_error(&message),
+        }
+    }
+}
+
+pub(crate) fn get(mut input: ProcessInfo) -> Result<ProcessInfo, OperationError> {
+    input.validate_identity().map_err(OperationError::InvalidInput)?;
+    input.cmdline = None;
+    let system = snapshot().map_err(OperationError::Resource)?;
+    let mut processes = matching(&system, &input).map_err(OperationError::Resource)?;
+    match processes.len() {
+        1 => Ok(processes.remove(0)),
+        0 => Err(OperationError::Resource(t!("process.notFound").to_string())),
+        _ => Err(OperationError::Resource(t!("process.ambiguous").to_string())),
+    }
+}
+
+pub(crate) fn export(input: ProcessInfo) -> Result<Vec<ProcessInfo>, OperationError> {
+    input.validate().map_err(OperationError::InvalidInput)?;
+    let system = snapshot().map_err(OperationError::Resource)?;
+    matching(&system, &input).map_err(OperationError::Resource)
 }
 
 fn main() -> ExitCode {

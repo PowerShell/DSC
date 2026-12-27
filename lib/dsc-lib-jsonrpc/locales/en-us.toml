@@ -1,0 +1,11 @@
+_version = 1
+
+[server]
+invalidRequest = "Invalid JSON-RPC request."
+invalidParams = "Invalid JSON-RPC parameters."
+invalidLifecycle = "The JSON-RPC method is not valid in the current lifecycle state."
+methodNotFound = "Unknown JSON-RPC method: %{method}"
+unsupportedVersion = "No supported JSON-RPC resource protocol version was requested."
+requestTooLarge = "JSON-RPC request exceeds the %{limit}-byte limit."
+unexpectedEnd = "JSON-RPC input ended before the exit notification."
+unexpectedExit = "JSON-RPC exit requires a successful shutdown."

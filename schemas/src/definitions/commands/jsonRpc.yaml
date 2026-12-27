@@ -60,8 +60,8 @@ properties:
     markdownDescription: |-
       How long DSC waits for initialization to complete, in milliseconds.
 
-      Specify at least one millisecond. Omit this property to leave the timeout unspecified
-      in the manifest.
+      Specify at least one millisecond. When neither an explicit DSC setting nor the manifest
+      supplies a value, DSC uses 1000 milliseconds.
     # When supplied, the initialization timeout is a positive u64
     # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:536-538).
     type: integer
@@ -90,8 +90,9 @@ properties:
     markdownDescription: |-
       How long DSC waits for shutdown to complete, in milliseconds.
 
-      Specify at least one millisecond. Omit this property to leave the timeout unspecified
-      in the manifest.
+      Specify at least one millisecond. When neither an explicit DSC setting nor the manifest
+      supplies a value, DSC uses 1000 milliseconds. After the shutdown response, DSC uses the
+      same timeout again to send `exit` and wait for the process to exit.
     # When supplied, the shutdown timeout is a positive u64
     # (9f39e338 lib/dsc-lib/src/dscresources/resource_manifest.rs:541-543).
     type: integer

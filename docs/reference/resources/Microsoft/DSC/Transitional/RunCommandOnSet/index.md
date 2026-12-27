@@ -19,7 +19,7 @@ Execute a command during DSC **Set** operation.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Transitional, Windows, Linux, MacOS]
 Author     : Microsoft
@@ -44,6 +44,11 @@ resources:
 The `Microsoft.DSC.Transitional/RunCommandOnSet` resource enables you to run a specified executable command
 during the DSC **Set** operation. This is useful for commands that need to run as part of your configuration,
 but haven't fully transitioned to a DSC resource.
+
+DSC invokes the resource over a reusable JSON-RPC process for the **Get** and **Set** operations
+by default. When resource reuse is disabled, DSC uses the existing executable commands instead.
+You can also continue to invoke the `runcommandonset get` and `runcommandonset set` commands
+directly.
 
 The resource allows you to:
 

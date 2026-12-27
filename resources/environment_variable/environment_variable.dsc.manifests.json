@@ -9,7 +9,15 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.3.0",
+            "version": "0.4.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -119,7 +127,15 @@
                 "Environment",
                 "Path"
             ],
-            "version": "0.2.0",
+            "version": "0.3.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [
@@ -256,7 +272,15 @@
                 "Windows",
                 "Environment"
             ],
-            "version": "0.3.0",
+            "version": "0.4.0",
+            "jsonrpc": {
+                "executable": "environment_variable",
+                "args": [
+                    "jsonrpc"
+                ],
+                "initializeTimeoutMS": 5000,
+                "shutdownTimeoutMS": 5000
+            },
             "get": {
                 "executable": "environment_variable",
                 "args": [

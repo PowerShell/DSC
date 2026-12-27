@@ -14,7 +14,7 @@ Manage Windows features on demand (capabilities) using the DISM API.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, dism, capability, featureondemand, fod]
 Author     : Microsoft
@@ -42,6 +42,11 @@ Windows components that are not part of the base OS image and may need to be dow
 Windows Update or a local source before use. Examples include language packs, accessibility tools,
 the OpenSSH client and server, and developer tools like the RSAT (Remote Server Administration
 Tools) suite.
+
+DSC invokes the resource over a reusable JSON-RPC process by default, so multiple instances share a
+single DISM session. When resource reuse is disabled, DSC uses the existing executable commands
+instead. You can also continue to invoke the
+`dism_dsc <get|set|export> feature-on-demand` commands directly.
 
 The resource can:
 

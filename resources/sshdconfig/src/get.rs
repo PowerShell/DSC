@@ -37,10 +37,7 @@ pub fn invoke_get(input: Option<&String>, setting: &Setting) -> Result<Map<Strin
             let cmd_info = build_command_info(input, true)?;
             get_sshd_settings(&cmd_info, true)
         },
-        Setting::WindowsGlobal => {
-            get_default_shell()?;
-            Ok(Map::new())
-        },
+        Setting::WindowsGlobal => get_default_shell(),
         _ => {
             Err(SshdConfigError::InvalidInput(t!("get.invalidSetting", setting = format!("{:?}", setting)).to_string()))
         }
@@ -48,7 +45,7 @@ pub fn invoke_get(input: Option<&String>, setting: &Setting) -> Result<Map<Strin
 }
 
 #[cfg(windows)]
-fn get_default_shell() -> Result<(), SshdConfigError> {
+fn get_default_shell() -> Result<Map<String, Value>, SshdConfigError> {
     let registry_helper = RegistryHelper::new(REGISTRY_PATH, Some(DEFAULT_SHELL.to_string()), None)?;
     let default_shell: Registry = registry_helper.get()?;
     let mut shell = None;
@@ -93,13 +90,14 @@ fn get_default_shell() -> Result<(), SshdConfigError> {
         escape_arguments
     };
 
-    let output = serde_json::to_string(&result)?;
-    println!("{output}");
-    Ok(())
+    match serde_json::to_value(result)? {
+        Value::Object(map) => Ok(map),
+        _ => Ok(Map::new()),
+    }
 }
 
 #[cfg(not(windows))]
-fn get_default_shell() -> Result<(), SshdConfigError> {
+fn get_default_shell() -> Result<Map<String, Value>, SshdConfigError> {
     Err(SshdConfigError::InvalidInput(t!("get.windowsOnly").to_string()))
 }
 
