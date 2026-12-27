@@ -182,6 +182,8 @@ snapshot fresh. Discovery skips caching when `Cache-Control` or `Vary: *` prohib
 `Cache-Control` or `Expires` would
 require revalidation sooner than the discovery interval. A `304 Not Modified` response retains the
 previous policy for headers it omits. Credentials aren't stored in the cache.
+Discovery also skips caching when an anonymous catalog requires a negotiated bearer grant,
+so a later scan cannot combine cached catalog pages with metadata it cannot check against that grant.
 
 Each registry URL and host platform has one anonymous snapshot slot and up to sixteen
 credential-bound slots. A successful refresh replaces any prior snapshot in its slot under

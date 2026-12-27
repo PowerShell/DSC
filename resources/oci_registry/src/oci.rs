@@ -915,7 +915,8 @@ async fn scan_artifacts(
     let mut credentials: BTreeSet<Arc<str>> = token.into_iter().chain(catalog_token.as_deref())
         .filter(|token| !token.is_empty()).map(Arc::from).collect();
     if let Some(scan) = &mut scan {
-        scan.incomplete |= catalog_incomplete;
+        // A future scan cannot check new metadata against a catalog grant we don't retain.
+        scan.incomplete |= catalog_incomplete || (token.is_none() && catalog_token.is_some());
     }
     for repository in repositories {
         let reference: Reference = match format!("{authority}/{repository}:latest").parse() {
@@ -1005,7 +1006,7 @@ pub(crate) async fn discover_cached(
     location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, root: Option<&Path>, refresh: bool,
     warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Value>, String> {
-    Ok(discover_with_pins(location, token, retries, retry_deadline, root, refresh, warn).await?
+    Ok(discover_with_pins(location, token, retries, retry_deadline, root, refresh, warn).await?.0
         .into_iter().map(|artifact| artifact.metadata).collect())
 }
 
@@ -1017,7 +1018,7 @@ pub(crate) async fn discover_with_pins(
     root: Option<&Path>,
     refresh: bool,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
-) -> Result<Vec<Artifact>, String> {
+) -> Result<(Vec<Artifact>, bool), String> {
     let base = registry_url(location)?;
     let cache_error = |warn: &mut dyn FnMut(&str, &str, &str) -> Result<(), String>, error: &str|
         warn("_cache", "", error);
@@ -1036,7 +1037,7 @@ pub(crate) async fn discover_with_pins(
         previous = read(&mut warn)?;
         if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
             match cached_artifacts(snapshot) {
-                Ok(artifacts) => return Ok(artifacts),
+                Ok(artifacts) => return Ok((artifacts, true)),
                 Err(error) => cache_error(&mut warn, &error)?,
             }
         }
@@ -1046,7 +1047,7 @@ pub(crate) async fn discover_with_pins(
                 previous = read(&mut warn)?;
                 if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
                     match cached_artifacts(snapshot) {
-                        Ok(artifacts) => return Ok(artifacts),
+                        Ok(artifacts) => return Ok((artifacts, true)),
                         Err(error) => {
                             cache_error(&mut warn, &error)?;
                             previous = None;
@@ -1065,7 +1066,12 @@ pub(crate) async fn discover_with_pins(
     }
     let http = http_client(retries, retry_deadline)?;
     let mut scan = Scan::new(previous.unwrap_or_default(), refresh);
-    let artifacts = scan_artifacts(&http, location, token, None, lock.as_ref().map(|_| &mut scan), &mut warn).await;
+    let mut complete = true;
+    let artifacts = scan_artifacts(&http, location, token, None, lock.as_ref().map(|_| &mut scan),
+        |repository, tag, error| {
+            complete = false;
+            warn(repository, tag, error)
+        }).await;
     if let (Some(store), Some(_guard)) = (store, lock) {
         if let Some(token) = token { scan.remember_credential(Arc::from(token)); }
         scan.check_credentials();
@@ -1078,7 +1084,7 @@ pub(crate) async fn discover_with_pins(
             cache_error(&mut warn, &error)?;
         }
     }
-    artifacts
+    artifacts.map(|artifacts| (artifacts, complete))
 }
 
 pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
@@ -1579,13 +1585,13 @@ pub(crate) mod tests {
         let cache = tempfile::tempdir().unwrap();
         let lookup = |root| discover_with_pins(&server.url, Some(credential), 0, Instant::now(),
             root, false, |_, _, error| panic!("{error}"));
-        let uncached = lookup(None).await.unwrap();
-        let cached = lookup(Some(cache.path())).await.unwrap();
+        let (uncached, _) = lookup(None).await.unwrap();
+        let (cached, _) = lookup(Some(cache.path())).await.unwrap();
         assert_eq!(cached.len(), 1);
         assert_eq!(uncached[0].metadata, cached[0].metadata);
         assert_eq!(uncached[0].install_context(), cached[0].install_context());
         server.requests.lock().unwrap().clear();
-        assert_eq!(lookup(Some(cache.path())).await.unwrap()[0].metadata, cached[0].metadata);
+        assert_eq!(lookup(Some(cache.path())).await.unwrap().0[0].metadata, cached[0].metadata);
         assert!(server.requests.lock().unwrap().is_empty());
     }
 
@@ -1940,11 +1946,39 @@ pub(crate) mod tests {
         let cache = tempfile::tempdir().unwrap();
         for root in [None, Some(cache.path())] {
             let mut warnings = Vec::new();
-            let artifacts = discover_with_pins(&server.url, None, 0, Instant::now(), root, false,
+            let (artifacts, _) = discover_with_pins(&server.url, None, 0, Instant::now(), root, false,
                 |_, _, error| { warnings.push(error.to_owned()); Ok(()) }).await.unwrap();
             assert!(artifacts.is_empty());
             assert_eq!(warnings, [t!("oci.credentialMetadata").to_string()]);
         }
+    }
+
+    #[tokio::test]
+    async fn negotiated_catalog_is_not_reused_across_scans() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let server = RegistryServer::new_scoped(routes(false), &[("/v2/_catalog", CATALOG_SCOPE)]);
+        let cache = tempfile::tempdir().unwrap();
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let discover = || discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), false, |_, _, _| Ok(()));
+        let (artifacts, complete) = discover().await.unwrap();
+        assert_eq!(artifacts.len(), 1);
+        assert!(complete);
+        assert!(store.load().unwrap().is_none());
+
+        {
+            let mut routes = server.routes.lock().unwrap();
+            let bytes = &mut routes.get_mut(tag).unwrap().1;
+            let mut index: Value = serde_json::from_slice(bytes).unwrap();
+            index["annotations"]["org.opencontainers.image.description"] = json!(CATALOG_TOKEN);
+            *bytes = serde_json::to_vec(&index).unwrap();
+        }
+        server.requests.lock().unwrap().clear();
+        let (artifacts, complete) = discover().await.unwrap();
+        assert!(artifacts.is_empty());
+        assert!(!complete);
+        assert!(store.load().unwrap().is_none());
+        assert!(server.requests.lock().unwrap().iter().any(|path| path.starts_with("/v2/_catalog")));
     }
 
     #[tokio::test]
@@ -1956,9 +1990,9 @@ pub(crate) mod tests {
         let cache = tempfile::tempdir().unwrap();
         let discover = |refresh| discover_with_pins(&server.url, None, 0, Instant::now(),
             Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
-        let original = discover(false).await.unwrap()[0].install_context();
+        let original = discover(false).await.unwrap().0[0].install_context();
         server.routes.lock().unwrap().get_mut(tag).unwrap().1.push(b' ');
-        assert_ne!(discover(true).await.unwrap()[0].install_context(), original);
+        assert_ne!(discover(true).await.unwrap().0[0].install_context(), original);
     }
 
     #[tokio::test]

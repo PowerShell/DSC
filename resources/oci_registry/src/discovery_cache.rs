@@ -23,7 +23,7 @@ pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
 const HEAD_BUDGET: Duration = Duration::from_secs(4);
-pub(crate) const DIRECTORY: &str = "oci-discovery-v6";
+pub(crate) const DIRECTORY: &str = "oci-discovery-v7";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
