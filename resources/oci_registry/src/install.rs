@@ -402,9 +402,7 @@ async fn fetch_artifact(
         if download_if_present(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await? {
             return Ok((artifact, repository_token, bytes.into_inner()));
         }
-        if let Err(error) = invalidate_artifact(&store, &artifact).await {
-            eprintln!("{}", serde_json::json!({"warn": error}));
-        }
+        invalidate_artifact(&store, &artifact).await?;
     }
     let artifact = find_artifact(http, base.as_str(), token, retries, request).await?;
     let mut repository_token = artifact.repository_token.clone();
@@ -659,13 +657,20 @@ pub(crate) mod tests {
         assert_eq!(*server.requests.lock().unwrap(), [child.clone()]);
         server.statuses.lock().unwrap().insert(child.clone(), "404 Not Found");
         server.requests.lock().unwrap().clear();
+        let store = crate::discovery_cache::Store::open(cache.path(), &oci::registry_url(&server.url).unwrap(), Some(credential)).unwrap();
+        {
+            let _lock = store.lock(Instant::now()).await.unwrap();
+            let error = install(&server.url, Some(credential), 0, &request(), cache.path()).await.unwrap_err();
+            assert_eq!(error, crate::discovery_cache::unavailable());
+            assert_eq!(*server.requests.lock().unwrap(), [child.clone()]);
+        }
+        server.requests.lock().unwrap().clear();
         assert!(install(&server.url, Some(credential), 0, &request(), cache.path()).await.is_err());
         {
             let requests = server.requests.lock().unwrap();
             assert_eq!(requests[0], child);
             assert_eq!(requests.iter().filter(|path| path.contains("_catalog?n=100&last=")).count(), 1);
         }
-        let store = crate::discovery_cache::Store::open(cache.path(), &oci::registry_url(&server.url).unwrap(), Some(credential)).unwrap();
         assert!(store.load().unwrap().is_none());
         server.statuses.lock().unwrap().remove(&child);
         oci::discover_cached(&server.url, Some(credential), 0,

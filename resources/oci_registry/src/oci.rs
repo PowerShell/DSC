@@ -17,6 +17,7 @@ const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
 const LIMIT: usize = 8 * 1024 * 1024;
+const HEAD_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 // The Discover and Installer extension manifests both allow 300 seconds.
 pub(crate) const EXTENSION_TIMEOUT: Duration = Duration::from_secs(300);
 const RESPONSE_HEADROOM: Duration = Duration::from_secs(1);
@@ -661,9 +662,9 @@ async fn discover_tag(
     let accept = format!("{INDEX}, {IMAGE}");
     let mut head_usable = previous.is_none_or(|index| index.head_usable);
     if let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
-        let head = send_repository(http, base, reference, token, |client|
-            client.head(url.clone()).header(ACCEPT, &accept).header(CACHE_CONTROL, "no-cache")).await;
-        if let Ok(response) = &head
+        let head = tokio::time::timeout(HEAD_PROBE_TIMEOUT, send_repository(http, base, reference, token, |client|
+            client.head(url.clone()).header(ACCEPT, &accept).header(CACHE_CONTROL, "no-cache"))).await;
+        if let Ok(Ok(response)) = &head
             && response.status().is_success() {
             let digest = response.headers().get("Docker-Content-Digest").and_then(|value| value.to_str().ok());
             if digest == Some(&previous.digest) {
@@ -995,17 +996,17 @@ pub(crate) async fn discover_cached(
 }
 
 pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
-    matches_credential(value, &|text| text.contains(token))
+    matches_credential(value, false, &|text| text.contains(token))
 }
 
-pub(crate) fn matches_credential(value: &Value, matches: &impl Fn(&str) -> bool) -> bool {
+pub(crate) fn matches_credential(value: &Value, scalars: bool, matches: &impl Fn(&str) -> bool) -> bool {
     match value {
         Value::String(text) => matches(text),
-        Value::Array(values) => values.iter().any(|value| matches_credential(value, matches)),
-        Value::Object(values) => values.iter().any(|(key, value)| matches(key) || matches_credential(value, matches)),
-        Value::Number(number) => matches(&number.to_string()),
-        Value::Bool(value) => matches(if *value { "true" } else { "false" }),
-        Value::Null => matches("null"),
+        Value::Array(values) => values.iter().any(|value| matches_credential(value, scalars, matches)),
+        Value::Object(values) => values.iter().any(|(key, value)| matches(key) || matches_credential(value, scalars, matches)),
+        Value::Number(number) => scalars && matches(&number.to_string()),
+        Value::Bool(value) => scalars && matches(if *value { "true" } else { "false" }),
+        Value::Null => scalars && matches("null"),
     }
 }
 
@@ -1491,6 +1492,19 @@ pub(crate) mod tests {
             assert_eq!(result.unwrap_err(), discovery_cache::unavailable());
         }
         assert!(server.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn synthesized_metadata_does_not_reflect_scalar_credentials() {
+        for token in ["null", "true"] {
+            let server = RegistryServer::new(routes(false), Some(token));
+            let cache = tempfile::tempdir().unwrap();
+            let result = discover_cached(&server.url, Some(token), 0, Instant::now(), Some(cache.path()), false,
+                |_, _, error| { panic!("{error}") }).await.unwrap();
+            assert_eq!(result.len(), 1);
+            let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), Some(token)).unwrap();
+            assert!(store.load().unwrap().unwrap().fresh());
+        }
     }
 
     #[tokio::test]

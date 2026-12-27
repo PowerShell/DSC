@@ -37,7 +37,8 @@ package through OCI discovery rather than inferring a package name from the reso
 Multiple packages advertising the same requested identity are an error. The installer still
 requires registry access to fetch a package; cached discovery metadata doesn't grant access.
 If a cached platform manifest is no longer available, the installer discards that snapshot
-and tries discovery once before failing the install.
+and tries discovery once. If it can't invalidate the stale entry, the install fails without
+using a new discovery result.
 
 The installer selects the host platform's child descriptor, downloads the child manifest by
 digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,
