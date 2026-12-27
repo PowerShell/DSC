@@ -2061,10 +2061,13 @@ pub(crate) fn invoke_resource_property_expressions(
         .map(Some)
 }
 
+/// Evaluate unclassified properties without exposing their values in diagnostics.
+///
+/// # Errors
+///
+/// Returns an error if a property expression fails to parse or evaluate.
 pub fn invoke_property_expressions(parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
-    let Some(properties) = properties else { return Ok(None); };
-    let diagnostics = redact(&Value::Object(properties.clone()));
-    evaluate_property_map(parser, context, properties, diagnostics.as_object()).map(Some)
+    invoke_resource_property_expressions(parser, context, properties, None, None)
 }
 
 fn evaluate_property_map(
@@ -2117,8 +2120,10 @@ fn value_contains_expression(value: &Value) -> bool {
 fn evaluate_property_value(parser: &mut Statement, context: &Context, value: &Value) -> Result<Value, DscError> {
     match value {
         Value::Object(_) if is_secure_value(value) => Ok(value.clone()),
-        Value::Object(object) => invoke_property_expressions(parser, context, Some(object))
-            .and_then(|value| serde_json::to_value(value).map_err(DscError::from)),
+        Value::Object(object) => {
+            let diagnostics = redact(value);
+            evaluate_property_map(parser, context, object, diagnostics.as_object()).map(Value::Object)
+        },
         Value::Array(elements) => elements.iter().map(|element| match element {
             Value::Array(_) => Err(DscError::Parser(t!("configure.mod.nestedArraysNotSupported").to_string())),
             Value::String(statement) => {
@@ -2437,6 +2442,16 @@ mod tests {
             assert_eq!(error.contains("54321"), !sensitive, "{error}");
             assert_eq!(error.contains("constraint details are redacted"), sensitive, "{error}");
         }
+    }
+
+    #[test]
+    fn public_property_evaluation_hides_unclassified_input_errors() {
+        let properties = json!({"token": "[int('unclassified-private-canary')]"});
+        let error = invoke_property_expressions(
+            &mut Statement::new().unwrap(), &Context::new(), properties.as_object(),
+        ).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("unclassified-private-canary"), "{error}");
     }
 
     #[test]
