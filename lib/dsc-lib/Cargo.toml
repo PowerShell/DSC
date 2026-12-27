@@ -25,7 +25,7 @@ rust-i18n = { workspace = true }
 # reqwest = { version = "0.12.8", features = ["native-tls"], default-features = false }
 schemars = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 serde_yaml = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }

@@ -1,6 +1,240 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+Describe 'Persistent discovery cache' {
+    BeforeDiscovery {
+        $isElevated = if ($IsWindows) {
+            ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+                [Security.Principal.WindowsBuiltInRole]::Administrator)
+        } else {
+            (id -u) -eq 0
+        }
+    }
+
+    BeforeAll {
+        $originalHome = $env:HOME
+        $originalLocalAppData = $env:LOCALAPPDATA
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $originalPath = $env:PATH
+        $source = Get-Item -LiteralPath (Get-Command dsc -CommandType Application -ErrorAction Stop).Source
+        $source = $source.ResolveLinkTarget($true) ?? $source
+        $dscPath = Join-Path $TestDrive $source.Name
+        Copy-Item -LiteralPath $source.FullName -Destination $dscPath
+
+        function Get-CachedDiscoveryList {
+            $output = & $dscPath -p none resource list 'TestCache/*' --output-format json
+            $LASTEXITCODE | Should -Be 0
+            $output
+        }
+
+        function Get-DiscoveryCacheRevision {
+            (Get-FileHash -LiteralPath (Join-Path $cacheDirectory 'lock')).Hash
+        }
+    }
+
+    BeforeEach {
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid().ToString()))).FullName
+        $env:HOME = $fixture
+        $env:LOCALAPPDATA = $fixture
+        $env:DSC_RESOURCE_PATH = $fixture
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:PATH = $fixture
+        $cacheDirectory = Join-Path $fixture $(if ($IsWindows) { 'dsc' } else { '.dsc' }) 'discovery-cache'
+        $snapshotPath = Join-Path $cacheDirectory 'manifests.json'
+    }
+
+    AfterAll {
+        $env:HOME = $originalHome
+        $env:LOCALAPPDATA = $originalLocalAppData
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+        $env:PATH = $originalPath
+    }
+
+    It 'Reopens parsed JSON and YAML manifests and invalidates only the requested entries' -Skip:$isElevated {
+        $jsonPath = Join-Path $fixture 'json.dsc.resource.json'
+        $yamlPath = Join-Path $fixture 'yaml.dsc.resource.yaml'
+        $bundlePath = Join-Path $fixture 'bundle.dsc.manifests.json'
+        $dependency = "discovery-cache-condition$([IO.Path]::GetExtension($dscPath))"
+        $resource = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'TestCache/Json'
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+        }
+        $resource | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        @'
+$schema: https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+type: TestCache/Yaml
+version: 1.0.0
+get:
+  executable: unused
+'@ | Set-Content -LiteralPath $yamlPath
+        $bundledResource = $resource.Clone()
+        $bundledResource.type = 'TestCache/Bundled'
+        $bundledResource.condition = "[not(equals(tryWhich('$dependency'), null()))]"
+        @{ resources = @($bundledResource) } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $bundlePath
+
+        $coldDay = [DateTime]::UtcNow.Date
+        $cold = Get-CachedDiscoveryList
+        ($cold | ConvertFrom-Json).type | Should -HaveCount 2
+        ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 3
+        $coldRevision = Get-DiscoveryCacheRevision
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
+        if ([DateTime]::UtcNow.Date -eq $coldDay) {
+            Get-DiscoveryCacheRevision | Should -BeExactly $coldRevision
+        }
+
+        Copy-Item -LiteralPath $dscPath -Destination (Join-Path $fixture $dependency)
+        ((Get-CachedDiscoveryList) | ConvertFrom-Json).type | Should -Contain 'TestCache/Bundled'
+        $resource.version = '2.0.0'
+        $resource | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        Remove-Item -LiteralPath $yamlPath
+        $updated = Get-CachedDiscoveryList | ConvertFrom-Json
+        ($updated | Where-Object type -eq 'TestCache/Json').version | Should -BeExactly '2.0.0'
+        $updated.type | Should -Not -Contain 'TestCache/Yaml'
+
+        & $dscPath discovery invalidate --path $jsonPath
+        $LASTEXITCODE | Should -Be 0
+        $remaining = (Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries
+        @($remaining.Keys -like '*json.dsc.resource.json') | Should -HaveCount 0
+        @($remaining.Keys -like '*bundle.dsc.manifests.json') | Should -HaveCount 1
+        & $dscPath discovery invalidate
+        $LASTEXITCODE | Should -Be 0
+        ((Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable).entries).Count | Should -Be 0
+    }
+
+    It 'Reuses cached paths from multiple local providers without retaining configuration resources' -Skip:$isElevated {
+        $manifestDirectory = (New-Item -ItemType Directory -Path (Join-Path $fixture 'provider-manifests')).FullName
+        $dependency = "discovery-cache-condition$([IO.Path]::GetExtension($dscPath))"
+        $dependencyPath = Join-Path $fixture $dependency
+        Copy-Item -LiteralPath $dscPath -Destination $dependencyPath
+        $pwshPath = [Environment]::ProcessPath
+        $providerScript = Join-Path $fixture 'discover.ps1'
+        @'
+foreach ($path in $args) {
+    @{ manifestPath = $path } | ConvertTo-Json -Compress
+}
+'@ | Set-Content -LiteralPath $providerScript
+
+        $jsonPath = Join-Path $manifestDirectory 'provider.dsc.resource.json'
+        $yamlPath = Join-Path $manifestDirectory 'provider.dsc.resource.yaml'
+        $configPath = Join-Path $manifestDirectory 'provider.dsc.configresource.json'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'TestCache/ProviderJson'
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $jsonPath
+        @"
+`$schema: https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json
+type: TestCache/ProviderYaml
+version: 1.0.0
+condition: "[not(equals(tryWhich('$dependency'), null()))]"
+get:
+  executable: unused
+"@ | Set-Content -LiteralPath $yamlPath
+        $secureDefault = 'discovery-test-secure-default'
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/configResource/configResource.json'
+            manifest = @{ type = 'TestCache/ProviderConfig'; version = '1.0.0'; operations = @('get') }
+            parameters = @{ secureInput = @{ type = 'secureString'; defaultValue = $secureDefault } }
+            resources = @()
+            outputs = @{ value = @{ type = 'string'; value = 'public' } }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $configPath
+
+        foreach ($provider in @(
+            @{ name = 'ProviderOne'; paths = @($jsonPath, $configPath) }
+            @{ name = 'ProviderTwo'; paths = @($yamlPath) }
+        )) {
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/extension/manifest.json'
+                type = "TestCache/$($provider.name)"
+                version = '1.0.0'
+                discover = @{ executable = $pwshPath; args = @('-NoProfile', '-File', $providerScript) + $provider.paths }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture "$($provider.name).dsc.extension.json")
+        }
+
+        $coldDay = [DateTime]::UtcNow.Date
+        $cold = Get-CachedDiscoveryList
+        ($cold | ConvertFrom-Json).type | Should -Be @('TestCache/ProviderConfig', 'TestCache/ProviderJson', 'TestCache/ProviderYaml')
+        $snapshot = Get-Content -LiteralPath $snapshotPath -Raw
+        $snapshot | Should -Not -Match $secureDefault
+        $entries = ($snapshot | ConvertFrom-Json -AsHashtable).entries
+        @($entries.Keys -like '*provider.dsc.resource.json') | Should -HaveCount 1
+        @($entries.Keys -like '*provider.dsc.resource.yaml') | Should -HaveCount 1
+        @($entries.Keys -like '*provider.dsc.configresource.json') | Should -HaveCount 0
+        $coldRevision = Get-DiscoveryCacheRevision
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
+        if ([DateTime]::UtcNow.Date -eq $coldDay) {
+            Get-DiscoveryCacheRevision | Should -BeExactly $coldRevision
+        }
+
+        Remove-Item -LiteralPath $dependencyPath
+        (Get-CachedDiscoveryList | ConvertFrom-Json).type | Should -Not -Contain 'TestCache/ProviderYaml'
+        Copy-Item -LiteralPath $dscPath -Destination $dependencyPath
+        ((Get-CachedDiscoveryList) -join "`n") | Should -BeExactly ($cold -join "`n")
+    }
+
+    It 'Discovers inline adapted manifests without persisting their content' -Skip:$isElevated {
+        $adapted = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/adapted/manifest.json'
+            type = 'TestCache/FileBacked'
+            kind = 'resource'
+            version = '1.0.0'
+            capabilities = @('get')
+            requireAdapter = 'TestCache/Adapter'
+            schema = @{ type = 'object' }
+        }
+        $fileBacked = $adapted.Clone()
+        $fileBacked.path = 'payload.json'
+        '{}' | Set-Content -LiteralPath (Join-Path $fixture $fileBacked.path)
+        $fileBacked | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'file.dsc.adaptedresource.json')
+        $null = Get-CachedDiscoveryList
+
+        $legacy = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -AsHashtable
+        $legacy.format = 3
+        $legacyEntry = $legacy.entries.Values | Select-Object -First 1
+        $legacy.entries.Clear()
+        $legacyEntry.parsed = $adapted.Clone()
+        $legacyEntry.parsed.content = @{ value = 'fixture-legacy-inline-value' }
+        $legacy.entries[(Join-Path $fixture 'removed.dsc.adaptedresource.json')] = $legacyEntry
+        $legacy | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $snapshotPath
+
+        $inline = $adapted.Clone()
+        $inline.type = 'TestCache/Inline'
+        $inline.content = @{ value = 'fixture-current-inline-value' }
+        $inline | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'inline.dsc.adaptedresource.json')
+        $bundledInline = $inline.Clone()
+        $bundledInline.type = 'TestCache/BundledInline'
+        $bundledFile = $fileBacked.Clone()
+        $bundledFile.type = 'TestCache/BundledFile'
+        @{ adaptedResources = @($bundledFile, $bundledInline) } | ConvertTo-Json -Depth 10 |
+            Set-Content -LiteralPath (Join-Path $fixture 'mixed.dsc.manifests.json')
+
+        (Get-CachedDiscoveryList | ConvertFrom-Json).type | Should -Be @(
+            'TestCache/BundledFile', 'TestCache/BundledInline', 'TestCache/FileBacked', 'TestCache/Inline'
+        )
+        $snapshot = Get-Content -LiteralPath $snapshotPath -Raw
+        $snapshot | Should -Not -Match 'fixture-(current|legacy)-inline-value'
+        $entries = ($snapshot | ConvertFrom-Json -AsHashtable).entries
+        $entries.Count | Should -Be 1
+        @($entries.Keys -like '*file.dsc.adaptedresource.json') | Should -HaveCount 1
+    }
+
+    It 'Reports an unusable discovery cache directory as an error' {
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cacheDirectory)
+        Set-Content -LiteralPath $cacheDirectory -Value 'not a directory'
+        $errorLog = Join-Path $fixture 'error.log'
+        $output = & $dscPath --trace-format plaintext discovery invalidate 2> $errorLog
+        $LASTEXITCODE | Should -Be 2
+        $output | Should -BeNullOrEmpty
+        Get-Content -LiteralPath $errorLog -Raw |
+            Should -Match ([regex]::Escape("Unsafe or invalid DSC cache path: $cacheDirectory"))
+    }
+}
+
 Describe 'tests for resource discovery' {
     BeforeAll {
         $script:lookupTableFilePath = if ($IsWindows) {

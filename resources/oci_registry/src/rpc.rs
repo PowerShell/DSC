@@ -1,13 +1,15 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::settings::{Authentication, Registry};
+use crate::settings::{Authentication, Registry, Settings};
 use rust_i18n::t;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{BufRead, Read, Write},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 fn read(input: &mut impl BufRead) -> Result<Value, String> {
     let mut line = String::new();
@@ -95,6 +97,7 @@ async fn invoke_install(
     registries: BTreeMap<String, Registry>,
     secret_service: bool,
     callback_id: &mut u64,
+    retry_deadline: Instant,
 ) -> Result<Value, String> {
     let install: crate::install::Request = serde_json::from_value(params["input"].clone())
         .map_err(|_| t!("rpc.invalid").to_string())?;
@@ -103,7 +106,7 @@ async fn invoke_install(
     let registry = registries.get(&install.registry)
         .ok_or_else(|| t!("install.registry").to_string())?;
     let token = registry_token(input, output, registry.authentication.as_ref(), secret_service, callback_id)?;
-    let result = crate::install::install(&registry.location, token.as_deref(), registry.retries(), &install, &cache).await
+    let result = crate::install::install(&registry.location, token.as_deref(), registry.retries(), retry_deadline, &install, &cache).await
         .map_err(|error| token.as_deref().filter(|token| !token.is_empty())
             .map_or_else(|| error.clone(), |token| error.replace(token, "[redacted]")))?;
     serde_json::to_value(result).map_err(|error| error.to_string())
@@ -113,7 +116,7 @@ async fn serve_with_settings(
     input: &mut impl BufRead,
     output: &mut impl Write,
     diagnostics: &mut impl Write,
-    read_settings: impl Fn() -> Result<BTreeMap<String, Registry>, String>,
+    read_settings: impl Fn() -> Result<Settings, String>,
 ) -> Result<(), String> {
     let mut initialized = false;
     let mut shutting_down = false;
@@ -121,6 +124,7 @@ async fn serve_with_settings(
     let mut callback_id = 0;
     loop {
         let request = read(input)?;
+        let started = Instant::now();
         let method = request["method"]
             .as_str()
             .ok_or_else(|| t!("rpc.invalid").to_string())?;
@@ -147,13 +151,15 @@ async fn serve_with_settings(
                 let mut results = Vec::new();
                 match read_settings() {
                     Err(error) => Err(error),
-                    Ok(registries) => {
-                        for (name, registry) in registries {
+                    Ok(settings) => {
+                        let retry_deadline = crate::oci::retry_deadline(
+                            started, Duration::from_secs(settings.discover_retry_timeout_seconds().into()));
+                        for (name, registry) in settings.registries {
                             let token = registry_token(input, output, registry.authentication.as_ref(),
                                 secret_service, &mut callback_id);
                             let discovered = match token {
                                 Ok(token) => {
-                                    crate::oci::discover(&registry.location, token.as_deref(), registry.retries(), |repository, tag, error| {
+                                    crate::oci::discover(&registry.location, token.as_deref(), registry.retries(), retry_deadline, |repository, tag, error| {
                                         let reference = if tag.is_empty() {
                                             repository.to_string()
                                         } else {
@@ -187,8 +193,9 @@ async fn serve_with_settings(
                 if initialized && !shutting_down && request["params"]["operation"] == "install" =>
             {
                 match read_settings() {
-                    Ok(registries) => invoke_install(&request["params"], input, output,
-                        registries, secret_service, &mut callback_id).await,
+                    Ok(settings) => invoke_install(&request["params"], input, output,
+                        settings.registries, secret_service, &mut callback_id,
+                        crate::oci::retry_deadline(started, crate::oci::EXTENSION_TIMEOUT)).await,
                     Err(error) => Err(error),
                 }
             }
@@ -211,8 +218,12 @@ async fn serve_with_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::oci::tests::{RegistryServer, routes};
+    use crate::oci::tests::{RETRY_DELAY, RegistryServer, routes};
     use std::io::Cursor;
+
+    fn settings(registries: BTreeMap<String, Registry>) -> Settings {
+        Settings { registries, ..Settings::default() }
+    }
 
     #[tokio::test]
     async fn install_uses_registered_registry_and_reverse_secret_authentication() {
@@ -246,7 +257,7 @@ mod tests {
             let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
             let mut output = Vec::new();
             serve_with_settings(&mut input, &mut output, &mut Vec::new(),
-                || Ok(BTreeMap::from([("production".into(), registry.clone())]))).await.unwrap();
+                || Ok(settings(BTreeMap::from([("production".into(), registry.clone())])))).await.unwrap();
             let output = String::from_utf8(output).unwrap();
             assert!(!output.contains(token));
             let messages: Vec<Value> = output.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
@@ -279,9 +290,9 @@ mod tests {
                 json!({"jsonrpc":"2.0","method":"exit"}),
             ].iter().map(|request| format!("{request}\n")).collect::<String>());
             let mut output = Vec::new();
-            serve_with_settings(&mut requests, &mut output, &mut Vec::new(), || Ok(if registered {
+            serve_with_settings(&mut requests, &mut output, &mut Vec::new(), || Ok(settings(if registered {
                 BTreeMap::from([("production".into(), registry.clone())])
-            } else { BTreeMap::new() })).await.unwrap();
+            } else { BTreeMap::new() }))).await.unwrap();
             let output = String::from_utf8(output).unwrap();
             let response = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .find(|response| response["id"] == 2).unwrap();
@@ -322,7 +333,7 @@ mod tests {
             let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
             let mut output = Vec::new();
             let mut diagnostics = Vec::new();
-            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(settings(registries.clone()))).await.unwrap();
             let output = String::from_utf8(output).unwrap();
             let response: Value = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .find(|response| response["id"] == 2).unwrap();
@@ -343,6 +354,7 @@ mod tests {
         for server in [&disabled, &enabled] {
             server.throttled.lock().unwrap().insert(catalog.into(), 1);
         }
+
         let registries = BTreeMap::from([
             ("disabled".into(), Registry { location: disabled.url.clone(), authentication: None, retries: Some(0) }),
             ("enabled".into(), Registry { location: enabled.url.clone(), authentication: None, retries: Some(1) }),
@@ -356,7 +368,7 @@ mod tests {
         let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
         let mut output = Vec::new();
         let mut diagnostics = Vec::new();
-        serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+        serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(settings(registries.clone()))).await.unwrap();
         let response: Value = String::from_utf8(output).unwrap().lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .find(|response| response["id"] == 2).unwrap();
@@ -367,6 +379,47 @@ mod tests {
         for (server, expected) in [(&disabled, 1), (&enabled, 2)] {
             assert_eq!(server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count(), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn discovery_shares_retry_time_across_registries_and_resets_per_call() {
+        let first = RegistryServer::new(routes(false), None);
+        let throttled = RegistryServer::new(routes(false), None);
+        let healthy = RegistryServer::new(routes(false), None);
+        let catalog = "/v2/_catalog?n=100";
+        first.throttled.lock().unwrap().insert(catalog.into(), 1);
+        throttled.throttled.lock().unwrap().insert(catalog.into(), 4);
+        let registries = [
+            ("first", &first), ("throttled", &throttled), ("unthrottled", &healthy),
+        ].into_iter().map(|(name, server)| (name.into(), Registry {
+            location: server.url.clone(), authentication: None, retries: Some(2),
+        })).collect::<BTreeMap<_, _>>();
+        let messages = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"hostServices":[]}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"dsc_invoke","params":{"operation":"discover"}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"dsc_invoke","params":{"operation":"discover"}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"shutdown"}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ];
+        let mut input = Cursor::new(messages.iter().map(|request| format!("{request}\n")).collect::<String>());
+        let mut output = Vec::new();
+        let mut diagnostics = Vec::new();
+        RETRY_DELAY.scope(Duration::from_millis(500),
+            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(Settings {
+                registries: registries.clone(),
+                discover_total_retry_timeout_seconds: Some(2),
+            }))).await.unwrap();
+        let responses: Vec<Value> = String::from_utf8(output).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        let registries_in = |index: usize| responses[index]["result"].as_array().unwrap().iter()
+            .map(|result| result["registry"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(registries_in(1), ["first", "unthrottled"]);
+        assert_eq!(registries_in(2), ["first", "throttled", "unthrottled"]);
+        assert!(String::from_utf8(diagnostics).unwrap().contains(&t!("oci.retryDeadline").to_string()));
+        let count = |server: &RegistryServer| server.requests.lock().unwrap().iter().filter(|path| *path == catalog).count();
+        assert_eq!(count(&first), 3);
+        assert_eq!(count(&throttled), 5);
+        assert_eq!(count(&healthy), 2);
     }
 
     #[tokio::test]
@@ -391,7 +444,10 @@ mod tests {
             let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
             let mut output = Vec::new();
             serve_with_settings(&mut input, &mut output, &mut Vec::new(),
-                || Ok(BTreeMap::from([("production".into(), registry.clone())]))).await.unwrap();
+                || Ok(Settings {
+                    registries: BTreeMap::from([("production".into(), registry.clone())]),
+                    discover_total_retry_timeout_seconds: Some(0),
+                })).await.unwrap();
             let response = String::from_utf8(output).unwrap().lines()
                 .map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .find(|response| response["id"] == 2).unwrap();
@@ -433,7 +489,7 @@ mod tests {
             let mut input = Cursor::new(requests.iter().map(|request| format!("{request}\n")).collect::<String>());
             let mut output = Vec::new();
             let mut diagnostics = Vec::new();
-            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(registries.clone())).await.unwrap();
+            serve_with_settings(&mut input, &mut output, &mut diagnostics, || Ok(settings(registries.clone()))).await.unwrap();
             let output = String::from_utf8(output).unwrap();
             let response: Value = output.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .find(|response| response["id"] == 2).unwrap();
@@ -516,7 +572,7 @@ mod tests {
             let mut output = Vec::new();
             let mut diagnostics = Vec::new();
             serve_with_settings(&mut input, &mut output, &mut diagnostics, || {
-                Ok(registries.clone())
+                Ok(settings(registries.clone()))
             })
             .await
             .unwrap();

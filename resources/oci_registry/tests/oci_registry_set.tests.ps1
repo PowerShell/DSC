@@ -2,6 +2,13 @@
 # Licensed under the MIT License.
 
 Describe 'OCI Registry set' {
+    BeforeAll {
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $env:DSC_RESTRICTED_PATH = $null
+    }
+    AfterAll {
+        $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+    }
     BeforeEach {
         $previousHome = $env:HOME
         $previousLocal = $env:LOCALAPPDATA
@@ -54,6 +61,29 @@ Describe 'OCI Registry set' {
         ($output | ConvertFrom-Json).changedProperties | Should -BeExactly @('registries')
         (Get-Content -Raw $settingsPath | ConvertFrom-Json).registries.public.PSObject.Properties.Name |
             Should -Not -Contain 'retries'
+    }
+    It 'sets and removes a scoped Discover retry timeout without changing registries' {
+        $registriesOnly = '{"registries":{"public":{"location":"example.com"}}}'
+        $registriesOnly | dsc resource set -r $resource -f - 2>$TestDrive/error.log | Out-Null
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+
+        $desired = '{"registries":{"public":{"location":"example.com"}},"discoverTotalRetryTimeoutSeconds":0}'
+        $output = $desired | dsc resource set -r $resource -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $result = $output | ConvertFrom-Json -AsHashtable
+        $result.changedProperties | Should -BeExactly @('discoverTotalRetryTimeoutSeconds')
+        $result.afterState.discoverTotalRetryTimeoutSeconds | Should -Be 0
+
+        $output = '{"discoverTotalRetryTimeoutSeconds":0}' | dsc resource test -r $resource -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        ($output | ConvertFrom-Json).inDesiredState | Should -BeTrue
+
+        $output = $registriesOnly | dsc resource set -r $resource -f - 2>$TestDrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $result = $output | ConvertFrom-Json -AsHashtable
+        $result.changedProperties | Should -BeExactly @('discoverTotalRetryTimeoutSeconds')
+        $result.afterState.ContainsKey('discoverTotalRetryTimeoutSeconds') | Should -BeFalse
+        $result.afterState.registries.public.location | Should -BeExactly 'example.com'
     }
     It 'rejects out-of-range retries value <Retries>' -ForEach @(
         @{ Retries = -1; Message = '-1 is less than the minimum of 0' }
