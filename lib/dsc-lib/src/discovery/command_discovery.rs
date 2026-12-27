@@ -26,7 +26,7 @@ use rust_i18n::t;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::{collections::{HashMap, HashSet}, sync::{Arc, LazyLock, Mutex, RwLock, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{BTreeMap, HashMap, HashSet}, sync::{Arc, LazyLock, Mutex, RwLock, atomic::{AtomicU64, Ordering}}};
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{create_dir_all, read, read_to_string, write};
@@ -49,8 +49,15 @@ struct NetworkSnapshot {
     generation: u64,
 }
 
+impl NetworkSnapshot {
+    fn matches_provider(&self, extension: &DscExtension) -> bool {
+        extension.version == self.provider.version && extension.path == self.provider.path
+            && extension.manifest == self.provider.manifest
+    }
+}
+
 static NETWORK_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
-static NETWORK_DISCOVERY: Mutex<Vec<NetworkSnapshot>> = Mutex::new(Vec::new());
+static NETWORK_DISCOVERY: Mutex<BTreeMap<FullyQualifiedTypeName, NetworkSnapshot>> = Mutex::new(BTreeMap::new());
 static NETWORK_DISCOVERY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LOCAL_DISCOVERY_RUN: Mutex<()> = Mutex::new(());
 static LOCAL_DISCOVERY_COMPLETE: Mutex<bool> = Mutex::new(false);
@@ -69,7 +76,7 @@ pub(super) fn invalidate(scope: &Invalidation<'_>) {
     *complete = false;
     match scope {
         Invalidation::All | Invalidation::Path(_) => network.clear(),
-        Invalidation::Extension(name) => network.retain(|snapshot| &snapshot.provider.type_name != *name),
+        Invalidation::Extension(name) => { network.remove(*name); },
     }
     if matches!(scope, Invalidation::All) {
         RESOLVED_RESOURCE_PATHS.write().unwrap().clear();
@@ -267,17 +274,17 @@ impl CommandDiscovery {
             None => (&mut network_resources, None),
         };
         let mut snapshots = Vec::new();
-        let mut reusable = if network && generation != published_generation
+        let reusable = if network && generation != published_generation
             && self.discovery_mode != ResourceDiscoveryMode::DuringDeployment {
             // Only snapshot reads and publication synchronize with invalidation, not provider calls.
             let published = NETWORK_DISCOVERY.lock().unwrap();
             if provider_generation == Some(invalidation_generation()) {
                 published.clone()
             } else {
-                Vec::new()
+                BTreeMap::new()
             }
         } else {
-            Vec::new()
+            BTreeMap::new()
         };
         for extension in &context.extensions {
             if required_resources.is_some_and(|filters| filters.iter().all(|filter|
@@ -294,18 +301,11 @@ impl CommandDiscovery {
                 continue;
             }
             // Replay at this provider's position so earlier providers keep precedence.
-            if let Some(index) = reusable.iter().position(|snapshot| {
-                let provider = &snapshot.provider;
-                snapshot.generation > generation && extension.type_name == provider.type_name
-                    && extension.version == provider.version && extension.path == provider.path
-                    && extension.manifest == provider.manifest
-            }) {
-                let snapshot = reusable.swap_remove(index);
+            if let Some(snapshot) = reusable.get(&extension.type_name)
+                && snapshot.generation > generation && snapshot.matches_provider(extension) {
                 for manifest in snapshot.manifests.iter() {
                     Self::insert_extension_candidate(resources, manifest);
                 }
-                // Keep the originating generation: a replay must not extend its lifetime.
-                snapshots.push(snapshot);
                 continue;
             }
             progress.write_activity(&t!("discovery.commandDiscovery.callingExtension", extension = extension.type_name));
@@ -350,7 +350,10 @@ impl CommandDiscovery {
             self.network_resources = network_resources;
             let mut published = NETWORK_DISCOVERY.lock().unwrap();
             if provider_generation == Some(invalidation_generation()) {
-                *published = snapshots;
+                // Queued lookups can still reuse untouched snapshots, but only at their original generation.
+                published.retain(|name, snapshot| providers.extensions.get(name)
+                    .is_some_and(|extension| snapshot.matches_provider(extension)));
+                published.extend(snapshots.into_iter().map(|snapshot| (snapshot.provider.type_name.clone(), snapshot)));
                 NETWORK_DISCOVERY_GENERATION.store(published_generation + 1, Ordering::Release);
             }
         }

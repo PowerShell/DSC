@@ -324,10 +324,10 @@ while (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'network-release'))
 fn overlapping_network_discovery_preserves_provider_order() {
     use dsc_lib::configure::config_doc::ResourceDiscoveryMode;
     use serde_json::json;
-    use std::{env, fs, path::PathBuf, process::Command, sync::mpsc, thread, time::{Duration, Instant}};
+    use std::{env, fs, path::PathBuf, process::Command, sync::{Mutex, mpsc}, thread, time::{Duration, Instant}};
     use tracing::{Event, Metadata, Subscriber, span::{Attributes, Id, Record}};
 
-    struct NotifyNetworkWait(mpsc::Sender<()>);
+    struct NotifyNetworkWait(mpsc::Sender<()>, Option<Mutex<mpsc::Receiver<()>>>);
     impl Subscriber for NotifyNetworkWait {
         fn enabled(&self, metadata: &Metadata<'_>) -> bool { metadata.name() == "network_discovery_wait" }
         fn new_span(&self, _: &Attributes<'_>) -> Id { Id::from_u64(1) }
@@ -336,6 +336,9 @@ fn overlapping_network_discovery_preserves_provider_order() {
         fn event(&self, event: &Event<'_>) {
             if self.enabled(event.metadata()) {
                 self.0.send(()).unwrap();
+                if let Some(proceed) = &self.1 {
+                    proceed.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+                }
             }
         }
         fn enter(&self, _: &Id) {}
@@ -398,18 +401,18 @@ fi
     refresh.set_discovery_mode(&ResourceDiscoveryMode::DuringDeployment);
     refresh.discover(&DiscoveryKind::Resource, &TypeNameFilter::default()).unwrap();
 
-    let start_lookup = |types: &[&str]| {
+    let start_lookup = |types: &[&str], proceed| {
         let types = types.iter().map(|name| name.parse().unwrap()).collect::<Vec<_>>();
         let (entered, wait_for_overlap) = mpsc::channel();
         let lookup = thread::spawn(move || {
-            tracing::subscriber::with_default(NotifyNetworkWait(entered), || {
+            tracing::subscriber::with_default(NotifyNetworkWait(entered, proceed), || {
                 let filters = types.iter().map(|name| DiscoveryFilter::new(name, None, None)).collect::<Vec<_>>();
                 CommandDiscovery::new(ProgressFormat::None).find(&filters)
             })
         });
         (lookup, wait_for_overlap)
     };
-    let (second, second_started) = start_lookup(&["Test/Shared", "Test/OnlyB"]);
+    let (second, second_started) = start_lookup(&["Test/Shared", "Test/OnlyB"], None);
     let entered = second_started.recv_timeout(Duration::from_secs(10));
     fs::write(root.join("B.release"), "").unwrap();
     entered.expect("second lookup did not reach network discovery while B was running");
@@ -421,7 +424,7 @@ fi
     while !a_called.exists() && !second.is_finished() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
     }
-    let (third, third_started) = start_lookup(&["Test/OnlyB"]);
+    let (third, third_started) = start_lookup(&["Test/OnlyB"], None);
     let entered = third_started.recv_timeout(Duration::from_secs(10));
     fs::write(root.join("A.release"), "").unwrap();
     assert!(a_called.exists(), "second lookup did not reach provider A");
@@ -431,7 +434,33 @@ fi
     assert!(found.contains_key(&"Test/OnlyB".parse().unwrap()));
     assert!(third.join().unwrap().unwrap().contains_key(&"Test/OnlyB".parse().unwrap()));
     assert_eq!(fs::read_to_string(a_called).unwrap(), "called\n", "the third lookup should reuse A's original results");
-    assert_eq!(fs::read_to_string(called).unwrap(), "called\ncalled\n", "only the second lookup should reuse B's original results");
+    assert_eq!(fs::read_to_string(&called).unwrap(), "called\ncalled\n", "only the second lookup should reuse B's original results");
+
+    // Both lookups overlap the same listing. Let the A-only lookup finish first
+    // so it can publish without visiting B before the B-only lookup takes the lock.
+    fs::remove_file(&called).unwrap();
+    fs::remove_file(root.join("B.release")).unwrap();
+    let listing = thread::spawn(|| CommandDiscovery::new(ProgressFormat::None)
+        .list_available(&DiscoveryKind::Resource, &TypeNameFilter::default(), None));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !called.exists() && !listing.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(called.exists(), "second listing did not reach provider B");
+    let (only_a, a_started) = start_lookup(&["Test/Shared"], None);
+    let (continue_b, b_gate) = mpsc::channel();
+    let (only_b, b_started) = start_lookup(&["Test/OnlyB"], Some(Mutex::new(b_gate)));
+    let a_entered = a_started.recv_timeout(Duration::from_secs(10));
+    let b_entered = b_started.recv_timeout(Duration::from_secs(10));
+    fs::write(root.join("B.release"), "").unwrap();
+    a_entered.expect("A-only lookup did not overlap the listing");
+    b_entered.expect("B-only lookup did not overlap the listing");
+    listing.join().unwrap().unwrap();
+    let a_result = only_a.join();
+    continue_b.send(()).unwrap();
+    assert!(a_result.unwrap().unwrap().contains_key(&"Test/Shared".parse().unwrap()));
+    assert!(only_b.join().unwrap().unwrap().contains_key(&"Test/OnlyB".parse().unwrap()));
+    assert_eq!(fs::read_to_string(called).unwrap(), "called\n", "A-only lookup dropped B's reusable snapshot");
 }
 
 #[test]

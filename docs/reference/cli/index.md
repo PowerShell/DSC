@@ -58,7 +58,8 @@ restricted resource-path mode, or when DSC is elevated. On Windows, snapshots do
 directory permissions and grant access only to the current user and trusted system principals.
 Configuration resource definitions, adapted manifests with inline `content`, manifest lists
 containing them, and network discovery results aren't persisted. In-memory network results can be
-reused only by lookups that overlapped the original provider discovery.
+reused only by lookups that overlapped the original provider discovery, even if an intervening
+lookup did not visit that provider.
 
 ### function
 
