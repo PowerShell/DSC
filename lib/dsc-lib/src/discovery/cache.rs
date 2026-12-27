@@ -266,7 +266,11 @@ impl ManifestCache {
     }
 
     fn lock(directory: &Path, wait: bool) -> Result<Option<File>, DscError> {
-        let lock = crate::cache::open_lock(&directory.join("lock"))?;
+        let path = directory.join("lock");
+        #[cfg(not(windows))]
+        let lock = crate::cache::open_lock(&path)?;
+        #[cfg(windows)]
+        let lock = Self::open_private_lock(&path)?;
         if wait {
             lock.lock()?;
         } else {
@@ -277,6 +281,26 @@ impl ManifestCache {
             }
         }
         Ok(Some(lock))
+    }
+
+    #[cfg(windows)]
+    fn open_private_lock(path: &Path) -> Result<File, DscError> {
+        use dsc_lib_security_context::{create_private_user_file, has_private_user_file_permissions};
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        let mut options = File::options();
+        options.read(true).write(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0);
+        let file = match options.open(path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => match create_private_user_file(path) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => options.open(path)?,
+                result => result?,
+            },
+            result => result?,
+        };
+        if !has_private_user_file_permissions(&file) {
+            return Err(crate::cache::invalid_path(path));
+        }
+        Ok(file)
     }
 
     fn read_revision(lock: &File) -> std::io::Result<Vec<u8>> {
@@ -507,6 +531,32 @@ mod tests {
         cache.finish();
         let mut reopened = read_cache(&directory);
         assert_eq!(reopened.parse::<String>(&manifest, |_| true, || panic!("expected a private cache hit")).unwrap(), "parsed");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_discovery_locks_do_not_inherit_foreign_write_access() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("cache");
+        std::fs::create_dir(&directory).unwrap();
+        let output = std::process::Command::new("icacls.exe")
+            .arg(&directory)
+            .args(["/grant", "*S-1-5-32-545:(OI)(IO)M"])
+            .output().unwrap();
+        assert!(output.status.success(), "icacls: {}", String::from_utf8_lossy(&output.stderr));
+
+        let path = directory.join("lock");
+        std::fs::write(&path, "existing revision").unwrap();
+        let error = ManifestCache::open_at(&directory, false).err().expect("accepted an inherited write permission on the lock");
+        assert!(error.to_string().contains(path.to_str().unwrap()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing revision");
+        std::fs::remove_file(&path).unwrap();
+
+        let (_, lock) = ManifestCache::open_at(&directory, true).unwrap().unwrap();
+        assert!(dsc_lib_security_context::has_private_user_file_permissions(&lock));
+        assert!(ManifestCache::open_at(&directory, true).unwrap().is_none());
+        drop(lock);
+        assert!(ManifestCache::open_at(&directory, false).unwrap().is_some());
     }
 
     #[test]

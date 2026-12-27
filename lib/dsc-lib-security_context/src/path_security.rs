@@ -195,7 +195,13 @@ mod windows_security {
     }
 
     pub(super) fn has_private_user_file_permissions(file: &std::fs::File) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         use windows::Win32::Security::TOKEN_USER;
+        if !file.metadata().is_ok_and(|metadata| metadata.is_file()
+            && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0) {
+            return false;
+        }
         let Some(buffer) = current_user_sid() else { return false };
         let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
         file_has_permissions(file, true, |sid| trusted_user_sid(sid, user.User.Sid))
@@ -254,7 +260,7 @@ mod windows_security {
         use windows::Win32::{
             Foundation::{GENERIC_READ, GENERIC_WRITE},
             Security::{SECURITY_ATTRIBUTES, TOKEN_USER, Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW},
-            Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_TEMPORARY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE},
+            Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE},
         };
         let buffer = current_user_sid().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))?;
         let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
@@ -277,7 +283,7 @@ mod windows_security {
         let handle = unsafe {
             CreateFileW(PCWSTR(wide.as_ptr()), (GENERIC_READ | GENERIC_WRITE).0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, Some(&attributes),
-                CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, None)
+                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, None)
         }.map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))?;
         // CreateFileW returned an owned handle; File now closes it.
         Ok(unsafe { std::fs::File::from_raw_handle(handle.0) })
@@ -394,14 +400,14 @@ pub fn has_admin_file_permissions(file: &std::fs::File) -> bool {
     windows_security::has_admin_file_permissions(file)
 }
 
-/// Checks that a file's owner and the principals granted access are trusted for this user.
+/// Checks that an open regular file is not a reparse point and grants access only to trusted principals.
 #[must_use]
 #[cfg(windows)]
 pub fn has_private_user_file_permissions(file: &std::fs::File) -> bool {
     windows_security::has_private_user_file_permissions(file)
 }
 
-/// Creates a new temporary file without inheriting directory permissions.
+/// Creates a new file without inheriting directory permissions.
 ///
 /// # Errors
 /// Returns an error if the file already exists or cannot be created with private permissions.
