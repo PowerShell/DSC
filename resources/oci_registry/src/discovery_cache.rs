@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use aho_corasick::{AhoCorasick, BuildError};
 use crate::install::{check_path, create_directory};
 use base64::{Engine as _, engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD}};
 use reqwest::Url;
@@ -309,35 +310,9 @@ impl Scan {
             return;
         }
         self.incomplete = (|| {
-            let patterns = self.credentials.iter().flat_map(|token| [
-                token.to_string(), STANDARD_NO_PAD.encode(token.as_bytes()), URL_SAFE_NO_PAD.encode(token.as_bytes()),
-            ]);
-            let matcher = aho_corasick::AhoCorasick::new(patterns).ok()?;
+            let matcher = CredentialMatcher::new(self.credentials.iter().map(AsRef::as_ref)).ok()?;
             let value = serde_json::to_value(&self.next).ok()?;
-            let encoded_credential = |text: &[u8]| text.split(|byte|
-                !byte.is_ascii_alphanumeric() && !matches!(byte, b'+' | b'/' | b'-' | b'_'))
-                .filter(|word| word.len() >= 2)
-                .any(|word| [&STANDARD_NO_PAD, &URL_SAFE_NO_PAD].iter()
-                    .any(|engine| engine.decode(word).is_ok_and(|bytes| matcher.is_match(&bytes))));
-            let reflected = |text: &str| {
-                let mut decoded = std::borrow::Cow::Borrowed(text.as_bytes());
-                for _ in 0..8 {
-                    if matcher.is_match(decoded.as_ref()) || encoded_credential(&decoded)
-                        || (decoded.contains(&b'+') && matcher.is_match(&decoded.iter()
-                            .map(|&byte| if byte == b'+' { b' ' } else { byte }).collect::<Vec<_>>())) {
-                        return true;
-                    }
-                    if !decoded.contains(&b'%') {
-                        return false;
-                    }
-                    let next: Vec<_> = percent_encoding::percent_decode(&decoded).collect();
-                    if next == decoded.as_ref() {
-                        return false;
-                    }
-                    decoded = std::borrow::Cow::Owned(next);
-                }
-                true
-            };
+            let reflected = |text: &str| matcher.is_reflected(text);
             Some(crate::oci::matches_credential(&value, false, &reflected)
                 || self.next.pages.values().any(|page|
                     crate::oci::matches_credential(&page.document, true, &reflected))
@@ -345,6 +320,41 @@ impl Scan {
                     index.candidate.as_ref().is_some_and(|candidate|
                         crate::oci::matches_credential(&candidate.descriptor, true, &reflected))))
         })().unwrap_or(true);
+    }
+}
+
+pub(crate) struct CredentialMatcher(AhoCorasick);
+
+impl CredentialMatcher {
+    pub fn new<'a>(tokens: impl Iterator<Item = &'a str>) -> Result<Self, BuildError> {
+        AhoCorasick::new(tokens.flat_map(|token| [
+            token.to_owned(), STANDARD_NO_PAD.encode(token.as_bytes()), URL_SAFE_NO_PAD.encode(token.as_bytes()),
+        ])).map(Self)
+    }
+
+    pub fn is_reflected(&self, text: &str) -> bool {
+        let encoded_credential = |text: &[u8]| text.split(|byte|
+            !byte.is_ascii_alphanumeric() && !matches!(byte, b'+' | b'/' | b'-' | b'_'))
+            .filter(|word| word.len() >= 2)
+            .any(|word| [&STANDARD_NO_PAD, &URL_SAFE_NO_PAD].iter()
+                .any(|engine| engine.decode(word).is_ok_and(|bytes| self.0.is_match(&bytes))));
+        let mut decoded = std::borrow::Cow::Borrowed(text.as_bytes());
+        for _ in 0..8 {
+            if self.0.is_match(decoded.as_ref()) || encoded_credential(&decoded)
+                || (decoded.contains(&b'+') && self.0.is_match(&decoded.iter()
+                    .map(|&byte| if byte == b'+' { b' ' } else { byte }).collect::<Vec<_>>())) {
+                return true;
+            }
+            if !decoded.contains(&b'%') {
+                return false;
+            }
+            let next: Vec<_> = percent_encoding::percent_decode(&decoded).collect();
+            if next == decoded.as_ref() {
+                return false;
+            }
+            decoded = std::borrow::Cow::Owned(next);
+        }
+        true
     }
 }
 

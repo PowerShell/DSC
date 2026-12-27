@@ -885,6 +885,21 @@ fn redact_label<'a>(label: &'a str, token: Option<&str>) -> &'a str {
     }
 }
 
+fn reject_reflected_artifacts(resources: &mut Vec<Artifact>, credentials: &BTreeSet<Arc<str>>) -> Result<bool, String> {
+    if credentials.is_empty() {
+        return Ok(false);
+    }
+    let matcher = discovery_cache::CredentialMatcher::new(credentials.iter().map(AsRef::as_ref))
+        .map_err(|_| t!("oci.credentialMetadata").to_string())?;
+    let reflected = |text: &str| matcher.is_reflected(text);
+    let original_len = resources.len();
+    resources.retain(|artifact| !(reflected(&artifact.reference.to_string())
+        || reflected(&artifact.index_digest)
+        || matches_credential(&artifact.metadata, false, &reflected)
+        || matches_credential(&artifact.descriptor, true, &reflected)));
+    Ok(resources.len() != original_len)
+}
+
 pub(crate) async fn discover_artifacts(
     http: &Http,
     location: &str,
@@ -989,9 +1004,7 @@ async fn scan_artifacts(
                 redact_label(redact_label(&tag, token), catalog_token.as_deref()), &error)?;
         }
     }
-    let original_len = resources.len();
-    resources.retain(|artifact| !credentials.iter().any(|token| artifact.contains_credential(token)));
-    if resources.len() != original_len {
+    if reject_reflected_artifacts(&mut resources, &credentials)? {
         if let Some(scan) = scan.as_mut() { scan.incomplete = true; }
         warn("_metadata", "", &t!("oci.credentialMetadata"))?;
     }
@@ -1933,6 +1946,31 @@ pub(crate) mod tests {
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0]["version"], "2.0.0");
         assert_eq!(warnings, [("example-1.0.0".into(), t!("oci.credentialMetadata").to_string())]);
+    }
+
+    #[tokio::test]
+    async fn encoded_credential_in_repository_is_not_returned_with_or_without_cache() {
+        let token = "zzz";
+        let mut fixture = routes(false);
+        let reflected: Vec<_> = fixture.iter().filter(|(path, _)| path.contains("/dsc/resource/test.oci/"))
+            .map(|(path, response)| (path.replace("/dsc/resource/test.oci/", "/dsc/resource/enp6/"), response.clone()))
+            .collect();
+        fixture.extend(reflected);
+        fixture.get_mut("/v2/_catalog?n=100").unwrap().1 =
+            json!({"repositories":["dsc/resource/test.oci","dsc/resource/enp6"]}).to_string().into_bytes();
+        let server = RegistryServer::new(fixture, Some(token));
+        let cache = tempfile::tempdir().unwrap();
+        for root in [None, Some(cache.path())] {
+            let mut warnings = Vec::new();
+            let (artifacts, complete) = discover_with_pins(&server.url, Some(token), 0, Instant::now(),
+                root, false, |_, _, error| { warnings.push(error.to_owned()); Ok(()) }).await.unwrap();
+            assert!(!complete);
+            assert_eq!(artifacts.len(), 1);
+            assert_eq!(artifacts[0].reference.repository(), "dsc/resource/test.oci");
+            assert_eq!(warnings, [t!("oci.credentialMetadata").to_string()]);
+        }
+        let base = registry_url(&server.url).unwrap();
+        assert!(Store::open(cache.path(), &base, Some(token)).unwrap().load().unwrap().is_none());
     }
 
     #[tokio::test]
