@@ -165,27 +165,63 @@ public sealed class DscPSScriptProtocol
                 throw new Win32Exception(error);
             try
             {
-                // PSS_HANDLE_ENTRY begins with the handle. Reserve space for the rest of the entry.
-                const int EntryBufferSize = 512;
-                IntPtr entry = Marshal.AllocHGlobal(EntryBufferSize);
-                try
+                int entrySize = Marshal.SizeOf(typeof(PssHandleEntry));
+                PssHandleEntry entry;
+                while ((error = PssWalkSnapshot(snapshot, WalkHandles, marker, out entry, entrySize)) == 0)
                 {
-                    while ((error = PssWalkSnapshot(snapshot, WalkHandles, marker, entry, EntryBufferSize)) == 0)
-                    {
-                        IntPtr handle = Marshal.ReadIntPtr(entry);
-                        uint flags;
-                        if (GetHandleInformation(handle, out flags) && (flags & 1) != 0 &&
-                            CompareObjectHandles(handle, pipe) && !SetHandleInformation(handle, 1, 0))
-                            throw new Win32Exception();
-                    }
-                    if (error != NoMoreItems)
-                        throw new Win32Exception(error);
+                    uint flags;
+                    if (GetHandleInformation(entry.Handle, out flags) && (flags & 1) != 0 &&
+                        CompareObjectHandles(entry.Handle, pipe) && !SetHandleInformation(entry.Handle, 1, 0))
+                        throw new Win32Exception();
                 }
-                finally { Marshal.FreeHGlobal(entry); }
+                if (error != NoMoreItems)
+                    throw new Win32Exception(error, "PssWalkSnapshot: " + new Win32Exception(error).Message);
             }
             finally { PssWalkMarkerFree(marker); }
         }
         finally { PssFreeSnapshot(process, snapshot); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssHandleEntry
+    {
+        public IntPtr Handle;
+        public uint Flags, ObjectType;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CaptureTime;
+        public uint Attributes, GrantedAccess, HandleCount, PointerCount, PagedPoolCharge, NonPagedPoolCharge;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+        public ushort TypeNameLength;
+        public IntPtr TypeName;
+        public ushort ObjectNameLength;
+        public IntPtr ObjectName;
+        public PssHandleTypeInformation TypeSpecificInformation;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct PssHandleTypeInformation
+    {
+        // Thread determines the size of the union; Section preserves LARGE_INTEGER alignment.
+        [FieldOffset(0)] public PssThreadInformation Thread;
+        [FieldOffset(0)] public PssSectionInformation Section;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssThreadInformation
+    {
+        public uint ExitStatus;
+        public IntPtr TebBaseAddress;
+        public uint ProcessId, ThreadId;
+        public UIntPtr AffinityMask;
+        public int Priority, BasePriority;
+        public IntPtr Win32StartAddress;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssSectionInformation
+    {
+        public IntPtr BaseAddress;
+        public uint AllocationAttributes;
+        public long MaximumSize;
     }
 
     // The .NET PAL duplicates with close-on-exec using the platform's fcntl calling convention.
@@ -203,7 +239,7 @@ public sealed class DscPSScriptProtocol
     [DllImport("kernel32.dll")] private static extern int PssWalkMarkerCreate(IntPtr allocator, out IntPtr marker);
     [DllImport("kernel32.dll")] private static extern int PssWalkMarkerFree(IntPtr marker);
     [DllImport("kernel32.dll")] private static extern int PssWalkSnapshot(IntPtr snapshot, int informationClass,
-        IntPtr marker, IntPtr buffer, int bufferLength);
+        IntPtr marker, out PssHandleEntry entry, int bufferLength);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DuplicateHandle(
         IntPtr source, IntPtr handle, IntPtr target, out SafeFileHandle duplicate, uint access, bool inherit, uint options);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
