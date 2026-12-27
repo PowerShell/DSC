@@ -136,8 +136,20 @@ in this release, see the [diff on GitHub][compare-v3.3.0].
 ### Added
 
 - Added resource-version support for adapters, export filtering, and schema-aware diff
-  improvements. Added `--what-if` support to `Microsoft.Windows/UpdateList` and the MCP server
-  tools, and added new Group Policy, environment variable, and filesystem resources.
+  improvements, along with new Group Policy, environment variable, and filesystem resources.
+- Added support for the CLI's `--what-if` flag to `Microsoft.Windows/UpdateList`.
+- Added a Boolean `what_if` parameter to the MCP server tools: `invoke_dsc_config` accepts it for
+  `set`, and `invoke_dsc_resource` accepts it for `set` and `delete`.
+
+### Changed
+
+- Function metadata now uses camelCase values for function categories and argument kinds
+  ([#1591](https://github.com/PowerShell/DSC/pull/1591)).
+- Resource commands now use `--required-version` to specify a resource version requirement.
+  `--version` and `-v` remain supported for compatibility
+  ([#1610](https://github.com/PowerShell/DSC/pull/1610)).
+- The Bicep extension now requires an explicit transport at startup instead of defaulting to
+  HTTP ([#1721](https://github.com/PowerShell/DSC/pull/1721)).
 
 ### Fixed
 
