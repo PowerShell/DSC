@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::install::{check_path, create_directory};
-use base64::{Engine as _, engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD}};
+use base64::{Engine as _, engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD}};
 use reqwest::Url;
 use ring::{hmac, rand::{SecureRandom, SystemRandom}};
 use rust_i18n::t;
@@ -265,10 +265,15 @@ impl Scan {
             ]);
             let matcher = aho_corasick::AhoCorasick::new(patterns).ok()?;
             let value = serde_json::to_value(&self.next).ok()?;
+            let encoded_credential = |text: &[u8]| text.split(|byte|
+                !byte.is_ascii_alphanumeric() && !matches!(byte, b'+' | b'/' | b'-' | b'_'))
+                .filter(|word| word.len() >= 2)
+                .any(|word| [&STANDARD_NO_PAD, &URL_SAFE_NO_PAD].iter()
+                    .any(|engine| engine.decode(word).is_ok_and(|bytes| matcher.is_match(&bytes))));
             let reflected = |text: &str| {
                 let mut decoded = std::borrow::Cow::Borrowed(text.as_bytes());
                 for _ in 0..8 {
-                    if matcher.is_match(decoded.as_ref())
+                    if matcher.is_match(decoded.as_ref()) || encoded_credential(&decoded)
                         || (decoded.contains(&b'+') && matcher.is_match(&decoded.iter()
                             .map(|&byte| if byte == b'+' { b' ' } else { byte }).collect::<Vec<_>>())) {
                         return true;
@@ -284,23 +289,12 @@ impl Scan {
                 }
                 true
             };
-            let encoded_header = |header: &str| header.split(|character: char|
-                !character.is_ascii_alphanumeric() && !matches!(character, '+' | '/' | '-' | '_' | '='))
-                .filter(|word| word.len() >= 2)
-                .any(|word| [&STANDARD, &URL_SAFE, &STANDARD_NO_PAD, &URL_SAFE_NO_PAD].iter()
-                    .any(|engine| engine.decode(word).is_ok_and(|bytes| matcher.is_match(&bytes))));
-            let encoded_policy = |policy: &Freshness| [&policy.control, &policy.date, &policy.expires]
-                .into_iter().flatten().any(|value| encoded_header(value));
             Some(crate::oci::matches_credential(&value, false, &reflected)
                 || self.next.pages.values().any(|page|
-                    crate::oci::matches_credential(&page.document, true, &reflected)
-                    || [&page.etag, &page.link].into_iter().flatten().any(|value| encoded_header(value))
-                    || encoded_policy(&page.freshness))
+                    crate::oci::matches_credential(&page.document, true, &reflected))
                 || self.next.indexes.values().any(|index|
                     index.candidate.as_ref().is_some_and(|candidate|
-                        crate::oci::matches_credential(&candidate.descriptor, true, &reflected))
-                    || index.etag.as_deref().is_some_and(encoded_header)
-                    || encoded_policy(&index.freshness)))
+                        crate::oci::matches_credential(&candidate.descriptor, true, &reflected))))
         })().unwrap_or(true);
     }
 }
@@ -339,16 +333,24 @@ mod tests {
             scan.check_credentials();
             assert!(scan.incomplete);
         }
-        let mut scan = Scan::default();
-        scan.remember_credential(Arc::from("fixture-token"));
-        scan.next.pages.insert("page".into(), Page {
-            document: serde_json::json!({"repositories":[]}),
-            etag: Some(format!("W/\"{}\"", STANDARD.encode("Bearer fixture-token"))),
-            link: None,
-            freshness: Freshness::default(),
-        });
-        scan.check_credentials();
-        assert!(scan.incomplete);
+        for in_header in [true, false] {
+            let mut scan = Scan::default();
+            scan.remember_credential(Arc::from("fixture-token"));
+            let encoded = base64::engine::general_purpose::STANDARD.encode("Bearer fixture-token");
+            scan.next.indexes.insert("tag".into(), Index {
+                digest: "digest".into(),
+                etag: in_header.then(|| format!("W/\"{encoded}\"")),
+                head_usable: false,
+                candidate: Some(Candidate {
+                    reference: "reference".into(),
+                    metadata: serde_json::json!({"description": if in_header { "" } else { &encoded }}),
+                    descriptor: Value::Null,
+                }),
+                freshness: Freshness::default(),
+            });
+            scan.check_credentials();
+            assert!(scan.incomplete, "in_header={in_header}");
+        }
     }
 
     #[test]
