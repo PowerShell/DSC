@@ -412,6 +412,26 @@ resources:
         }
     }
 
+    It 'Does not trace secure markers in ordinary <Source> objects with sibling keys' -ForEach @(
+        @{ Source = 'parameter' }
+        @{ Source = 'variable' }
+    ) {
+        $config = @{ '$schema' = $schema; resources = @() }
+        $value = @{ nested = @(@{ secureString = 'private-marker-canary'; extra = $true }) }
+        if ($Source -eq 'parameter') {
+            $config.parameters = @{ input = @{ type = 'object'; defaultValue = $value } }
+            $expression = "[parameters('input')]"
+        } else {
+            $config.variables = @{ input = $value }
+            $expression = "[variables('input')]"
+        }
+        $config.outputs = @{ value = @{ type = 'object'; value = $expression } }
+        $output = dsc --trace-level trace config resolve -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+        ($output | ConvertFrom-Json).outputs.value.value | Should -Match 'private-marker-canary'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-marker-canary'
+    }
+
     It 'Does not trace authored or evaluated expressions that construct secure values' {
         $config = @{
             '$schema' = $schema

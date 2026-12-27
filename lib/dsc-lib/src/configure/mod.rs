@@ -1857,11 +1857,15 @@ impl Configurator {
             let sensitive = self.statement_parser.value_may_produce_sensitive_value(value)
                 || (value_contains_expression(value) && self.context.has_sensitive_expression_inputs());
             let new_value = if self.context.process_mode.is_static_resolution() {
-                resolve::evaluate_value(&mut self.statement_parser, &self.context, value)?
+                let mut evaluate = || resolve::evaluate_value(&mut self.statement_parser, &self.context, value);
+                if sensitive {
+                    evaluate_with_redacted_diagnostics(evaluate, || t!("parser.sensitiveExpressionFailed").to_string())?
+                } else {
+                    evaluate()?
+                }
             } else if let Some(string) = value.as_str() {
                 self.statement_parser.parse_and_execute(string, &self.context)?
-            }
-            else {
+            } else {
                 value.clone()
             };
             let logged_value = if sensitive || self.context.inherited_sensitive_inputs || crate::util::contains_secure_value(&new_value) {

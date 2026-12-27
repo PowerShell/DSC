@@ -91,7 +91,8 @@ impl Statement {
     pub(crate) fn value_may_produce_sensitive_value(&mut self, value: &Value) -> bool {
         match value {
             Value::String(statement) => self.expression_may_produce_sensitive_value(statement),
-            Value::Object(map) => map.values().any(|value| self.value_may_produce_sensitive_value(value)),
+            Value::Object(map) => map.contains_key("secureString") || map.contains_key("secureObject")
+                || map.values().any(|value| self.value_may_produce_sensitive_value(value)),
             Value::Array(values) => values.iter().any(|value| self.value_may_produce_sensitive_value(value)),
             _ => false,
         }
