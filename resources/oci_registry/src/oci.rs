@@ -442,7 +442,7 @@ async fn list_tags(
             .collect(),
         _ => Err(invalid()),
     }?;
-    record_page(scan, &url, page, cacheable, token.as_deref());
+    record_page(scan, &url, page, "tags", cacheable, token.as_deref());
     Ok(tags)
 }
 
@@ -493,7 +493,7 @@ async fn catalog(
                     }
                 }
             }
-            record_page(scan, &url, page, cacheable, catalog_token.as_deref());
+            record_page(scan, &url, page, "repositories", cacheable, catalog_token.as_deref());
             Ok(())
         }
         .await;
@@ -526,6 +526,7 @@ async fn fetch_catalog_page(
 }
 
 fn conditional(request: reqwest::RequestBuilder, etag: Option<&str>) -> reqwest::RequestBuilder {
+    let request = request.header(CACHE_CONTROL, "no-cache");
     match etag {
         Some(etag) => request.header(IF_NONE_MATCH, etag),
         None => request,
@@ -592,8 +593,9 @@ async fn read_page(response: Response<'_>, previous: Option<&Page>, ttl: Duratio
     Ok((Page { document: limited_json(response).await?, etag, link, freshness }, cacheable))
 }
 
-fn record_page(scan: &mut Option<&mut Scan>, url: &Url, page: Page, cacheable: bool, token: Option<&str>) {
+fn record_page(scan: &mut Option<&mut Scan>, url: &Url, mut page: Page, field: &str, cacheable: bool, token: Option<&str>) {
     if let Some(scan) = scan {
+        page.document = json!({(field): page.document[field].take()});
         let key = url.as_str().to_string();
         if !cacheable || token.filter(|token| !token.is_empty()).is_some_and(|token|
             key.contains(token) || contains_credential(&page.document, token)
@@ -660,7 +662,7 @@ async fn discover_tag(
     let mut head_usable = previous.is_none_or(|index| index.head_usable);
     if let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
         let head = send_repository(http, base, reference, token, |client|
-            client.head(url.clone()).header(ACCEPT, &accept)).await;
+            client.head(url.clone()).header(ACCEPT, &accept).header(CACHE_CONTROL, "no-cache")).await;
         if let Ok(response) = &head
             && response.status().is_success() {
             let digest = response.headers().get("Docker-Content-Digest").and_then(|value| value.to_str().ok());
@@ -1034,6 +1036,7 @@ pub(crate) mod tests {
         routes: Arc<Mutex<Routes>>,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
         methods: Arc<Mutex<Vec<String>>>,
+        revalidations: Arc<Mutex<Vec<String>>>,
         pub(crate) authorized_requests: Arc<Mutex<Vec<(String, String)>>>,
         /// Number of HTTP 429 responses to return for a path before serving it normally.
         pub(crate) throttled: Arc<Mutex<BTreeMap<String, usize>>>,
@@ -1071,10 +1074,12 @@ pub(crate) mod tests {
             let stop = Arc::new(AtomicBool::new(false));
             let requests = Arc::new(Mutex::new(Vec::new()));
             let methods = Arc::new(Mutex::new(Vec::new()));
+            let revalidations = Arc::new(Mutex::new(Vec::new()));
             let authorized_requests = Arc::new(Mutex::new(Vec::new()));
             let worker_stop = stop.clone();
             let worker_requests = requests.clone();
             let worker_methods = methods.clone();
+            let worker_revalidations = revalidations.clone();
             let worker_authorized_requests = authorized_requests.clone();
             let throttled = Arc::new(Mutex::new(BTreeMap::<String, usize>::new()));
             let worker_throttled = throttled.clone();
@@ -1109,6 +1114,7 @@ pub(crate) mod tests {
                     let path = parts.next().unwrap().to_string();
                     let mut authorization = None;
                     let mut validator = None;
+                    let mut revalidate = false;
                     loop {
                         line.clear();
                         reader.read_line(&mut line).unwrap();
@@ -1121,11 +1127,16 @@ pub(crate) mod tests {
                                 authorization = Some(value.trim().to_string());
                             } else if name.eq_ignore_ascii_case("if-none-match") {
                                 validator = Some(value.trim().to_string());
+                            } else if name.eq_ignore_ascii_case("cache-control") && value.trim() == "no-cache" {
+                                revalidate = true;
                             }
                         }
                     }
                     worker_requests.lock().unwrap().push(path.clone());
                     worker_methods.lock().unwrap().push(format!("{method} {path}"));
+                    if revalidate {
+                        worker_revalidations.lock().unwrap().push(format!("{method} {path}"));
+                    }
                     if let Some(value) = &authorization {
                         worker_authorized_requests.lock().unwrap().push((path.clone(), value.clone()));
                     }
@@ -1217,6 +1228,7 @@ pub(crate) mod tests {
                 url: format!("http://{address}"),
                 requests,
                 methods,
+                revalidations,
                 routes,
                 authorized_requests,
                 throttled,
@@ -1289,6 +1301,14 @@ pub(crate) mod tests {
     async fn discovery_cache_coalesces_cold_calls_and_revalidates_known_tags() {
         for etag in [false, true] {
             let mut routes = routes(false);
+            let catalog = "/v2/_catalog?n=100";
+            let tags = "/v2/dsc/resource/test.oci/tags/list?n=100";
+            for path in [catalog, tags] {
+                let (_, bytes) = routes.get_mut(path).unwrap();
+                let mut document: Value = serde_json::from_slice(bytes).unwrap();
+                document["echo"] = json!("unused-extension-field");
+                *bytes = serde_json::to_vec(&document).unwrap();
+            }
             let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
             let (headers, body) = routes.get_mut(tag).unwrap();
             if etag {
@@ -1311,17 +1331,22 @@ pub(crate) mod tests {
             assert_eq!(server.requests.lock().unwrap().len(), 6);
             let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
             let mut snapshot = store.load().unwrap().unwrap();
+            assert!(snapshot.pages.values().all(|page| page.document.get("echo").is_none()));
+            assert!(snapshot.pages.values().all(|page| page.document.get("name").is_none()));
             snapshot.checked = 1;
             store.save(snapshot).unwrap();
             server.methods.lock().unwrap().clear();
             assert_eq!(first, lookup(false).await.unwrap());
             assert!(!server.methods.lock().unwrap().iter().any(|call| call.contains("_catalog")));
             server.methods.lock().unwrap().clear();
+            server.revalidations.lock().unwrap().clear();
             assert_eq!(first, lookup(true).await.unwrap());
             let calls = server.methods.lock().unwrap();
             assert!(calls.iter().any(|call| call.contains("_catalog")));
             assert!(calls.contains(&format!("{} {tag}", if etag { "GET" } else { "HEAD" })));
             assert_eq!(calls.iter().filter(|call| call.ends_with(tag)).count(), 1);
+            let metadata_calls: Vec<_> = calls.iter().filter(|call| call.as_str() != "GET /v2/").cloned().collect();
+            assert_eq!(*server.revalidations.lock().unwrap(), metadata_calls);
         }
     }
 

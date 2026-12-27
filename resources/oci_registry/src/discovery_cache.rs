@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::install::{check_path, create_directory};
+use base64::{Engine as _, engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD}};
 use reqwest::Url;
 use ring::{hmac, rand::{SecureRandom, SystemRandom}};
 use rust_i18n::t;
@@ -21,7 +22,7 @@ use tokio::time::{Instant, sleep_until};
 pub(crate) const TTL: Duration = Duration::from_mins(5);
 pub(crate) const CATALOG_TTL: Duration = Duration::from_mins(15);
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
-pub(crate) const DIRECTORY: &str = "oci-discovery-v4";
+pub(crate) const DIRECTORY: &str = "oci-discovery-v5";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -259,7 +260,10 @@ impl Scan {
             return;
         }
         self.incomplete = (|| {
-            let matcher = aho_corasick::AhoCorasick::new(self.credentials.iter().map(AsRef::as_ref)).ok()?;
+            let patterns = self.credentials.iter().flat_map(|token| [
+                token.to_string(), STANDARD_NO_PAD.encode(token.as_bytes()), URL_SAFE_NO_PAD.encode(token.as_bytes()),
+            ]);
+            let matcher = aho_corasick::AhoCorasick::new(patterns).ok()?;
             let value = serde_json::to_value(&self.next).ok()?;
             Some(crate::oci::matches_credential(&value, &|text| {
                 let mut decoded = std::borrow::Cow::Borrowed(text.as_bytes());
@@ -301,6 +305,23 @@ mod tests {
         scan.remember_credential(Arc::from("later-grant"));
         scan.check_credentials();
         assert!(scan.incomplete);
+    }
+
+    #[test]
+    fn completed_snapshot_rejects_base64_grants_in_retained_headers() {
+        for encoded in ["w78=", "w78", "fn5+", "fn5-"] {
+            let mut scan = Scan::default();
+            let token = if encoded.starts_with("w78") { "\u{ff}" } else { "~~~" };
+            scan.remember_credential(Arc::from(token));
+            scan.next.pages.insert("page".into(), Page {
+                document: serde_json::json!({"repositories":[]}),
+                etag: Some(format!("\"{encoded}\"")),
+                link: None,
+                freshness: Freshness::default(),
+            });
+            scan.check_credentials();
+            assert!(scan.incomplete);
+        }
     }
 
     #[test]

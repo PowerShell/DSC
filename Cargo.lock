@@ -2776,6 +2776,7 @@ name = "oci_registry"
 version = "0.6.0"
 dependencies = [
  "aho-corasick",
+ "base64 0.23.1",
  "clap",
  "dsc-lib",
  "dsc-lib-jsonrpc",
