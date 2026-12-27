@@ -11,7 +11,7 @@ use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact, redact_expression_inputs, redact_with_schema, validate_json_with_diagnostics},
     config_resource::ConfigResource,
-    resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering, Kind, SchemaKind},
+    resource_manifest::{AdapterInputKind, ExportSchemaKind, ExportSchemaOrFiltering, Kind, SchemaKind},
 };
 use crate::discovery::{Discovery, ResourceKind};
 use crate::parser::{Statement, evaluate_with_redacted_diagnostics};
@@ -65,6 +65,26 @@ pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<V
         return Some(schema.clone());
     }
     schema_cache::get_resource_schema(resource, resource)
+}
+
+fn export_input_adds_sensitivity(resource: &dyn ResourceInvoke, properties: &Map<String, Value>) -> bool {
+    if properties.is_empty() {
+        return false;
+    }
+    let Some(resource) = resource.as_dsc_resource() else { return true; };
+    if resource.require_adapter.is_some() {
+        return true;
+    }
+    let manifest = resource.manifest.as_ref();
+    match manifest.and_then(|manifest| manifest.export.as_ref())
+        .and_then(|export| export.schema_or_filtering.as_ref()) {
+        Some(ExportSchemaOrFiltering::Schema(ExportSchemaKind::Embedded(schema))) => {
+            let input = Value::Object(properties.clone());
+            redact_expression_inputs(&input, schema) != input
+        },
+        Some(ExportSchemaOrFiltering::Schema(ExportSchemaKind::Command(_))) => true,
+        _ => manifest.is_some_and(|manifest| manifest.export.is_some() && manifest.validate.is_some()),
+    }
 }
 
 fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Context) -> Value {
@@ -170,7 +190,7 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
         }
     }
 
-    fn redact_function_outputs(value: &mut Value, hidden: &Value) {
+    fn redact_functions(value: &mut Value, hidden: &Value) {
         let Some(functions) = value.as_array_mut() else {
             *value = hidden.clone();
             return;
@@ -181,6 +201,15 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
                 continue;
             };
             for member in members.values_mut() {
+                if let Some(parameters) = member.get_mut("parameters") {
+                    if let Some(parameters) = parameters.as_array_mut() {
+                        for parameter in parameters {
+                            redact_declaration(parameter, hidden);
+                        }
+                    } else {
+                        *parameters = hidden.clone();
+                    }
+                }
                 if let Some(output) = member.get_mut("output") {
                     redact_declaration(output, hidden);
                 } else {
@@ -201,7 +230,7 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
             match key.as_str() {
                 "parameters" => redact_declarations(value, &hidden),
                 "outputs" | "variables" => *value = hidden.clone(),
-                "functions" => redact_function_outputs(value, &hidden),
+                "functions" => redact_functions(value, &hidden),
                 "resources" => redact_resource_inputs(value, &hidden),
                 "$schema" | "contentVersion" | "directives" | "executionInformation" | "metadata" => {},
                 _ => *value = hidden.clone(),
@@ -857,7 +886,7 @@ impl Configurator {
         &mut self.discovery
     }
 
-    fn get_properties(&mut self, resource: &Resource, dsc_resource: &dyn ResourceInvoke) -> Result<Option<Map<String, Value>>, DscError> {
+    fn get_properties(&mut self, resource: &Resource, dsc_resource: &dyn ResourceInvoke, operation: Operation) -> Result<Option<Map<String, Value>>, DscError> {
         // Restore copy loop context from resource metadata under Microsoft.DSC/copyLoops if present
         if let Some(metadata) = &resource.metadata
             && let Some(microsoft) = &metadata.microsoft
@@ -872,28 +901,32 @@ impl Configurator {
         } else {
             input_diagnostic_schema(dsc_resource)
         };
+        let export_adds_sensitivity = |properties| matches!(operation, Operation::Export)
+            && config_resource.is_none() && export_input_adds_sensitivity(dsc_resource, properties);
+        let export_hidden = resource.properties.as_ref().is_some_and(export_adds_sensitivity);
         let may_derive_sensitive = resource.properties.as_ref().is_some_and(|properties| {
             properties.values().any(|value| {
                 value_contains_expression(value)
-                    && (schema.is_none() || self.context.has_sensitive_expression_inputs()
+                    && (export_hidden || schema.is_none() || self.context.has_sensitive_expression_inputs()
                         || self.statement_parser.value_may_produce_sensitive_value(value))
             })
         });
         let result = if dsc_resource.is_group() {
             // if Group resource, we leave it to the resource to handle expressions
             resource.properties.clone()
-        } else if let Some(config_resource) = config_resource {
+        } else if let Some(config_resource) = &config_resource {
             config_resource.evaluate_properties(&mut self.statement_parser, &self.context, resource.properties.as_ref())?
         } else {
             invoke_resource_property_expressions(
                 &mut self.statement_parser, &self.context, resource.properties.as_ref(),
-                schema.as_ref(), Some(&resource.resource_type),
+                if export_hidden { None } else { schema.as_ref() }, Some(&resource.resource_type),
             )?
         };
 
         let sensitive = result.as_ref().is_some_and(|properties| {
             let value = Value::Object(properties.clone());
-            schema.as_ref().is_none_or(|schema| redact_expression_inputs(&value, schema) != value)
+            export_hidden || export_adds_sensitivity(properties)
+                || schema.as_ref().is_none_or(|schema| redact_expression_inputs(&value, schema) != value)
         });
         self.context.set_evaluated_properties(result.clone(), sensitive, may_derive_sensitive);
 
@@ -941,7 +974,7 @@ impl Configurator {
             check_security_context(resource.metadata.as_ref(), directive_security_context)?;
             let adapter = get_require_adapter_from_directive(&resource.directives);
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
-            let properties = self.get_properties(&resource, &*dsc_resource)?;
+            let properties = self.get_properties(&resource, &*dsc_resource, Operation::Get)?;
             let start_datetime = local_now();
             let filter = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             let mut get_result = match dsc_resource.get(&filter, &self.context) {
@@ -1048,7 +1081,7 @@ impl Configurator {
             check_security_context(resource.metadata.as_ref(), directive_security_context)?;
             let adapter = get_require_adapter_from_directive(&resource.directives);
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
-            let properties = self.get_properties(&resource, &*dsc_resource)?;
+            let properties = self.get_properties(&resource, &*dsc_resource, Operation::Set)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
             let start_datetime = local_now();
             // see if the properties contains `_exist` and is false
@@ -1263,7 +1296,7 @@ impl Configurator {
             check_security_context(resource.metadata.as_ref(), directive_security_context)?;
             let adapter = get_require_adapter_from_directive(&resource.directives);
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
-            let properties = self.get_properties(&resource, &*dsc_resource)?;
+            let properties = self.get_properties(&resource, &*dsc_resource, Operation::Test)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
 
             let start_datetime = local_now();
@@ -1371,7 +1404,7 @@ impl Configurator {
             check_security_context(resource.metadata.as_ref(), directive_security_context)?;
             let adapter = get_require_adapter_from_directive(&resource.directives);
             find_resource_or_error!(dsc_resource, discovery, resource, adapter);
-            let properties = self.get_properties(resource, &*dsc_resource)?;
+            let properties = self.get_properties(resource, &*dsc_resource, Operation::Export)?;
             debug!("{}", t!("configure.mod.resourceType", resource_type = &resource.resource_type));
             let input = add_metadata(&*dsc_resource, properties, resource.metadata.clone(), &self.context)?;
             let export_result = match add_resource_export_results_to_configuration(
@@ -1459,7 +1492,7 @@ impl Configurator {
                 && !dsc_resource.has_resource_capability(&ResourceCapability::Delete) {
                 return Err(DscError::NotImplemented(t!("configure.mod.deleteNotSupported", resource = resource.resource_type).to_string()));
             }
-            let mut properties = self.get_properties(&resource, &*dsc_resource)?.unwrap_or_default();
+            let mut properties = self.get_properties(&resource, &*dsc_resource, Operation::Delete)?.unwrap_or_default();
             properties.insert("_exist".to_string(), Value::Bool(false));
             let filter = add_metadata(&*dsc_resource, Some(properties.clone()), resource.metadata.clone(), &self.context)?;
             let GetResult::Resource(current) = dsc_resource.get(&filter, &self.context)? else {
@@ -2310,6 +2343,26 @@ mod tests {
         let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
         assert!(error.contains("42 is not of type"), "{error}");
         assert!(!error.contains("private-canary"), "{error}");
+    }
+
+    #[test]
+    fn configuration_schema_errors_hide_malformed_function_parameters() {
+        for (parameters, path) in [
+            (json!([{"name": "token", "type": "secureString", "defaultValue": "private-function-default"}]), "/0/defaultValue"),
+            (json!("private-function-default"), ""),
+        ] {
+            let document = json!({"functions": [{"members": {"secret": {
+                "parameters": parameters, "output": {"type": "string", "value": "public"}
+            }}}]});
+            let schema = json!({"properties": {"functions": {"items": {"properties": {"members": {
+                "properties": {"secret": {"properties": {"parameters": {
+                    "type": "array", "items": {"properties": {"defaultValue": {"type": "integer"}}}
+                }}}}
+            }}}}}});
+            let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
+            assert!(error.contains(&format!("/parameters{path}")), "{error}");
+            assert!(!error.contains("private-function-default"), "{error}");
+        }
     }
 
     #[test_case::test_case(time::macros::datetime!(2026-02-03 04:05:06 UTC), "2026-02-03T04:05:06+00:00"; "whole seconds")]

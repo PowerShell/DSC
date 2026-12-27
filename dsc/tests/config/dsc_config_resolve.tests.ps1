@@ -203,6 +203,42 @@ resources:
         }
     }
 
+    It 'Keeps a write-only child value in nested group output but out of the trace' {
+        $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'groupdiagnostics')
+        $bin = Split-Path -Parent (Get-Command dsc).Source
+        $manifest = Get-Content -LiteralPath (Join-Path $bin 'echo.dsc.resource.json') -Raw | ConvertFrom-Json -AsHashtable
+        $manifest.type = 'Test/GroupDiagnostics'
+        $manifest.Remove('jsonrpc')
+        $manifest.schema = @{ embedded = @{ properties = @{ output = @{ type = 'string'; writeOnly = $true } } } }
+        $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixture 'echo.dsc.resource.json')
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{ name = 'Outer'; type = 'Microsoft.DSC/Group'; properties = @{
+                '$schema' = $schema
+                resources = @(@{ name = 'Inner'; type = 'Microsoft.DSC/Group'; properties = @{
+                    '$schema' = $schema
+                    resources = @(
+                        @{ name = 'Echo'; type = $manifest.type; properties = @{ output = 'private-group-output' } }
+                        @{ name = 'Public'; type = 'Microsoft.DSC.Debug/Echo'; properties = @{ output = 'public-group-output' } }
+                    )
+                } })
+            } })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $null
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$bin"
+            $result = dsc --trace-level trace config get -i $config 2> $errorLog | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+            $result.results[0].result[0].result[0].result.actualState.output | Should -BeExactly 'private-group-output'
+            Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-group-output'
+        } finally {
+            $env:DSC_RESOURCE_PATH = $oldResourcePath
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
+        }
+    }
+
     It 'Preserves nested array values across resolve and deployment' {
         $config = @{
             '$schema' = $schema
@@ -343,6 +379,37 @@ resources:
         $diagnostic = Get-Content -LiteralPath $errorLog -Raw
         $diagnostic | Should -Not -Match 'validate-private-name'
         $diagnostic | Should -Match 'public-literal-name'
+    }
+
+    It 'Hides export-only write-only inputs before expression evaluation and preserves the result' {
+        $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'exportdiagnostics')
+        $bin = Split-Path -Parent (Get-Command dsc).Source
+        $manifest = Get-Content -LiteralPath (Join-Path $bin 'echo.dsc.resource.json') -Raw | ConvertFrom-Json -AsHashtable
+        $manifest.type = 'Test/ExportDiagnostics'
+        $manifest.Remove('jsonrpc')
+        $manifest.schema = @{ embedded = @{ type = 'object' } }
+        $manifest.export.schema = @{ embedded = @{ properties = @{ output = @{ type = 'string'; writeOnly = $true } } } }
+        $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $fixture 'export.dsc.resource.json')
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Export'; type = $manifest.type
+                properties = @{ output = "[concat('private-export-input', '-value')]" }
+            })
+        } | ConvertTo-Json -Depth 20 -Compress
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        $oldRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $null
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$bin"
+            $result = dsc --trace-level trace config export -i $config 2> $errorLog | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
+            $result.resources[0].properties.output | Should -BeExactly 'private-export-input-value'
+            Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-export-input'
+        } finally {
+            $env:DSC_RESOURCE_PATH = $oldResourcePath
+            $env:DSC_RESTRICTED_PATH = $oldRestrictedPath
+        }
     }
 
     It 'Does not trace authored or evaluated expressions that construct secure values' {

@@ -117,7 +117,6 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     }
 
     let result: GetResult = if let Ok(group_response) = serde_json::from_str::<Vec<ResourceGetResult>>(&stdout) {
-        trace!("{}", t!("dscresources.commandResource.groupGetResponse", response = &group_response : {:?}));
         GetResult::Group(group_response)
     } else {
         let result: Value = match serde_json::from_str(&stdout) {
@@ -782,7 +781,12 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let compiled = context.schema_validators.get_or_compile(schema, SchemaVariant::Original)?;
     let json: Value = serde_json::from_str(input)?;
+    let hide_values = context.has_sensitive_evaluated_inputs();
     if let Err(err) = compiled.validator.validate(&json) {
+        if hide_values {
+            let hidden = Value::String(SECURE_VALUE_REDACTED.to_string());
+            return Err(DscError::Schema(schema_error_with_diagnostic_view(&err, &json, &hidden)));
+        }
         let target_schema = if matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_))) {
             match get_schema(resource, context) {
                 Ok(schema) => Some(serde_json::from_str::<Value>(&schema)?),
@@ -795,7 +799,7 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
         let diagnostic_schemas = std::iter::once(&compiled.schema).chain(target_schema.iter());
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
-    Ok(redact_expression_inputs(&json, &compiled.schema) != json)
+    Ok(hide_values || redact_expression_inputs(&json, &compiled.schema) != json)
 }
 
 #[test]
@@ -855,6 +859,12 @@ fn explicit_export_filter_does_not_require_resource_schema() {
         .unwrap_err().to_string();
     assert!(error.contains("integer"), "{error}");
     assert!(error.contains("invalid-public"), "{error}");
+    let mut context = Context::new();
+    context.inherited_sensitive_inputs = true;
+    let error = verify_with_export_schema(r#"{"count":"private-filter"}"#, &resource, &context)
+        .unwrap_err().to_string();
+    assert!(!error.contains("private-filter"), "{error}");
+    assert!(verify_with_export_schema(r#"{"count":1}"#, &resource, &context).unwrap());
 }
 
 #[test]

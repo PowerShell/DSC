@@ -259,6 +259,17 @@ outputs:
         }
     }
 
+    It 'uses an omitted write-only parameter default without tracing its value' {
+        $definition.parameters.publicValue.defaultValue = 'private-config-default'
+        $definition.outputs = @{ size = @{ type = 'int'; value = "[length(parameters('publicValue'))]" } }
+        Save-ConfigResourceDefinition $definition
+        $errorPath = Join-Path $TestDrive 'private-default.log'
+        $result = dsc --trace-level trace resource get -r Test/ConfigResource 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $result.actualState.size | Should -Be 'private-config-default'.Length
+        Get-Content -LiteralPath $errorPath -Raw | Should -Not -Match 'private-config-default'
+    }
+
     It 'rejects shared property names with mismatched types before executing children' {
         $definition.outputs.publicValue = @{ type = 'int'; value = "[length(parameters('publicValue'))]" }
         Save-ConfigResourceDefinition $definition

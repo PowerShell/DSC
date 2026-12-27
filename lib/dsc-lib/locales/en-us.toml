@@ -247,7 +247,6 @@ warnExeHomeNotInRestrictedPath = "cannot discover or invoke built-in resources o
 invokeGet = "Invoking get for '%{resource}'"
 invokeGetUsing = "Invoking get '%{resource}' using '%{executable}'"
 verifyOutputUsing = "Verifying output of get '%{resource}' using '%{executable}'"
-groupGetResponse = "Group get response: %{response}"
 failedParseJson = "Failed to parse JSON from 'get': executable = '%{executable}' stdout = '%{stdout}' stderr = '%{stderr}' -> %{err}"
 invokeSet = "Invoking set for '%{resource}'"
 noPretest = "No pretest, invoking test on '%{resource}'"

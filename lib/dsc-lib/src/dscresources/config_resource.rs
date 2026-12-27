@@ -348,12 +348,12 @@ impl ConfigResource {
         }
         let mut context = Context::new();
         context.inherited_sensitive_inputs = parent.has_sensitive_expression_inputs()
-            || (!input.is_empty() && self.configuration.parameters.as_ref().is_some_and(|parameters| {
-                parameters.keys().any(|name| input.contains_key(name)
+            || self.configuration.parameters.as_ref().is_some_and(|parameters| {
+                parameters.iter().any(|(name, parameter)| (input.contains_key(name) || parameter.default_value.is_some())
                     && !self.configuration.outputs.as_ref().is_some_and(|outputs| {
                         outputs.get(name).is_some_and(Self::is_public_output)
                     }))
-            }));
+            });
         // Discovery runs while the configurator is constructed, so it has to know about a what-if
         // by then. Otherwise it installs children that aren't available yet.
         context.execution_type.clone_from(&parent.execution_type);
