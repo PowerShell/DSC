@@ -211,16 +211,19 @@ Describe 'JSON-RPC resource lifecycle' {
     }
 
     It 'Does not log sensitive computed keys during <Comparison> comparison' -ForEach @(
-        @{ Comparison = 'synthetic object'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createObject(parameters('credential').secureString, 'x')]" }
-        @{ Comparison = 'synthetic array of objects'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
-        @{ Comparison = 'native state-only array of objects'; ResourceType = 'Test/StateOnlyDiagnostics'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
+        @{ Comparison = 'synthetic object'; Operation = 'test'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createObject(parameters('credential').secureString, 'x')]" }
+        @{ Comparison = 'synthetic array of objects'; Operation = 'test'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
+        @{ Comparison = 'native state-only test'; Operation = 'test'; ResourceType = 'Test/StateOnlyDiagnostics'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
+        @{ Comparison = 'native state-only set'; Operation = 'set'; ResourceType = 'Test/StateOnlyDiagnostics'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
     ) {
         $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid()))).FullName
         @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
             type = 'Test/StateOnlyDiagnostics'
             version = '1.0.0'
+            get = @{ executable = 'dsctest'; args = @('jsonrpc', '--operation', 'get', @{ jsonInputArg = '--input' }) }
             test = @{ executable = 'dsctest'; return = 'state'; args = @('jsonrpc', '--operation', 'test-state', @{ jsonInputArg = '--input' }) }
+            set = @{ executable = 'dsctest'; return = 'state'; args = @('jsonrpc', '--operation', 'set-state', @{ jsonInputArg = '--input' }) }
             schema = @{ embedded = @{ type = 'object' } }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'state.dsc.resource.json')
         $canary = 'private-comparison-key-canary'
@@ -233,14 +236,19 @@ Describe 'JSON-RPC resource lifecycle' {
         $previousResourcePath = $env:DSC_RESOURCE_PATH
         try {
             $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
-            $output = dsc --trace-level trace config test -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
+            $output = dsc --trace-level trace config $Operation -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
         } finally {
             $env:DSC_RESOURCE_PATH = $previousResourcePath
         }
-        $result = ($output | ConvertFrom-Json).results[0].result
-        $result.inDesiredState | Should -BeFalse
-        $result.differingProperties | Should -Contain 'comparisonObject'
+        $result = ($output | ConvertFrom-Json -AsHashtable).results[0].result
+        if ($Operation -eq 'set') {
+            $result.changedProperties | Should -Contain 'comparisonObject'
+            $result.afterState.comparisonObject[0][$canary] | Should -BeExactly 'x'
+        } else {
+            $result.inDesiredState | Should -BeFalse
+            $result.differingProperties | Should -Contain 'comparisonObject'
+        }
         $trace | Should -Not -FileContentMatch $canary
     }
 
