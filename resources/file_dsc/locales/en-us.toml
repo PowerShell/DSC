@@ -1,7 +1,7 @@
 _version = 1
 
 [main]
-missingOperation = "Missing operation. Usage: file_dsc <get|set|test> --input <json> | file_dsc acl <get|set|test> --input <json>"
+missingOperation = "Missing operation. Usage: file_dsc <get|set|test> --input <json> | file_dsc acl <get|set|test> --input <json> | file_dsc jsonrpc"
 unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, or test"
 missingInput = "Missing --input argument"
 missingInputValue = "Missing value for --input argument"
@@ -35,3 +35,8 @@ pathCheckError = "Failed to inspect the path '%{path}': %{error}"
 getError = "Failed to read the access control list for '%{path}': %{error}"
 setError = "Failed to set the access control list for '%{path}': %{error}"
 emptyDescriptor = "The security descriptor was empty"
+
+[jsonrpc]
+missingProperties = "JSON-RPC operation requires properties."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

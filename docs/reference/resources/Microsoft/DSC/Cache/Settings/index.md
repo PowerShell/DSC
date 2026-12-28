@@ -14,7 +14,7 @@ Manages per-user cleanup settings for DSC's resource cache.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Author     : Microsoft Corporation
 ```
@@ -46,6 +46,9 @@ replaced with defaults.
 Cleanup is performed by the discovery extension, not by **Set**. New values apply to subsequent
 discovery operations. Normal DSC resource discovery can clean the cache using the current settings
 before a settings resource operation runs.
+
+DSC invokes the resource over a reusable JSON-RPC process by default. When resource reuse is
+disabled, DSC uses the existing `dsc_cache get`, `set`, `test`, and `schema` commands instead.
 
 > [!NOTE]
 > This resource is installed with DSC itself on all platforms.

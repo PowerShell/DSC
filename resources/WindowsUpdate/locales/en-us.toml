@@ -2,7 +2,7 @@ _version = 1
 
 [main]
 missingOperation = "Missing operation argument"
-usage = "Usage: wu_dsc <get|set|export>"
+usage = "Usage: wu_dsc <get|set|export|jsonrpc>"
 windowsUpdateOnlySupported = "Windows Update resource is only supported on Windows"
 unknownOperation = "Unknown operation '%{operation}'"
 errorReadingInput = "Error reading input: %{err}"
@@ -43,3 +43,8 @@ criteriaIsInstalled = "is_installed %{value}"
 criteriaKbArticleIds = "kb_article_ids %{value}"
 criteriaUpdateType = "update_type %{value}"
 criteriaMsrcSeverity = "msrc_severity %{value}"
+
+[jsonrpc]
+missingProperties = "JSON-RPC operation requires properties."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

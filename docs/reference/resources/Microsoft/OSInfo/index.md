@@ -18,7 +18,7 @@ Returns information about the operating system.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [os, linux, windows, macos]
 Author     : Microsoft
@@ -45,6 +45,10 @@ resources:
 The `Microsoft/OSInfo` resource enables you to assert whether a machine meets criteria related to
 the operating system. The resource is only capable of assertions. It doesn't implement the set
 operation and can't configure the operating system.
+
+DSC invokes the resource over a reusable JSON-RPC process by default for the get, test, and export
+operations. When resource reuse is disabled, DSC uses the existing executable commands instead.
+You can also continue to invoke the `osinfo` command directly.
 
 The resource implements the [test operation][01]. The test operation compares every specified
 instance property to the actual operating system information. The `version` property supports

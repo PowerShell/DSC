@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/AuditPolicyList resource reference documentation
-ms.date:     10/19/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/AuditPolicyList
 ---
@@ -15,10 +15,11 @@ once.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [Windows, Security, Audit]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows, Security, Audit]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -47,6 +48,11 @@ behaves the same way:
 - A `success` or `failure` flag that you omit from an entry is left unchanged.
 - The resource returns the read-only `guid` and `category` properties for every entry.
 
+DSC invokes the resource over a reusable JSON-RPC process (`windows_audit_policy jsonrpc`) by
+default for the `get`, `set`, what-if, and `export` operations. When resource reuse is disabled,
+DSC uses the existing executable commands instead. You can also continue to invoke the
+`windows_audit_policy` commands directly.
+
 Use this resource for an audit baseline that configures many subcategories, such as the
 recommendations of a security benchmark. The resource validates every entry before it changes
 anything, and it applies all the changes with a single call to the audit policy API. When any
@@ -62,6 +68,9 @@ For the list of categories and subcategories, see the [AuditPolicy][01] resource
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - All operations, including **Get** and **Export**, require an elevated (administrator) process

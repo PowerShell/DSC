@@ -1,6 +1,6 @@
 ---
 description: Microsoft.OpenSSH.SSHD/Windows resource reference documentation
-ms.date:     07/02/2025
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.OpenSSH.SSHD/Windows
 ---
@@ -14,10 +14,11 @@ Manage SSH server global configuration settings on Windows.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [OpenSSH, Windows]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [OpenSSH, Windows]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -43,7 +44,9 @@ resource if `sshd` is not found.
 
 The `Microsoft.OpenSSH.SSHD/Windows` resource enables you to idempotently manage the Windows
 OpenSSH server global settings. These settings are stored in the Windows registry under
-`HKLM\SOFTWARE\OpenSSH` and control the default shell behavior for SSH sessions:
+`HKLM\SOFTWARE\OpenSSH` and control the default shell behavior for SSH sessions. DSC invokes the
+resource over a reusable JSON-RPC process by default. When resource reuse is disabled, DSC uses the
+existing executable commands instead. The resource can:
 
 - Set the default shell executable for SSH connections.
 - Specify command-line options to pass to the default shell.
@@ -56,6 +59,9 @@ OpenSSH server global settings. These settings are stored in the Windows registr
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource requires OpenSSH server and client to be installed on the Windows system.
 - The resource must run in a process context that has permissions to manage the SSH server

@@ -9,6 +9,7 @@ use windows::{
     Win32::System::UpdateAgent::*,
 };
 
+use crate::windows_update::ComGuard;
 use crate::windows_update::types::{UpdateList, extract_update_info};
 
 pub fn handle_get(input: &str) -> Result<String> {
@@ -21,9 +22,7 @@ pub fn handle_get(input: &str) -> Result<String> {
     }
     
     // Initialize COM
-    let com_initialized = unsafe {
-        CoInitializeEx(Some(std::ptr::null()), COINIT_MULTITHREADED).is_ok()
-    };
+    let _com = ComGuard::new();
 
     let result = unsafe {
         // Create update session using the proper interface
@@ -213,12 +212,6 @@ pub fn handle_get(input: &str) -> Result<String> {
         Ok(matched_updates)
     };
 
-    // Ensure COM is uninitialized if it was initialized
-    if com_initialized {
-        unsafe {
-            CoUninitialize();
-        }
-    }
 
     match result {
         Ok(updates) => {

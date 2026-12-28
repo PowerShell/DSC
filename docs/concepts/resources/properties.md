@@ -119,6 +119,12 @@ DSC determines whether a resource property is a write-only property by examining
 subschema in the instance schema. If the subschema defines the `writeOnly` keyword with the value
 `true`, the property is write-only.
 
+For schema-validation diagnostics, DSC masks values marked `writeOnly`. When a subschema uses
+`$dynamicRef`, DSC masks the value at that location without resolving the dynamic reference. DSC
+also checks `dependentSchemas` and draft-07 schema-valued `dependencies` for sensitive values,
+even when the triggering property is absent. Property-name lists in `dependencies` don't mark
+values as sensitive. These rules affect diagnostics only, not validation or resource output.
+
 ## Canonical resource properties
 
 DSC defines a set of subschemas representing reusable properties with defined behaviors and

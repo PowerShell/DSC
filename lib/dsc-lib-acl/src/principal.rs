@@ -6,6 +6,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt::{Display, Formatter};
 use std::hash::{Hash, Hasher};
+use std::str::FromStr;
 use std::sync::OnceLock;
 
 /// A validated Windows security principal.
@@ -128,10 +129,10 @@ impl Principal {
 }
 
 #[cfg(windows)]
-impl TryFrom<&str> for Principal {
-    type Error = AclError;
+impl FromStr for Principal {
+    type Err = AclError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if crate::win32::sid::looks_like_sid(value) {
             Self::from_sid(value)
         } else {
@@ -141,11 +142,19 @@ impl TryFrom<&str> for Principal {
 }
 
 #[cfg(not(windows))]
+impl FromStr for Principal {
+    type Err = AclError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Err(Self::windows_only_error(value))
+    }
+}
+
 impl TryFrom<&str> for Principal {
     type Error = AclError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Err(Self::windows_only_error(value))
+        value.parse()
     }
 }
 
@@ -153,7 +162,7 @@ impl TryFrom<String> for Principal {
     type Error = AclError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::try_from(value.as_str())
+        value.parse()
     }
 }
 
@@ -239,10 +248,40 @@ impl JsonSchema for Principal {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn parsing_and_string_conversions_resolve_names_and_sids() {
+        for value in ["s-1-5-18", "SYSTEM"] {
+            assert_eq!(value.parse::<Principal>().unwrap().as_str(), "S-1-5-18");
+            assert_eq!(Principal::try_from(value).unwrap().as_str(), "S-1-5-18");
+            assert_eq!(
+                Principal::try_from(value.to_owned()).unwrap().as_str(),
+                "S-1-5-18"
+            );
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn parsing_and_string_conversions_require_windows() {
+        let value = "S-1-5-18";
+        for result in [
+            value.parse::<Principal>(),
+            Principal::try_from(value),
+            Principal::try_from(value.to_owned()),
+        ] {
+            assert!(matches!(
+                result,
+                Err(AclError::UnresolvablePrincipal { principal, .. }) if principal == value
+            ));
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn sid_construction_is_canonical_and_serializes_as_a_string() {
         let principal = Principal::from_sid("s-1-5-18").unwrap();
@@ -251,6 +290,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&principal).unwrap(), "\"S-1-5-18\"");
     }
 
+    #[cfg(windows)]
     #[test]
     fn name_construction_resolves_display_name_lazily_and_compares_by_name_or_sid() {
         let principal = Principal::from_name("SYSTEM").unwrap();
@@ -263,6 +303,7 @@ mod tests {
         assert_eq!(display_name, principal);
     }
 
+    #[cfg(windows)]
     #[test]
     fn deserialization_rejects_embedded_nul() {
         let error = serde_json::from_str::<Principal>("\"Everyone\\u0000DSC-Invalid\"").unwrap_err();

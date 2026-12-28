@@ -46,7 +46,7 @@ pub enum ErrorControl {
 
 /// Represents a Windows service resource.
 #[derive(Debug, Default, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WindowsService {
     /// The name of the service (used to identify the service in the Service Control Manager).
     #[serde(skip_serializing_if = "Option::is_none")]

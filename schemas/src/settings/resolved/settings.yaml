@@ -64,12 +64,12 @@ properties:
       Each timeout has its own `value`, in milliseconds, and its own `scope`:
 
       - `initializeTimeoutMS` limits the wait for the response to `initialize`. The code default is
-        `250`.
+        `1000`.
       - `requestTimeoutMS` limits the wait for an invocation to complete with a result or an error.
         Progress and trace messages do not restart the timer. The code default is `0`, which sets no
         per-request time limit.
       - `shutdownTimeoutMS` limits the wait for the response to `shutdown`. DSC then uses the same
-        timeout again to send `exit` and wait for the process to exit. The code default is `250`.
+        timeout again to send `exit` and wait for the process to exit. The code default is `1000`.
 
       Read `scope` before interpreting `value`. For example, these two reports show the same numeric
       value but have different effects:

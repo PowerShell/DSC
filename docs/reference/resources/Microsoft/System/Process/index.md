@@ -14,7 +14,7 @@ Retrieves information about running processes on Windows, Linux, and macOS.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, Linux, macOS, Process]
 Author     : Microsoft
@@ -57,6 +57,10 @@ Unlike the predecessor, `cmdline` is an array of individual arguments, not a deb
 
 This resource uses DSC's synthetic test functionality. It doesn't have the `set` capability and
 can't modify system state. To terminate processes, use [TerminateProcess][01].
+
+DSC invokes the resource over a reusable JSON-RPC process by default. When resource reuse is
+disabled, DSC uses the existing executable commands instead. You can also continue to invoke the
+`process get` and `process export` commands directly.
 
 > [!NOTE]
 > This resource is installed with DSC itself on all platforms. Update DSC to update this resource.

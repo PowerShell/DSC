@@ -17,6 +17,11 @@ pub const POLICY_FILE: &str = "Microsoft.Registry.OpenContainerInitaitive.policy
 
 const DEFAULT_REGISTRY_NAME: &str = "Microsoft";
 const DEFAULT_REGISTRY_LOCATION: &str = "orasdscartifacts.azurecr.io";
+pub const DEFAULT_RETRIES: u32 = 5;
+pub const MAX_RETRIES: u32 = 10;
+pub const DEFAULT_DISCOVER_RETRY_TIMEOUT_SECONDS: u32 = 300;
+const MAX_DISCOVER_RETRY_TIMEOUT_SECONDS: u32 = 300;
+const DISCOVER_RETRY_TIMEOUT_PROPERTY: &str = "discoverTotalRetryTimeoutSeconds";
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -40,16 +45,29 @@ pub struct Registry {
     pub location: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authentication: Option<Authentication>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = 10))]
+    pub retries: Option<u32>,
+}
+
+impl Registry {
+    /// Returns the number of HTTP 429 retries for this registry, applying the default when unset.
+    #[must_use]
+    pub fn retries(&self) -> u32 {
+        self.retries.unwrap_or(DEFAULT_RETRIES)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub registries: BTreeMap<String, Registry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discover_total_retry_timeout_seconds: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegistryList {
     #[serde(rename = "_name", skip_serializing_if = "Option::is_none")]
     #[schemars(extend("readOnly" = true))]
@@ -60,10 +78,25 @@ pub struct RegistryList {
     pub policy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub registries: Option<BTreeMap<String, Registry>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = MAX_DISCOVER_RETRY_TIMEOUT_SECONDS))]
+    pub discover_total_retry_timeout_seconds: Option<u32>,
+}
+
+fn validate_discover_retry_timeout(seconds: Option<u32>) -> Result<(), String> {
+    if seconds.is_some_and(|seconds| seconds > MAX_DISCOVER_RETRY_TIMEOUT_SECONDS) {
+        return Err(t!("settings.discoverRetryTimeout", max = MAX_DISCOVER_RETRY_TIMEOUT_SECONDS).to_string());
+    }
+    Ok(())
 }
 
 impl Settings {
-    pub fn entries(&self) -> Result<BTreeMap<String, Registry>, String> {
+    pub fn discover_retry_timeout_seconds(&self) -> u32 {
+        self.discover_total_retry_timeout_seconds.unwrap_or(DEFAULT_DISCOVER_RETRY_TIMEOUT_SECONDS)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        validate_discover_retry_timeout(self.discover_total_retry_timeout_seconds)?;
         for (name, registry) in &self.registries {
             if name.eq_ignore_ascii_case("local") {
                 return Err(t!("settings.reservedName", name = name).to_string());
@@ -79,9 +112,12 @@ impl Settings {
             {
                 return Err(t!("settings.invalid").to_string());
             }
+            if registry.retries.is_some_and(|retries| retries > MAX_RETRIES) {
+                return Err(t!("settings.retries", name = name, max = MAX_RETRIES).to_string());
+            }
             crate::oci::registry_url(&registry.location)?;
         }
-        Ok(self.registries.clone())
+        Ok(())
     }
 }
 
@@ -150,10 +186,12 @@ fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Re
                 BTreeMap::from([(DEFAULT_REGISTRY_NAME.to_string(), Registry {
                     location: DEFAULT_REGISTRY_LOCATION.to_string(),
                     authentication: None,
+                    retries: None,
                 })])
             } else {
                 BTreeMap::new()
             },
+            discover_total_retry_timeout_seconds: None,
         });
     };
     if scope == Scope::AllUsers {
@@ -165,21 +203,25 @@ fn read_opened_settings(path: &Path, file: Option<fs::File>, scope: Scope) -> Re
     let settings: Settings = serde_json::from_reader(file).map_err(|error| {
         t!("settings.invalidFile", path = path.display(), error = error).to_string()
     })?;
-    settings.entries().map_err(|error| {
+    settings.validate().map_err(|error| {
         t!("settings.invalidFile", path = path.display(), error = error).to_string()
     })?;
     Ok(settings)
 }
 
-pub fn merge(paths: &[(PathBuf, Scope)]) -> Result<BTreeMap<String, Registry>, String> {
-    let mut registries = BTreeMap::new();
+pub fn merge(paths: &[(PathBuf, Scope)]) -> Result<Settings, String> {
+    let mut effective = Settings::default();
     for (path, scope) in paths {
-        registries.extend(read_scoped(path, *scope)?.entries()?);
+        let settings = read_scoped(path, *scope)?;
+        effective.registries.extend(settings.registries);
+        if settings.discover_total_retry_timeout_seconds.is_some() {
+            effective.discover_total_retry_timeout_seconds = settings.discover_total_retry_timeout_seconds;
+        }
     }
-    Ok(registries)
+    Ok(effective)
 }
 
-pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
+pub fn effective() -> Result<Settings, String> {
     let machine = settings_path(Scope::AllUsers, false)?;
     let policy = settings_path(Scope::AllUsers, true)?;
     merge(&[
@@ -189,12 +231,36 @@ pub fn effective() -> Result<BTreeMap<String, Registry>, String> {
     ])
 }
 
+/// Validate resource input shared by the command-line and JSON-RPC operations.
+///
+/// # Errors
+///
+/// Returns an error when registries are invalid, policy targets a non-`allUsers` scope, or `set` omits registries.
+pub fn validate_input(input: &RegistryList, set: bool) -> Result<(), String> {
+    if let Some(registries) = &input.registries {
+        Settings {
+            registries: registries.clone(),
+            discover_total_retry_timeout_seconds: input.discover_total_retry_timeout_seconds,
+        }.validate()?;
+    } else {
+        validate_discover_retry_timeout(input.discover_total_retry_timeout_seconds)?;
+    }
+    if input.policy && input.scope != Scope::AllUsers {
+        return Err(t!("settings.scope").to_string());
+    }
+    if set && input.registries.is_none() {
+        return Err(t!("settings.required").to_string());
+    }
+    Ok(())
+}
+
 pub fn get(input: &RegistryList) -> Result<RegistryList, String> {
     let path = settings_path(input.scope, input.policy)?;
     let settings = read_scoped(&path, input.scope)?;
     Ok(RegistryList {
         name: None,
         registries: Some(settings.registries),
+        discover_total_retry_timeout_seconds: settings.discover_total_retry_timeout_seconds,
         ..input.clone()
     })
 }
@@ -206,8 +272,9 @@ fn validate_set_input(input: &RegistryList) -> Result<(PathBuf, Settings), Strin
             .registries
             .clone()
             .ok_or_else(|| t!("settings.required").to_string())?,
+        discover_total_retry_timeout_seconds: input.discover_total_retry_timeout_seconds,
     };
-    settings.entries()?;
+    settings.validate()?;
     if input.scope == Scope::AllUsers && get_security_context() != SecurityContext::Admin {
         return Err(t!("settings.elevated").to_string());
     }
@@ -229,22 +296,30 @@ pub fn set(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> 
 
 pub fn test(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let state = get(input)?;
-    let differences = if input
+    let mut differences = Vec::new();
+    if input
         .registries
         .as_ref()
         .is_some_and(|desired| state.registries.as_ref() != Some(desired))
     {
-        vec!["registries".to_string()]
-    } else {
-        Vec::new()
-    };
+        differences.push("registries".to_string());
+    }
+    if (input.registries.is_some() || input.discover_total_retry_timeout_seconds.is_some())
+        && input.discover_total_retry_timeout_seconds != state.discover_total_retry_timeout_seconds
+    {
+        differences.push(DISCOVER_RETRY_TIMEOUT_PROPERTY.to_string());
+    }
     Ok((state, differences))
 }
 
 pub fn preview(input: &RegistryList) -> Result<(RegistryList, Vec<String>), String> {
     let (_, settings) = validate_set_input(input)?;
     let (state, differences) = test(input)?;
-    Ok((RegistryList { registries: Some(settings.registries), ..state }, differences))
+    Ok((RegistryList {
+        registries: Some(settings.registries),
+        discover_total_retry_timeout_seconds: settings.discover_total_retry_timeout_seconds,
+        ..state
+    }, differences))
 }
 
 fn validate_machine_source(path: &Path) -> Result<(), String> {
@@ -345,11 +420,68 @@ mod tests {
             write(path, &settings(value), Scope::CurrentUser).unwrap();
         }
         let sources: Vec<_> = paths.iter().cloned().map(|path| (path, Scope::CurrentUser)).collect();
-        let result = merge(&sources).unwrap();
+        let result = merge(&sources).unwrap().registries;
         assert_eq!(result.len(), 4);
         assert_eq!(result["shared"].location, "policy.example");
         fs::remove_file(&paths[2]).unwrap();
-        assert_eq!(merge(&sources).unwrap()["shared"].location, "user.example");
+        assert_eq!(merge(&sources).unwrap().registries["shared"].location, "user.example");
+    }
+
+    #[test]
+    fn retries_are_per_registry_and_compared_by_test() {
+        let value = json!({"registries":{
+            "throttled":{"location":"example.com","retries":0},
+            "default":{"location":"other.example"}
+        }});
+        let parsed = settings(value.clone());
+        assert_eq!(parsed.registries["throttled"].retries(), 0);
+        assert_eq!(parsed.registries["default"].retries(), DEFAULT_RETRIES);
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
+        assert_ne!(parsed.registries["default"], Registry { retries: Some(DEFAULT_RETRIES), ..parsed.registries["default"].clone() });
+        assert!(serde_json::from_value::<Settings>(json!({"registries":{"a":{"location":"example.com","retries":-1}}})).is_err());
+        assert!(serde_json::from_value::<Settings>(json!({"registries":{},"retries":1})).is_err());
+        assert!(settings(json!({"registries":{"a":{"location":"example.com","retries":MAX_RETRIES}}})).validate().is_ok());
+        assert!(settings(json!({"registries":{"a":{"location":"example.com","retries":MAX_RETRIES + 1}}})).validate().is_err());
+        let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
+        assert_eq!(schema["$defs"]["Registry"]["properties"]["retries"]["maximum"], MAX_RETRIES);
+    }
+
+    #[test]
+    fn discover_retry_timeout_inherits_and_explicit_zero_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let sources: Vec<_> = ["machine", "user", "policy"].into_iter()
+            .map(|name| (dir.path().join(name), Scope::CurrentUser))
+            .collect();
+        let write_budget = |index: usize, budget| {
+            let (path, scope) = &sources[index];
+            write(path, &Settings {
+                discover_total_retry_timeout_seconds: budget,
+                ..Settings::default()
+            }, *scope).unwrap();
+        };
+        write_budget(0, Some(60));
+        write_budget(1, None);
+        write_budget(2, None);
+        assert_eq!(merge(&sources).unwrap().discover_retry_timeout_seconds(), 60);
+        write_budget(1, Some(45));
+        assert_eq!(merge(&sources).unwrap().discover_retry_timeout_seconds(), 45);
+        write_budget(2, Some(0));
+        assert_eq!(merge(&sources).unwrap().discover_retry_timeout_seconds(), 0);
+    }
+
+    #[test]
+    fn discover_retry_timeout_is_validated_for_test_and_persisted_settings() {
+        for (seconds, valid) in [(0, true), (300, true), (301, false)] {
+            let input: RegistryList = serde_json::from_value(json!({(DISCOVER_RETRY_TIMEOUT_PROPERTY): seconds})).unwrap();
+            assert_eq!(validate_input(&input, false).is_ok(), valid);
+            let value = json!({"registries":{}, (DISCOVER_RETRY_TIMEOUT_PROPERTY): seconds});
+            assert_eq!(settings(value.clone()).validate().is_ok(), valid);
+            assert_eq!(serde_json::to_value(settings(value.clone())).unwrap(), value);
+        }
+        let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
+        let field = &schema["properties"][DISCOVER_RETRY_TIMEOUT_PROPERTY];
+        assert_eq!(field["minimum"], 0);
+        assert_eq!(field["maximum"], 300);
     }
 
     #[test]
@@ -360,7 +492,7 @@ mod tests {
             json!({"registries":{"a":{"location":"example.com","authentication":{"secretName":""}}}}),
             json!({"registries":{"a":{"location":"https://user:password@example.com"}}}),
         ] {
-            assert!(settings(value).entries().is_err());
+            assert!(settings(value).validate().is_err());
         }
         assert!(
             serde_json::from_value::<Settings>(json!({"registries":{"a":{
@@ -380,13 +512,12 @@ mod tests {
         let registries = input.registries.unwrap();
         assert_eq!(registries.len(), 2);
         assert_eq!(registries["public"].location, "example.com");
-        assert_eq!(serde_json::to_value(Settings { registries }).unwrap(), value);
+        assert_eq!(serde_json::to_value(Settings { registries, ..Settings::default() }).unwrap(), value);
         let schema = serde_json::to_value(schemars::schema_for!(RegistryList)).unwrap();
         assert_eq!(schema["properties"]["registries"]["type"], json!(["object", "null"]));
         assert_eq!(schema["properties"]["registries"]["additionalProperties"]["$ref"], "#/$defs/Registry");
         assert!(serde_json::from_value::<RegistryList>(json!({"registries":[]})).is_err());
         assert!(serde_json::from_value::<Settings>(json!({"registries":[]})).is_err());
-        assert!(settings(json!({"registries":{}})).entries().unwrap().is_empty());
     }
 
     #[test]
@@ -487,7 +618,7 @@ mod tests {
         fs::rename(&path, dir.path().join("original.json")).unwrap();
         fs::write(&path, "{invalid-replacement").unwrap();
         let snapshot = read_opened_settings(&path, Some(opened), Scope::CurrentUser).unwrap();
-        assert_eq!(snapshot.entries().unwrap()["original"].location, "example.com");
+        assert_eq!(snapshot.registries["original"].location, "example.com");
         assert!(read(&path).is_err());
     }
 
@@ -526,7 +657,7 @@ mod tests {
     fn file_replacement_empty_and_malformed_settings() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
-        let defaults = read(&path).unwrap().entries().unwrap();
+        let defaults = read(&path).unwrap().registries;
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[DEFAULT_REGISTRY_NAME].location, DEFAULT_REGISTRY_LOCATION);
         assert!(defaults[DEFAULT_REGISTRY_NAME].authentication.is_none());
@@ -553,6 +684,8 @@ mod tests {
             (dir.path().join("policy"), Scope::AllUsers),
         ];
         let defaults = merge(&paths).unwrap();
+        assert_eq!(defaults.discover_retry_timeout_seconds(), 300);
+        let defaults = defaults.registries;
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[DEFAULT_REGISTRY_NAME].location, DEFAULT_REGISTRY_LOCATION);
         assert!(paths.iter().all(|(path, _)| !path.exists()));
@@ -560,10 +693,10 @@ mod tests {
         let user = &paths[1].0;
         write(user, &settings(json!({"registries":{(DEFAULT_REGISTRY_NAME):{"location":"override.example"}}})),
             Scope::CurrentUser).unwrap();
-        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME].location, "override.example");
+        assert_eq!(merge(&paths).unwrap().registries[DEFAULT_REGISTRY_NAME].location, "override.example");
         write(user, &Settings::default(), Scope::CurrentUser).unwrap();
-        assert!(merge(&paths).unwrap().is_empty());
+        assert!(merge(&paths).unwrap().registries.is_empty());
         fs::remove_file(user).unwrap();
-        assert_eq!(merge(&paths).unwrap()[DEFAULT_REGISTRY_NAME], defaults[DEFAULT_REGISTRY_NAME]);
+        assert_eq!(merge(&paths).unwrap().registries[DEFAULT_REGISTRY_NAME], defaults[DEFAULT_REGISTRY_NAME]);
     }
 }

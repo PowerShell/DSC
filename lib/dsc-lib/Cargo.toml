@@ -25,7 +25,7 @@ rust-i18n = { workspace = true }
 # reqwest = { version = "0.12.8", features = ["native-tls"], default-features = false }
 schemars = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 serde_yaml = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
@@ -49,6 +49,7 @@ ipnetwork = { workspace = true }
 dsc-lib-osinfo = { workspace = true }
 dsc-lib-security_context = { workspace = true }
 dsc-lib-jsonschema = { workspace = true }
+dsc-lib-jsonrpc = { workspace = true }
 tree-sitter-dscexpression = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

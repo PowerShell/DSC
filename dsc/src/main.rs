@@ -165,6 +165,13 @@ fn dsc_main() -> Result<(), ExitCode> {
         SubCommand::Extension { subcommand } => {
             subcommand::extension(&subcommand, progress_format)?;
         },
+        SubCommand::Discovery { subcommand: args::DiscoverySubCommand::Invalidate { path } } => {
+            use dsc_lib::discovery::cache::{Invalidation, invalidate};
+            invalidate(path.as_deref().map_or(Invalidation::All, Invalidation::Path)).map_err(|err| {
+                error!("{err}");
+                ExitCode::from(util::EXIT_DSC_ERROR)
+            })?;
+        },
         SubCommand::Function { subcommand } => {
             subcommand::function(&subcommand)?;
         },

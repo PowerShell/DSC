@@ -11,7 +11,15 @@
         "macos",
         "windows"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
+      "jsonrpc": {
+        "executable": "file_dsc",
+        "args": [
+          "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+      },
       "get": {
         "executable": "file_dsc",
         "args": [
@@ -110,7 +118,15 @@
         "folder",
         "windows"
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
+      "jsonrpc": {
+        "executable": "file_dsc",
+        "args": [
+          "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+      },
       "get": {
         "executable": "file_dsc",
         "args": [
@@ -136,6 +152,7 @@
           }
         ],
         "implementsPretest": false,
+        "supportsWhatIf": true,
         "return": "state",
         "whatIfReturns": "state"
       },

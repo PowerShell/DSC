@@ -14,7 +14,7 @@ Manage Windows Optional features using the DISM API.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : resource
 Tags       : [Windows, dism, optionalfeature, feature]
 Author     : Microsoft
@@ -40,6 +40,11 @@ The `Microsoft.Windows/OptionalFeatureList` resource enables you to idempotently
 Optional features using the DISM API. Optional features are components built into Windows that can
 be enabled or disabled without downloading additional content. Examples include Hyper-V,
 Windows Subsystem for Linux, and Internet Information Services (IIS).
+
+DSC invokes the resource over a reusable JSON-RPC process by default, so multiple instances share a
+single DISM session. When resource reuse is disabled, DSC uses the existing executable commands
+instead. You can also continue to invoke the
+`dism_dsc <get|set|export> optional-feature` commands directly.
 
 The resource can:
 
