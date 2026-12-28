@@ -46,6 +46,9 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
         return json!({"configuration": params["properties"]["configuration"], "parameters": null});
     }
     let mut actual = params.get("properties").cloned().unwrap_or_else(|| json!({}));
+    if operation == "get" && actual["dropComparisonObject"] == true {
+        actual["comparisonObject"] = json!({});
+    }
     actual["value"] = state.get("value").cloned().unwrap_or(json!(0));
     actual["processId"] = json!(std::process::id());
     actual["requestCount"] = json!(count);

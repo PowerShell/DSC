@@ -396,11 +396,8 @@ impl Configurator {
                 };
                 Ok((parameters, document, path))
             };
-            let (parameters, document, path) = if sensitive_path {
-                evaluate_with_redacted_diagnostics(load, || t!("configure.resolve.includeLoadFailed").to_string())?
-            } else {
-                load()?
-            };
+            let (parameters, document, path) =
+                evaluate_with_redacted_diagnostics(load, || t!("configure.resolve.includeLoadFailed").to_string())?;
             let child_base = if let Some(file) = &path {
                 if files.contains(file) {
                     let chain = if sensitive_path {

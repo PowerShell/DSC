@@ -13,7 +13,7 @@ use crate::configure::input_diagnostic_schema;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_schema, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
+    dscresource::{get_diff, get_diff_with_diagnostics, get_diff_with_schema, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -543,7 +543,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                     response.actual_state
                 }
             };
-            let diff_properties = get_diff( &expected_value, &actual_state);
+            let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_state, None, context);
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -602,7 +602,7 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
             schema
         },
     };
-    let diff_properties = get_diff_with_schema(&expected_value, &actual_state, schema.as_ref());
+    let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_state, schema.as_ref(), context);
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
         actual_state,

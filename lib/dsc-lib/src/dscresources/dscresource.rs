@@ -512,7 +512,7 @@ impl ResourceInvoke for DscResource {
                             Err(_) => None,
                         }
                     };
-                    let diff_properties = get_diff_with_schema( &desired_state, &actual_state, schema.as_ref());
+                    let diff_properties = get_diff_with_diagnostics(&desired_state, &actual_state, schema.as_ref(), context);
                     desired_state = redact(&desired_state);
                     let test_result = TestResult::Resource(ResourceTestResponse {
                         desired_state,
@@ -1056,6 +1056,10 @@ pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<
 /// An array of top level properties that differ, if any
 pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Option<&Value>) -> Vec<String> {
     get_diff_impl(expected, actual, schema, true)
+}
+
+pub(super) fn get_diff_with_diagnostics(expected: &Value, actual: &Value, schema: Option<&Value>, context: &Context) -> Vec<String> {
+    get_diff_impl(expected, actual, schema, !context.has_sensitive_expression_inputs())
 }
 
 fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {

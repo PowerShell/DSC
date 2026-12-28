@@ -209,6 +209,22 @@ Describe 'JSON-RPC resource lifecycle' {
         @((Get-RpcEvent) | Where-Object event -EQ initialize) | Should -HaveCount 2
     }
 
+    It 'Does not log sensitive computed keys during synthetic comparison' {
+        $canary = 'private-comparison-key-canary'
+        $configuration = New-RpcConfiguration -ResourceType 'Test/JsonRpcSynthetic' -Properties @{
+            dropComparisonObject = $true
+            comparisonObject = "[createObject(parameters('credential').secureString, 'x')]"
+        }
+        $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $canary } }
+        $trace = Join-Path $TestDrive 'comparison-trace.log'
+        $output = dsc --trace-level trace config test -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+        $result = ($output | ConvertFrom-Json).results[0].result
+        $result.inDesiredState | Should -BeFalse
+        $result.differingProperties | Should -Contain 'comparisonObject'
+        $trace | Should -Not -FileContentMatch $canary
+    }
+
     It 'redacts unclassified validator diagnostics over <Transport>' -ForEach @(
         @{ Transport = 'JSON-RPC'; Reuse = $true }
         @{ Transport = 'executable'; Reuse = $false }

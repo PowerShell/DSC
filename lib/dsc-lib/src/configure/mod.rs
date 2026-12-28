@@ -179,7 +179,7 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
             _ => {
                 if let Some(declaration) = declaration.as_object_mut() {
                     for (key, value) in declaration {
-                        if matches!(key.as_str(), "defaultValue" | "value") && value_contains_expression(value) {
+                        if matches!(key.as_str(), "defaultValue" | "value") {
                             *value = hidden.clone();
                         }
                     }
@@ -209,6 +209,13 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
                 continue;
             };
             for member in members.values_mut() {
+                if let Some(fields) = member.as_object_mut() {
+                    for (key, value) in fields {
+                        if !matches!(key.as_str(), "parameters" | "output") {
+                            *value = hidden.clone();
+                        }
+                    }
+                }
                 if let Some(parameters) = member.get_mut("parameters") {
                     if let Some(parameters) = parameters.as_array_mut() {
                         for parameter in parameters {
@@ -2285,12 +2292,17 @@ mod tests {
             ("parameters", json!({"token": {"type": "secureString", "allowedValues": ["private-canary"]}})),
             ("parameters", json!({"token": {"type": "secureString", "DefaultValue": "private-canary"}})),
             ("parameters", json!({"token": {"type": "secureString", "default_value": "private-canary"}})),
+            ("parameters", json!({"token": {"type": "string", "defaultValue": "private-canary"}})),
             ("Parameters", json!({"token": {"type": "secureString", "defaultValue": "private-canary"}})),
             ("resources", json!({"properties": {"password": "private-canary"}})),
             ("resources", json!([[{"properties": {"password": "private-canary"}}]])),
             ("resources", json!([{"Properties": {"password": "private-canary"}}])),
             ("resources", json!([{"property": {"password": "private-canary"}}])),
             ("functions", json!([{"members": {"secret": [{"output": {"type": "secureString", "value": "private-canary"}}]}}])),
+            ("functions", json!([{"members": {"secret": {
+                "Parameters": [{"name": "token", "type": "secureString", "defaultValue": "private-canary"}],
+                "output": {"type": "string", "value": "private-canary"}
+            }}}])),
             ("outputs", json!({"token": {"type": "secureString", "value": "private-canary"}})),
             ("outputs", json!({"token": {"type": "secureString", "condition": "private-canary"}})),
             ("outputs", json!({"token": {"type": "secureString", "copy": {"count": "private-canary"}}})),
@@ -2337,25 +2349,25 @@ mod tests {
             assert!(context.has_sensitive_expression_inputs());
             assert_eq!(context.reference("instance"), Some(&private));
         }
+    }
 
-        #[test]
-        fn configuration_reference_rechecks_inputs_only_when_the_schema_was_missing() {
-            let mut resource = crate::actions::dscaction::DscAction::new();
-            resource.input_schema = json!({"properties": {"secret": {"writeOnly": true}}}).as_object().cloned();
-            for (input, awaiting_schema, derived, sensitive) in [
-                (json!({"name": "public"}), true, false, false),
-                (json!({"secret": "private"}), true, false, true),
-                (json!({"name": "derived"}), false, true, true),
-            ] {
-                let mut context = Context::new();
-                context.set_evaluated_properties(input.as_object().cloned(), true, derived);
-                context.properties_awaiting_schema = awaiting_schema;
-                let output = json!({"name": "result"});
-                store_reference(&mut context, &resource, "instance".to_string(), output.clone());
-                context.set_evaluated_properties(None, false, false);
-                assert_eq!(context.has_sensitive_evaluated_inputs(), sensitive);
-                assert_eq!(context.reference("instance"), Some(&output));
-            }
+    #[test]
+    fn configuration_reference_rechecks_inputs_only_when_the_schema_was_missing() {
+        let mut resource = crate::actions::dscaction::DscAction::new();
+        resource.input_schema = json!({"properties": {"secret": {"writeOnly": true}}}).as_object().cloned();
+        for (input, awaiting_schema, derived, sensitive) in [
+            (json!({"name": "public"}), true, false, false),
+            (json!({"secret": "private"}), true, false, true),
+            (json!({"name": "derived"}), false, true, true),
+        ] {
+            let mut context = Context::new();
+            context.set_evaluated_properties(input.as_object().cloned(), true, derived);
+            context.properties_awaiting_schema = awaiting_schema;
+            let output = json!({"name": "result"});
+            store_reference(&mut context, &resource, "instance".to_string(), output.clone());
+            context.set_evaluated_properties(None, false, false);
+            assert_eq!(context.has_sensitive_evaluated_inputs(), sensitive);
+            assert_eq!(context.reference("instance"), Some(&output));
         }
     }
 

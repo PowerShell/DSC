@@ -361,8 +361,8 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
-            if *as_include && matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
-                error!("{}", t!("subcommand.invalidInclude"));
+            if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
+                error!("{}", if *as_include { t!("subcommand.invalidInclude") } else { t!("subcommand.invalidConfiguration") });
             } else {
                 error!("Error: {err}");
             }

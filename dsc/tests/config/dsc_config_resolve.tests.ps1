@@ -537,6 +537,35 @@ resources:
         $diagnostic | Should -Not -Match 'missing-private-include-canary'
     }
 
+    It 'Hides literal Include contents rejected during envelope loading' {
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{
+                name = 'Include'
+                type = 'Microsoft.DSC/Include'
+                properties = @{ configuration = 'private-include-content-canary' }
+            })
+        } | ConvertTo-Json -Depth 10 -Compress
+        $null = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostic = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostic | Should -Match 'Failed to load configuration include'
+        $diagnostic | Should -Not -Match 'private-include-content-canary'
+    }
+
+    It 'Hides malformed declarations before runtime document validation' {
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ token = @{ type = 'secureString'; allowedValues = 'private-malformed-parameter-canary' } }
+            resources = @()
+        } | ConvertTo-Json -Depth 10 -Compress
+        $null = dsc --trace-level trace config get -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $diagnostic = Get-Content -LiteralPath $errorLog -Raw
+        $diagnostic | Should -Match 'Failed to deserialize configuration'
+        $diagnostic | Should -Not -Match 'private-malformed-parameter-canary'
+    }
+
     It 'Hides parameter and variable values before resource expression evaluation' {
         $config = @{
             '$schema' = $schema
