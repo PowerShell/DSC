@@ -58,10 +58,6 @@ pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<V
         return None;
     }
     if let Some(schema) = resource.schema_as_map() {
-        if resource.as_dsc_resource().is_some_and(|resource| resource.adapted_manifest.is_some())
-            && let Some(embedded) = schema.get("embedded") {
-            return Some(embedded.clone());
-        }
         return Some(Value::Object(schema));
     }
     let resource = resource.as_dsc_resource()?;
@@ -2363,8 +2359,8 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_schema_uses_embedded_adapted_resource_schema() {
-        let schema = json!({"properties": {"token": {"writeOnly": true}}});
+    fn diagnostic_schema_uses_raw_adapted_resource_schema() {
+        let schema = json!({"embedded": {}, "properties": {"token": {"writeOnly": true}}});
         let mut resource = crate::dscresources::dscresource::DscResource::new();
         resource.adapted_manifest = Some(serde_json::from_value(json!({
             "$schema": crate::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest::default_schema_id_uri(),
@@ -2374,7 +2370,7 @@ mod tests {
             "capabilities": [],
             "path": "target",
             "requireAdapter": "Test/Adapter",
-            "schema": {"embedded": schema},
+            "schema": schema,
         })).unwrap());
         resource.schema = Some(resource.adapted_manifest.as_ref().unwrap().schema.clone());
         assert_eq!(input_diagnostic_schema(&resource), Some(schema));

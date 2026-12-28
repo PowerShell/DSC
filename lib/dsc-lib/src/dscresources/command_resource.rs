@@ -135,7 +135,7 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
-    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context);
     let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(filter), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || {
             let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
@@ -148,7 +148,7 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     })?;
     if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.verifyOutputUsing", resource = &resource.type_name, executable = &get.executable));
-        verify_json(resource, &stdout, context, ValidationKind::Output)?;
+        verify_json(resource, &stdout, context, ValidationKind::Output { sensitive })?;
     }
 
     let result: GetResult = if let Ok(group_response) = serde_json::from_str::<Vec<ResourceGetResult>>(&stdout) {
@@ -272,7 +272,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
     info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, desired, context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(desired), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(get.args.as_ref(), desired, command_resource, context)?,
@@ -284,7 +284,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 
     if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.setVerifyGet", resource = &resource.type_name, executable = &get.executable));
-        verify_json(resource, &stdout, context, ValidationKind::Output)?;
+        verify_json(resource, &stdout, context, ValidationKind::Output { sensitive })?;
     }
 
     let mut pre_state: Value = if exit_code == 0 {
@@ -327,7 +327,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 
             if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.setVerifyOutput", operation = operation_type, resource = &command_resource.type_name, executable = &set.executable));
-                verify_json(resource, &stdout, context, ValidationKind::Output)?;
+                verify_json(resource, &stdout, context, ValidationKind::Output { sensitive })?;
             }
 
             let actual_value: Value = match serde_json::from_str(&stdout){
@@ -355,7 +355,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
-                verify_json(resource, actual_line, context, ValidationKind::Output)?;
+                verify_json(resource, actual_line, context, ValidationKind::Output { sensitive })?;
             }
 
             let actual_value: Value = parse_resource_output(actual_line, sensitive)?;
@@ -487,7 +487,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     };
     validate_security_context(context.target_resource.as_ref(), &test.require_security_context, &command_resource.type_name, &Operation::Test)?;
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, expected, context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(test.args.as_ref(), expected, command_resource, context)?,
@@ -518,10 +518,10 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                     // is not eligible for the shared cache.
                     let schema = get_schema(resource, context)?;
                     let comparison = serde_json::from_str::<Value>(&schema)?;
-                    verify_json_with_schema(resource, &stdout, context, ValidationKind::Output, schema)?;
+                    verify_json_with_schema(resource, &stdout, context, ValidationKind::Output { sensitive }, schema)?;
                     Some(comparison)
                 } else {
-                    verify_json(resource, &stdout, context, ValidationKind::Output)?;
+                    verify_json(resource, &stdout, context, ValidationKind::Output { sensitive })?;
                     None
                 }
             } else {
@@ -554,7 +554,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
 
             if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
                 debug!("{}", t!("dscresources.commandResource.testVerifyOutput", resource = &resource.type_name, executable = &test.executable));
-                verify_json(resource, actual_value, context, ValidationKind::Output)?;
+                verify_json(resource, actual_value, context, ValidationKind::Output { sensitive })?;
             }
 
             let actual_value: Value = parse_resource_output(actual_value, sensitive)?;
@@ -680,7 +680,7 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &delete.require_security_context, &command_resource.type_name, &Operation::Delete)?;
     let prefers_jsonrpc = use_jsonrpc(resource, &delete.executable, context);
-    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context);
     let (args, supports_whatif) = if prefers_jsonrpc {
         (None, delete.supports_what_if == Some(true))
     } else { prepare_resource_command(sensitive, || process_set_delete_args(delete.args.as_ref(), filter, command_resource, context))? };
@@ -1575,17 +1575,18 @@ pub(super) fn verify_json_from_manifest(resource: &DscResource, json: &str, cont
 enum ValidationKind {
     Input,
     GetFilter,
-    Output,
+    Output { sensitive: bool },
     Export,
 }
 
 impl ValidationKind {
     fn is_returned_state(self) -> bool {
-        matches!(self, Self::Output | Self::Export)
+        matches!(self, Self::Output { .. } | Self::Export)
     }
 
     fn hide_values(self, context: &Context) -> bool {
-        context.has_sensitive_evaluated_inputs()
+        matches!(self, Self::Output { sensitive: true })
+            || context.has_sensitive_evaluated_inputs()
             || (self.is_returned_state() && context.has_sensitive_expression_inputs())
     }
 }
@@ -1643,8 +1644,8 @@ fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
     })).unwrap());
     let mut context = Context::new();
     context.target_resource = Some(target);
-    assert!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Output).is_ok());
-    assert!(matches!(verify_json(&adapter, r#"{"name":1}"#, &context, ValidationKind::Output), Err(DscError::Schema(_))));
+    assert!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Output { sensitive: false }).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":1}"#, &context, ValidationKind::Output { sensitive: false }), Err(DscError::Schema(_))));
     assert!(verify_json(&adapter, r#"{"name":"test","requiredValue":"value"}"#, &context, ValidationKind::Export).is_ok());
     assert!(matches!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Export), Err(DscError::Schema(_))));
     for kind in [ValidationKind::Input, ValidationKind::GetFilter] {
@@ -1704,14 +1705,14 @@ fn output_diagnostics_retain_input_and_output_sensitivity_without_input_constrai
         })).unwrap());
         let mut context = Context::new();
         context.target_resource = Some(target.clone());
-        assert!(verify_json(&adapter, r#"{"credential":42}"#, &context, ValidationKind::Output).is_ok());
-        let error = verify_json(&adapter, r#"{"credential":"output-canary"}"#, &context, ValidationKind::Output)
+        assert!(verify_json(&adapter, r#"{"credential":42}"#, &context, ValidationKind::Output { sensitive: false }).is_ok());
+        let error = verify_json(&adapter, r#"{"credential":"output-canary"}"#, &context, ValidationKind::Output { sensitive: false })
             .unwrap_err().to_string();
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("output-canary"), "{error}");
 
         context.set_resource_properties(&target, Some(serde_json::from_str(r#"{"credential":"echo-canary"}"#).unwrap()));
-        let error = verify_json(&adapter, r#"{"observed":"echo-canary"}"#, &context, ValidationKind::Output)
+        let error = verify_json(&adapter, r#"{"observed":"echo-canary"}"#, &context, ValidationKind::Output { sensitive: false })
             .unwrap_err().to_string();
         assert_eq!(error.contains("echo-canary"), !input_sensitive, "{error}");
     }
@@ -1752,10 +1753,17 @@ pub(super) fn is_single_resource_adapter(resource: &DscResource, context: &Conte
 }
 
 pub(super) fn validation_input_diagnostics(resource: &DscResource, input: &str, context: &Context, hide_values: bool) -> Value {
-    let hidden = || Value::String(SECURE_VALUE_REDACTED.to_string());
     if hide_values || context.has_sensitive_expression_inputs() {
-        return hidden();
+        return Value::String(SECURE_VALUE_REDACTED.to_string());
     }
+    if let Ok(value) = serde_json::from_str(input)
+        && let Some(diagnostic) = classify_diagnostic_input(resource, &value, context) {
+        return diagnostic;
+    }
+    Value::String(SECURE_VALUE_REDACTED.to_string())
+}
+
+fn classify_diagnostic_input(resource: &DscResource, value: &Value, context: &Context) -> Option<Value> {
     let target = if is_single_resource_adapter(resource, context) {
         context.target_resource.as_ref()
     } else if resource.kind == Kind::Resource {
@@ -1763,20 +1771,48 @@ pub(super) fn validation_input_diagnostics(resource: &DscResource, input: &str, 
     } else {
         None
     };
-    if let Some(schema) = target.and_then(|target| input_diagnostic_schema(target))
-        && let Ok(value) = serde_json::from_str(input)
-        && let Ok(mut parser) = crate::parser::Statement::new()
-        && !parser.value_may_produce_sensitive_value(&value) {
-        redact_expression_inputs(&value, &schema)
-    } else {
-        hidden()
-    }
+    let schema = input_diagnostic_schema(target?)?;
+    let mut parser = crate::parser::Statement::new().ok()?;
+    (!parser.value_may_produce_sensitive_value(value)).then(|| redact_expression_inputs(value, &schema))
+}
+
+fn operation_input_is_sensitive(resource: &DscResource, target: &DscResource, input: &str, context: &Context) -> bool {
+    context.has_sensitive_resource_inputs(target)
+        || (!input.is_empty() && serde_json::from_str::<Value>(input).map_or(true, |value| {
+            classify_diagnostic_input(resource, &value, context).as_ref() != Some(&value)
+        }))
 }
 
 fn validation_input_is_sensitive(resource: &DscResource, input: &str, context: &Context) -> bool {
     serde_json::from_str::<Value>(input).map_or(true, |value| {
         validation_input_diagnostics(resource, input, context, false) != value
     })
+}
+
+#[test]
+#[cfg(unix)]
+fn direct_resource_get_redacts_stderr_for_sensitive_filter() {
+    use crate::resources::resource_invoke::ResourceInvoke;
+    use serde_json::json;
+
+    let mut resource = DscResource::new();
+    resource.type_name = "Test/DirectDiagnostic".parse().unwrap();
+    resource.kind = Kind::Resource;
+    resource.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/DirectDiagnostic", "version": "1.0.0",
+        "schema": {"embedded": {"type": "object", "properties": {"token": {"writeOnly": true}, "name": {"type": "string"}}}},
+        "get": {"executable": "/bin/sh", "args": ["-c", "IFS= read -r line; printf '%s\\n' \"$line\" >&2; exit 1"], "input": "stdin"}
+    })).unwrap());
+    let context = Context::new();
+    for (filter, visible) in [
+        (r#"{"token":"direct-diagnostic-canary"}"#, false),
+        (r#"{"name":"direct-diagnostic-canary"}"#, true),
+    ] {
+        let error = resource.get(filter, &context).unwrap_err();
+        assert!(matches!(error, DscError::Command(_, 1, _)), "{error}");
+        assert_eq!(error.to_string().contains("direct-diagnostic-canary"), visible, "{error}");
+    }
 }
 
 fn validation_failure(resource: &DscResource, input: &str, context: &Context, hide_values: bool, result: ValidateResult) -> DscError {
@@ -1854,11 +1890,15 @@ fn verify_json(resource: &DscResource, json: &str, context: &Context, validation
 fn verify_json_with_schema(resource: &DscResource, json: &str, context: &Context, validation_kind: ValidationKind, schema: String) -> Result<(), DscError> {
     let variant = match (is_single_resource_adapter(resource, context), validation_kind) {
         (true, ValidationKind::GetFilter) => SchemaVariant::AdapterGetFilter,
-        (true, ValidationKind::Output) => SchemaVariant::AdapterOutput,
+        (true, ValidationKind::Output { .. }) => SchemaVariant::AdapterOutput,
         _ => SchemaVariant::Original,
     };
     let compiled = context.schema_validators.get_or_compile(schema, variant)?;
-    let json: Value = serde_json::from_str(json)?;
+    let json: Value = if validation_kind.is_returned_state() {
+        parse_resource_output(json, validation_kind.hide_values(context))?
+    } else {
+        serde_json::from_str(json)?
+    };
     let diagnostic = || {
         if validation_kind.hide_values(context) {
             Value::String(SECURE_VALUE_REDACTED.to_string())
