@@ -64,7 +64,10 @@ skips the template and writes a warning.
 
 ### Resource type names
 
-The adapter names each resource after a policy category in the template:
+ The adapter creates a resource for each category with directly assigned policies. If the category
+ has no declared parent, the adapter uses the category name for both segments:
+ `GPO.<category>/<category>`.
+
 
 ```Syntax
 GPO.<parent category>/<category>
@@ -156,13 +159,14 @@ The **Get** operation reads the registry values for the policies.
 The **Set** operation writes the policy values you specify and then returns the result of the same
 policies, read back from the registry. Policies that you don't specify aren't changed.
 
-- Setting a policy to `enabled` or `disabled` writes the registry values the template defines for
-  that state. If the template doesn't define the registry value for a state, the operation fails
-  and tells you to configure the child settings instead.
-- Setting a policy to `notConfigured` deletes the registry values the template defines for the
-  policy.
-- Setting a list setting adds the values you specify to the list. It doesn't remove existing
-  entries, and setting the policy to `notConfigured` doesn't clear the list.
+- Setting a policy to enabled or disabled applies the corresponding registry value and any entries
+   in the template's `enabledList` or `disabledList`. If the template defines a `valueName` but no
+   explicit value for that state, the adapter writes DWORD `1` for enabled or `0` for disabled.
+   If the state has neither a registry value nor a list of entries, **Set** fails. For policies
+   with child settings, configure them without specifying `state` instead.
+- Setting a policy to not configured removes the main policy registry value and the entries in
+   `enabledList` and `disabledList`. It doesn't clear child settings.
+- Setting a list setting adds the values you specify without removing existing entries.
 - Setting a policy that doesn't apply to the selected `scope` fails with an invalid input error.
 
 The adapted resources don't implement **Test**. DSC calculates the test result by comparing the
@@ -271,10 +275,10 @@ Indicates the input is invalid. Common causes include:
 
 ### Exit code 3
 
-Indicates the adapter couldn't read a policy template or access the registry. Common causes
-include a missing `SystemRoot` environment variable, an ADMX file that can't be read or parsed, a
-missing ADML file for the locale, a registry operation that failed, and running the adapter on a
-platform other than Windows.
+Indicates the adapter couldn't locate or read the policy definitions, couldn't access the registry,
+or was run on a platform other than Windows. **Get** and **Set** can fail if the required template
+can't be read or parsed, or if it has no ADML file for either the current user's locale or `en-US`.
+**List** warns and skips individual templates it can't load.
 
 ## See also
 

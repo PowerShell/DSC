@@ -30,8 +30,9 @@ To check that the PowerShell resource is available, specify its type name:
 dsc resource list 'GPO.WindowsComponents/PowerShell' --adapter Microsoft.Adapter/GroupPolicyTemplate
 ```
 
-If the command doesn't return a resource, the `PowerShellExecutionPolicy.admx` template isn't
-installed in `%SystemRoot%\PolicyDefinitions`.
+ If the command doesn't return a resource, check that `PowerShellExecutionPolicy.admx` is installed
+ in `%SystemRoot%\PolicyDefinitions`. Also check the listing warnings: the adapter skips templates
+ it can't read or parse, including those with no matching ADML file for the current locale or `en-US`.
 
 To see the properties of the resource, retrieve its schema with [dsc resource schema][02]:
 
@@ -108,8 +109,9 @@ To read the machine-wide values, set the `scope` to `allUsers`.
 
 ## Set the policy
 
-**Set** requires an elevated session. Save the following configuration document as
-`gpo-powershell-set.config.dsc.yaml`:
+ **Set** requires an elevated session. Use the same Windows account for the read and write steps:
+ `currentUser` uses the registry hive of the account running DSC, not the account that opened the
+ original session. Save the following configuration document as `gpo-powershell-set.config.dsc.yaml`:
 
 :::code language="yaml" source="gpo-powershell-set.config.dsc.yaml":::
 
@@ -139,8 +141,11 @@ results:
         - Microsoft.PowerShell.*
 ```
 
-Use [dsc config test][06] with the same file to check the state. After **Set**, the result reports
-`inDesiredState: true`:
+ Use [dsc config test][06] with the same file to check the state. The result reports
+ `inDesiredState: true` if module logging is enabled and `Microsoft.PowerShell.*` is the only list
+ entry. **Set** leaves existing entries in place, so the test reports `false` if the list still
+ contains any other entries.
+
 
 ```powershell
 dsc config test --file ./gpo-powershell-set.config.dsc.yaml
@@ -162,7 +167,7 @@ policies:
 ```yaml
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
 resources:
-- name: GPO.WindowsComponents/PowerShell
+- name: PowerShell-0
   type: GPO.WindowsComponents/PowerShell
   properties:
     scope: currentUser
@@ -195,7 +200,9 @@ $inputJson = @{
     ModuleLogging = @{ state = 'NotConfigured' }
 } | ConvertTo-Json -Compress -Depth 5
 
-dsc resource set -r 'GPO.WindowsComponents/PowerShell' --input $inputJson
+ $inputJson | dsc resource set -r 'GPO.WindowsComponents/PowerShell' --file -
+ if ($LASTEXITCODE -ne 0) { throw 'Failed to reset the module logging policy.' }
+
 Remove-ItemProperty `
     -Path 'HKCU:\Software\Policies\Microsoft\Windows\PowerShell\ModuleLogging\ModuleNames' `
     -Name ([WildcardPattern]::Escape('Microsoft.PowerShell.*')) -ErrorAction Ignore
@@ -205,7 +212,9 @@ Remove-ItemProperty `
 
 A policy without child settings uses the lower camel case states `enabled`, `disabled`, and
 `notConfigured`. For example, the `NoAddPage` policy of `GPO.ControlPanel/Arp` hides the **Add
-New Programs** page:
+ New Programs** page. Before running **Set**, use `dsc resource get -r 'GPO.ControlPanel/Arp'`
+ and continue only if it reports `NoAddPage: notConfigured`. Otherwise, the cleanup won't
+ restore your original setting.
 
 ```powershell
 $inputJson = @{ NoAddPage = 'enabled' } | ConvertTo-Json -Compress
