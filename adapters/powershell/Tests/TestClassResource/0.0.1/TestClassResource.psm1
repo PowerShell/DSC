@@ -325,6 +325,67 @@ class NonStaticDelete : BaseTestClass
     }
 }
 
+# Has a static Delete method that returns a value
+[DscResource()]
+class NonVoidDelete : BaseTestClass
+{
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty(Mandatory)]
+    [string] $InstancePath
+
+    [void] Set()
+    {
+    }
+
+    [bool] Test()
+    {
+        return $true
+    }
+
+    [NonVoidDelete] Get()
+    {
+        return $this
+    }
+
+    static [bool] Delete([NonVoidDelete] $instance)
+    {
+        Remove-Item -LiteralPath $instance.InstancePath
+        return $true
+    }
+}
+
+# Has a static Delete method that accepts any object
+[DscResource()]
+class UntypedDelete : BaseTestClass
+{
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty(Mandatory)]
+    [string] $InstancePath
+
+    [void] Set()
+    {
+    }
+
+    [bool] Test()
+    {
+        return $true
+    }
+
+    [UntypedDelete] Get()
+    {
+        return $this
+    }
+
+    static [void] Delete([object] $instance)
+    {
+        Remove-Item -LiteralPath $instance.InstancePath
+    }
+}
+
 function Test-World()
 {
     "Hello world from PSTestModule!"

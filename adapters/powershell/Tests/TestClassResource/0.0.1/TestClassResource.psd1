@@ -34,7 +34,7 @@ VariablesToExport = @()
 AliasesToExport = @()
 
 # DSC resources to export from this module
-DscResourcesToExport = @('TestClassResource', 'NoExport', 'FilteredExport', 'StreamResource', 'DeleteResource', 'NonStaticDelete')
+DscResourcesToExport = @('TestClassResource', 'NoExport', 'FilteredExport', 'StreamResource', 'DeleteResource', 'NonStaticDelete', 'NonVoidDelete', 'UntypedDelete')
 
 ScriptsToProcess = @('TestScript.ps1')
 

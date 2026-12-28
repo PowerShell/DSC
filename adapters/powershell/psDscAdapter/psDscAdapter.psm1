@@ -247,7 +247,8 @@ function GetExportMethod ($ResourceType, $HasFilterProperties, $ResourceTypeName
     return $method
 }
 
-# ValidateDeleteMethod checks if the class has a static Delete method that accepts an instance of the class
+# ValidateDeleteMethod checks if the class has a static Delete method that accepts an instance of the class and returns
+# nothing. GetMethod also finds a method with a broader parameter type, such as [object], so the types are compared.
 function ValidateDeleteMethod {
     param(
         [Parameter(Mandatory = $true)]
@@ -257,7 +258,8 @@ function ValidateDeleteMethod {
     )
 
     $bindingFlags = [System.Reflection.BindingFlags]'Public, Static, IgnoreCase'
-    if ($null -eq $ResourceType.GetMethod('Delete', $bindingFlags, $null, [type[]]@($ResourceType), $null)) {
+    $method = $ResourceType.GetMethod('Delete', $bindingFlags, $null, [type[]]@($ResourceType), $null)
+    if ($null -eq $method -or $method.ReturnType -ne [void] -or $method.GetParameters()[0].ParameterType -ne $ResourceType) {
         Write-Error -Message "Resource '$ResourceTypeName' doesn't implement the method 'static [void] Delete([$($ResourceType.Name)])'"
         exit 1
     }

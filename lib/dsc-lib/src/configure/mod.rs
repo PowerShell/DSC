@@ -11,7 +11,7 @@ use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
     dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact},
     config_resource::ConfigResource,
-    resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering},
+    resource_manifest::{AdapterInputKind, ExportSchemaOrFiltering, Kind},
 };
 use crate::discovery::{Discovery, ResourceKind};
 use crate::parser::Statement;
@@ -914,22 +914,46 @@ impl Configurator {
                     },
                 };
 
-                let delete_result = match dsc_resource.delete(&desired, &self.context) {
-                    Ok(result) => result,
-                    Err(e) => {
-                        progress.set_failure(get_failure_from_error(&e));
-                        progress.write_increment(1);
-                        return Err(e);
-                    },
+                // Like the pretest of a set, don't invoke the operation when there is nothing to do.
+                // The `_exist` output of a configuration resource doesn't have to cover all of its
+                // children, so its delete always runs.
+                let already_absent = !skip_test
+                    && self.context.execution_type == ExecutionKind::Actual
+                    && dsc_resource.as_dsc_resource().is_none_or(|resource| resource.kind != Kind::ConfigResource)
+                    && matches!(&before_result, GetResult::Resource(before) if before.actual_state.get("_exist") == Some(&Value::Bool(false)));
+                let delete_result = if already_absent {
+                    debug!("{}", t!("configure.mod.alreadyAbsent"));
+                    None
+                } else {
+                    match dsc_resource.delete(&desired, &self.context) {
+                        Ok(result) => Some(result),
+                        Err(e) => {
+                            progress.set_failure(get_failure_from_error(&e));
+                            progress.write_increment(1);
+                            return Err(e);
+                        },
+                    }
                 };
 
-                simulated = matches!(delete_result, DeleteResultKind::SyntheticWhatIf(_));
+                simulated = matches!(delete_result, Some(DeleteResultKind::SyntheticWhatIf(_)));
                 match delete_result {
-                    DeleteResultKind::SyntheticWhatIf(test_result) => {
+                    None => {
+                        let GetResult::Resource(before_response) = before_result else {
+                            return Err(DscError::NotSupported(t!("configure.mod.groupNotSupportedForDelete").to_string()))
+                        };
+                        end_datetime = local_now();
+                        set_result = SetResult::Resource(ResourceSetResponse {
+                            before_state: before_response.actual_state,
+                            after_state: Value::Null,
+                            changed_properties: None,
+                        });
+                        set_result.preserve_noop_state();
+                    },
+                    Some(DeleteResultKind::SyntheticWhatIf(test_result)) => {
                         end_datetime = local_now();
                         set_result = test_result.into();
                     },
-                    _ => {
+                    Some(delete_result) => {
                         if let DeleteResultKind::ResourceWhatIf(delete_res) = delete_result {
                             delete_what_if_metadata = Some(delete_res);
                         }

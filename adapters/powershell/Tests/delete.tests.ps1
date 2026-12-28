@@ -96,6 +96,8 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
     It 'Fails for <Resource> because it has no matching static Delete method' -ForEach @(
         @{ Resource = 'NoExport'; HasInstancePath = $false }
         @{ Resource = 'NonStaticDelete'; HasInstancePath = $true }
+        @{ Resource = 'NonVoidDelete'; HasInstancePath = $true }
+        @{ Resource = 'UntypedDelete'; HasInstancePath = $true }
     ) {
         $inputProperties = @{ name = 'test' }
         if ($HasInstancePath) {
@@ -126,6 +128,39 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
         $out.results[0].result.changedProperties | Should -BeExactly '_exist'
     }
 
+    It 'Does not call the Delete method during config set when the instance is already absent' {
+        Remove-Item -LiteralPath $instancePath
+
+        # This instance throws when Delete is called
+        $out = dsc config set -i (New-DeleteConfig -InstancePath $instancePath -Name 'ThrowOnDelete') 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        Get-Content -LiteralPath $logPath | Should -BeExactly 'Get'
+        $out.results[0].result.beforeState._exist | Should -BeFalse
+        $out.results[0].result.afterState._exist | Should -BeFalse
+        $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Changes nothing when the same config set runs again' {
+        $config = New-DeleteConfig -InstancePath $instancePath
+        $first = dsc config set -i $config 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $first.results[0].result.changedProperties | Should -BeExactly '_exist'
+
+        $second = dsc config set -i $config 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $second.results[0].result.changedProperties | Should -BeNullOrEmpty
+        @(Get-Content -LiteralPath $logPath) -like 'Delete*' | Should -HaveCount 1
+    }
+
+    It 'Calls the Delete method during resource delete when the instance is already absent' {
+        Remove-Item -LiteralPath $instancePath
+        $inputJson = @{ name = 'test'; instancePath = $instancePath } | ConvertTo-Json -Compress
+
+        $null = dsc resource delete -r TestClassResource/DeleteResource -i $inputJson 2> $errorPath
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        Get-Content -LiteralPath $logPath | Should -BeExactly 'Delete test'
+    }
+
     It 'Fails config set when _exist is false and the Delete method throws' {
         $null = dsc config set -i (New-DeleteConfig -InstancePath $instancePath -Name 'ThrowOnDelete') 2> $errorPath
         $errorLog = Get-Content -LiteralPath $errorPath -Raw
@@ -142,6 +177,18 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
         $out.results[0].result.beforeState._exist | Should -BeTrue
         $out.results[0].result.afterState._exist | Should -BeFalse
         $out.results[0].result.changedProperties | Should -BeExactly '_exist'
+    }
+
+    It 'Reports the removal during resource set what-if without deleting the instance' {
+        $inputJson = @{ name = 'test'; instancePath = $instancePath; _exist = $false } | ConvertTo-Json -Compress
+
+        $out = dsc resource set --what-if -r TestClassResource/DeleteResource -i $inputJson 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $instancePath | Should -Exist
+        Get-Content -LiteralPath $logPath | Should -Not -Match '^(Delete|Set)'
+        $out.beforeState._exist | Should -BeTrue
+        $out.afterState._exist | Should -BeFalse
+        $out.changedProperties | Should -BeExactly '_exist'
     }
 
     It 'Does not delete the instance during resource delete what-if' {

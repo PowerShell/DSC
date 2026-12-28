@@ -14,7 +14,7 @@ Adapter for resources implemented as binary, script, or PowerShell classes in Wi
 ## Metadata
 
 ```yaml
-Version:            0.1.0
+Version:            0.2.0
 Kind:               adapter
 Tags:               [windows, powershell]
 Executable:         powershell
@@ -159,8 +159,9 @@ method with this signature.
 
 To remove an instance with [dsc config set][07], the class must also have an `_exist` property.
 When the desired state sets `_exist` to `false` and the class has no `SetHandlesExist` method, DSC
-calls `Delete` instead of `Set`. In what-if mode, DSC uses the result of `Test` and doesn't call
-`Delete`.
+calls `Delete` instead of `Set`. DSC doesn't call `Delete` when `Get` returns `_exist` as `false`,
+because the instance is already removed. In what-if mode, DSC uses the result of `Test` and doesn't
+call `Delete`.
 
 ## Examples
 
