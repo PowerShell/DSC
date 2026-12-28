@@ -160,8 +160,9 @@ fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Valu
             Some(DataType::SecureString | DataType::SecureObject) => {
                 if let Some(declaration) = declaration.as_object_mut() {
                     for (key, value) in declaration {
-                        if !matches!(key.as_str(), "type" | "description" | "metadata"
-                                | "minValue" | "maxValue" | "minLength" | "maxLength") {
+                        let numeric_constraint = matches!(key.as_str(), "minValue" | "maxValue" | "minLength" | "maxLength");
+                        if !(matches!(key.as_str(), "type" | "description" | "metadata")
+                            || (numeric_constraint && value.is_i64())) {
                             *value = hidden.clone();
                         }
                     }

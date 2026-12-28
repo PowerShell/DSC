@@ -585,6 +585,18 @@ resources:
         $diagnostic | Should -Not -Match 'private-malformed-parameter-canary'
     }
 
+    It 'Omits malformed secure constraints from resolve diagnostics' {
+        $canary = 'private-malformed-secure-constraint'
+        $config = @{
+            '$schema' = $schema
+            parameters = @{ token = @{ type = 'secureString'; defaultValue = $canary; minLength = $canary } }
+            resources = @()
+        } | ConvertTo-Json -Depth 10 -Compress
+        $null = dsc --trace-level trace config resolve -i $config 2> $errorLog
+        $LASTEXITCODE | Should -Not -Be 0
+        $errorLog | Should -Not -FileContentMatch $canary
+    }
+
     It 'Hides parameter and variable values before resource expression evaluation' {
         $config = @{
             '$schema' = $schema

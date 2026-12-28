@@ -135,7 +135,8 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context)
+        || get_args_are_sensitive(get.args.as_deref(), context);
     let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(filter), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || {
             let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
@@ -272,7 +273,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
     info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, desired, context);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, desired, context)
+        || get_args_are_sensitive(get.args.as_deref(), context)
+        || set_delete_args_are_sensitive(set.args.as_deref(), context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(desired), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(get.args.as_ref(), desired, command_resource, context)?,
@@ -485,7 +488,8 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     };
     validate_security_context(context.target_resource.as_ref(), &test.require_security_context, &command_resource.type_name, &Operation::Test)?;
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, expected, context);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, expected, context)
+        || get_args_are_sensitive(test.args.as_deref(), context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(test.args.as_ref(), expected, command_resource, context)?,
@@ -679,7 +683,8 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &delete.require_security_context, &command_resource.type_name, &Operation::Delete)?;
     let prefers_jsonrpc = use_jsonrpc(resource, &delete.executable, context);
-    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context);
+    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context)
+        || set_delete_args_are_sensitive(delete.args.as_deref(), context);
     let (args, supports_whatif) = if prefers_jsonrpc {
         (None, delete.supports_what_if == Some(true))
     } else { prepare_resource_command(sensitive, || process_set_delete_args(delete.args.as_ref(), filter, command_resource, context))? };
@@ -1061,7 +1066,8 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
         }
     }
 
-    let redact_diagnostics = context.has_sensitive_expression_inputs();
+    let redact_diagnostics = context.has_sensitive_expression_inputs()
+        || get_args_are_sensitive(export.args.as_deref(), context);
     let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "export", input, context, None, None, &export.executable, redact_diagnostics, || {
         let input = input.unwrap_or_default();
         let prepare = || -> Result<_, DscError> {
@@ -1807,6 +1813,20 @@ fn operation_input_is_sensitive(resource: &DscResource, target: &DscResource, in
         }))
 }
 
+fn get_args_are_sensitive(args: Option<&[GetArgKind]>, context: &Context) -> bool {
+    crate::resources::resource_invoke::expression_args_are_sensitive(args.into_iter().flatten().filter_map(|arg| match arg {
+        GetArgKind::Expression { expression, .. } => Some(expression.as_str()),
+        _ => None,
+    }), context)
+}
+
+fn set_delete_args_are_sensitive(args: Option<&[SetDeleteArgKind]>, context: &Context) -> bool {
+    crate::resources::resource_invoke::expression_args_are_sensitive(args.into_iter().flatten().filter_map(|arg| match arg {
+        SetDeleteArgKind::Expression { expression, .. } => Some(expression.as_str()),
+        _ => None,
+    }), context)
+}
+
 fn validation_input_is_sensitive(resource: &DscResource, input: &str, context: &Context) -> bool {
     serde_json::from_str::<Value>(input).map_or(true, |value| {
         validation_input_diagnostics(resource, input, context, false) != value
@@ -1837,6 +1857,14 @@ fn direct_resource_get_redacts_stderr_for_sensitive_filter() {
         assert!(matches!(error, DscError::Command(_, 1, _)), "{error}");
         assert_eq!(error.to_string().contains("direct-diagnostic-canary"), visible, "{error}");
     }
+
+    resource.manifest.as_mut().unwrap().get.as_mut().unwrap().args = Some(serde_json::from_value(json!([
+        "-c", "printf '%s\\n' \"$1\" >&2; exit 1", "get",
+        {"expression": "[json('{\"secureString\":\"private-argument-canary\"}').secureString]", "mandatory": true}
+    ])).unwrap());
+    let error = resource.get("", &context).unwrap_err();
+    assert!(matches!(error, DscError::Command(_, 1, _)), "{error}");
+    assert!(!error.to_string().contains("private-argument-canary"), "{error}");
 }
 
 fn validation_failure(resource: &DscResource, input: &str, context: &Context, hide_values: bool, result: ValidateResult) -> DscError {

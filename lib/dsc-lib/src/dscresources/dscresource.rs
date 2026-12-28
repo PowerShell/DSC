@@ -1063,7 +1063,10 @@ pub(crate) fn get_diff_with_diagnostics(expected: &Value, actual: &Value, schema
 }
 
 pub(super) fn get_diff_with_diagnostic_sensitivity(expected: &Value, actual: &Value, schema: Option<&Value>, sensitive: bool) -> Vec<String> {
-    get_diff_impl(expected, actual, schema, !sensitive)
+    let log_changes = !sensitive && schema.is_some_and(|schema| {
+        redact_with_schema(expected, schema) == *expected && redact_with_schema(actual, schema) == *actual
+    });
+    get_diff_impl(expected, actual, schema, log_changes)
 }
 
 fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {

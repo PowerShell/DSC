@@ -90,7 +90,7 @@ impl DscAction {
 
         let mut sensitive = context.has_sensitive_expression_inputs();
         if let Some(input_schema) = &self.input_schema {
-            validate_json(if input.is_empty() { "null" } else { input }, input_schema, context.has_sensitive_evaluated_inputs())?;
+            validate_json(if input.is_empty() { "null" } else { input }, input_schema, sensitive)?;
             if !sensitive && !input.is_empty() {
                 let input_value: Value = serde_json::from_str(input)?;
                 sensitive = redact_expression_inputs(&input_value, &Value::Object(input_schema.clone())) != input_value;
@@ -99,6 +99,11 @@ impl DscAction {
             error!("{}", t!("actions.dscaction.inputSchemaNotAvailable", type_name = self.type_name.to_string()).to_string());
             return Err(DscError::SchemaNotAvailable(self.type_name.to_string()));
         }
+        sensitive |= crate::resources::resource_invoke::expression_args_are_sensitive(
+            self.manifest.invoke.args.iter().flatten().filter_map(|arg| match arg {
+                ArgKind::Expression { expression, .. } => Some(expression.as_str()),
+                _ => None,
+            }), context);
         let (args, supports_whatif) = prepare_resource_command(sensitive, || {
             process_invoke_args(self.manifest.invoke.args.as_ref(), input, &context.execution_type, context)
         })?;
