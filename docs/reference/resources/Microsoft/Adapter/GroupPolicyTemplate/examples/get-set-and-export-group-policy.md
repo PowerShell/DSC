@@ -11,8 +11,9 @@ title: Get, set, and export Group Policy settings
 
 This example uses the `GPO.WindowsComponents/PowerShell` resource, which the adapter creates from
 the `PowerShellExecutionPolicy.admx` template. The commands that read state work in a standard
-session. Commands that change state (**Set**) require an elevated session. The cleanup commands at
-the end restore the policy to the not configured state.
+session. Commands that change state (**Set**) require an elevated session. Run those commands in a
+disposable Windows profile where Module Logging is not configured and the module list is empty.
+The cleanup commands reset the example policy; they don't restore pre-existing settings.
 
 ## List the adapted resources
 
