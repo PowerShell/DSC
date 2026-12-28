@@ -25,6 +25,7 @@ Describe 'JSON-RPC resource lifecycle' {
         $lifecycleManifest = @($manifests.resources | Where-Object type -CEQ 'Test/JsonRpc')
         $lifecycleManifest.Count | Should -Be 1 -ErrorAction Stop
         $lifecycleManifest[0].jsonrpc.executable = $lifecycleExecutable
+        $lifecycleManifest[0].jsonrpc.initializeTimeoutMS = 5000
         $lifecycleManifest[0] | ConvertTo-Json -Depth 30 |
             Set-Content -LiteralPath (Join-Path $lifecycleDirectory 'lifecycle.dsc.resource.json')
 
@@ -659,12 +660,12 @@ Describe 'JSON-RPC resource lifecycle' {
             $env:DSC_RESTRICTED_PATH = $lifecycleDirectory
             $env:DSC_TEST_JSONRPC_FAULT = $Fault
             $timer = [System.Diagnostics.Stopwatch]::StartNew()
-            $null = dsc resource get -r Test/JsonRpc 2>&1
+            $output = dsc resource get -r Test/JsonRpc 2>&1 | Out-String
             $LASTEXITCODE | Should -Not -Be 0
-            $timer.Elapsed.TotalSeconds | Should -BeLessThan 6
+            $timer.Elapsed.TotalSeconds | Should -BeLessThan 8
 
             $events = @(Get-RpcEvent)
-            $events.event | Should -Contain $Method
+            $events.event | Should -Contain $Method -Because $output
             if ($Method -eq 'initialize') {
                 @($events | Where-Object event -EQ dsc_invoke) | Should -HaveCount 0
             }
