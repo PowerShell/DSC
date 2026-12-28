@@ -13,7 +13,7 @@ use crate::configure::input_diagnostic_schema;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff_with_diagnostics, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
+    dscresource::{get_diff_with_diagnostic_sensitivity, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -339,7 +339,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             // for changed_properties, we compare post state to pre state
-            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context), context);
+            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context), sensitive);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse{
                 before_state: pre_state,
@@ -386,7 +386,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                     response.actual_state
                 }
             };
-            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context), context);
+            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context), sensitive);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
@@ -409,8 +409,8 @@ fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Val
     }
 }
 
-fn get_changed_properties(before: &Value, after: &Value, include_removed: bool, context: &Context) -> Vec<String> {
-    let mut changed = get_diff_with_diagnostics(after, before, None, context);
+fn get_changed_properties(before: &Value, after: &Value, include_removed: bool, sensitive: bool) -> Vec<String> {
+    let mut changed = get_diff_with_diagnostic_sensitivity(after, before, None, sensitive);
     if include_removed {
         for property in get_diff_without_logging(before, after) {
             if !changed.contains(&property) {
@@ -426,10 +426,9 @@ fn set_changes_include_removed_optional_and_nested_properties() {
     use serde_json::json;
     let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
     let after = json!({"name": "test", "nested": {}, "count": 2});
-    let context = Context::new();
-    assert_eq!(get_changed_properties(&before, &after, true, &context), vec!["count", "optional", "nested"]);
-    assert_eq!(get_changed_properties(&before, &after, false, &context), vec!["count"]);
-    assert!(get_changed_properties(&after, &after, true, &context).is_empty());
+    assert_eq!(get_changed_properties(&before, &after, true, false), vec!["count", "optional", "nested"]);
+    assert_eq!(get_changed_properties(&before, &after, false, false), vec!["count"]);
+    assert!(get_changed_properties(&after, &after, true, false).is_empty());
 }
 
 #[test]
@@ -437,9 +436,8 @@ fn set_changes_preserve_forward_diff_order_before_removed_properties() {
     use serde_json::json;
     let before = json!({"z": 0, "a": 0, "removed": 1});
     let after = json!({"z": 1, "a": 1});
-    let context = Context::new();
-    assert_eq!(get_changed_properties(&before, &after, true, &context), vec!["z", "a", "removed"]);
-    assert_eq!(get_changed_properties(&before, &after, false, &context), vec!["z", "a"]);
+    assert_eq!(get_changed_properties(&before, &after, true, false), vec!["z", "a", "removed"]);
+    assert_eq!(get_changed_properties(&before, &after, false, false), vec!["z", "a"]);
 }
 
 #[test]
@@ -536,7 +534,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 }
             };
             let in_desired_state = get_desired_state(&actual_value)?;
-            let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_value, schema.as_ref(), context);
+            let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_value, schema.as_ref(), sensitive);
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -586,7 +584,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                     response.actual_state
                 }
             };
-            let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_state, None, context);
+            let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_state, None, sensitive);
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -645,7 +643,8 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
             schema
         },
     };
-    let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_state, schema.as_ref(), context);
+    let sensitive = operation_input_is_sensitive(resource, target, expected, context);
+    let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_state, schema.as_ref(), sensitive);
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
         actual_state,

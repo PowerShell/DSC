@@ -26,7 +26,7 @@ use crate::util::{resource_id, is_secure_value};
 use self::config_doc::{Configuration, DataType, MicrosoftDscMetadata, Operation, SecurityContextKind};
 use self::depends_on::get_resource_invocation_order;
 use self::config_result::{ConfigurationExportResult, ConfigurationGetResult, ConfigurationSetResult, ConfigurationTestResult};
-use self::constraints::{check_length, check_number_limits, check_number_limits_redacted, check_allowed_values};
+use self::constraints::{check_length, check_number_limits_redacted, check_allowed_values};
 use dsc_lib_security_context::{SecurityContext, get_security_context};
 use rust_i18n::t;
 use serde::Deserialize;
@@ -397,7 +397,7 @@ pub fn add_resource_export_results_to_configuration(
             r.name = if let Some(name) = props.remove("_name") {
                 name.as_str()
                     .map(std::string::ToString::to_string)
-                    .ok_or_else(|| DscError::Parser(t!("configure.mod.propertyNotString", name = "_name", value = name).to_string()))?
+                    .ok_or_else(|| DscError::Parser(t!("configure.mod.propertyNotString", name = "_name").to_string()))?
             } else {
                 let resource_type_short = if let Some(pos) = resource.type_name().find('/') {
                     &resource.type_name()[pos + 1..]
@@ -661,7 +661,7 @@ fn get_metadata_from_result(mut context: Option<&mut Context>, properties: &mut 
                 context.restart_required.get_or_insert_with(Vec::new).extend(restart_required);
             }
         } else {
-            warn!("{}", t!("configure.mod.propertyRestartRequiredInvalid", value = restart_required));
+            warn!("{}", t!("configure.mod.propertyRestartRequiredInvalid"));
         }
     }
     if let Some(metadata_value) = properties.get("_metadata") {
@@ -1833,11 +1833,7 @@ impl Configurator {
                     let check_constraints = || {
                         check_length(name, constraint_value, parameter)?;
                         check_allowed_values(name, constraint_value, parameter)?;
-                        if config.resources.is_empty() {
-                            check_number_limits(name, constraint_value, parameter)
-                        } else {
-                            check_number_limits_redacted(name, constraint_value, parameter)
-                        }
+                        check_number_limits_redacted(name, constraint_value, parameter)
                     };
                     check_constraints().map_err(|error| {
                         if sensitive {
@@ -2531,7 +2527,7 @@ mod tests {
     }
 
     #[test]
-    fn sensitive_default_constraint_errors_omit_the_rejected_value() {
+    fn numeric_default_constraint_errors_omit_the_rejected_value() {
         for (default, sensitive) in [
             (json!(54321), false),
             (json!(r#"[int(json('{"secureString":"54321"}').secureString)]"#), true),
@@ -2543,7 +2539,7 @@ mod tests {
             });
             let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
             let error = configurator.set_context(None).unwrap_err().to_string();
-            assert_eq!(error.contains("54321"), !sensitive, "{error}");
+            assert!(!error.contains("54321") && !error.contains("60000"), "{error}");
             assert_eq!(error.contains("constraint details are redacted"), sensitive, "{error}");
         }
     }

@@ -1059,7 +1059,11 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
 }
 
 pub(crate) fn get_diff_with_diagnostics(expected: &Value, actual: &Value, schema: Option<&Value>, context: &Context) -> Vec<String> {
-    get_diff_impl(expected, actual, schema, !context.has_sensitive_expression_inputs())
+    get_diff_with_diagnostic_sensitivity(expected, actual, schema, context.has_sensitive_expression_inputs())
+}
+
+pub(super) fn get_diff_with_diagnostic_sensitivity(expected: &Value, actual: &Value, schema: Option<&Value>, sensitive: bool) -> Vec<String> {
+    get_diff_impl(expected, actual, schema, !sensitive)
 }
 
 fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {

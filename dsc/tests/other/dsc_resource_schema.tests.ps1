@@ -15,7 +15,7 @@ Describe 'tests for the Resource schema within a configuration' {
         dsc config get -i $yaml 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 2
         $diagnostic = Get-Content $TestDrive/error.log -Raw
-        $diagnostic | Should -Match 'Failed to deserialize configuration at line \d+, column \d+'
+        $diagnostic | Should -Match 'Failed to deserialize configuration: the document does not match the expected configuration structure'
         $diagnostic | Should -Not -Match 'unknownProperty'
 
     }

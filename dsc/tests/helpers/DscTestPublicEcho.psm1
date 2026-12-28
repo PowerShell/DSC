@@ -12,7 +12,7 @@ function New-DscPublicEchoManifest {
     .OUTPUTS
     None.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)]
         [ValidateNotNullOrEmpty()]
@@ -28,8 +28,10 @@ function New-DscPublicEchoManifest {
         throw 'Failed to read the Echo test resource schema.'
     }
     $manifest.schema = @{ embedded = ConvertFrom-Json -InputObject $schema -AsHashtable }
-    $manifest | ConvertTo-Json -Depth 100 |
-        Set-Content -LiteralPath (Join-Path $Directory 'echo.dsc.resource.json')
+    $destination = Join-Path $Directory 'echo.dsc.resource.json'
+    if ($PSCmdlet.ShouldProcess($destination, 'Write Echo test manifest')) {
+        $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $destination
+    }
 }
 
 Export-ModuleMember -Function New-DscPublicEchoManifest

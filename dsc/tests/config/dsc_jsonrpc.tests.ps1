@@ -289,6 +289,18 @@ Describe 'JSON-RPC resource lifecycle' {
         $trace | Should -Not -FileContentMatch $canary
     }
 
+    It 'Does not expose a sensitive export filter in invalid name diagnostics' {
+        $canary = 'private-export-name-canary'
+        $configuration = New-RpcConfiguration -Properties @{
+            _name = @{ invalid = $canary }
+        }
+        $trace = Join-Path $TestDrive 'invalid-export-name.log'
+        $null = dsc --trace-level info config export -i ($configuration | ConvertTo-Json -Depth 10) 2> $trace
+        $LASTEXITCODE | Should -Not -Be 0
+        $trace | Should -FileContentMatch "Property '_name' is not a string"
+        $trace | Should -Not -FileContentMatch $canary
+    }
+
     It 'Redacts malformed executable export output only for sensitive filters' {
         $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'export')).FullName
         $manifest = @{

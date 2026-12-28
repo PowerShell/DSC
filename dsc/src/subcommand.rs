@@ -361,14 +361,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
-            let location = match &err {
-                DscError::Json(error) => Some((error.line(), error.column())),
-                DscError::Yaml(error) => error.location().map(|location| (location.line(), location.column())),
-                _ => None,
-            };
-            if let Some((line, column)) = location.filter(|(line, _)| *line != 0) {
-                error!("{}", t!("subcommand.invalidConfigurationLocation", line = line, column = column));
-            } else if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
+            if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
                 error!("{}", t!("subcommand.invalidConfiguration"));
             } else {
                 error!("Error: {err}");

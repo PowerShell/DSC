@@ -72,11 +72,13 @@ Describe '_restartRequired tests' {
             type: Test/RestartRequired
             properties:
               _restartRequired:
-                - invalid: item
+                - invalid: private-restart-value-canary
 '@
         $out = dsc config get -i $configYaml 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
-        (Get-Content $TestDrive/error.log) | Should -BeLike "*WARN*Resource returned property '_restartRequired' which contains invalid value: ``[{`"invalid`":`"item`"}]*" -Because (Get-Content $TestDrive/error.log -Raw)
+        $diagnostics = Get-Content $TestDrive/error.log -Raw
+        $diagnostics | Should -Match "WARN.*Resource returned an invalid '_restartRequired' property"
+        $diagnostics | Should -Not -Match 'private-restart-value-canary'
         $out.results[0].executionInformation.restartRequired | Should -BeNullOrEmpty
         $out.executionInformation.restartRequired | Should -BeNullOrEmpty
     }
