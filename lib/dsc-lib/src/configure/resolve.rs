@@ -435,7 +435,7 @@ impl Configurator {
             )
         } else if resource.resource_type == GROUP || resource.resource_type == ASSERTION {
             let document = serde_json::to_string(&properties.unwrap_or_default())?;
-            let child = self.resolve_child(&document, None, base, files, preserve_properties, sensitive)?;
+            let child = self.resolve_child(&document, None, base, files, preserve_properties, true)?;
             Some(
                 serde_json::to_value(child)?
                     .as_object()

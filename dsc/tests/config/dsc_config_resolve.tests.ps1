@@ -169,6 +169,25 @@ resources:
         $result.hadErrors | Should -BeFalse
     }
 
+    It 'Keeps unclassified <type> child defaults out of diagnostics' -ForEach @(
+        @{ type = 'Microsoft.DSC/Group' }
+        @{ type = 'Microsoft.DSC/Assertion' }
+    ) {
+        $canary = 'private-group-child-default-canary'
+        $child = $leaf | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+        $child.parameters.text.defaultValue = $canary
+        $config = @{
+            '$schema' = $schema
+            resources = @(@{ name = 'Child'; type = $type; properties = $child })
+        } | ConvertTo-Json -Depth 40 -Compress
+        $diagnostics = Join-Path $TestDrive 'child-diagnostics.log'
+        $resolved = dsc --trace-level trace config resolve -i $config 2> $diagnostics
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $diagnostics -Raw)
+        ($resolved | ConvertFrom-Json).resources[0].properties.resources[0].properties.output |
+            Should -BeExactly $canary
+        $diagnostics | Should -Not -FileContentMatch $canary
+    }
+
     It 'Preserves custom group scopes without discovering their manifests during resolution' {
         $fixture = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'customgroup')
         $manifestPath = Join-Path $PSScriptRoot '..' '..' 'group.dsc.resource.json'

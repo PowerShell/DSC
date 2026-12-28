@@ -862,24 +862,20 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     let compiled = context.schema_validators.get_or_compile(schema, SchemaVariant::Original)?;
     let json: Value = serde_json::from_str(input)?;
     let hide_values = context.has_sensitive_evaluated_inputs();
+    let target_schema = matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_)))
+        .then(|| input_diagnostic_schema(command_resource)
+            .or_else(|| get_resource_schema(resource, command_resource)))
+        .flatten();
     if let Err(err) = compiled.validator.validate(&json) {
         if hide_values {
             let hidden = Value::String(SECURE_VALUE_REDACTED.to_string());
             return Err(DscError::Schema(schema_error_with_diagnostic_view(&err, &json, &hidden)));
         }
-        let target_schema = if matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_))) {
-            match get_schema(resource, context) {
-                Ok(schema) => Some(serde_json::from_str::<Value>(&schema)?),
-                Err(DscError::SchemaNotAvailable(_)) => None,
-                Err(err) => return Err(err),
-            }
-        } else {
-            None
-        };
         let diagnostic_schemas = std::iter::once(&compiled.schema).chain(target_schema.iter());
         return Err(DscError::Schema(schema_error_message(&err, &json, diagnostic_schemas)));
     }
-    Ok(hide_values || redact_expression_inputs(&json, &compiled.schema) != json)
+    Ok(hide_values || redact_expression_inputs(&json, &compiled.schema) != json
+        || target_schema.as_ref().is_some_and(|schema| redact_expression_inputs(&json, schema) != json))
 }
 
 #[test]
@@ -918,6 +914,11 @@ fn export_filter_errors_keep_target_sensitivity_without_target_constraints() {
             .unwrap_err().to_string();
         assert!(error.contains("redacted"), "{error}");
         assert!(!error.contains("export-target-canary"), "{error}");
+        resource.manifest.as_mut().unwrap().export.as_mut().unwrap().schema_or_filtering =
+            Some(ExportSchemaOrFiltering::Schema(ExportSchemaKind::Embedded(json!({
+                "properties": {"credential": {"type": "string"}}
+            }))));
+        assert!(verify_with_export_schema(r#"{"credential":"export-target-canary"}"#, &resource, &context).unwrap());
     }
 }
 
