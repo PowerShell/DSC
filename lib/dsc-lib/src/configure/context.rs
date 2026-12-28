@@ -137,6 +137,16 @@ impl Context {
         self.properties_sensitive || self.has_sensitive_evaluated_inputs()
     }
 
+    pub(crate) fn has_sensitive_resource_inputs(&self, resource: &dyn ResourceInvoke) -> bool {
+        self.has_sensitive_evaluated_inputs() || (self.properties_sensitive && !(self.properties_awaiting_schema
+            && self.properties.as_ref().is_some_and(|properties| {
+                super::input_diagnostic_schema(resource).is_some_and(|schema| {
+                    let input = Value::Object(properties.clone());
+                    redact_expression_inputs(&input, &schema) == input
+                })
+            })))
+    }
+
     pub(crate) fn has_sensitive_evaluated_inputs(&self) -> bool {
         self.inherited_sensitive_inputs || self.sensitive_declarations || self.evaluated_properties_sensitive
             || !self.sensitive_references.is_empty() || !self.sensitive_variables.is_empty()
@@ -178,13 +188,16 @@ impl Context {
 
     /// Store resource inputs, classifying them with an already available schema.
     pub fn set_resource_properties(&mut self, resource: &dyn ResourceInvoke, properties: Option<Map<String, Value>>) {
+        let schema = super::input_diagnostic_schema(resource);
+        let awaiting_schema = schema.is_none() && properties.as_ref().is_some_and(|properties| !properties.is_empty());
         let sensitive = properties.as_ref().is_some_and(|properties| {
-            !properties.is_empty() && super::input_diagnostic_schema(resource).is_none_or(|schema| {
+            !properties.is_empty() && schema.as_ref().is_none_or(|schema| {
                 let input = Value::Object(properties.clone());
-                redact_expression_inputs(&input, &schema) != input
+                redact_expression_inputs(&input, schema) != input
             })
         });
         self.set_properties(properties, sensitive);
+        self.properties_awaiting_schema = awaiting_schema;
     }
 
     pub(crate) fn set_properties(&mut self, properties: Option<Map<String, Value>>, sensitive: bool) {

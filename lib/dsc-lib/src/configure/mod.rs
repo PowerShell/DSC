@@ -9,7 +9,7 @@ use crate::discovery::discovery_trait::DiscoveryFilter;
 use crate::dscerror::DscError;
 use crate::dscresources::dscresource::ResourceCapability;
 use crate::dscresources::{
-    dscresource::{get_diff, validate_properties, get_adapter_input_kind, redact, redact_expression_inputs, redact_with_schema, validate_json_with_diagnostics},
+    dscresource::{get_diff_with_diagnostics, validate_properties, get_adapter_input_kind, redact, redact_expression_inputs, redact_with_schema, validate_json_with_diagnostics},
     config_resource::ConfigResource,
     resource_manifest::{AdapterInputKind, ExportSchemaKind, ExportSchemaOrFiltering, Kind, SchemaKind},
 };
@@ -98,16 +98,7 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Contex
 }
 
 fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
-    let (properties_sensitive, _) = context.property_sensitivity();
-    let properties_sensitive = properties_sensitive && !(context.properties_awaiting_schema
-        && context.properties().is_some_and(|properties| {
-            input_diagnostic_schema(resource).is_some_and(|schema| {
-                let input = Value::Object(properties.clone());
-                redact_expression_inputs(&input, &schema) == input
-            })
-        }));
-    let sensitive = context.has_sensitive_evaluated_inputs() || properties_sensitive
-        || reference_output_is_sensitive(context, resource, &value);
+    let sensitive = context.has_sensitive_resource_inputs(resource) || reference_output_is_sensitive(context, resource, &value);
     context.insert_reference(id, value, sensitive);
 }
 
@@ -1187,7 +1178,7 @@ impl Configurator {
                                 let GetResult::Resource(after_result) = after_result else {
                                     return Err(DscError::NotSupported(t!("configure.mod.groupNotSupportedForDelete").to_string()))
                                 };
-                                let diff = get_diff(&before_response.actual_state, &after_result.actual_state);
+                                let diff = get_diff_with_diagnostics(&before_response.actual_state, &after_result.actual_state, None, &self.context);
                                 let mut before: Map<String, Value> = serde_json::from_value(before_response.actual_state)?;
                                 if before.contains_key("result") && !before.contains_key("resources") {
                                     before.insert("resources".to_string(), before["result"].clone());
@@ -2073,7 +2064,8 @@ pub(crate) fn invoke_resource_property_expressions(
     resource_type: Option<&FullyQualifiedTypeName>,
 ) -> Result<Option<Map<String, Value>>, DscError> {
     let Some(properties) = properties else { return Ok(None); };
-    let diagnostics = schema.map(|schema| redact_expression_inputs(&Value::Object(properties.clone()), schema));
+    let diagnostics = schema.filter(|_| !context.inherited_sensitive_inputs)
+        .map(|schema| redact_expression_inputs(&Value::Object(properties.clone()), schema));
     if diagnostics.as_ref().and_then(Value::as_object).is_none() {
         return evaluate_with_redacted_diagnostics(|| {
             evaluate_property_map(parser, context, properties, None).map(Some)
@@ -2259,6 +2251,20 @@ mod tests {
             .unwrap().unwrap();
         assert_eq!(result["account"], json!([{"token": "private-canary"}]));
         assert_eq!(result["public"], "public-value");
+    }
+
+    #[test]
+    fn inherited_property_errors_hide_keys_even_with_a_schema() {
+        let mut context = Context::new();
+        context.mark_inherited_inputs_sensitive();
+        let mut parser = Statement::new().unwrap();
+        let schema = json!({"type": "object"});
+        let properties = json!({"private-inherited-key": "[int('not a number')]"});
+        let error = invoke_resource_property_expressions(
+            &mut parser, &context, properties.as_object(), Some(&schema), None,
+        ).unwrap_err().to_string();
+        assert!(error.contains("redacted"), "{error}");
+        assert!(!error.contains("private-inherited-key"), "{error}");
     }
 
     #[test]

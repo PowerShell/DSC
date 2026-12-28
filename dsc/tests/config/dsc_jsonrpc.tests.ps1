@@ -234,12 +234,15 @@ Describe 'JSON-RPC resource lifecycle' {
         $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $canary } }
         $trace = Join-Path $TestDrive 'comparison-trace.log'
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         try {
+            $env:DSC_RESTRICTED_PATH = $null
             $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
             $output = dsc --trace-level trace config $Operation -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
         } finally {
             $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
         $result = ($output | ConvertFrom-Json -AsHashtable).results[0].result
         if ($Operation -eq 'set') {
@@ -249,6 +252,24 @@ Describe 'JSON-RPC resource lifecycle' {
             $result.inDesiredState | Should -BeFalse
             $result.differingProperties | Should -Contain 'comparisonObject'
         }
+        $trace | Should -Not -FileContentMatch $canary
+    }
+
+    It 'Keeps sensitive computed keys out of delete comparison diagnostics' {
+        $canary = 'private-delete-comparison-key'
+        $configuration = New-RpcConfiguration -Properties @{
+            _exist = $false
+            dropAfterDelete = $true
+            comparisonObject = "[createArray(createObject(parameters('credential').secureString, 'x'))]"
+        }
+        $configuration.resources = @($configuration.resources[0])
+        $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $canary } }
+        $trace = Join-Path $TestDrive 'delete-comparison.log'
+        $output = dsc --trace-level trace config set -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+        $result = ($output | ConvertFrom-Json -AsHashtable).results[0].result
+        $result.beforeState.comparisonObject[0][$canary] | Should -BeExactly 'x'
+        $result.changedProperties | Should -Contain 'comparisonObject'
         $trace | Should -Not -FileContentMatch $canary
     }
 
@@ -266,7 +287,9 @@ Describe 'JSON-RPC resource lifecycle' {
             schema = @{ embedded = @{ type = 'object' } }
         }
         $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
         try {
+            $env:DSC_RESTRICTED_PATH = $null
             $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
             foreach ($sensitive in @($true, $false)) {
                 $manifest.export.schema.embedded.properties.malformedExport.writeOnly = $sensitive
@@ -281,8 +304,16 @@ Describe 'JSON-RPC resource lifecycle' {
                     $trace | Should -FileContentMatch 'not JSON: private-export-filter-canary'
                 }
             }
+            $manifest.export.schema.embedded.properties.malformedExport.writeOnly = $true
+            $manifest.export.args += @{ arg = '--missing'; expression = '[variables(properties().malformedExport)]'; mandatory = $true }
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'export.dsc.resource.json')
+            $null = dsc --trace-level trace resource export -r $manifest.type -i '{"malformedExport":"private-export-filter-canary"}' 2> $trace
+            $LASTEXITCODE | Should -Not -Be 0
+            $trace | Should -FileContentMatch 'Failed to prepare resource command'
+            $trace | Should -Not -FileContentMatch 'private-export-filter-canary'
         } finally {
             $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
         }
     }
 
@@ -823,6 +854,23 @@ Describe 'JSON-RPC resource lifecycle' {
         $subordinate[0].completedItems | Should -Be 0
         $subordinate[0].resourceName | Should -BeExactly 'first'
         $records[-1].resourceProgress | Should -BeNullOrEmpty
+    }
+
+    It 'Redacts sensitive RPC progress text without dropping progress or returned state' {
+        $canary = 'private-rpc-progress-canary'
+        $configuration = New-RpcConfiguration -Properties @{
+            progress = @(@{ message = "[parameters('credential').secureString]"; completed = 0.5; total = 1 })
+        }
+        $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $canary } }
+        $trace = Join-Path $TestDrive 'sensitive-progress.jsonl'
+        $output = dsc --progress-format json config get -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
+        $LASTEXITCODE | Should -Be 0
+        ($output | ConvertFrom-Json).results[0].result.actualState.progress[0].message | Should -BeExactly $canary
+        $records = @(Get-Content -LiteralPath $trace | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json)
+        $subordinate = @($records | Where-Object resourceProgress)
+        $subordinate[0].resourceProgress.completed | Should -Be 0.5
+        $subordinate[0].activity | Should -Match 'diagnostic details are redacted'
+        $records.activity | Should -Not -Match $canary
     }
 
     It 'emits JSON progress records for standalone resource commands' {

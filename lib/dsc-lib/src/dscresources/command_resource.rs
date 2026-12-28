@@ -67,6 +67,7 @@ fn resource_environment(context: &Context, env: Option<HashMap<String, String>>)
     if context.execution_type == ExecutionKind::WhatIf {
         env.insert("DSC_RESOURCE_INSTALL_FORBIDDEN".to_string(), "1".to_string());
     }
+
     if !context.reuse_resources {
         env.insert("DSC_RESOURCE_REUSE_FORBIDDEN".to_string(), "1".to_string());
     }
@@ -77,6 +78,26 @@ fn resource_environment(context: &Context, env: Option<HashMap<String, String>>)
         env.insert(super::config_resource::CONFIG_RESOURCE_STACK_ENV.to_string(), serde_json::json!(context.config_resource_stack).to_string());
     }
     Some(env)
+}
+
+fn prepare_resource_command<T>(sensitive: bool, prepare: impl FnOnce() -> Result<T, DscError>) -> Result<T, DscError> {
+    if sensitive {
+        crate::parser::evaluate_with_redacted_diagnostics(prepare, || {
+            t!("dscresources.commandResource.sensitivePreparationFailed").to_string()
+        })
+    } else {
+        prepare()
+    }
+}
+
+fn parse_resource_output<T: serde::de::DeserializeOwned>(output: &str, sensitive: bool) -> Result<T, DscError> {
+    serde_json::from_str(output).map_err(|error| {
+        if sensitive {
+            DscError::Operation(t!("dscresources.commandResource.invalidSensitiveOutput").to_string())
+        } else {
+            error.into()
+        }
+    })
 }
 
 /// Invoke the get operation on a resource
@@ -114,11 +135,16 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
-    let (_exit_code, stdout, stderr) = invoke_native(resource, "get", Some(filter), context, None, None, &get.executable, || {
-        let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
-        let command_input = if filter.is_empty() { CommandInput { env: None, stdin: None } }
-            else { get_command_input(get.input.as_ref(), filter)? };
-        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(filter), context, None, None, &get.executable, sensitive, || {
+        let (args, command_input) = prepare_resource_command(sensitive, || {
+            let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
+            let command_input = if filter.is_empty() { CommandInput { env: None, stdin: None } }
+                else { get_command_input(get.input.as_ref(), filter)? };
+            Ok((args, command_input))
+        })?;
+        invoke_command_with_options(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
+            resource_environment(context, command_input.env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
     if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
         debug!("{}", t!("dscresources.commandResource.verifyOutputUsing", resource = &resource.type_name, executable = &get.executable));
@@ -130,6 +156,7 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     } else {
         let result: Value = match serde_json::from_str(&stdout) {
             Ok(r) => {r},
+            Err(_) if sensitive => return Err(DscError::Operation(t!("dscresources.commandResource.invalidSensitiveOutput").to_string())),
             Err(err) => {
                 return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &get.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
             }
@@ -245,10 +272,14 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
     info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let (exit_code, stdout, stderr) = invoke_native(resource, "get", Some(desired), context, None, None, &get.executable, || {
-        let args = process_get_args(get.args.as_ref(), desired, command_resource, context)?;
-        let command_input = get_command_input(get.input.as_ref(), desired)?;
-        invoke_command(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(desired), context, None, None, &get.executable, sensitive, || {
+        let (args, command_input) = prepare_resource_command(sensitive, || Ok((
+            process_get_args(get.args.as_ref(), desired, command_resource, context)?,
+            get_command_input(get.input.as_ref(), desired)?,
+        )))?;
+        invoke_command_with_options(&get.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
+            resource_environment(context, command_input.env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
 
     if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
@@ -257,7 +288,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     }
 
     let mut pre_state: Value = if exit_code == 0 {
-        serde_json::from_str(&stdout)?
+        parse_resource_output(&stdout, sensitive)?
     }
     else {
         return Err(DscError::Command(resource.type_name.to_string(), exit_code, stderr));
@@ -272,14 +303,18 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 
     let native_operation = if context.execution_type == ExecutionKind::WhatIf
         && std::ptr::eq(set_method, &manifest.what_if) { "whatIf" } else { "set" };
-    let (exit_code, stdout, stderr) = invoke_native(resource, native_operation, Some(desired), context, return_kind, None, &set.executable, || {
-        let (args, _) = process_set_delete_args(set.args.as_ref(), desired, command_resource, context)?;
-        let (env, stdin) = match set.input.as_ref() {
-            Some(InputKind::Env) => (Some(json_to_hashmap(desired)?), None),
-            Some(InputKind::Stdin) => (None, Some(desired)),
-            None => (None, None),
-        };
-        invoke_command(&set.executable, args, stdin, resource.directory.as_deref(), resource_environment(context, env), manifest.exit_codes.as_ref())
+    let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, native_operation, Some(desired), context, return_kind, None, &set.executable, sensitive, || {
+        let (args, env, stdin) = prepare_resource_command(sensitive, || {
+            let (args, _) = process_set_delete_args(set.args.as_ref(), desired, command_resource, context)?;
+            let (env, stdin) = match set.input.as_ref() {
+                Some(InputKind::Env) => (Some(json_to_hashmap(desired)?), None),
+                Some(InputKind::Stdin) => (None, Some(desired)),
+                None => (None, None),
+            };
+            Ok((args, env, stdin))
+        })?;
+        invoke_command_with_options(&set.executable, args, stdin, resource.directory.as_deref(),
+            resource_environment(context, env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
 
     if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State)
@@ -297,6 +332,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 
             let actual_value: Value = match serde_json::from_str(&stdout){
                 Result::Ok(r) => {r},
+                Err(_) if sensitive => return Err(DscError::Operation(t!("dscresources.commandResource.invalidSensitiveOutput").to_string())),
                 Result::Err(err) => {
                     return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &get.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
                 }
@@ -322,12 +358,12 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                 verify_json(resource, actual_line, context, ValidationKind::Output)?;
             }
 
-            let actual_value: Value = serde_json::from_str(actual_line)?;
+            let actual_value: Value = parse_resource_output(actual_line, sensitive)?;
             // TODO: need schema for diff_properties to validate against
             let Some(diff_line) = lines.next() else {
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.setUnexpectedDiff").to_string()));
             };
-            let diff_properties: Vec<String> = serde_json::from_str(diff_line)?;
+            let diff_properties: Vec<String> = parse_resource_output(diff_line, sensitive)?;
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
                 after_state: actual_value,
@@ -451,15 +487,19 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     };
     validate_security_context(context.target_resource.as_ref(), &test.require_security_context, &command_resource.type_name, &Operation::Test)?;
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let (exit_code, stdout, stderr) = invoke_native(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, || {
-        let args = process_get_args(test.args.as_ref(), expected, command_resource, context)?;
-        let command_input = get_command_input(test.input.as_ref(), expected)?;
-        invoke_command(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+    let sensitive = context.has_sensitive_resource_inputs(command_resource);
+    let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, sensitive, || {
+        let (args, command_input) = prepare_resource_command(sensitive, || Ok((
+            process_get_args(test.args.as_ref(), expected, command_resource, context)?,
+            get_command_input(test.input.as_ref(), expected)?,
+        )))?;
+        invoke_command_with_options(&test.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
+            resource_environment(context, command_input.env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
 
     if command_resource.kind == Kind::Importer {
         debug!("{}", t!("dscresources.commandResource.testGroupTestResponse"));
-        let group_test_response: Vec<ResourceTestResult> = serde_json::from_str(&stdout)?;
+        let group_test_response: Vec<ResourceTestResult> = parse_resource_output(&stdout, sensitive)?;
         return Ok(TestResult::Group(group_test_response));
     }
 
@@ -490,6 +530,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
 
             let actual_value: Value = match serde_json::from_str(&stdout){
                 Result::Ok(r) => {r},
+                Err(_) if sensitive => return Err(DscError::Operation(t!("dscresources.commandResource.invalidSensitiveOutput").to_string())),
                 Result::Err(err) => {
                     return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &test.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
                 }
@@ -516,11 +557,11 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 verify_json(resource, actual_value, context, ValidationKind::Output)?;
             }
 
-            let actual_value: Value = serde_json::from_str(actual_value)?;
+            let actual_value: Value = parse_resource_output(actual_value, sensitive)?;
             let Some(diff_properties) = lines.next() else {
                 return Err(DscError::Command(resource.type_name.to_string(), exit_code, t!("dscresources.commandResource.testNoDiff").to_string()));
             };
-            let diff_properties: Vec<String> = serde_json::from_str(diff_properties)?;
+            let diff_properties: Vec<String> = parse_resource_output(diff_properties, sensitive)?;
             expected_value = redact(&expected_value);
             let in_desired_state = get_desired_state(&actual_value)?;
             Ok(TestResult::Resource(ResourceTestResponse {
@@ -639,22 +680,26 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &delete.require_security_context, &command_resource.type_name, &Operation::Delete)?;
     let prefers_jsonrpc = use_jsonrpc(resource, &delete.executable, context);
+    let sensitive = context.has_sensitive_resource_inputs(command_resource);
     let (args, supports_whatif) = if prefers_jsonrpc {
         (None, delete.supports_what_if == Some(true))
-    } else { process_set_delete_args(delete.args.as_ref(), filter, command_resource, context)? };
+    } else { prepare_resource_command(sensitive, || process_set_delete_args(delete.args.as_ref(), filter, command_resource, context))? };
     if context.execution_type == ExecutionKind::WhatIf && !supports_whatif {
         // perform a synthetic what-if by calling test and wrapping the TestResult in DeleteResultKind::SyntheticWhatIf
         let test_result = invoke_test(resource, filter, context)?;
         return Ok(DeleteResultKind::SyntheticWhatIf(test_result));
     }
     info!("{}", t!("dscresources.commandResource.invokeDeleteUsing", resource = &command_resource.type_name, executable = &delete.executable));
-    let (_exit_code, stdout, _stderr) = invoke_native(resource, "delete", Some(filter), context, None, None, &delete.executable, || {
-        let args = if prefers_jsonrpc { process_set_delete_args(delete.args.as_ref(), filter, command_resource, context)?.0 } else { args };
-        let command_input = get_command_input(delete.input.as_ref(), filter)?;
-        invoke_command(&delete.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+    let (_exit_code, stdout, _stderr) = invoke_native_with_diagnostics(resource, "delete", Some(filter), context, None, None, &delete.executable, sensitive, || {
+        let (args, command_input) = prepare_resource_command(sensitive, || {
+            let args = if prefers_jsonrpc { process_set_delete_args(delete.args.as_ref(), filter, command_resource, context)?.0 } else { args };
+            Ok((args, get_command_input(delete.input.as_ref(), filter)?))
+        })?;
+        invoke_command_with_options(&delete.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
+            resource_environment(context, command_input.env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
     let result = if context.execution_type == ExecutionKind::WhatIf {
-        let delete_result: DeleteResult = serde_json::from_str(&stdout)?;
+        let delete_result: DeleteResult = parse_resource_output(&stdout, sensitive)?;
         DeleteResultKind::ResourceWhatIf(delete_result)
     } else {
         DeleteResultKind::ResourceActual
@@ -1001,7 +1046,7 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                 else { get_command_input(export.input.as_ref(), input)? };
             Ok((args, command_input))
         };
-        let (args, command_input) = if redact_diagnostics { crate::parser::without_input_tracing(prepare)? } else { prepare()? };
+        let (args, command_input) = prepare_resource_command(redact_diagnostics, prepare)?;
         invoke_command_with_options(&export.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
             resource_environment(context, command_input.env), manifest.exit_codes.as_ref(),
             CommandInvocationOptions { redact_diagnostics, ..Default::default() })
@@ -1194,7 +1239,12 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
                         error_message.clone()
                     ));
                 }
-            return Err(DscError::Command(executable.to_string(), code, stderr_result));
+            let diagnostic = if redact_diagnostics {
+                t!("dscresources.commandResource.redactedChildDiagnostic").to_string()
+            } else {
+                stderr_result
+            };
+            return Err(DscError::Command(executable.to_string(), code, diagnostic));
         }
 
         Ok((code, stdout_result, stderr_result))
@@ -1258,6 +1308,12 @@ pub fn invoke_command(executable: &str, args: Option<Vec<String>>, input: Option
 pub(crate) struct CommandInvocationOptions {
     pub deadline: Option<std::time::Instant>,
     pub redact_diagnostics: bool,
+}
+
+impl CommandInvocationOptions {
+    fn redact(redact_diagnostics: bool) -> Self {
+        Self { redact_diagnostics, ..Self::default() }
+    }
 }
 
 /// Bound and redact secret provider invocations without changing ordinary command diagnostics.

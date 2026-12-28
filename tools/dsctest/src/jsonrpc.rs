@@ -49,6 +49,9 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
     if matches!(operation, "get" | "test-state") && actual["dropComparisonObject"] == true {
         actual["comparisonObject"] = if actual["comparisonObject"].is_array() { json!([{}]) } else { json!({}) };
     }
+    if operation == "get" && actual["dropAfterDelete"] == true && state["deleted"] == true {
+        actual["comparisonObject"] = json!([{}]);
+    }
     actual["value"] = state.get("value").cloned().unwrap_or(json!(0));
     actual["processId"] = json!(std::process::id());
     actual["requestCount"] = json!(count);
@@ -69,7 +72,10 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
             actual["_exist"] = json!(false);
             actual
         },
-        "delete" => { *state = json!({}); Value::Null },
+        "delete" => {
+            *state = if params["properties"]["dropAfterDelete"] == true { json!({"deleted": true}) } else { json!({}) };
+            Value::Null
+        },
         "export" => json!([actual]),
         _ => actual,
     };
