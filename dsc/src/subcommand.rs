@@ -10,7 +10,7 @@ use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
 use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
-    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context, validate_configuration_document},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context, validate_configuration_document_with_diagnostics},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
@@ -553,7 +553,7 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat, 
     debug!("{}", t!("subcommand.validatingConfiguration"));
     let schema = serde_json::to_value(get_schema(SchemaType::Configuration))?;
     let config_value = serde_json::to_value(config)?;
-    validate_configuration_document(&schema, &config_value)?;
+    validate_configuration_document_with_diagnostics(&schema, &config_value, inherited_sensitive)?;
     let mut dsc = DscManager::new();
 
     // then validate each resource
@@ -588,7 +588,7 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat, 
 
         let name = resource_block["name"].as_str().unwrap_or_default();
         let trimmed_name = name.trim_start();
-        let display_name = if trimmed_name.starts_with('[') && !trimmed_name.starts_with("[[") {
+        let display_name = if inherited_sensitive || (trimmed_name.starts_with('[') && !trimmed_name.starts_with("[[")) {
             dsc_lib::configure::parameters::SECURE_VALUE_REDACTED
         } else {
             name

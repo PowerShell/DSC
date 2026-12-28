@@ -131,7 +131,12 @@ pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<
     validate_configuration_document_with_diagnostics(schema, value, false)
 }
 
-fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Value, hide_document: bool) -> Result<(), DscError> {
+/// Hide the entire document from diagnostics when it contains inherited sensitive inputs.
+///
+/// # Errors
+///
+/// Returns an error if the schema cannot be compiled or the configuration is invalid.
+pub fn validate_configuration_document_with_diagnostics(schema: &Value, value: &Value, hide_document: bool) -> Result<(), DscError> {
     fn redact_resource_inputs(value: &mut Value, hidden: &Value) {
         if let Some(resources) = value.as_array_mut() {
             for resource in resources {
@@ -2355,22 +2360,22 @@ mod tests {
             assert!(context.has_sensitive_expression_inputs());
             assert_eq!(context.reference("instance"), Some(&private));
         }
+    }
 
-        #[test]
-        fn reference_inherits_sensitive_invocation_arguments() {
-            let mut action = crate::actions::dscaction::DscAction::new();
-            action.input_schema = json!({"type": "object"}).as_object().cloned();
-            let mut context = Context::new();
-            let transport_context = context.clone();
-            assert!(crate::resources::resource_invoke::expression_args_are_sensitive(
-                std::iter::once(r#"[json('{"secureString":"private-argument"}').secureString]"#),
-                &transport_context,
-            ));
-            let output = json!({"observed": "private-argument"});
-            store_reference(&mut context, &action, "instance".to_string(), output.clone());
-            assert!(context.has_sensitive_expression_inputs());
-            assert_eq!(context.reference("instance"), Some(&output));
-        }
+    #[test]
+    fn reference_inherits_sensitive_invocation_arguments() {
+        let mut action = crate::actions::dscaction::DscAction::new();
+        action.input_schema = json!({"type": "object"}).as_object().cloned();
+        let mut context = Context::new();
+        let transport_context = context.clone();
+        assert!(crate::resources::resource_invoke::expression_args_are_sensitive(
+            std::iter::once(r#"[json('{"secureString":"private-argument"}').secureString]"#),
+            &transport_context,
+        ));
+        let output = json!({"observed": "private-argument"});
+        store_reference(&mut context, &action, "instance".to_string(), output.clone());
+        assert!(context.has_sensitive_expression_inputs());
+        assert_eq!(context.reference("instance"), Some(&output));
     }
 
     #[test]
@@ -2484,6 +2489,17 @@ mod tests {
         let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
         assert!(error.contains("42 is not of type"), "{error}");
         assert!(!error.contains("private-canary"), "{error}");
+    }
+
+    #[test]
+    fn configuration_schema_errors_hide_inherited_resource_names() {
+        let schema = json!({"properties": {"resources": {"items": {"properties": {"name": {"maxLength": 1}}}}}});
+        let document = json!({"resources": [{"name": "private-inherited-name"}]});
+        let error = validate_configuration_document(&schema, &document).unwrap_err().to_string();
+        assert!(error.contains("private-inherited-name"), "{error}");
+        let error = validate_configuration_document_with_diagnostics(&schema, &document, true).unwrap_err().to_string();
+        assert!(error.contains("/properties/resources/items/properties/name/maxLength"), "{error}");
+        assert!(!error.contains("private-inherited-name"), "{error}");
     }
 
     #[test]

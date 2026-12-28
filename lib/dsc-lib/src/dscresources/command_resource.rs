@@ -135,8 +135,8 @@ pub fn invoke_get(resource: &DscResource, filter: &str, context: &Context) -> Re
     }
 
     info!("{}", t!("dscresources.commandResource.invokeGetUsing", resource = &resource.type_name, executable = &get.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context)
-        || get_args_are_sensitive(get.args.as_deref(), context);
+    let sensitive = get_args_are_sensitive(get.args.as_deref(), context)
+        || operation_input_is_sensitive(resource, command_resource, filter, context);
     let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(filter), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || {
             let args = process_get_args(get.args.as_ref(), filter, command_resource, context)?;
@@ -652,7 +652,8 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
             schema
         },
     };
-    let sensitive = operation_input_is_sensitive(resource, target, expected, context);
+    let sensitive = context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed)
+        || operation_input_is_sensitive(resource, target, expected, context);
     let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_state, schema.as_ref(), sensitive);
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
@@ -1075,8 +1076,8 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
         }
     }
 
-    let redact_diagnostics = context.has_sensitive_expression_inputs()
-        || get_args_are_sensitive(export.args.as_deref(), context);
+    let redact_diagnostics = get_args_are_sensitive(export.args.as_deref(), context)
+        || context.has_sensitive_expression_inputs();
     let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "export", input, context, None, None, &export.executable, redact_diagnostics, || {
         let input = input.unwrap_or_default();
         let prepare = || -> Result<_, DscError> {
