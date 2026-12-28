@@ -247,6 +247,22 @@ function GetExportMethod ($ResourceType, $HasFilterProperties, $ResourceTypeName
     return $method
 }
 
+# ValidateDeleteMethod checks if the class has a static Delete method that accepts an instance of the class
+function ValidateDeleteMethod {
+    param(
+        [Parameter(Mandatory = $true)]
+        [type] $ResourceType,
+        [Parameter(Mandatory = $true)]
+        [string] $ResourceTypeName
+    )
+
+    $bindingFlags = [System.Reflection.BindingFlags]'Public, Static, IgnoreCase'
+    if ($null -eq $ResourceType.GetMethod('Delete', $bindingFlags, $null, [type[]]@($ResourceType), $null)) {
+        Write-Error -Message "Resource '$ResourceTypeName' doesn't implement the method 'static [void] Delete([$($ResourceType.Name)])'"
+        exit 1
+    }
+}
+
 function LoadPowerShellClassResourcesFromModule {
     [CmdletBinding(HelpUri = '')]
     param(
@@ -535,7 +551,7 @@ function Invoke-DscOperation {
     )]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Get', 'Set', 'Test', 'Export')]
+        [ValidateSet('Get', 'Set', 'Test', 'Delete', 'Export')]
         [string]$Operation,
         [Parameter(Mandatory, ValueFromPipeline = $true)]
         [dscResourceObject]$DesiredState,
@@ -663,6 +679,10 @@ function Invoke-DscOperation {
                             'Test' {
                                 $Result = $dscResourceInstance.Test()
                                 $addToActualState.properties = [psobject]@{'InDesiredState' = $Result }
+                            }
+                            'Delete' {
+                                ValidateDeleteMethod -ResourceType $dscResourceInstance.GetType() -ResourceTypeName $DesiredState.Type
+                                $null = $resource::Delete($dscResourceInstance)
                             }
                             'Export' {
                                 $t = $dscResourceInstance.GetType()

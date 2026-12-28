@@ -237,6 +237,94 @@ class StreamResource : BaseTestClass
     }
 }
 
+# Represents an instance as the file at InstancePath and logs the called methods next to it
+[DscResource()]
+class DeleteResource : BaseTestClass
+{
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty(Mandatory)]
+    [string] $InstancePath
+
+    [DscProperty()]
+    [hashtable] $HashTableProp
+
+    [DscProperty()]
+    [bool] $_exist = $true
+
+    [void] Set()
+    {
+        Add-Content -LiteralPath "$($this.InstancePath).log" -Value 'Set'
+        Set-Content -LiteralPath $this.InstancePath -Value $this.Name
+    }
+
+    [bool] Test()
+    {
+        Add-Content -LiteralPath "$($this.InstancePath).log" -Value 'Test'
+        return $this._exist -eq (Test-Path -LiteralPath $this.InstancePath)
+    }
+
+    [DeleteResource] Get()
+    {
+        Add-Content -LiteralPath "$($this.InstancePath).log" -Value 'Get'
+        $result = [DeleteResource]::new()
+        $result.Name = $this.Name
+        $result.InstancePath = $this.InstancePath
+        $result._exist = Test-Path -LiteralPath $this.InstancePath
+        return $result
+    }
+
+    static [void] Delete([DeleteResource] $instance)
+    {
+        Add-Content -LiteralPath "$($instance.InstancePath).log" -Value "Delete $($instance.Name) $($instance.HashTableProp.Key)".TrimEnd()
+        if ($instance.Name -eq 'ThrowOnDelete')
+        {
+            throw 'Simulated Delete failure'
+        }
+        if ($instance.Name -eq 'WriteErrorOnDelete')
+        {
+            Write-Error 'Simulated Delete error'
+        }
+        Remove-Item -LiteralPath $instance.InstancePath -ErrorAction Ignore
+    }
+}
+
+# Has Delete methods, but none with the signature that the adapter calls
+[DscResource()]
+class NonStaticDelete : BaseTestClass
+{
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty(Mandatory)]
+    [string] $InstancePath
+
+    [void] Set()
+    {
+    }
+
+    [bool] Test()
+    {
+        return $true
+    }
+
+    [NonStaticDelete] Get()
+    {
+        return $this
+    }
+
+    [void] Delete()
+    {
+        Remove-Item -LiteralPath $this.InstancePath
+    }
+
+    static [void] Delete([string] $path)
+    {
+        Remove-Item -LiteralPath $path
+    }
+}
+
 function Test-World()
 {
     "Hello world from PSTestModule!"

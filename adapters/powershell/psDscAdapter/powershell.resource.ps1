@@ -6,8 +6,8 @@
     ''
 )]
 param(
-    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
-    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
+    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Delete, Export, ClearCache.')]
+    [ValidateSet('List', 'Get', 'Set', 'Test', 'Delete', 'Export', 'ClearCache')]
     [string]$Operation,
     [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
     [string]$jsonInput = '{}',
@@ -61,8 +61,8 @@ function Clear-EventSubscribers {
 $ps = [PowerShell]::Create().AddScript({
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
-        [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
+        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Delete, Export, ClearCache.')]
+        [ValidateSet('List', 'Get', 'Set', 'Test', 'Delete', 'Export', 'ClearCache')]
         [string]$Operation,
         [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
         [string]$jsonInput = '{}',
@@ -511,7 +511,7 @@ $ps = [PowerShell]::Create().AddScript({
                     }
                 }
             }
-            { @('Get','Set','Test','Export') -contains $_ } {
+            { @('Get','Set','Test','Delete','Export') -contains $_ } {
                 if ($ResourceType) {
                     Write-Debug -Debug -Message "Using resource type override: $ResourceType"
                     if ($ResourcePath) {
@@ -540,6 +540,10 @@ $ps = [PowerShell]::Create().AddScript({
                     if ($null -eq $actualState) {
                         Write-Error -Message "Incomplete GET for resource $($desiredState.Name)"
                         exit 1
+                    }
+                    if ($Operation -eq 'Delete') {
+                        # the delete operation returns no data
+                        return
                     }
                     if ($actualState.Properties.InDesiredState -eq $false) {
                         $inDesiredState = $false
@@ -613,7 +617,7 @@ $ps = [PowerShell]::Create().AddScript({
                 return $result
             }
             Default {
-                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Export, ClearCache'
+                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Delete, Export, ClearCache'
             }
         }
 

@@ -415,7 +415,7 @@ function Invoke-DscOperation {
     )]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Get', 'Set', 'Test', 'Export')]
+        [ValidateSet('Get', 'Set', 'Test', 'Delete', 'Export')]
         [string]$Operation,
         [Parameter(Mandatory, ValueFromPipeline = $true)]
         [dscResourceObject]$DesiredState,
@@ -448,6 +448,11 @@ function Invoke-DscOperation {
             }
 
             Write-Debug -Debug -Message "DSC resource implementation: $([dscResourceType]$cachedDscResourceInfo.ImplementationDetail)"
+
+            if ($Operation -eq 'Delete' -and [dscResourceType]$cachedDscResourceInfo.ImplementationDetail -ne 'ClassBased') {
+                Write-Error -Message "Resource '$($DesiredState.Type)' doesn't support the delete operation. Only class-based resources can implement it."
+                exit 1
+            }
 
             # workaround: script based resources do not validate Get parameter consistency, so we need to remove any parameters the author chose not to include in Get-TargetResource
             switch ([dscResourceType]$cachedDscResourceInfo.ImplementationDetail) {
@@ -652,6 +657,10 @@ function Invoke-DscOperation {
                                 $Result = $dscResourceInstance.Test()
                                 $addToActualState.properties = [psobject]@{'InDesiredState' = $Result }
                             }
+                            'Delete' {
+                                ValidateDeleteMethod -ResourceType $dscResourceInstance.GetType() -ResourceTypeName $DesiredState.Type
+                                $null = $resource::Delete($dscResourceInstance)
+                            }
                             'Export' {
                                 $method = ValidateMethod -operation $Operation -class $dscResourceInstance
                                 $resultArray = @()
@@ -811,6 +820,22 @@ function ValidateMethod {
     }
 
     return $method
+}
+
+# ValidateDeleteMethod checks if the class has a static Delete method that accepts an instance of the class
+function ValidateDeleteMethod {
+    param(
+        [Parameter(Mandatory = $true)]
+        [type] $ResourceType,
+        [Parameter(Mandatory = $true)]
+        [string] $ResourceTypeName
+    )
+
+    $bindingFlags = [System.Reflection.BindingFlags]'Public, Static, IgnoreCase'
+    if ($null -eq $ResourceType.GetMethod('Delete', $bindingFlags, $null, [type[]]@($ResourceType), $null)) {
+        Write-Error -Message "Resource '$ResourceTypeName' doesn't implement the method 'static [void] Delete([$($ResourceType.Name)])'"
+        exit 1
+    }
 }
 
 function GetClassBasedProperties {

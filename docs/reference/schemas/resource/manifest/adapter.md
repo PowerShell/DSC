@@ -97,9 +97,9 @@ This example is from the `Microsoft.Adapter/PowerShell` DSC Resource Adapter.
 ```
 
 The manifest sets `inputKind` to `single`, indicating that DSC should invoke the adapter for one
-adapted resource instance at a time. The adapter's `get`, `set`, `test`, and `export` definitions
-use the [resource type argument][02] and [resource path argument][03] to identify which adapted
-resource to invoke.
+adapted resource instance at a time. The adapter's `get`, `set`, `test`, `delete`, and `export`
+definitions use the [resource type argument][02] and [resource path argument][03] to identify which
+adapted resource to invoke.
 
 ## Required properties
 
