@@ -13,7 +13,7 @@ use crate::configure::input_diagnostic_schema;
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
-    dscresource::{get_diff, get_diff_with_diagnostics, get_diff_with_schema, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
+    dscresource::{get_diff_with_diagnostics, get_diff_without_logging, redact, redact_expression_inputs, redact_with_schemas, schema_error_message, schema_error_with_diagnostic_view, DscResource},
     resource_manifest::{
         AdapterInputKind, GetArgKind, SetDeleteArgKind, InputKind, Kind, ReturnKind, SchemaKind
     }
@@ -303,7 +303,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             };
 
             // for changed_properties, we compare post state to pre state
-            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context));
+            let diff_properties = get_changed_properties(&pre_state, &actual_value, is_single_resource_adapter(resource, context), context);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse{
                 before_state: pre_state,
@@ -350,7 +350,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
                     response.actual_state
                 }
             };
-            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context));
+            let diff_properties = get_changed_properties(&pre_state, &actual_state, is_single_resource_adapter(resource, context), context);
             pre_state = redact(&pre_state);
             Ok(SetResult::Resource(ResourceSetResponse {
                 before_state: pre_state,
@@ -373,8 +373,8 @@ fn normalize_adapter_before_state(resource: &DscResource, before_state: &mut Val
     }
 }
 
-fn get_changed_properties(before: &Value, after: &Value, include_removed: bool) -> Vec<String> {
-    let mut changed = get_diff(after, before);
+fn get_changed_properties(before: &Value, after: &Value, include_removed: bool, context: &Context) -> Vec<String> {
+    let mut changed = get_diff_with_diagnostics(after, before, None, context);
     if include_removed {
         for property in get_diff_without_logging(before, after) {
             if !changed.contains(&property) {
@@ -390,9 +390,10 @@ fn set_changes_include_removed_optional_and_nested_properties() {
     use serde_json::json;
     let before = json!({"name": "test", "optional": "value", "nested": {"removed": 1}, "count": 1});
     let after = json!({"name": "test", "nested": {}, "count": 2});
-    assert_eq!(get_changed_properties(&before, &after, true), vec!["count", "optional", "nested"]);
-    assert_eq!(get_changed_properties(&before, &after, false), vec!["count"]);
-    assert!(get_changed_properties(&after, &after, true).is_empty());
+    let context = Context::new();
+    assert_eq!(get_changed_properties(&before, &after, true, &context), vec!["count", "optional", "nested"]);
+    assert_eq!(get_changed_properties(&before, &after, false, &context), vec!["count"]);
+    assert!(get_changed_properties(&after, &after, true, &context).is_empty());
 }
 
 #[test]
@@ -400,8 +401,9 @@ fn set_changes_preserve_forward_diff_order_before_removed_properties() {
     use serde_json::json;
     let before = json!({"z": 0, "a": 0, "removed": 1});
     let after = json!({"z": 1, "a": 1});
-    assert_eq!(get_changed_properties(&before, &after, true), vec!["z", "a", "removed"]);
-    assert_eq!(get_changed_properties(&before, &after, false), vec!["z", "a"]);
+    let context = Context::new();
+    assert_eq!(get_changed_properties(&before, &after, true, &context), vec!["z", "a", "removed"]);
+    assert_eq!(get_changed_properties(&before, &after, false, &context), vec!["z", "a"]);
 }
 
 #[test]
@@ -493,7 +495,7 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
                 }
             };
             let in_desired_state = get_desired_state(&actual_value)?;
-            let diff_properties = get_diff_with_schema(&expected_value, &actual_value, schema.as_ref());
+            let diff_properties = get_diff_with_diagnostics(&expected_value, &actual_value, schema.as_ref(), context);
             expected_value = redact(&expected_value);
             Ok(TestResult::Resource(ResourceTestResponse {
                 desired_state: expected_value,
@@ -990,18 +992,28 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
         }
     }
 
-    let (_exit_code, stdout, stderr) = invoke_native(resource, "export", input, context, None, None, &export.executable, || {
+    let redact_diagnostics = context.has_sensitive_expression_inputs();
+    let (_exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "export", input, context, None, None, &export.executable, redact_diagnostics, || {
         let input = input.unwrap_or_default();
-        let args = process_get_args(export.args.as_ref(), input, command_resource, context)?;
-        let command_input = if input.is_empty() { CommandInput { env: None, stdin: None } }
-            else { get_command_input(export.input.as_ref(), input)? };
-        invoke_command(&export.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(), resource_environment(context, command_input.env), manifest.exit_codes.as_ref())
+        let prepare = || -> Result<_, DscError> {
+            let args = process_get_args(export.args.as_ref(), input, command_resource, context)?;
+            let command_input = if input.is_empty() { CommandInput { env: None, stdin: None } }
+                else { get_command_input(export.input.as_ref(), input)? };
+            Ok((args, command_input))
+        };
+        let (args, command_input) = if redact_diagnostics { crate::parser::without_input_tracing(prepare)? } else { prepare()? };
+        invoke_command_with_options(&export.executable, args, command_input.stdin.as_deref(), resource.directory.as_deref(),
+            resource_environment(context, command_input.env), manifest.exit_codes.as_ref(),
+            CommandInvocationOptions { redact_diagnostics, ..Default::default() })
     })?;
     let mut instances: Vec<Value> = Vec::new();
     for line in stdout.lines()
     {
         let instance: Value = match serde_json::from_str(line){
             Result::Ok(r) => {r},
+            Result::Err(_) if redact_diagnostics => {
+                return Err(DscError::Operation(t!("dscresources.commandResource.invalidSensitiveExportOutput").to_string()))
+            },
             Result::Err(err) => {
                 return Err(DscError::Operation(t!("dscresources.commandResource.failedParseJson", executable = &export.executable, stdout = stdout, stderr = stderr, err = err).to_string()))
             }

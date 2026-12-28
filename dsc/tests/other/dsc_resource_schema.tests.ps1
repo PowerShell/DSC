@@ -14,7 +14,9 @@ Describe 'tests for the Resource schema within a configuration' {
 '@
         dsc config get -i $yaml 2>$TestDrive/error.log
         $LASTEXITCODE | Should -Be 2
-        (Get-Content $TestDrive/error.log -Raw) | Should -Match 'Error: JSON: unknown field `unknownProperty`'
+        $diagnostic = Get-Content $TestDrive/error.log -Raw
+        $diagnostic | Should -Match 'Failed to deserialize configuration at line \d+, column \d+'
+        $diagnostic | Should -Not -Match 'unknownProperty'
 
     }
 

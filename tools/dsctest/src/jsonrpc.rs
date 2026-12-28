@@ -46,8 +46,8 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
         return json!({"configuration": params["properties"]["configuration"], "parameters": null});
     }
     let mut actual = params.get("properties").cloned().unwrap_or_else(|| json!({}));
-    if operation == "get" && actual["dropComparisonObject"] == true {
-        actual["comparisonObject"] = json!({});
+    if matches!(operation, "get" | "test-state") && actual["dropComparisonObject"] == true {
+        actual["comparisonObject"] = if actual["comparisonObject"].is_array() { json!([{}]) } else { json!({}) };
     }
     actual["value"] = state.get("value").cloned().unwrap_or(json!(0));
     actual["processId"] = json!(std::process::id());
@@ -98,6 +98,11 @@ pub fn fallback(operation: &str, input: Option<&str>) -> Result<(), Box<dyn std:
     if operation == "validate" && let Some(value) = properties["validatorDiagnostic"].as_str() {
         eprintln!("validator stderr: {value}");
         return Err(format!("validator error: {value}").into());
+    }
+    if operation == "export" && let Some(value) = properties["malformedExport"].as_str() {
+        eprintln!("export stderr: {value}");
+        println!("not JSON: {value}");
+        return Ok(());
     }
     let result = invoke(&json!({"operation": operation, "properties": properties}), &mut json!({}), 1, "executable");
     let mut output = io::stdout().lock();

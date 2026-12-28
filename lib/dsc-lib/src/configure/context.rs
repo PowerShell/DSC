@@ -92,6 +92,7 @@ pub struct Context {
     evaluated_properties_sensitive: bool,
     references: Map<String, Value>,
     sensitive_references: HashSet<String>,
+    sensitive_bound_parameters: HashSet<String>,
     sensitive_variables: HashSet<String>,
     sensitive_names: HashSet<String>,
     sensitive_declarations: bool,
@@ -139,6 +140,7 @@ impl Context {
     pub(crate) fn has_sensitive_evaluated_inputs(&self) -> bool {
         self.inherited_sensitive_inputs || self.sensitive_declarations || self.evaluated_properties_sensitive
             || !self.sensitive_references.is_empty() || !self.sensitive_variables.is_empty()
+            || self.sensitive_bound_parameters.iter().any(|name| self.parameters.contains_key(name))
             || self.parameters.values().any(|(value, kind)| {
                 is_secure_type(kind) || crate::util::contains_secure_value(value)
             })
@@ -219,6 +221,15 @@ impl Context {
     /// Borrow a stored reference result.
     pub fn reference(&self, id: &str) -> Option<&Value> {
         self.references.get(id)
+    }
+
+    pub(super) fn bind_parameter(&mut self, name: String, value: Value, kind: DataType, sensitive: bool) {
+        if sensitive {
+            self.sensitive_bound_parameters.insert(name.clone());
+        } else {
+            self.sensitive_bound_parameters.remove(&name);
+        }
+        self.parameters.insert(name, (value, kind));
     }
 
     /// Store a variable. Pass `true` if its sensitivity is unknown or it contains
@@ -331,6 +342,7 @@ impl Context {
             evaluated_properties_sensitive: false,
             references: Map::new(),
             sensitive_references: HashSet::new(),
+            sensitive_bound_parameters: HashSet::new(),
             sensitive_variables: HashSet::new(),
             sensitive_names: HashSet::new(),
             sensitive_declarations: false,

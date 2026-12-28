@@ -306,6 +306,7 @@ processTraceWithTarget = "PID %{process_id}: %{target}: %{line_number}: %{messag
 redactedSchemaErrorMessage = "'secureString' and 'secureObject' values are not compatible with the schema, use '.secureString' or '.secureObject' in an expression to convert to string or object"
 sensitiveSchemaErrorMessage = "Resource data does not match the schema; sensitive values have been redacted"
 sensitiveValidatorInvocationFailed = "Resource validation failed; invocation details are redacted"
+invalidSensitiveExportOutput = "Failed to parse JSON from 'export'; output details are redacted"
 redactedChildDiagnostic = "Child process diagnostic details are redacted"
 schemaErrorLocation = "%{message}; instance path '%{instancePath}', schema path '%{schemaPath}'"
 invokeNotSupportedForResources = "Operation argument 'invoke' is not supported for resources"

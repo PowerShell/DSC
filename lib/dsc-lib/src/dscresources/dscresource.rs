@@ -296,7 +296,7 @@ impl DscResource {
             .as_array().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "array").to_string()))?[0]
             .as_object().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "object").to_string()))?
             .get("properties").ok_or(DscError::Operation(t!("dscresources.dscresource.propertyNotFound", property = "properties").to_string()))?.clone();
-        let diff = get_diff(&before_state, &after_state);
+        let diff = get_diff_with_diagnostics(&before_state, &after_state, None, context);
         let set_result = SetResult::Resource(ResourceSetResponse {
             before_state: before_state.clone(),
             after_state: after_state.clone(),
@@ -328,7 +328,7 @@ impl DscResource {
             .as_array().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "array").to_string()))?[0]
             .as_object().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "object").to_string()))?
             .get("properties").ok_or(DscError::Operation(t!("dscresources.dscresource.propertyNotFound", property = "properties").to_string()))?.clone();
-        let diff_properties = get_diff(&desired_state, &actual_state);
+        let diff_properties = get_diff_with_diagnostics(&desired_state, &actual_state, None, context);
         let test_result = TestResult::Resource(ResourceTestResponse {
             desired_state,
             actual_state,
@@ -1135,7 +1135,7 @@ fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_c
                     if actual_object.contains_key(key) {
                         if let Some(value_array) = value.as_array() {
                             if let Some(actual_array) = actual[key].as_array() {
-                                if !is_same_array(value_array, actual_array) {
+                                if !is_same_array(value_array, actual_array, log_changes) {
                                     if log_changes {
                                         info!("{}", t!("dscresources.dscresource.diffArray", key = key));
                                     }
@@ -1394,15 +1394,19 @@ mod jsonrpc_tests {
 }
 
 /// Compares two arrays independent of order
-fn is_same_array(expected: &Vec<Value>, actual: &Vec<Value>) -> bool {
+fn is_same_array(expected: &[Value], actual: &[Value], log_changes: bool) -> bool {
     if expected.len() != actual.len() {
-        info!("{}", t!("dscresources.dscresource.diffArraySize"));
+        if log_changes {
+            info!("{}", t!("dscresources.dscresource.diffArraySize"));
+        }
         return false;
     }
 
     for item in expected {
-        if !array_contains(actual, item) {
-            info!("{}", t!("dscresources.dscresource.diffMissingItem"));
+        if !array_contains(actual, item, log_changes) {
+            if log_changes {
+                info!("{}", t!("dscresources.dscresource.diffMissingItem"));
+            }
             return false;
         }
     }
@@ -1410,7 +1414,7 @@ fn is_same_array(expected: &Vec<Value>, actual: &Vec<Value>) -> bool {
     true
 }
 
-fn array_contains(array: &Vec<Value>, find: &Value) -> bool {
+fn array_contains(array: &[Value], find: &Value, log_changes: bool) -> bool {
     for item in array {
         if find.is_boolean() && item.is_boolean() && find.as_bool().unwrap() == item.as_bool().unwrap() {
             return true;
@@ -1441,13 +1445,13 @@ fn array_contains(array: &Vec<Value>, find: &Value) -> bool {
         }
 
         if find.is_object() && item.is_object() {
-            let obj_diff = get_diff(find, item);
+            let obj_diff = get_diff_impl(find, item, None, log_changes);
             if obj_diff.is_empty() {
                 return true;
             }
         }
 
-        if find.is_array() && item.is_array() && is_same_array(item.as_array().unwrap(), find.as_array().unwrap()) {
+        if find.is_array() && item.is_array() && is_same_array(item.as_array().unwrap(), find.as_array().unwrap(), log_changes) {
             return true;
         }
     }
@@ -1473,7 +1477,7 @@ fn same_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(null)];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(null)];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1481,7 +1485,7 @@ fn same_array_out_of_order() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(true), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(true)];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1489,7 +1493,7 @@ fn different_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(2)];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1497,7 +1501,7 @@ fn different_array_sizes() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a")];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1505,7 +1509,7 @@ fn array_with_multiple_objects_with_actual_superset() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"c":"d"})];
     let array_two = vec![json!("a"), json!(1), json!({"c":"d", "a":"b"}), json!({"c":"d"})];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1513,7 +1517,7 @@ fn array_with_multiple_objects_with_expected_superset() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b", "c":"d"}), json!({"c":"d"})];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"c":"d"})];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1521,7 +1525,7 @@ fn array_with_duplicates_out_of_order() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(1), json!({"a":"b"})];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1529,7 +1533,7 @@ fn same_array_with_nested_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1537,7 +1541,7 @@ fn different_array_with_nested_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(2)])];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]

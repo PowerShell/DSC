@@ -164,6 +164,7 @@ cliParameterUnsupportedType = "Configuration parameter '%{name}' of type '%{data
 invalidInclude = "Failed to deserialize Include input"
 failedSerialize = "Failed to convert validation result to JSON"
 invalidConfiguration = "Failed to deserialize configuration"
+invalidConfigurationLocation = "Failed to deserialize configuration at line %{line}, column %{column}"
 failedSerializeResolve = "Failed to serialize resolve result"
 validatingConfiguration = "Validating configuration against schema"
 noResources = "Resources not specified"

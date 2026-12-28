@@ -350,7 +350,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     } else {
         let mut context = Context::new();
         context.dsc_version = current_dsc_version();
-        if *as_include {
+        if *as_include || *as_group || *as_assert {
             context.mark_inherited_inputs_sensitive();
         }
         if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
@@ -361,8 +361,15 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
-            if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
-                error!("{}", if *as_include { t!("subcommand.invalidInclude") } else { t!("subcommand.invalidConfiguration") });
+            let location = match &err {
+                DscError::Json(error) => Some((error.line(), error.column())),
+                DscError::Yaml(error) => error.location().map(|location| (location.line(), location.column())),
+                _ => None,
+            };
+            if let Some((line, column)) = location.filter(|(line, _)| *line != 0) {
+                error!("{}", t!("subcommand.invalidConfigurationLocation", line = line, column = column));
+            } else if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
+                error!("{}", t!("subcommand.invalidConfiguration"));
             } else {
                 error!("Error: {err}");
             }

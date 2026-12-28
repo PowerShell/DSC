@@ -1774,7 +1774,7 @@ impl Configurator {
                     validate_parameter_type(&name, &value, &constraint.parameter_type)?;
                     info!("{}", t!("configure.mod.boundParameter", name = name));
 
-                    self.context.parameters.insert(name.clone(), (value.clone(), constraint.parameter_type.clone()));
+                    self.context.bind_parameter(name.clone(), value.clone(), constraint.parameter_type.clone(), false);
                     if let Some(parameters) = &mut self.config.parameters
                         && let Some(parameter) = parameters.get_mut(&name) {
                             parameter.default_value = Some(value);
@@ -1868,7 +1868,7 @@ impl Configurator {
                     }
 
                     validate_parameter_type(name, &value, &parameter.parameter_type)?;
-                    self.context.parameters.insert(name.to_string(), (value, parameter.parameter_type.clone()));
+                    self.context.bind_parameter(name.to_string(), value, parameter.parameter_type.clone(), sensitive);
                     resolved_in_this_pass.push(name.clone());
                 } else {
                     if self.context.process_mode.is_static_resolution() {
@@ -2519,6 +2519,28 @@ mod tests {
             assert_eq!(error.contains("54321"), !sensitive, "{error}");
             assert_eq!(error.contains("constraint details are redacted"), sensitive, "{error}");
         }
+    }
+
+    #[test]
+    fn default_bound_from_unclassified_properties_stays_sensitive_after_properties_change() {
+        let document = json!({
+            "$schema": Configuration::default_schema_id_uri(),
+            "parameters": {"text": {"type": "string", "defaultValue": "[properties().token]"}},
+            "resources": [],
+        });
+        let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
+        configurator.context.set_unclassified_properties(Some(
+            json!({"token": "private-bound-default"}).as_object().unwrap().clone(),
+        ));
+        let config = configurator.config.clone();
+        configurator.set_parameters(None, &config).unwrap();
+        configurator.context.set_evaluated_properties(None, false, false);
+
+        assert!(configurator.context.has_sensitive_evaluated_inputs());
+        assert_eq!(
+            Statement::new().unwrap().parse_and_execute("[parameters('text')]", &configurator.context).unwrap(),
+            json!("private-bound-default"),
+        );
     }
 
     #[test]

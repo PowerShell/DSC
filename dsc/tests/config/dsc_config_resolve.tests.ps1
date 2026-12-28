@@ -598,6 +598,17 @@ resources:
                             name = 'Echo'
                             type = 'Microsoft.DSC.Debug/Echo'
                             properties = @{ output = "[[parameters('text')]" }
+                        }, @{
+                            name = 'Group'
+                            type = 'Microsoft.DSC/Group'
+                            properties = @{
+                                '$schema' = $schema
+                                resources = @(@{
+                                    name = "[[concat('private-nested', '-group-canary')]"
+                                    type = 'Microsoft.DSC.Debug/Echo'
+                                    properties = @{ output = 'nested' }
+                                })
+                            }
                         })
                     }
                 }
@@ -606,7 +617,8 @@ resources:
         $output = dsc --trace-level trace config get -i $config 2> $errorLog
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog -Raw)
         ($output -join "`n") | Should -Match 'private-subprocess-include-canary'
-        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-subprocess-include-canary'
+        ($output -join "`n") | Should -Match 'private-nested-group-canary'
+        Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-subprocess-include-canary|private-nested-group-canary'
     }
 
     It 'Retains parent redaction while binding an inline Include' {

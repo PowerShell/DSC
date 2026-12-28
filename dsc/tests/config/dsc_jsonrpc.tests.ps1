@@ -210,20 +210,72 @@ Describe 'JSON-RPC resource lifecycle' {
         @((Get-RpcEvent) | Where-Object event -EQ initialize) | Should -HaveCount 2
     }
 
-    It 'Does not log sensitive computed keys during synthetic comparison' {
+    It 'Does not log sensitive computed keys during <Comparison> comparison' -ForEach @(
+        @{ Comparison = 'synthetic object'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createObject(parameters('credential').secureString, 'x')]" }
+        @{ Comparison = 'synthetic array of objects'; ResourceType = 'Test/JsonRpcSynthetic'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
+        @{ Comparison = 'native state-only array of objects'; ResourceType = 'Test/StateOnlyDiagnostics'; Expression = "[createArray(createObject(parameters('credential').secureString, 'x'))]" }
+    ) {
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid()))).FullName
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/StateOnlyDiagnostics'
+            version = '1.0.0'
+            test = @{ executable = 'dsctest'; return = 'state'; args = @('jsonrpc', '--operation', 'test-state', @{ jsonInputArg = '--input' }) }
+            schema = @{ embedded = @{ type = 'object' } }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'state.dsc.resource.json')
         $canary = 'private-comparison-key-canary'
-        $configuration = New-RpcConfiguration -ResourceType 'Test/JsonRpcSynthetic' -Properties @{
+        $configuration = New-RpcConfiguration -ResourceType $ResourceType -Properties @{
             dropComparisonObject = $true
-            comparisonObject = "[createObject(parameters('credential').secureString, 'x')]"
+            comparisonObject = $Expression
         }
         $configuration.parameters = @{ credential = @{ type = 'secureString'; defaultValue = $canary } }
         $trace = Join-Path $TestDrive 'comparison-trace.log'
-        $output = dsc --trace-level trace config test -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
-        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+        $previousResourcePath = $env:DSC_RESOURCE_PATH
+        try {
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
+            $output = dsc --trace-level trace config test -i ($configuration | ConvertTo-Json -Depth 20) 2> $trace
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+        } finally {
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+        }
         $result = ($output | ConvertFrom-Json).results[0].result
         $result.inDesiredState | Should -BeFalse
         $result.differingProperties | Should -Contain 'comparisonObject'
         $trace | Should -Not -FileContentMatch $canary
+    }
+
+    It 'Redacts malformed executable export output only for sensitive filters' {
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'export')).FullName
+        $manifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/ExportDiagnostics'
+            version = '1.0.0'
+            export = @{
+                executable = 'dsctest'
+                args = @('jsonrpc', '--operation', 'export', @{ jsonInputArg = '--input' })
+                schema = @{ embedded = @{ properties = @{ malformedExport = @{ type = 'string'; writeOnly = $true } } } }
+            }
+            schema = @{ embedded = @{ type = 'object' } }
+        }
+        $previousResourcePath = $env:DSC_RESOURCE_PATH
+        try {
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
+            foreach ($sensitive in @($true, $false)) {
+                $manifest.export.schema.embedded.properties.malformedExport.writeOnly = $sensitive
+                $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'export.dsc.resource.json')
+                $trace = Join-Path $TestDrive 'export-trace.log'
+                $null = dsc --trace-level trace resource export -r $manifest.type -i '{"malformedExport":"private-export-filter-canary"}' 2> $trace
+                $LASTEXITCODE | Should -Not -Be 0
+                if ($sensitive) {
+                    $trace | Should -FileContentMatch 'output details are redacted'
+                    $trace | Should -Not -FileContentMatch 'private-export-filter-canary'
+                } else {
+                    $trace | Should -FileContentMatch 'not JSON: private-export-filter-canary'
+                }
+            }
+        } finally {
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+        }
     }
 
     It 'redacts unclassified validator diagnostics over <Transport>' -ForEach @(
