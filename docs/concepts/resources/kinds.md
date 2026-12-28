@@ -48,7 +48,8 @@ a configuration to point to a group resource instead of enumerating each resourc
 Configuration resources publish parameterized configurations as discoverable, versioned resources.
 Consumers supply properties that bind to configuration parameters, and declared outputs form the
 resource's public state. Unlike group resources, configuration resources don't return their child result
-trees. They declare supported get, set, and test operations in an embedded manifest.
+trees. They declare their supported operations in an embedded manifest, drawn from get, set, test,
+delete, and export.
 
 For authoring requirements and an example, see
 [DSC configuration resource schema reference](../../reference/schemas/configResource/configResource.md).

@@ -30,6 +30,7 @@ default-locale = "en-us"
 load-path = "locales"
 
 [dependencies]
+dsc-lib-jsonrpc = { workspace = true }
 rust-i18n = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -69,8 +70,10 @@ Create `<resource_name>.dsc.resource.json`, or add a resource entry to an existi
 `*.dsc.manifests.json` bundle when the implementation already uses one. Use the resource entry in
 `resources/windows_service/windows_service.dsc.manifests.json` as a reference.
 
-The following illustrative Windows resource accepts a required identity named `name`. Adjust
-properties, operations, version, security context, and arguments to the actual implementation:
+The following illustrative Windows resource accepts a required identity named `name` and serves
+its operations through JSON-RPC, keeping executable fallbacks. Adjust properties, operations,
+version, security context, and arguments to the actual implementation. See the
+[JSON-RPC reference](./jsonrpc.md) for the launcher, timeouts, and JSON-RPC-only operations:
 
 ```json
 {
@@ -79,6 +82,12 @@ properties, operations, version, security context, and arguments to the actual i
     "description": "Short description of the resource",
     "tags": ["Windows"],
     "version": "0.1.0",
+    "jsonrpc": {
+        "executable": "<resource_name>",
+        "args": ["jsonrpc"],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "<resource_name>",
         "args": ["get", { "jsonInputArg": "--input", "mandatory": true }]
@@ -129,6 +138,8 @@ properties, operations, version, security context, and arguments to the actual i
 
 - Initialize localization with `rust_i18n::i18n!("locales", fallback = "en-us");`. Define user-facing
   strings in `locales/en-us.toml` and reference them with `t!("section.key", variable = value)`.
+- Add a `jsonrpc` subcommand that calls `dsc_lib_jsonrpc::serve` with a handler reusing the same
+  operation functions as the command-line subcommands. See the [JSON-RPC reference](./jsonrpc.md#rust-server).
 - Return `std::process::ExitCode` from `main`. Do not call `std::process::exit`, which bypasses
   cleanup and coverage collection.
 - Define named `u8` exit constants matching the manifest, for example `EXIT_INVALID_INPUT`.

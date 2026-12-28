@@ -41,8 +41,9 @@ properties:
     type: string
   tags:
     $ref: /<PREFIX>/<VERSION>/definitions/tags.yaml
-  # The loader rejects empty and duplicate operations; the enum admits only get, set, and test
-  # (9f39e338 lib/dsc-lib/src/dscresources/config_resource.rs:34-41,56-58,89-94).
+  # The loader rejects empty and duplicate operations; the enum admits get, set, test, delete,
+  # and export
+  # (lib/dsc-lib/src/dscresources/config_resource.rs:38-47,76-77,115-121).
   operations:
     title: Supported resource operations
     description: >-
@@ -50,8 +51,13 @@ properties:
     markdownDescription: |-
       Lists the operations DSC reports as capabilities for this resource.
 
-      Choose at least one of `get`, `set`, and `test`. List each operation only once. For
-      example, a resource that supports only `get` does not need to declare `set` or `test`.
+      Choose at least one of `get`, `set`, `test`, `delete`, and `export`. List each operation
+      only once. For example, a resource that supports only `get` does not need to declare `set`
+      or `test`.
+
+      Declare `delete` to let DSC remove an instance by removing its children in reverse order.
+      DSC then accepts the `_exist` property for the resource, so don't declare a parameter with
+      that name. Declare `export` to let DSC return the instance that the input describes.
     type: array
     uniqueItems: true
     minItems: 1
@@ -61,3 +67,5 @@ properties:
         - get
         - set
         - test
+        - delete
+        - export

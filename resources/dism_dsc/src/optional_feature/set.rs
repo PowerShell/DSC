@@ -4,11 +4,11 @@
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
-use crate::dism::DismSessionHandle;
+use crate::dism::DismSession;
 use crate::optional_feature::types::{FeatureState, OptionalFeatureList};
 use crate::util::get_computer_name;
 
-pub fn handle_set(input: &str) -> Result<String, String> {
+pub fn handle_set(session: &mut DismSession, input: &str) -> Result<String, String> {
     let feature_list: OptionalFeatureList = serde_json::from_str(input)
         .map_err(|e| t!("set.failedParseInput", err = e.to_string()).to_string())?;
 
@@ -16,7 +16,9 @@ pub fn handle_set(input: &str) -> Result<String, String> {
         return Err(t!("set.featuresArrayEmpty").to_string());
     }
 
-    let session = DismSessionHandle::open()?;
+    // Reacquire the session before each DISM call so a servicing operation that
+    // requires a reload is applied before the next read or entry.
+    session.get()?;
     let mut results = Vec::new();
     let mut reboot_required = false;
 
@@ -33,13 +35,13 @@ pub fn handle_set(input: &str) -> Result<String, String> {
 
         let needs_reboot = match desired_state {
             FeatureState::Installed => {
-                session.enable_feature(feature_name)?
+                session.get()?.enable_feature(feature_name)?
             }
             FeatureState::NotPresent => {
-                session.disable_feature(feature_name, false)?
+                session.get()?.disable_feature(feature_name, false)?
             }
             FeatureState::Removed => {
-                session.disable_feature(feature_name, true)?
+                session.get()?.disable_feature(feature_name, true)?
             }
             _ => {
                 return Err(t!(
@@ -52,7 +54,7 @@ pub fn handle_set(input: &str) -> Result<String, String> {
 
         reboot_required = reboot_required || needs_reboot;
 
-        let info = session.get_feature_info(feature_name)?;
+        let info = session.get()?.get_feature_info(feature_name)?;
         results.push(info);
     }
 

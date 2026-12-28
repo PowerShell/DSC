@@ -167,9 +167,9 @@ impl JsonSchema for DscSettingsCodeDefaults {
 pub const DSC_SETTINGS_CODE_DEFAULTS: DscSettingsCodeDefaults = DscSettingsCodeDefaults {
     resource_reuse: true,
     resource_timeouts: ResourceTimeoutsFileData {
-        initialize_timeout_ms: std::num::NonZeroU64::new(250),
+        initialize_timeout_ms: Some(CODE_DEFAULT_RESOURCE_LIFECYCLE_TIMEOUT_MS),
         request_timeout_ms: Some(0),
-        shutdown_timeout_ms: std::num::NonZeroU64::new(250),
+        shutdown_timeout_ms: Some(CODE_DEFAULT_RESOURCE_LIFECYCLE_TIMEOUT_MS),
     },
     forbid_ignore_settings_file: CODE_DEFAULT_FORBID_IGNORE_SETTINGS_FILE,
     ignore_settings_file: CODE_DEFAULT_IGNORE_SETTINGS_FILE,

@@ -7,7 +7,7 @@ use crate::functions::try_which::LookupCache;
 use crate::types::SemanticVersion;
 use dsc_lib_security_context::{get_security_context, SecurityContext};
 use serde_json::{Map, Value};
-use std::{collections::HashMap, path::PathBuf, sync::{Arc, OnceLock}};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, OnceLock}};
 
 use super::config_doc::{DataType, RestartRequired, SecurityContextKind};
 
@@ -55,6 +55,7 @@ pub struct Context {
     pub(crate) config_resource_stack: Vec<(String, String)>,
     pub config_root: Option<PathBuf>,
     pub(crate) resource_processes: std::sync::Arc<std::sync::Mutex<crate::dscresources::jsonrpc::ProcessPool>>,
+    pub(crate) schema_validators: Arc<super::schema_cache::ValidatorCache>,
     pub(crate) reuse_resources: bool,
     pub(crate) reuse_resource: bool,
     pub(crate) resource_progress: Option<crate::progress::ProgressBar>,
@@ -82,6 +83,11 @@ pub struct Context {
     pub references: Map<String, Value>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
+    /// The resource IDs of the instances whose what-if set DSC simulated from a test.
+    pub(crate) simulated_sets: HashSet<String>,
+    /// Set by the transport or adapter that ran a set when it simulated the what-if from a test.
+    /// The flag is shared with clones of the context, so an adapter can report it to its caller.
+    pub(crate) synthetic_what_if: Arc<std::sync::atomic::AtomicBool>,
     pub start_datetime: OffsetDateTime,
     pub state_changed: HashMap<String, bool>,
     pub stdout: Option<String>,
@@ -136,6 +142,7 @@ impl Context {
             config_resource_stack: Vec::new(),
             config_root: None,
             resource_processes: Default::default(),
+            schema_validators: Default::default(),
             reuse_resources: std::env::var("DSC_RESOURCE_REUSE_FORBIDDEN").as_deref() != Ok("1")
                 && crate::settings::global::get_or_init().resolved().resource_reuse.value,
             reuse_resource: true,
@@ -162,6 +169,8 @@ impl Context {
                 SecurityContext::Admin => SecurityContextKind::Elevated,
                 SecurityContext::User => SecurityContextKind::Restricted,
             },
+            simulated_sets: HashSet::new(),
+            synthetic_what_if: Arc::default(),
             start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,

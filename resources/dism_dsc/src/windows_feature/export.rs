@@ -3,11 +3,11 @@
 
 use rust_i18n::t;
 
-use crate::dism::DismSessionHandle;
+use crate::dism::DismSession;
 use crate::util::{WildcardFilterable, matches_wildcard};
 use crate::windows_feature::types::{FeatureState, WindowsFeatureInfo, WindowsFeatureList};
 
-pub fn handle_export(input: &str) -> Result<String, String> {
+pub fn handle_export(session: &mut DismSession, input: &str) -> Result<String, String> {
     let filters: Vec<WindowsFeatureInfo> = if input.trim().is_empty() {
         vec![WindowsFeatureInfo::default()]
     } else {
@@ -20,7 +20,7 @@ pub fn handle_export(input: &str) -> Result<String, String> {
         }
     };
 
-    let session = DismSessionHandle::open()?;
+    let session = session.get()?;
     let all_basics = session.get_all_feature_basics()?;
 
     let needs_full_info = filters

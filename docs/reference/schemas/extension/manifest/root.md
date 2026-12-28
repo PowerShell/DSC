@@ -61,7 +61,7 @@ change. Validate JSON-RPC definitions against the full extension manifest schema
 
 The `jsonrpc` object requires a nonempty `executable` and accepts an optional array of static
 string `args`. Don't mix `jsonrpc` with command fields such as `executable`, `args`, or `input`
-at the operation level. Initialize and shutdown timeouts must be positive and default to 250
+at the operation level. Initialize and shutdown timeouts must be positive and default to 1000
 milliseconds. The request timeout defaults to zero, meaning no timeout. Explicit DSC
 `resourceTimeouts` settings override these manifest defaults.
 

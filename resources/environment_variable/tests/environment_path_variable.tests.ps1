@@ -57,7 +57,25 @@ Describe 'Microsoft.Windows/EnvironmentPathVariable operations' -Skip:(!$IsWindo
 
         $test = $json | dsc resource test -r $resourceType -f - 2>$testdrive/error.log
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
-        ($test | ConvertFrom-Json).inDesiredState | Should -BeTrue
+        $test = $test | ConvertFrom-Json
+        $test.inDesiredState | Should -BeTrue
+        $test.differingProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Reports only value as differing when entries are missing' {
+        Set-ItemProperty -Path 'HKCU:\Environment' -Name $testName -Value 'C:\Existing' -Type String
+        $json = @{
+            name      = $testName
+            value     = @('C:\New')
+            delimiter = ';'
+            setAction = 'append'
+        } | ConvertTo-Json -Compress
+
+        $test = $json | dsc resource test -r $resourceType -f - 2>$testdrive/error.log
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $testdrive/error.log)
+        $test = $test | ConvertFrom-Json
+        $test.inDesiredState | Should -BeFalse
+        $test.differingProperties | Should -BeExactly @('value')
     }
 
     It 'Removes a path variable when _exist is false' {

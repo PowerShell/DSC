@@ -3,27 +3,62 @@
 
 Describe 'Tests for DSC server' {
     BeforeAll {
+        $originalPath = $env:PATH
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        $dscCommand = Get-Command dsc -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $source = Get-Item -LiteralPath $dscCommand.Source -ErrorAction Stop
+        $source = $source.ResolveLinkTarget($true) ?? $source
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'dsc') -ErrorAction Stop).FullName
+        $registryManifest = 'oci_registry.dsc.extension.json'
+        Get-ChildItem -LiteralPath $source.DirectoryName -Exclude $registryManifest |
+            Copy-Item -Destination $fixture -Recurse -ErrorAction Stop
+
+        # Keep local resources and adapters, but don't scan the original DSC installation.
+        $pathEntries = $originalPath -split [regex]::Escape([IO.Path]::PathSeparator) | Where-Object {
+            $_.TrimEnd('/', '\') -ne $source.DirectoryName
+        }
+        $env:PATH = (@($fixture) + @($pathEntries)) -join [IO.Path]::PathSeparator
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:DSC_RESOURCE_PATH = $fixture
+        $testDsc = Join-Path $fixture $source.Name
+        $extensions = & $testDsc -p none extension list --output-format json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not list MCP fixture extensions (exit code $LASTEXITCODE)."
+        }
+        if (($extensions | ConvertFrom-Json -ErrorAction Stop).type -contains 'Microsoft.Registry.OpenContainerInitiative/Discover') {
+            throw 'MCP fixture still has access to OCI registry discovery.'
+        }
+
         $processStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
-        $processStartInfo.FileName = "dsc"
+        $processStartInfo.FileName = $testDsc
         $processStartInfo.Arguments = "--trace-format plaintext server"
         $processStartInfo.UseShellExecute = $false
-        $processStartInfo.RedirectStandardError = $true
         $processStartInfo.RedirectStandardOutput = $true
         $processStartInfo.RedirectStandardInput = $true
         $processStartInfo.StandardInputEncoding = [System.Text.Encoding]::UTF8
         $processStartInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-        $processStartInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
         $mcp = [System.Diagnostics.Process]::Start($processStartInfo)
 
         function Send-McpRequest($request, [switch]$notify) {
-            $request = $request | ConvertTo-Json -Compress -Depth 10
-            $mcp.StandardInput.WriteLine($request)
+            $operation = $request.params.name ?? $request.method
+            if ($mcp.HasExited) {
+                throw "DSC MCP server exited with code $($mcp.ExitCode) before '$operation' (request $($request.id))."
+            }
+            $mcp.StandardInput.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
             $mcp.StandardInput.Flush()
             if (!$notify) {
-                while ($mcp.StandardOutput.Peek() -eq -1) {
-                    Start-Sleep -Milliseconds 100
+                $response = $mcp.StandardOutput.ReadLineAsync()
+                if (-not $response.Wait(30000)) {
+                    if (-not $mcp.HasExited) {
+                        $mcp.Kill($true)
+                    }
+                    throw "Timed out after 30 seconds waiting for DSC MCP '$operation' (request $($request.id))."
                 }
-                $stdout = $mcp.StandardOutput.ReadLine()
+                $stdout = $response.Result
+                if ($null -eq $stdout) {
+                    throw "DSC MCP server closed stdout without answering '$operation' (request $($request.id))."
+                }
                 return ($stdout | ConvertFrom-Json -Depth 30)
             }
         }
@@ -63,8 +98,25 @@ Describe 'Tests for DSC server' {
     }
 
     AfterAll {
-        $mcp.StandardInput.Close()
-        $mcp.WaitForExit()
+        try {
+            if ($mcp) {
+                try {
+                    if (-not $mcp.HasExited) {
+                        $mcp.StandardInput.Close()
+                        if (-not $mcp.WaitForExit(5000)) {
+                            $mcp.Kill($true)
+                            throw 'DSC MCP server did not exit within five seconds after stdin closed.'
+                        }
+                    }
+                } finally {
+                    $mcp.Dispose()
+                }
+            }
+        } finally {
+            $env:PATH = $originalPath
+            $env:DSC_RESOURCE_PATH = $originalResourcePath
+            $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+        }
     }
 
     It 'Tools/List works' {
@@ -76,6 +128,7 @@ Describe 'Tests for DSC server' {
         }
 
         $tools = @{
+            'invalidate_dsc_discovery_cache' = $false
             'invoke_dsc_action'     = $false
             'invoke_dsc_config'     = $false
             'invoke_dsc_expression' = $false
@@ -101,6 +154,69 @@ Describe 'Tests for DSC server' {
         }
         foreach ($tool in $tools.GetEnumerator()) {
             $tool.Value | Should -Be $true -Because "Tool '$($tool.Key)' was not found in the list of tools"
+        }
+    }
+
+    It 'Refreshes discovery and schemas in the running server after scoped invalidation' {
+        $manifestPath = Join-Path $fixture 'mcp-cache-test.dsc.resource.json'
+        $resourceType = 'Test/McpCacheInvalidation'
+        $manifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = $resourceType
+            version = '1.0.0'
+            get = @{ executable = 'unused' }
+            schema = @{ embedded = @{ type = 'object'; title = 'Original schema' } }
+        }
+        $invalidateRequest = @{
+            jsonrpc = '2.0'
+            id = 302
+            method = 'tools/call'
+            params = @{ name = 'invalidate_dsc_discovery_cache'; arguments = @{ path = $manifestPath } }
+        }
+        try {
+            $listRequest = @{
+                jsonrpc = '2.0'
+                id = 301
+                method = 'tools/call'
+                params = @{ name = 'list_dsc_resources'; arguments = @{} }
+            }
+            $response = Send-McpRequest -request $listRequest
+            $response.result.isError | Should -Not -BeTrue
+            $response.result.structuredContent.resources.type | Should -Not -Contain $resourceType
+
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -ErrorAction Stop
+            $response = Send-McpRequest -request $invalidateRequest
+            $response.result.structuredContent.invalidated | Should -BeTrue
+
+            $listRequest.id = 303
+            $response = Send-McpRequest -request $listRequest
+            $response.result.structuredContent.resources.type | Should -Contain $resourceType
+
+            $showRequest = @{
+                jsonrpc = '2.0'
+                id = 304
+                method = 'tools/call'
+                params = @{ name = 'show_dsc_resource'; arguments = @{ type = $resourceType } }
+            }
+            $response = Send-McpRequest -request $showRequest
+            $response.result.structuredContent.schema.title | Should -BeExactly 'Original schema'
+
+            $manifest.schema.embedded.title = 'Updated schema'
+            $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -ErrorAction Stop
+            $invalidateRequest.id = 305
+            $response = Send-McpRequest -request $invalidateRequest
+            $response.result.structuredContent.invalidated | Should -BeTrue
+
+            $showRequest.id = 306
+            $response = Send-McpRequest -request $showRequest
+            $response.result.structuredContent.version | Should -BeExactly '1.0.0'
+            $response.result.structuredContent.schema.title | Should -BeExactly 'Updated schema'
+        } finally {
+            if (Test-Path -LiteralPath $manifestPath) {
+                Remove-Item -LiteralPath $manifestPath -ErrorAction Stop
+                $invalidateRequest.id = 307
+                $null = Send-McpRequest -request $invalidateRequest
+            }
         }
     }
 

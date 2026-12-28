@@ -2,6 +2,8 @@
 // Licensed under the MIT License.
 
 #[cfg_attr(not(windows), allow(dead_code))]
+mod jsonrpc;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod rights;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod types;
@@ -54,6 +56,9 @@ fn main() -> ExitCode {
     }
 
     let operation = args[1].as_str();
+    if operation == "jsonrpc" {
+        return serve_jsonrpc(&args);
+    }
     if !matches!(operation, "get" | "set" | "test" | "export") {
         write_error(&t!("main.unknownOperation", operation = operation));
         return ExitCode::from(EXIT_INVALID_ARGS);
@@ -85,6 +90,26 @@ fn main() -> ExitCode {
         (_, target) => {
             write_error(&t!("main.unknownTarget", target = target));
             ExitCode::from(EXIT_INVALID_ARGS)
+        }
+    }
+}
+
+/// Serve resource operations over JSON-RPC on stdin and stdout. The command takes no options.
+#[cfg(windows)]
+fn serve_jsonrpc(args: &[String]) -> ExitCode {
+    if let Some(option) = args.get(2) {
+        write_error(&t!("main.unknownOption", option = option));
+        return ExitCode::from(EXIT_INVALID_ARGS);
+    }
+    match dsc_lib_jsonrpc::serve(
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        |params, _| jsonrpc::invoke(&jsonrpc::UserRights, params),
+    ) {
+        Ok(()) => ExitCode::from(EXIT_SUCCESS),
+        Err(error) => {
+            write_error(&error.to_string());
+            ExitCode::from(EXIT_SECURITY_POLICY_ERROR)
         }
     }
 }

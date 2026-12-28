@@ -8,7 +8,7 @@
             "tags": [
                 "Windows"
             ],
-            "version": "1.0.0",
+            "version": "1.0.1",
             "jsonrpc": {
                 "executable": "registry",
                 "args": [
@@ -94,7 +94,7 @@
             "tags": [
                 "Windows"
             ],
-            "version": "1.0.0",
+            "version": "1.0.1",
             "jsonrpc": {
                 "executable": "registry",
                 "args": [

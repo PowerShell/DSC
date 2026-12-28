@@ -34,9 +34,9 @@ crate::macros::test_dsc_repo_schema! {
             input_json: json!({
                 "resourceReuse": {"value": true, "scope": "default"},
                 "resourceTimeouts": {
-                    "initializeTimeoutMS": {"value": 250, "scope": "default"},
+                    "initializeTimeoutMS": {"value": 1000, "scope": "default"},
                     "requestTimeoutMS": {"value": 0, "scope": "default"},
-                    "shutdownTimeoutMS": {"value": 250, "scope": "default"}
+                    "shutdownTimeoutMS": {"value": 1000, "scope": "default"}
                 },
                 "forbidIgnoreSettingsFile": {
                     "value": false,

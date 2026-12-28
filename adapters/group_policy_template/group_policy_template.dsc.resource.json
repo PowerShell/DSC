@@ -2,13 +2,20 @@
     "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
     "type": "Microsoft.Adapter/GroupPolicyTemplate",
     "author": "Microsoft Corporation",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "kind": "adapter",
     "description": "Adapts Windows Group Policy ADMX templates into DSC resources.",
     "tags": [
         "Windows",
         "GroupPolicy"
     ],
+    "jsonrpc": {
+        "executable": "group_policy_template",
+        "args": [
+            "jsonrpc"
+        ],
+        "shutdownTimeoutMS": 5000
+    },
     "adapter": {
         "list": {
             "executable": "group_policy_template",
