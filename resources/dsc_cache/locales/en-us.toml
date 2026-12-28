@@ -3,4 +3,10 @@ _version = 1
 [main]
 about = "Discover cached DSC resources and manage cache cleanup settings."
 input = "The JSON settings input."
+jsonrpc = "Serve resource operations over JSON-RPC."
 invalidInput = "Invalid cache settings input: %{error}"
+
+[jsonrpc]
+missingProperties = "The JSON-RPC operation requires properties."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

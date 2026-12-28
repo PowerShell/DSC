@@ -2,7 +2,7 @@ _version = 1
 
 [main]
 missingArguments = "Missing operation and resource type arguments"
-usage = "Usage: dism_dsc <get|set|export> <optional-feature|feature-on-demand|windows-feature> [--input <JSON>]"
+usage = "Usage: dism_dsc <get|set|export> <optional-feature|feature-on-demand|windows-feature> [--input <JSON>] | dism_dsc jsonrpc"
 windowsOnly = "This resource is only supported on Windows"
 unknownOperation = "Unknown operation '%{operation}'"
 unknownResourceType = "Unknown resource type '%{resource_type}'. Expected 'optional-feature', 'feature-on-demand', or 'windows-feature'"
@@ -50,6 +50,7 @@ functionNotFound = "Failed to find function '%{name}' in dismapi.dll"
 initializeFailed = "DismInitialize failed: HRESULT %{hr}"
 notSupportedAppx = "This resource currently is not supported when installed via Appx"
 openSessionFailed = "DismOpenSession failed: HRESULT %{hr}"
+closeSessionFailed = "DismCloseSession failed: HRESULT %{hr}"
 getFeatureInfoFailed = "DismGetFeatureInfo failed for '%{name}': HRESULT %{hr}"
 enableFeatureFailed = "DismEnableFeature failed for '%{name}': HRESULT %{hr}"
 disableFeatureFailed = "DismDisableFeature failed for '%{name}': HRESULT %{hr}"
@@ -64,3 +65,10 @@ removeCapabilityFailed = "DismRemoveCapability failed for '%{name}': HRESULT %{h
 whatIfEnable = "Would enable feature '%{name}'"
 whatIfDisable = "Would disable feature '%{name}' (remove payload: false)"
 whatIfRemove = "Would remove feature '%{name}' (remove payload: true)"
+
+[jsonrpc]
+invalidParams = "Invalid JSON-RPC parameters."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unsupportedWhatIf = "Resource '%{resource}' does not support what-if for the '%{operation}' operation."
+emptyList = "The '%{property}' array cannot be empty for the '%{operation}' operation."

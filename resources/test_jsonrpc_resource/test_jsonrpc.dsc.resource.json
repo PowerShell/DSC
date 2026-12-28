@@ -1,0 +1,25 @@
+{
+    "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+    "type": "Test/JsonRpcResource",
+    "description": "Test fixture for DSC's shared JSON-RPC resource server",
+    "version": "0.1.0",
+    "jsonrpc": {
+        "executable": "test_jsonrpc_resource",
+        "initializeTimeoutMS": 2000,
+        "shutdownTimeoutMS": 2000
+    },
+    "get": {},
+    "export": {},
+    "schema": {
+        "embedded": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "required": ["value"],
+            "properties": {
+                "value": {"type": "string"},
+                "getCount": {"type": "integer", "readOnly": true}
+            },
+            "additionalProperties": false
+        }
+    }
+}

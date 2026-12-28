@@ -6,8 +6,7 @@ Describe 'Assertion resource tests' -Skip:(!$IsWindows) {
         @{ operation = 'get' }
         @{ operation = 'set' }
         @{ operation = 'test' }
-# TODO: Add export to test when https://github.com/PowerShell/DSC/issues/428 is fixed
-#        @{ operation = 'export' }
+        @{ operation = 'export' }
     ) {
         param($operation)
         $jsonPath = Join-Path $PSScriptRoot '../../examples/assertion.dsc.yaml'

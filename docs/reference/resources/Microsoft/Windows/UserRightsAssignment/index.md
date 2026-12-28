@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/UserRightsAssignment resource reference documentation
-ms.date:     10/19/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/UserRightsAssignment
 ---
@@ -14,10 +14,11 @@ Manage which accounts hold a Windows user right or privilege.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [Windows, Security, UserRights]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows, Security, UserRights]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -56,6 +57,11 @@ The resource reads and writes the policy through the Local Security Authority (L
 rights APIs, not through `secedit`, so it needs no template files and works on any system
 language. Accounts are compared by security identifier (SID), so `Administrators`,
 `BUILTIN\Administrators` and `S-1-5-32-544` all refer to the same holder.
+
+DSC invokes the resource over a reusable JSON-RPC process by default, so a configuration with
+several instances of the resource starts a single `windows_security_policy jsonrpc` process. When
+resource reuse is disabled, DSC uses the existing executable commands instead. You can also
+continue to invoke the `windows_security_policy` commands directly.
 
 Windows defines the following user rights:
 
@@ -114,6 +120,9 @@ Windows defines the following user rights:
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - All operations, including **Get**, **Test** and **Export**, require an elevated (administrator)
@@ -351,7 +360,9 @@ bundled under `$defs` in the manifest.
 
 ## Exit codes
 
-The resource returns the following exit codes from operations:
+The resource returns the following exit codes from operations invoked through the executable
+commands. Over JSON-RPC, the resource reports operation failures as JSON-RPC errors with the same
+messages, and the process exit code only reflects whether the protocol session ended normally.
 
 - [0](#exit-code-0) - Success
 - [1](#exit-code-1) - Invalid arguments

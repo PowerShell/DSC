@@ -4,7 +4,7 @@
     "author": "Microsoft Corporation",
     "version": "0.1.0",
     "kind": "adapter",
-    "deprecationMessage": "Use the 'Microsoft.Adapters/PowerShell' adapter instead.",
+    "deprecationMessage": "Use the 'Microsoft.Adapter/PowerShell' adapter instead.",
     "description": "Resource adapter to classic DSC Powershell resources.",
     "tags": [
       "PowerShell"

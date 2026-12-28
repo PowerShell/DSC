@@ -10,7 +10,15 @@
     ],
     "type": "Microsoft.Windows/FeatureOnDemandList",
     "author": "Microsoft Corporation",
-    "version": "0.1.1",
+    "version": "0.2.0",
+    "jsonrpc": {
+        "executable": "dism_dsc",
+        "args": [
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "dism_dsc",
         "args": [

@@ -31,7 +31,7 @@ properties:
     markdownDescription: |-
       Limits how long DSC waits for the response to the `initialize` request, in milliseconds.
 
-      Use a positive integer. The code default is `250`.
+      Use a positive integer. The code default is `1000`.
     # NonZeroU64 (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:13-14).
     type: integer
     minimum: 1
@@ -60,7 +60,7 @@ properties:
 
       DSC first waits for the response to `shutdown`. After that response, DSC uses the same
       timeout again to send `exit` and wait for the process to exit. Use a positive integer. The
-      code default is `250`.
+      code default is `1000`.
     # NonZeroU64 (9f39e338 lib/dsc-lib/src/settings/fields/resource_timeouts.rs:17-18).
     type: integer
     minimum: 1

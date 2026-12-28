@@ -3,10 +3,10 @@
 
 use rust_i18n::t;
 
-use crate::dism::DismSessionHandle;
+use crate::dism::DismSession;
 use crate::feature_on_demand::types::{CapabilityState, FeatureOnDemandInfo, FeatureOnDemandList};
 
-pub fn handle_get(input: &str) -> Result<String, String> {
+pub fn handle_get(session: &mut DismSession, input: &str) -> Result<String, String> {
     let capability_list: FeatureOnDemandList = serde_json::from_str(input)
         .map_err(|e| t!("fod_get.failedParseInput", err = e.to_string()).to_string())?;
 
@@ -14,7 +14,7 @@ pub fn handle_get(input: &str) -> Result<String, String> {
         return Err(t!("fod_get.capabilitiesArrayEmpty").to_string());
     }
 
-    let session = DismSessionHandle::open()?;
+    let session = session.get()?;
     let mut results = Vec::new();
 
     for cap_input in &capability_list.capabilities {

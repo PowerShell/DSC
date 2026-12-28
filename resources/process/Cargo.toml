@@ -1,6 +1,6 @@
 [package]
 name = "dsc-resource-process"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [build-dependencies]
@@ -11,6 +11,7 @@ name = "process"
 path = "src/main.rs"
 
 [dependencies]
+dsc-lib-jsonrpc = { workspace = true }
 regex = { workspace = true }
 rust-i18n = { workspace = true }
 sysinfo = { workspace = true }

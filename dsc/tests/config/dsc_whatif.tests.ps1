@@ -239,4 +239,131 @@ Describe 'whatif tests' {
         $actual_result.results[0].result.changedProperties | Should -Be $null
         $actual_result.results.Count | Should -Be 1
     }
+
+    Context 'Compliant synthetic what-if' {
+        BeforeAll {
+            $script:previousResourcePath = $env:DSC_RESOURCE_PATH
+            $script:previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+            $env:DSC_RESOURCE_PATH = $null
+            $dscHome = Split-Path (Get-Command dsc -ErrorAction Stop).Source -Parent
+            $pwshHome = Split-Path (Get-Command pwsh -ErrorAction Stop).Source -Parent
+            $env:DSC_RESTRICTED_PATH = @($TestDrive, $dscHome, $pwshHome) -join [System.IO.Path]::PathSeparator
+
+            $resourceScript = Join-Path $TestDrive 'compliant-whatif-resource.ps1'
+            @'
+param([string]$Operation)
+$ErrorActionPreference = 'Stop'
+$inputObj = $input | Out-String | ConvertFrom-Json
+if ($inputObj.logPath) {
+    Add-Content -LiteralPath $inputObj.logPath -Value $Operation
+}
+if ($Operation -eq 'set') {
+    throw 'set must not be invoked during compliant synthetic what-if'
+}
+$state = @{
+    value          = 'observed'
+    extra          = 'from-system'
+    logPath        = $inputObj.logPath
+    emitRefreshEnv = [bool]$inputObj.emitRefreshEnv
+}
+if ($inputObj.emitRefreshEnv) {
+    $state._metadata = @{ _refreshEnv = $true; custom = 'preserved' }
+}
+if ($Operation -eq 'test') {
+    $state._inDesiredState = $true
+}
+$state | ConvertTo-Json -Depth 10 -Compress
+'@ | Set-Content -LiteralPath $resourceScript
+
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type      = 'Test/CompliantSyntheticWhatIf'
+                version   = '1.0.0'
+                get       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $resourceScript, 'get'); input = 'stdin' }
+                test      = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $resourceScript, 'test'); input = 'stdin'; return = 'state' }
+                set       = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $resourceScript, 'set'); input = 'stdin'; return = 'state'; implementsPretest = $false }
+                schema    = @{
+                    embedded = @{
+                        type       = 'object'
+                        properties = @{
+                            value           = @{ type = 'string' }
+                            extra           = @{ type = 'string' }
+                            logPath         = @{ type = 'string' }
+                            emitRefreshEnv  = @{ type = 'boolean' }
+                            _inDesiredState = @{ type = 'boolean' }
+                            _metadata       = @{ type = 'object' }
+                        }
+                    }
+                }
+            } | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'compliant-whatif.dsc.resource.json')
+        }
+
+        AfterAll {
+            $env:DSC_RESOURCE_PATH = $script:previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $script:previousRestrictedPath
+        }
+
+        It 'Preserves observed state and reports no changes for compliant non-adapter resource' {
+            $logPath = Join-Path $TestDrive 'compliant-nonadapter-whatif.log'
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'item'
+                        type       = 'Test/CompliantSyntheticWhatIf'
+                        properties = @{
+                            value   = 'desired'
+                            logPath = $logPath
+                        }
+                    }
+                )
+            }
+
+            $errorPath = Join-Path $TestDrive 'compliant-nonadapter-whatif-err.log'
+            $out = dsc config set --what-if -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+            $out.hadErrors | Should -BeFalse
+            $out.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'whatIf'
+            $calls = @(Get-Content -LiteralPath $logPath)
+            $calls | Should -Contain 'test'
+            $calls | Should -Not -Contain 'set'
+            $out.results[0].result.beforeState.value | Should -BeExactly 'observed'
+            $out.results[0].result.beforeState.extra | Should -BeExactly 'from-system'
+            $out.results[0].result.beforeState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $out.results[0].result.afterState.value | Should -BeExactly 'observed'
+            $out.results[0].result.afterState.extra | Should -BeExactly 'from-system'
+            $out.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_inDesiredState'
+            $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+        }
+
+        It 'Ignores _refreshEnv metadata during compliant synthetic what-if preview' {
+            $logPath = Join-Path $TestDrive 'compliant-whatif-refreshenv.log'
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{
+                        name       = 'item'
+                        type       = 'Test/CompliantSyntheticWhatIf'
+                        properties = @{
+                            value          = 'desired'
+                            logPath        = $logPath
+                            emitRefreshEnv = $true
+                        }
+                    }
+                )
+            }
+
+            $errorPath = Join-Path $TestDrive 'compliant-whatif-refreshenv-err.log'
+            $out = dsc -l info config set --what-if -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+            $infoLog = Get-Content -LiteralPath $errorPath -Raw
+            $LASTEXITCODE | Should -Be 0 -Because $infoLog
+            $out.hadErrors | Should -BeFalse
+            $infoLog | Should -Match "Resource returned '_refreshEnv' which is ignored in what-if mode"
+            $infoLog | Should -Not -Match "Resource returned '_refreshEnv' which indicates environment variable refresh is needed"
+            $out.results[0].metadata._refreshEnv | Should -BeNullOrEmpty
+            $out.results[0].metadata.custom | Should -BeExactly 'preserved'
+            $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+        }
+    }
 }

@@ -9,7 +9,15 @@
     ],
     "type": "Microsoft.Windows/UpdateList",
     "author": "Microsoft Corporation",
-    "version": "0.1.1",
+    "version": "0.2.0",
+    "jsonrpc": {
+        "executable": "wu_dsc",
+        "args": [
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "wu_dsc",
         "args": [
@@ -18,6 +26,7 @@
         "input": "stdin"
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "wu_dsc",
         "args": [
             "set",

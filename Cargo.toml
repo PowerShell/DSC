@@ -9,6 +9,7 @@ members = [
     "grammars/tree-sitter-ssh-server-config",
     "lib/dsc-lib-jsonschema-macros",
     "lib/dsc-lib-jsonschema",
+    "lib/dsc-lib-jsonrpc",
     "lib/dsc-lib-osinfo",
     "lib/dsc-lib-pal",
     "lib/dsc-lib-registry",
@@ -24,6 +25,7 @@ members = [
     "resources/registry",
     "resources/runcommandonset",
     "resources/sshdconfig",
+    "resources/test_jsonrpc_resource",
     "resources/windows_firewall",
     "resources/windows_service",
     "resources/WindowsUpdate",
@@ -51,6 +53,7 @@ default-members = [
     "grammars/tree-sitter-ssh-server-config",
     "lib/dsc-lib-jsonschema-macros",
     "lib/dsc-lib-jsonschema",
+    "lib/dsc-lib-jsonrpc",
     "lib/dsc-lib-osinfo",
     "lib/dsc-lib-pal",
     "lib/dsc-lib-registry",
@@ -66,6 +69,7 @@ default-members = [
     "resources/registry",
     "resources/runcommandonset",
     "resources/sshdconfig",
+    "resources/test_jsonrpc_resource",
     "resources/windows_firewall",
     "resources/windows_service",
     "resources/WindowsUpdate",
@@ -96,6 +100,7 @@ Windows = [
     "grammars/tree-sitter-ssh-server-config",
     "lib/dsc-lib-jsonschema-macros",
     "lib/dsc-lib-jsonschema",
+    "lib/dsc-lib-jsonrpc",
     "lib/dsc-lib-osinfo",
     "lib/dsc-lib-pal",
     "lib/dsc-lib-registry",
@@ -111,6 +116,7 @@ Windows = [
     "resources/registry",
     "resources/runcommandonset",
     "resources/sshdconfig",
+    "resources/test_jsonrpc_resource",
     "resources/windows_firewall",
     "resources/windows_service",
     "resources/WindowsUpdate",
@@ -134,6 +140,7 @@ macOS = [
     "grammars/tree-sitter-ssh-server-config",
     "lib/dsc-lib-jsonschema-macros",
     "lib/dsc-lib-jsonschema",
+    "lib/dsc-lib-jsonrpc",
     "lib/dsc-lib-osinfo",
     "lib/dsc-lib-security_context",
     "lib/dsc-lib-telemetry",
@@ -145,6 +152,7 @@ macOS = [
     "resources/process",
     "resources/runcommandonset",
     "resources/sshdconfig",
+    "resources/test_jsonrpc_resource",
     "tools/dsctest",
     "tools/test_group_resource",
     "xtask",
@@ -159,6 +167,7 @@ Linux = [
     "grammars/tree-sitter-ssh-server-config",
     "lib/dsc-lib-jsonschema-macros",
     "lib/dsc-lib-jsonschema",
+    "lib/dsc-lib-jsonrpc",
     "lib/dsc-lib-osinfo",
     "lib/dsc-lib-security_context",
     "lib/dsc-lib-telemetry",
@@ -170,6 +179,7 @@ Linux = [
     "resources/process",
     "resources/runcommandonset",
     "resources/sshdconfig",
+    "resources/test_jsonrpc_resource",
     "tools/dsctest",
     "tools/test_group_resource",
     "xtask",
@@ -363,6 +373,7 @@ dsc-lib-jsonschema = { path = "lib/dsc-lib-jsonschema" }
 dsc-lib-jsonschema-macros = { path = "lib/dsc-lib-jsonschema-macros" }
 dsc-lib-osinfo = { path = "lib/dsc-lib-osinfo" }
 dsc-lib-registry = { path = "lib/dsc-lib-registry" }
+dsc-lib-jsonrpc = { path = "lib/dsc-lib-jsonrpc" }
 dsc-lib-security_context = { path = "lib/dsc-lib-security_context" }
 dsc-lib-telemetry = { path = "lib/dsc-lib-telemetry" }
 dsc-lib-acl = { path = "lib/dsc-lib-acl" }

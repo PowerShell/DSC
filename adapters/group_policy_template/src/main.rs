@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod admx;
+#[cfg(any(windows, test))]
+mod jsonrpc;
 #[cfg(windows)]
 mod registry;
 
@@ -36,6 +38,16 @@ fn main() -> ExitCode {
     };
 
     let result = match operation {
+        "jsonrpc" => {
+            let mut stdout = std::io::stdout().lock();
+            return match dsc_lib_jsonrpc::serve(std::io::stdin().lock(), &mut stdout, |params, _| jsonrpc::invoke(params)) {
+                Ok(()) => ExitCode::from(EXIT_SUCCESS),
+                Err(error) => {
+                    write_error(&error.to_string());
+                    ExitCode::from(EXIT_RESOURCE_ERROR)
+                }
+            };
+        }
         "list" => admx::list_resources(),
         "get" | "set" => {
             let Some(resource_type) = argument_value(&args, "--resource-type") else {

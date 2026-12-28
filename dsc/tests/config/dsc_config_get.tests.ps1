@@ -209,7 +209,7 @@ Describe 'dsc config get tests' {
         $LASTEXITCODE | Should -Be 0
     }
 
-    It 'embedded schema should only be retrieved once for multiple instances of the same resource' {
+    It 'retrieves the Echo schema from cache for a second instance of the resource' {
         $config_yaml = @"
             `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
             resources:
@@ -227,7 +227,7 @@ Describe 'dsc config get tests' {
         $LASTEXITCODE | Should -Be 0 -Because $errorLog
         $result.hadErrors | Should -BeFalse
         $result.results.Count | Should -Be 2
-        $errorLog | Should -BeLike "*Retrieved schema for resource 'Microsoft.DSC.Debug/Echo' with version '1.0.0' from cache*"
+        $errorLog | Should -BeLike "*Retrieved schema for resource 'Microsoft.DSC.Debug/Echo' with version '1.1.0' from cache*"
     }
 
     It 'retrieves command resource schema from cache for multiple instances of the same resource' {

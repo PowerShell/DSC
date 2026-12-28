@@ -1,5 +1,11 @@
 _version = 1
 
+[jsonrpc]
+invalidParams = "Invalid JSON-RPC parameters: 'properties' must be an object with a required 'executable' string."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"
+unsupportedWhatIf = "The resource doesn't support what-if execution."
+
 [main]
 emptyStdin = "Input from STDIN is empty"
 invalidTraceLevel = "Defaulting to Info, invalid trace level defined in DSC_TRACE_LEVEL env var"

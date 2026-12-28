@@ -6,6 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use crate::settings::DscSettingsResolvedField;
 
+pub(crate) const CODE_DEFAULT_RESOURCE_LIFECYCLE_TIMEOUT_MS: NonZeroU64 = NonZeroU64::new(1000).unwrap();
+
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(inline)]
@@ -32,9 +34,9 @@ pub struct ResourceTimeoutsResolvedSettings {
 impl Default for ResourceTimeoutsResolvedSettings {
     fn default() -> Self {
         Self {
-            initialize_timeout_ms: DscSettingsResolvedField::for_code_default(NonZeroU64::new(250).unwrap()),
+            initialize_timeout_ms: DscSettingsResolvedField::for_code_default(CODE_DEFAULT_RESOURCE_LIFECYCLE_TIMEOUT_MS),
             request_timeout_ms: DscSettingsResolvedField::for_code_default(0),
-            shutdown_timeout_ms: DscSettingsResolvedField::for_code_default(NonZeroU64::new(250).unwrap()),
+            shutdown_timeout_ms: DscSettingsResolvedField::for_code_default(CODE_DEFAULT_RESOURCE_LIFECYCLE_TIMEOUT_MS),
         }
     }
 }

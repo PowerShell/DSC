@@ -184,6 +184,61 @@ Describe 'Default Shell Configuration Tests' -Skip:(!$IsWindows -or !$isElevated
         }
     }
 
+    Context 'JSON-RPC' {
+        BeforeAll {
+            function Invoke-DefaultShellRpc {
+                param([hashtable]$Parameters)
+
+                $Parameters.resourceType = 'Microsoft.OpenSSH.SSHD/Windows'
+                $requests = @(
+                    @{ jsonrpc = '2.0'; id = 0; method = 'initialize'; params = @{ protocolVersions = @(1) } }
+                    @{ jsonrpc = '2.0'; id = 1; method = 'dsc_invoke'; params = $Parameters }
+                    @{ jsonrpc = '2.0'; id = 2; method = 'shutdown' }
+                    @{ jsonrpc = '2.0'; method = 'exit' }
+                )
+                $responses = $requests | ForEach-Object { $_ | ConvertTo-Json -Depth 10 -Compress } |
+                    sshdconfig jsonrpc 2>$TestDrive\error.log | ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $TestDrive\error.log -Raw)
+                $responses | Should -HaveCount 3
+                $responses[1]
+            }
+        }
+
+        It 'Should get configured default shell state' {
+            $testShell = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+            New-ItemProperty -Path $RegistryPath -Name "DefaultShell" -Value $testShell
+            New-ItemProperty -Path $RegistryPath -Name "DefaultShellCommandOption" -Value "/c"
+            New-ItemProperty -Path $RegistryPath -Name "DefaultShellEscapeArguments" -Value 1 -Type DWord
+
+            $response = Invoke-DefaultShellRpc -Parameters @{ operation = 'get'; executionType = 'actual' }
+
+            $response.result.shell | Should -Be $testShell
+            $response.result.cmdOption | Should -Be "/c"
+            $response.result.escapeArguments | Should -BeTrue
+        }
+
+        It 'Should get empty state when no default shell is configured' {
+            $response = Invoke-DefaultShellRpc -Parameters @{ operation = 'get'; executionType = 'actual' }
+
+            $response.PSObject.Properties.Name | Should -Contain 'result'
+            $response.result.PSObject.Properties | Should -BeNullOrEmpty
+        }
+
+        It 'Should preview set without changing the registry' {
+            $testShell = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+            $response = Invoke-DefaultShellRpc -Parameters @{
+                operation = 'set'
+                executionType = 'whatIf'
+                properties = @{ shell = $testShell; cmdOption = "/c"; escapeArguments = $false }
+            }
+
+            $response.result.shell | Should -Be $testShell
+            $response.result.cmdOption | Should -Be "/c"
+            $response.result.escapeArguments | Should -BeFalse
+            Get-ItemProperty -Path $RegistryPath -Name "DefaultShell" -ErrorAction Ignore | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Set default shell with null value' {
         It 'Should clear existing default shell when set to null' {
             $testShell = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"

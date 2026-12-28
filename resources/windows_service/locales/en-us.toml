@@ -1,8 +1,8 @@
 _version = 1
 
 [main]
-missingOperation = "Missing operation. Usage: windows_service get --input <json> | set [--what-if] --input <json> | restart [--what-if] --input <json> | export [--input <json>]"
-unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, restart, or export"
+missingOperation = "Missing operation. Usage: windows_service get --input <json> | set [--what-if] --input <json> | restart [--what-if] --input <json> | export [--input <json>] | jsonrpc"
+unknownOperation = "Unknown operation: '%{operation}'. Expected: get, set, restart, export, or jsonrpc"
 missingInput = "Missing --input argument"
 missingInputValue = "Missing value for --input argument"
 invalidJson = "Invalid JSON input: %{error}"
@@ -49,3 +49,8 @@ whatIfDeleteServiceNotFound = "Service '%{name}' does not exist; no delete neede
 [restart]
 invalidName = "'name' must be a non-empty service name without null characters"
 whatIfRestartService = "Would restart service '%{name}'"
+
+[jsonrpc]
+missingProperties = "JSON-RPC operation requires properties."
+unsupportedResource = "Unsupported JSON-RPC resource type: %{resource}"
+unsupportedOperation = "Unsupported JSON-RPC resource operation: %{operation}"

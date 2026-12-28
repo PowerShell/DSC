@@ -477,6 +477,10 @@ fn get_metadata_from_result(mut context: Option<&mut Context>, properties: &mut 
                                 info!("{}", t!("configure.mod.metadataRefreshEnvOnlyAffectsSet", operation = operation));
                                 continue;
                             }
+                            if context.execution_type != ExecutionKind::Actual {
+                                info!("{}", t!("configure.mod.metadataRefreshEnvIgnoredInWhatIf"));
+                                continue;
+                            }
                         } else {
                             debug!("{}", t!("configure.mod.metadataRefreshEnvNoOperationContext"));
                             continue;
@@ -2080,5 +2084,29 @@ mod tests {
     #[test]
     fn filter_input_invalid_json_is_error() {
         assert!(parse_export_filter_input("not json").is_err());
+    }
+
+    #[test]
+    fn refresh_env_metadata_is_ignored_during_what_if() {
+        let mut context = Context::new();
+        context.operation = Some(Operation::Set);
+        context.execution_type = ExecutionKind::WhatIf;
+        let mut properties = json!({
+            "value": "current",
+            "_metadata": {
+                "_refreshEnv": true,
+                "custom": "kept"
+            }
+        });
+        let mut metadata = Metadata {
+            microsoft: None,
+            other: Map::new(),
+        };
+        let mut execution_information = ExecutionInformation::default();
+
+        get_metadata_from_result(Some(&mut context), &mut properties, &mut metadata, &mut execution_information).unwrap();
+
+        assert!(!metadata.other.contains_key("_refreshEnv"));
+        assert_eq!(metadata.other.get("custom"), Some(&json!("kept")));
     }
 }

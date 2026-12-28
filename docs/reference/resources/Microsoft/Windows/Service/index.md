@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Windows/Service resource reference documentation
-ms.date:     05/08/2026
+ms.date:     12/23/2026
 ms.topic:    reference
 title:       Microsoft.Windows/Service
 ---
@@ -14,10 +14,11 @@ Manage Windows services.
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
-Kind       : resource
-Tags       : [Windows]
-Author     : Microsoft
+Version           : 0.2.0
+Kind              : resource
+Tags              : [Windows]
+Author            : Microsoft
+MinimumDSCVersion : 3.4.0
 ```
 
 ## Instance definition syntax
@@ -43,8 +44,10 @@ resources:
 ## Description
 
 The `Microsoft.Windows/Service` resource enables you to idempotently manage the configuration and
-runtime state of Windows services registered with the Service Control Manager (SCM). The resource
-can:
+runtime state of Windows services registered with the Service Control Manager (SCM). DSC invokes
+the resource over a reusable JSON-RPC process by default. When resource reuse is disabled, DSC uses
+the existing executable commands instead. You can also continue to invoke the `windows_service`
+commands directly. The resource can:
 
 - Retrieve the full configuration and status of a service.
 - Change the start type, status, description, display name, logon account, error control,
@@ -58,6 +61,9 @@ can:
 > resource is automatically available.
 
 ## Requirements
+
+The JSON-RPC resource package requires DSC 3.4.0 or later. If you use DSC 3.2 or 3.3, keep using
+the previous version of the package that doesn't use JSON-RPC.
 
 - The resource is only usable on a Windows system.
 - **Set** operations require an elevated (administrator) process context. Running `dsc` without

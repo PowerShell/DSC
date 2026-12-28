@@ -7,7 +7,15 @@
         "Windows"
     ],
     "condition": "[not(equals(tryWhich('sshd'), null()))]",
-    "version": "0.1.0",
+    "version": "0.2.0",
+    "jsonrpc": {
+        "executable": "sshdconfig",
+        "args": [
+            "jsonrpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
+    },
     "get": {
         "executable": "sshdconfig",
         "args": [
@@ -17,6 +25,7 @@
         ]
     },
     "set": {
+        "supportsWhatIf": true,
         "executable": "sshdconfig",
         "args": [
             "set",
