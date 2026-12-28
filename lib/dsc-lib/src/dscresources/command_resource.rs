@@ -375,7 +375,12 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
         },
         None => {
             // perform a get and compare the result to the expected state
-            let get_result = invoke_get(resource, desired, context)?;
+            let diagnostic_context = sensitive.then(|| {
+                let mut child = context.clone();
+                child.mark_inherited_inputs_sensitive();
+                child
+            });
+            let get_result = invoke_get(resource, desired, diagnostic_context.as_ref().unwrap_or(context))?;
             // for changed_properties, we compare post state to pre state
             let actual_state = match get_result {
                 GetResult::Group(results) => {
@@ -1037,7 +1042,11 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                 },
                 GetResult::Resource(response) => {
                     if is_single_resource_adapter(resource, context) {
-                        verify_json(resource, &serde_json::to_string(&response.actual_state)?, context, ValidationKind::Export)?;
+                        let target = context.target_resource.as_ref().unwrap_or(resource);
+                        let filter = input.unwrap_or_default();
+                        let sensitive = operation_input_is_sensitive(resource, target, filter, context)
+                            || context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed);
+                        verify_json(resource, &serde_json::to_string(&response.actual_state)?, context, ValidationKind::Export { sensitive })?;
                     }
                     instances.push(response.actual_state);
                 }
@@ -1095,7 +1104,7 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
         };
         if resource.kind == Kind::Resource || is_single_resource_adapter(resource, context) {
             debug!("{}", t!("dscresources.commandResource.exportVerifyOutput", resource = &resource.type_name, executable = &export.executable));
-            verify_json(resource, line, context, ValidationKind::Export)?;
+            verify_json(resource, line, context, ValidationKind::Export { sensitive: redact_diagnostics })?;
         }
         instances.push(instance);
     }
@@ -1606,16 +1615,16 @@ enum ValidationKind {
     Input,
     GetFilter,
     Output { sensitive: bool },
-    Export,
+    Export { sensitive: bool },
 }
 
 impl ValidationKind {
     fn is_returned_state(self) -> bool {
-        matches!(self, Self::Output { .. } | Self::Export)
+        matches!(self, Self::Output { .. } | Self::Export { .. })
     }
 
     fn hide_values(self, context: &Context) -> bool {
-        matches!(self, Self::Output { sensitive: true })
+        matches!(self, Self::Output { sensitive: true } | Self::Export { sensitive: true })
             || context.has_sensitive_evaluated_inputs()
             || (self.is_returned_state() && context.has_sensitive_expression_inputs())
     }
@@ -1676,8 +1685,8 @@ fn returned_adapter_state_uses_target_schema_instead_of_input_validator() {
     context.target_resource = Some(target);
     assert!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Output { sensitive: false }).is_ok());
     assert!(matches!(verify_json(&adapter, r#"{"name":1}"#, &context, ValidationKind::Output { sensitive: false }), Err(DscError::Schema(_))));
-    assert!(verify_json(&adapter, r#"{"name":"test","requiredValue":"value"}"#, &context, ValidationKind::Export).is_ok());
-    assert!(matches!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Export), Err(DscError::Schema(_))));
+    assert!(verify_json(&adapter, r#"{"name":"test","requiredValue":"value"}"#, &context, ValidationKind::Export { sensitive: false }).is_ok());
+    assert!(matches!(verify_json(&adapter, r#"{"name":"test"}"#, &context, ValidationKind::Export { sensitive: false }), Err(DscError::Schema(_))));
     for kind in [ValidationKind::Input, ValidationKind::GetFilter] {
         let error = verify_json(&adapter, r#"{"name":"test"}"#, &context, kind).unwrap_err();
         assert!(error.to_string().contains("output-test-must-not-invoke-input-validator"), "{error}");
@@ -1828,7 +1837,9 @@ fn set_delete_args_are_sensitive(args: Option<&[SetDeleteArgKind]>, context: &Co
 }
 
 fn validation_input_is_sensitive(resource: &DscResource, input: &str, context: &Context) -> bool {
-    serde_json::from_str::<Value>(input).map_or(true, |value| {
+    get_args_are_sensitive(resource.manifest.as_ref().and_then(|manifest| manifest.validate.as_ref())
+        .and_then(|validate| validate.args.as_deref()), context)
+        || serde_json::from_str::<Value>(input).map_or(true, |value| {
         validation_input_diagnostics(resource, input, context, false) != value
     })
 }
@@ -1877,6 +1888,25 @@ fn validation_failure(resource: &DscResource, input: &str, context: &Context, hi
             .unwrap_or_else(|| t!("dscresources.commandResource.resourceInvalidJson").to_string())
     };
     DscError::Validation(reason)
+}
+
+#[test]
+fn validator_argument_sensitivity_redacts_failure_reason() {
+    use serde_json::json;
+    let mut resource = DscResource::new();
+    resource.schema = json!({"type": "object"}).as_object().cloned();
+    resource.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/ValidatorArgument", "version": "1.0.0",
+        "validate": {"executable": "validator", "args": [
+            {"expression": "[json('{\"secureString\":\"private-validator-argument\"}').secureString]"}
+        ]}
+    })).unwrap());
+    let context = Context::new();
+    let result = ValidateResult { valid: false, reason: Some("private-validator-argument".to_string()) };
+    let error = validation_failure(&resource, r#"{"name":"public"}"#, &context, false, result).to_string();
+    assert!(error.contains("redacted"), "{error}");
+    assert!(!error.contains("private-validator-argument"), "{error}");
 }
 
 #[test]

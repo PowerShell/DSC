@@ -97,6 +97,8 @@ pub struct Context {
     sensitive_names: HashSet<String>,
     sensitive_declarations: bool,
     pub(crate) inherited_sensitive_inputs: bool,
+    // Transport and adapter contexts can report sensitive arguments back to the configurator.
+    pub(crate) sensitive_invocation_arguments: Arc<std::sync::atomic::AtomicBool>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
     /// The resource IDs of the instances whose what-if set DSC simulated from a test.
@@ -379,6 +381,7 @@ impl Context {
             },
             simulated_sets: HashSet::new(),
             synthetic_what_if: Arc::default(),
+            sensitive_invocation_arguments: Arc::default(),
             start_datetime: super::local_now(),
             state_changed: HashMap::new(),
             stdout: None,

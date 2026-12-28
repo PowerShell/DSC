@@ -464,7 +464,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
                     }
                 }
             } else {
-                match validate_config(configurator.get_config(), progress_format) {
+                match validate_config(configurator.get_config(), progress_format, *as_group || *as_assert) {
                     Ok(()) => {
                         // valid, so do nothing
                     },
@@ -548,7 +548,7 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
 /// # Errors
 ///
 /// * `DscError` - The error that occurred.
-pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) -> Result<(), DscError> {
+pub fn validate_config(config: &Configuration, progress_format: ProgressFormat, inherited_sensitive: bool) -> Result<(), DscError> {
     // first validate against the config schema
     debug!("{}", t!("subcommand.validatingConfiguration"));
     let schema = serde_json::to_value(get_schema(SchemaType::Configuration))?;
@@ -601,6 +601,9 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
         };
 
         let mut context = Context::new();
+        if inherited_sensitive {
+            context.mark_inherited_inputs_sensitive();
+        }
         context.classify_configuration_inputs(config);
         context.restrict_resource_reuse(
             config.directives.as_ref().and_then(|directives| directives.reuse_resources),

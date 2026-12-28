@@ -99,7 +99,8 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Contex
 
 fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
     context.refresh_property_sensitivity(resource);
-    let sensitive = context.has_sensitive_expression_inputs() || reference_output_is_sensitive(context, resource, &value);
+    let sensitive = context.sensitive_invocation_arguments.load(Ordering::Relaxed)
+        || context.has_sensitive_expression_inputs() || reference_output_is_sensitive(context, resource, &value);
     context.insert_reference(id, value, sensitive);
 }
 
@@ -895,6 +896,7 @@ impl Configurator {
     }
 
     fn get_properties(&mut self, resource: &Resource, dsc_resource: &dyn ResourceInvoke, operation: Operation) -> Result<Option<Map<String, Value>>, DscError> {
+        self.context.sensitive_invocation_arguments = Default::default();
         // Restore copy loop context from resource metadata under Microsoft.DSC/copyLoops if present
         if let Some(metadata) = &resource.metadata
             && let Some(microsoft) = &metadata.microsoft
@@ -2352,6 +2354,22 @@ mod tests {
             store_reference(&mut context, resource, "instance".to_string(), private.clone());
             assert!(context.has_sensitive_expression_inputs());
             assert_eq!(context.reference("instance"), Some(&private));
+        }
+
+        #[test]
+        fn reference_inherits_sensitive_invocation_arguments() {
+            let mut action = crate::actions::dscaction::DscAction::new();
+            action.input_schema = json!({"type": "object"}).as_object().cloned();
+            let mut context = Context::new();
+            let transport_context = context.clone();
+            assert!(crate::resources::resource_invoke::expression_args_are_sensitive(
+                std::iter::once(r#"[json('{"secureString":"private-argument"}').secureString]"#),
+                &transport_context,
+            ));
+            let output = json!({"observed": "private-argument"});
+            store_reference(&mut context, &action, "instance".to_string(), output.clone());
+            assert!(context.has_sensitive_expression_inputs());
+            assert_eq!(context.reference("instance"), Some(&output));
         }
     }
 

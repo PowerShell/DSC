@@ -250,10 +250,14 @@ impl Clone for Box<dyn ResourceInvoke> {
 
 pub(crate) fn expression_args_are_sensitive<'a>(mut expressions: impl Iterator<Item = &'a str>, context: &Context) -> bool {
     let mut parser = None;
-    expressions.any(|expression| {
+    let sensitive = expressions.any(|expression| {
         parser.get_or_insert_with(|| Statement::new().ok()).as_mut()
             .is_none_or(|parser| parser.redacts_expression_diagnostics(expression, context))
-    })
+    });
+    if sensitive {
+        context.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    sensitive
 }
 
 pub fn process_expression_arg(processed_args: &mut Vec<String>, expression: &str, context: &Context, arg: &Option<String>, mandatory: &Option<bool>) -> Result<(), DscError> {
