@@ -1,20 +1,23 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use crate::discovery_cache::{self, Candidate, Freshness, Index, Page, Scan, Store};
 use oci_client::Reference;
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, LINK, WWW_AUTHENTICATE},
+    header::{ACCEPT, AGE, CACHE_CONTROL, DATE, ETAG, EXPIRES, IF_NONE_MATCH, LINK, VARY, WWW_AUTHENTICATE},
 };
 use rust_i18n::t;
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeSet, path::Path, sync::Arc, time::{Duration, SystemTime}};
 use tokio::time::{Instant, sleep_until, timeout_at};
 
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub(crate) const ARTIFACT: &str = "application/vnd.microsoft.dsc.resource.v1+zip";
 const LIMIT: usize = 8 * 1024 * 1024;
+const HEAD_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 // The Discover and Installer extension manifests both allow 300 seconds.
 pub(crate) const EXTENSION_TIMEOUT: Duration = Duration::from_secs(300);
 const RESPONSE_HEADROOM: Duration = Duration::from_secs(1);
@@ -78,6 +81,8 @@ pub(crate) struct Http {
 pub(crate) struct Response<'a> {
     inner: reqwest::Response,
     retry: Option<&'a Http>,
+    received: SystemTime,
+    delay: Duration,
 }
 
 impl Response<'_> {
@@ -154,6 +159,7 @@ impl Http {
         for remaining in (0..=self.retries).rev() {
             let request = request(&self.client);
             let is_retry = continuing_retry || delay.is_some();
+            let sent = Instant::now();
             let response = if is_retry {
                 if Instant::now() >= self.retry_deadline {
                     return Err(self.retry_deadline_error());
@@ -166,7 +172,10 @@ impl Http {
             }
             .map_err(transport_error)?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS {
-                return Ok(Response { inner: response, retry: is_retry.then_some(self) });
+                return Ok(Response {
+                    inner: response, retry: is_retry.then_some(self),
+                    received: SystemTime::now(), delay: sent.elapsed(),
+                });
             }
             if remaining == 0 {
                 break;
@@ -199,15 +208,15 @@ fn invalid() -> String {
     t!("oci.document").to_string()
 }
 
+fn digest_valid(digest: &str) -> bool {
+    digest.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
 pub(crate) fn descriptor_valid(descriptor: &Value) -> bool {
-    descriptor["digest"].as_str().is_some_and(|digest| {
-        digest.strip_prefix("sha256:").is_some_and(|hex| {
-            hex.len() == 64
-                && hex
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-    }) && descriptor["size"].as_u64().is_some_and(|size| size > 0)
+    descriptor["digest"].as_str().is_some_and(digest_valid)
+        && descriptor["size"].as_u64().is_some_and(|size| size > 0)
 }
 
 pub(crate) fn identity(document: &Value) -> Result<(&str, &str), String> {
@@ -344,7 +353,7 @@ fn bearer_challenge<'a>(response: &'a Response<'_>) -> Option<&'a str> {
 }
 
 /// Returns the bearer token used to pull from a repository, negotiating an anonymous token when required.
-async fn pull_token(
+pub(crate) async fn pull_token(
     http: &Http,
     base: &Url,
     reference: &Reference,
@@ -412,6 +421,7 @@ async fn list_tags(
     reference: &Reference,
     token: &mut Option<Arc<str>>,
     last: Option<&str>,
+    scan: &mut Option<&mut Scan>,
 ) -> Result<Vec<String>, String> {
     let mut url = repository_url(base, reference, &["tags", "list"])?;
     {
@@ -421,26 +431,29 @@ async fn list_tags(
             query.append_pair("last", last);
         }
     }
-    let response = send_repository(http, base, reference, token, |client| client.get(url.clone())).await?;
-    if !response.status().is_success() {
-        return Err(transport_error(response.status()));
-    }
-    match limited_json(response).await?.get("tags") {
+    let previous = scan.as_ref().and_then(|scan| scan.previous.pages.get(url.as_str()));
+    let response = send_repository(http, base, reference, token, |client|
+        conditional(client.get(url.clone()), previous.and_then(|page| page.etag.as_deref()))).await?;
+    let (page, cacheable) = read_page(response, previous, discovery_cache::TTL).await?;
+    let tags = match page.document.get("tags") {
         Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(tags)) => tags
             .iter()
             .map(|tag| tag.as_str().map(str::to_string).ok_or_else(invalid))
             .collect(),
         _ => Err(invalid()),
-    }
+    }?;
+    record_page(scan, &url, page, "tags", cacheable, token.as_deref());
+    Ok(tags)
 }
 
 async fn catalog(
     http: &Http,
     base: &Url,
     token: Option<&str>,
+    scan: &mut Option<&mut Scan>,
     mut warn: impl FnMut(&str) -> Result<(), String>,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<(BTreeSet<String>, Option<String>), String> {
     let mut next = Some(base.join("v2/_catalog?n=100").map_err(transport_error)?);
     let mut pages = BTreeSet::new();
     let mut repositories = BTreeSet::new();
@@ -453,22 +466,13 @@ async fn catalog(
             {
                 return Err(t!("oci.pagination").to_string());
             }
-            let mut response = http
-                .send(|client| bearer(client.get(url.clone()), catalog_token.as_deref()))
-                .await?;
-            if response.status() == StatusCode::UNAUTHORIZED && catalog_token.is_none() {
-                let (token, continuing_retry) = anonymous_token(http, base, &response, None).await?;
-                response = http
-                    .send_with_retry_context(continuing_retry, |client| client.get(url.clone()).bearer_auth(&token))
-                    .await?;
-                catalog_token = Some(token);
-            }
-            if !response.status().is_success() {
-                return Err(t!("oci.catalog", status = response.status().as_u16()).to_string());
-            }
-            let link = response.headers().get(LINK).cloned();
-            let document = limited_json(response).await?;
-            let entries = document["repositories"].as_array().ok_or_else(invalid)?;
+            let previous = scan.as_ref().and_then(|scan| scan.previous.pages.get(url.as_str()));
+            let (page, cacheable) = if let Some(page) = previous.filter(|_| scan.as_ref().is_some_and(|scan| scan.reuse_catalog)) {
+                (page.clone(), true)
+            } else {
+                fetch_catalog_page(http, base, &url, &mut catalog_token, previous).await?
+            };
+            let entries = page.document["repositories"].as_array().ok_or_else(invalid)?;
             for entry in entries {
                 let Some(repository) = entry.as_str() else {
                     warn(&invalid())?;
@@ -478,8 +482,7 @@ async fn catalog(
                     repositories.insert(repository.to_string());
                 }
             }
-            if let Some(link) = link {
-                let link = link.to_str().map_err(transport_error)?;
+            if let Some(link) = &page.link {
                 for part in link.split(',') {
                     if part.contains("rel=\"next\"") || part.contains("rel=next") {
                         let end = part.find('>').ok_or_else(invalid)?;
@@ -491,6 +494,7 @@ async fn catalog(
                     }
                 }
             }
+            record_page(scan, &url, page, "repositories", cacheable, catalog_token.as_deref());
             Ok(())
         }
         .await;
@@ -499,7 +503,107 @@ async fn catalog(
             break;
         }
     }
-    Ok(repositories)
+    Ok((repositories, catalog_token))
+}
+
+async fn fetch_catalog_page(
+    http: &Http, base: &Url, url: &Url, token: &mut Option<String>, previous: Option<&Page>,
+) -> Result<(Page, bool), String> {
+    let request = |client: &reqwest::Client|
+        conditional(client.get(url.clone()), previous.and_then(|page| page.etag.as_deref()));
+    let mut response = http.send(|client| bearer(request(client), token.as_deref())).await?;
+    if response.status() == StatusCode::UNAUTHORIZED && token.is_none() {
+        let (grant, continuing_retry) = anonymous_token(http, base, &response, None).await?;
+        response = http.send_with_retry_context(continuing_retry, |client| request(client).bearer_auth(&grant)).await?;
+        *token = Some(grant);
+    }
+    if !response.status().is_success() && response.status() != StatusCode::NOT_MODIFIED {
+        return Err(t!("oci.catalog", status = response.status().as_u16()).to_string());
+    }
+    read_page(response, previous, discovery_cache::CATALOG_TTL).await
+}
+
+fn conditional(request: reqwest::RequestBuilder, etag: Option<&str>) -> reqwest::RequestBuilder {
+    let request = request.header(CACHE_CONTROL, "no-cache");
+    match etag {
+        Some(etag) => request.header(IF_NONE_MATCH, etag),
+        None => request,
+    }
+}
+
+fn freshness(response: &Response<'_>, previous: Option<&Freshness>, ttl: Duration) -> (Freshness, bool) {
+    let headers = response.headers();
+    let mut policy = previous.cloned().unwrap_or_default();
+    if headers.contains_key(CACHE_CONTROL) {
+        policy.control = Some(headers.get_all(CACHE_CONTROL).iter()
+            .map(|value| value.to_str().unwrap_or("no-store")).collect::<Vec<_>>().join(","));
+    }
+    if let Some(expires) = headers.get(EXPIRES) {
+        policy.expires = Some(expires.to_str().unwrap_or_default().to_owned());
+    }
+    if let Some(date) = headers.get(DATE) {
+        policy.date = Some(date.to_str().unwrap_or_default().to_owned());
+    }
+    let date = policy.date.as_deref().and_then(|date| httpdate::parse_http_date(date).ok());
+    let apparent_age = date.and_then(|date| response.received.duration_since(date).ok()).unwrap_or_default();
+    let age = headers.get(AGE).map_or(0, |value|
+        value.to_str().ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(u64::MAX)
+    );
+    let age = apparent_age.max(Duration::from_secs(age).saturating_add(response.delay));
+    let varies = headers.get_all(VARY).iter().any(|value|
+        value.to_str().map_or(true, |value| value.split(',').any(|field| field.trim() == "*")));
+    let mut has_max_age = false;
+    let blocked = policy.control.as_deref().unwrap_or_default().split(',').any(|value| {
+        let (directive, argument) = value.split_once('=').unwrap_or((value, ""));
+        match directive.trim().to_ascii_lowercase().as_str() {
+            "no-store" | "no-cache" => true,
+            "max-age" => {
+                has_max_age = true;
+                argument.trim().trim_matches('"').parse::<u64>()
+                    .map_or(true, |max_age| Duration::from_secs(max_age).saturating_sub(age) < ttl)
+            },
+            _ => false,
+        }
+    });
+    let cacheable = !varies && !blocked && (has_max_age || policy.expires.as_ref().is_none_or(|expires|
+        httpdate::parse_http_date(expires).ok()
+            .and_then(|expires| expires.duration_since(date.unwrap_or(response.received)).ok())
+            .is_some_and(|lifetime| lifetime.saturating_sub(age) >= ttl)));
+    (policy, cacheable)
+}
+
+async fn read_page(response: Response<'_>, previous: Option<&Page>, ttl: Duration) -> Result<(Page, bool), String> {
+    let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
+    let link = response.headers().get(LINK).map(|header| header.to_str().map(str::to_owned))
+        .transpose().map_err(transport_error)?;
+    if response.status() == StatusCode::NOT_MODIFIED {
+        let mut page = previous.filter(|page| page.etag.is_some()).ok_or_else(invalid)?.clone();
+        page.etag = etag.or(page.etag);
+        page.link = link.or(page.link);
+        let (policy, cacheable) = freshness(&response, Some(&page.freshness), ttl);
+        page.freshness = policy;
+        return Ok((page, cacheable));
+    }
+    if !response.status().is_success() {
+        return Err(transport_error(response.status()));
+    }
+    let (freshness, cacheable) = freshness(&response, None, ttl);
+    Ok((Page { document: limited_json(response).await?, etag, link, freshness }, cacheable))
+}
+
+fn record_page(scan: &mut Option<&mut Scan>, url: &Url, mut page: Page, field: &str, cacheable: bool, token: Option<&str>) {
+    if let Some(scan) = scan {
+        page.document = json!({(field): page.document[field].take()});
+        let key = url.as_str().to_string();
+        if !cacheable || token.filter(|token| !token.is_empty()).is_some_and(|token|
+            key.contains(token) || contains_credential(&page.document, token)
+                || page.etag.as_ref().is_some_and(|etag| etag.contains(token))
+                || page.link.as_ref().is_some_and(|link| link.contains(token))) {
+            scan.incomplete = true;
+        } else if scan.entry_size(&key, &page) {
+            scan.next.pages.insert(key, page);
+        }
+    }
 }
 
 async fn limited_bytes(response: Response<'_>) -> Result<Vec<u8>, String> {
@@ -538,6 +642,31 @@ async fn manifest(
     limited_bytes(response).await
 }
 
+pub(crate) async fn pinned_artifact(
+    http: &Http, base: &Url, token: Option<&str>, context: &str, name: &str, version: &str,
+) -> Result<Artifact, String> {
+    let (repository, digest) = context.split_once('@').ok_or_else(invalid)?;
+    if !digest_valid(digest) { return Err(invalid()); }
+    let authority = format!("{}:{}", base.host_str().ok_or_else(invalid)?,
+        base.port_or_known_default().ok_or_else(invalid)?);
+    let immutable: Reference = format!("{authority}/{repository}@{digest}").parse().map_err(|_| invalid())?;
+    if immutable.repository() != repository || immutable.digest() != Some(digest) {
+        return Err(invalid());
+    }
+    let slug = name.split_once('/').ok_or_else(invalid)?.1.to_lowercase();
+    let tagged: Reference = format!("{authority}/{repository}:{slug}-{version}").parse().map_err(|_| invalid())?;
+    let mut repository_token = pull_token(http, base, &immutable, token).await?.map(Arc::from);
+    let bytes = manifest(http, base, &immutable, &mut repository_token).await?;
+    if format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes))) != digest {
+        return Err(invalid());
+    }
+    let document = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let mut artifact = parse_index(&tagged, host_platform()?, Some((name, version)), &document, digest.to_owned())?
+        .ok_or_else(invalid)?;
+    artifact.repository_token = repository_token;
+    Ok(artifact)
+}
+
 async fn discover_tag(
     http: &Http,
     base: &Url,
@@ -545,13 +674,104 @@ async fn discover_tag(
     token: &mut Option<Arc<str>>,
     platform: (&str, &str),
     requested: Option<(&str, &str)>,
+    scan: &mut Option<&mut Scan>,
 ) -> Result<Option<Artifact>, String> {
-    let bytes = manifest(http, base, reference, token).await?;
+    let tag = reference.tag().ok_or_else(invalid)?;
+    let url = repository_url(base, reference, &["manifests", tag])?;
+    let key = reference.to_string();
+    let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
+    let accept = format!("{INDEX}, {IMAGE}");
+    let mut head_usable = previous.is_none_or(|index| index.head_usable);
+    let budget = scan.as_ref().map_or(Duration::ZERO, |scan| scan.head_budget()).min(HEAD_PROBE_TIMEOUT);
+    if !budget.is_zero()
+        && let Some(previous) = previous.filter(|index| index.etag.is_none() && index.head_usable) {
+        let started = Instant::now();
+        let head = tokio::time::timeout(budget, send_repository(http, base, reference, token, |client|
+            client.head(url.clone()).header(ACCEPT, &accept).header(CACHE_CONTROL, "no-cache"))).await;
+        let response = head.as_ref().ok().and_then(|result| result.as_ref().ok())
+            .filter(|response| response.status().is_success());
+        let digest = response.and_then(|response| response.headers().get("Docker-Content-Digest"))
+            .and_then(|value| value.to_str().ok()).filter(|digest| digest_valid(digest));
+        head_usable = digest.is_some();
+        let unchanged = response.filter(|_| digest == Some(previous.digest.as_str())).map(|response| {
+            let mut index = previous.clone();
+            let (policy, cacheable) = freshness(response, Some(&index.freshness), discovery_cache::TTL);
+            index.freshness = policy;
+            (index, cacheable)
+        });
+        if let Some(scan) = scan {
+            scan.record_head_probe(started.elapsed(), head_usable);
+        }
+        if let Some((index, cacheable)) = unchanged {
+            return record_index(scan, key, index, cacheable, token.as_deref());
+        }
+    }
+    let previous = scan.as_ref().and_then(|scan| scan.previous.indexes.get(&key));
+    let validator = previous.and_then(|index| index.etag.as_deref()).filter(|tag| strong_etag(tag));
+    let mut response = send_repository(http, base, reference, token, |client|
+        conditional(client.get(url.clone()).header(ACCEPT, &accept), validator)).await?;
+    if response.status() == StatusCode::NOT_MODIFIED
+        && (validator.is_none() || response.headers().get(ETAG)
+            .is_some_and(|tag| !tag.to_str().is_ok_and(strong_etag))) {
+        response = send_repository(http, base, reference, token, |client|
+            conditional(client.get(url.clone()).header(ACCEPT, &accept), None)).await?;
+        if response.status() == StatusCode::NOT_MODIFIED { return Err(invalid()); }
+    }
+    let etag = response.headers().get(ETAG).and_then(|header| header.to_str().ok()).map(str::to_owned);
+    if response.status() == StatusCode::NOT_MODIFIED {
+        let mut index = previous.filter(|index| index.etag.is_some()).ok_or_else(invalid)?.clone();
+        let (policy, cacheable) = freshness(&response, Some(&index.freshness), discovery_cache::TTL);
+        index.freshness = policy;
+        index.etag = etag.or(index.etag);
+        return record_index(scan, key, index, cacheable, token.as_deref());
+    }
+    if !response.status().is_success() {
+        return Err(transport_error(response.status()));
+    }
+    let (freshness, cacheable) = freshness(&response, None, discovery_cache::TTL);
+    let bytes = limited_bytes(response).await?;
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let digest = format!("sha256:{}", discovery_cache::hex(&Sha256::digest(&bytes)));
+    let artifact = parse_index(reference, platform, requested, &index, digest.clone())?;
+    if scan.is_some() {
+        // Don't keep trying HEAD when this registry doesn't supply usable validators.
+        let candidate = artifact.as_ref().map(Artifact::candidate);
+        return record_index(scan, key, Index { digest, etag, head_usable, candidate, freshness }, cacheable, token.as_deref());
+    }
+    Ok(artifact)
+}
+
+fn strong_etag(tag: &str) -> bool {
+    tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"'))
+        .is_some_and(|opaque| opaque.bytes().all(|byte| byte == b'!' || (b'#'..=b'~').contains(&byte)))
+}
+
+fn record_index(scan: &mut Option<&mut Scan>, key: String, index: Index, cacheable: bool, token: Option<&str>) -> Result<Option<Artifact>, String> {
+    let artifact = index.candidate.as_ref().map(|candidate| Artifact::from_candidate(candidate, &index.digest)).transpose()?;
+    if let Some(scan) = scan {
+        if !cacheable || token.filter(|token| !token.is_empty()).is_some_and(|token|
+            key.contains(token) || index.etag.as_ref().is_some_and(|etag| etag.contains(token))
+                || artifact.as_ref().is_some_and(|artifact| artifact.contains_credential(token))) {
+            scan.incomplete = true;
+        } else if scan.entry_size(&key, &index) {
+            scan.next.indexes.insert(key, index);
+        }
+    }
+    Ok(artifact)
+}
+
+fn cached_artifacts(snapshot: &discovery_cache::Snapshot) -> Result<Vec<Artifact>, String> {
+    snapshot.indexes.values().filter_map(|index| {
+        index.candidate.as_ref().map(|candidate| Artifact::from_candidate(candidate, &index.digest))
+    }).collect()
+}
+
+fn parse_index(reference: &Reference, platform: (&str, &str), requested: Option<(&str, &str)>, index: &Value,
+    index_digest: String) -> Result<Option<Artifact>, String> {
     if index["mediaType"] != INDEX || index["artifactType"] != ARTIFACT {
         return Ok(None);
     }
-    let (name, version) = identity(&index)?;
+    let (name, version) = identity(index)?;
     if requested.is_some_and(|(requested_name, requested_version)|
         !name.eq_ignore_ascii_case(requested_name) || version != requested_version) {
         return Ok(None);
@@ -560,7 +780,7 @@ async fn discover_tag(
     if reference.tag() != Some(format!("{slug}-{version}").as_str()) {
         return Err(invalid());
     }
-    let Some(child) = select_child(&index, platform)? else {
+    let Some(child) = select_child(index, platform)? else {
         return Ok(None);
     };
     let annotations = &index["annotations"];
@@ -574,7 +794,8 @@ async fn discover_tag(
     let optional = |key: &str| -> Result<Option<&str>, String> {
         annotations.get(key).map(|value| value.as_str().ok_or_else(invalid)).transpose()
     };
-    Ok(Some(Artifact { reference: reference.clone(), descriptor: child.clone(), repository_token: None, metadata: json!({
+    let descriptor = json!({"mediaType": child["mediaType"], "digest": child["digest"], "size": child["size"]});
+    Ok(Some(Artifact { reference: reference.clone(), index_digest, descriptor, repository_token: None, metadata: json!({
         "type": name,
         "version": version,
         "kind": kind,
@@ -588,18 +809,37 @@ async fn discover_tag(
 pub(crate) struct Artifact {
     pub metadata: Value,
     pub reference: Reference,
+    index_digest: String,
     pub descriptor: Value,
     pub repository_token: Option<Arc<str>>,
 }
 
 impl Artifact {
+    fn candidate(&self) -> Candidate {
+        Candidate { reference: self.reference.to_string(), metadata: self.metadata.clone(), descriptor: self.descriptor.clone() }
+    }
+
+    pub(crate) fn from_candidate(candidate: &Candidate, digest: &str) -> Result<Self, String> {
+        if !digest_valid(digest) || candidate.descriptor["mediaType"] != IMAGE
+            || !descriptor_valid(&candidate.descriptor) { return Err(invalid()); }
+        Ok(Self { reference: candidate.reference.parse().map_err(|_| invalid())?,
+            index_digest: digest.to_owned(),
+            metadata: candidate.metadata.clone(), descriptor: candidate.descriptor.clone(), repository_token: None })
+    }
+
+    pub(crate) fn install_context(&self) -> String {
+        format!("{}@{}", self.reference.repository(), self.index_digest)
+    }
+
     pub(crate) fn contains_credential(&self, token: &str) -> bool {
         self.reference.to_string().contains(token)
+            || self.index_digest.contains(token)
             || contains_credential(&self.metadata, token)
             || contains_credential(&self.descriptor, token)
     }
 }
 
+#[cfg(test)]
 pub async fn discover(
     location: &str,
     token: Option<&str>,
@@ -617,11 +857,12 @@ async fn repository_tags(
     base: &Url,
     reference: &Reference,
     token: &mut Option<Arc<str>>,
+    scan: &mut Option<&mut Scan>,
 ) -> (BTreeSet<String>, Option<String>) {
     let mut tags = BTreeSet::new();
     let mut last = None;
     loop {
-        let page = match list_tags(http, base, reference, token, last.as_deref()).await {
+        let page = match list_tags(http, base, reference, token, last.as_deref(), scan).await {
             Ok(page) => page,
             Err(error) => return (tags, Some(error)),
         };
@@ -644,33 +885,72 @@ fn redact_label<'a>(label: &'a str, token: Option<&str>) -> &'a str {
     }
 }
 
+fn reject_reflected_artifacts(resources: &mut Vec<Artifact>, credentials: &BTreeSet<Arc<str>>) -> Result<bool, String> {
+    if credentials.is_empty() {
+        return Ok(false);
+    }
+    let matcher = discovery_cache::CredentialMatcher::new(credentials.iter().map(AsRef::as_ref))
+        .map_err(|_| t!("oci.credentialMetadata").to_string())?;
+    let reflected = |text: &str| matcher.is_reflected(text);
+    let original_len = resources.len();
+    resources.retain(|artifact| !(reflected(&artifact.reference.to_string())
+        || reflected(&artifact.index_digest)
+        || matches_credential(&artifact.metadata, false, &reflected)
+        || matches_credential(&artifact.descriptor, true, &reflected)));
+    Ok(resources.len() != original_len)
+}
+
 pub(crate) async fn discover_artifacts(
     http: &Http,
     location: &str,
     token: Option<&str>,
     requested: Option<(&str, &str)>,
+    warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+) -> Result<Vec<Artifact>, String> {
+    scan_artifacts(http, location, token, requested, None, warn).await
+}
+
+async fn scan_artifacts(
+    http: &Http,
+    location: &str,
+    token: Option<&str>,
+    requested: Option<(&str, &str)>,
+    mut scan: Option<&mut Scan>,
     mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
 ) -> Result<Vec<Artifact>, String> {
     let base = registry_url(location)?;
     let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
     let platform = host_platform()?;
     let mut resources = Vec::new();
-    for repository in catalog(http, &base, token, |error| warn("_catalog", "", error)).await? {
+    let mut catalog_incomplete = false;
+    let (repositories, catalog_token) = catalog(http, &base, token, &mut scan, |error| {
+        catalog_incomplete = true;
+        warn("_catalog", "", error)
+    }).await?;
+    let mut credentials: BTreeSet<Arc<str>> = token.into_iter().chain(catalog_token.as_deref())
+        .filter(|token| !token.is_empty()).map(Arc::from).collect();
+    if let Some(scan) = &mut scan {
+        // A future scan cannot check new metadata against a catalog grant we don't retain.
+        scan.incomplete |= catalog_incomplete || (token.is_none() && catalog_token.is_some());
+    }
+    for repository in repositories {
         let reference: Reference = match format!("{authority}/{repository}:latest").parse() {
             Ok(reference) => reference,
             Err(error) => {
-                warn(redact_label(&repository, token), "", &transport_error(error))?;
+                if let Some(scan) = &mut scan { scan.incomplete = true; }
+                warn(redact_label(&repository, catalog_token.as_deref()), "", &transport_error(error))?;
                 continue;
             }
         };
         let mut repository_token = match pull_token(http, &base, &reference, token).await {
             Ok(token) => token.map(Arc::from),
             Err(error) => {
-                warn(redact_label(&repository, token), "", &error)?;
+                if let Some(scan) = &mut scan { scan.incomplete = true; }
+                warn(redact_label(&repository, catalog_token.as_deref()), "", &error)?;
                 continue;
             }
         };
-        let (tags, tag_list_error) = repository_tags(http, &base, &reference, &mut repository_token).await;
+        let (tags, tag_list_error) = repository_tags(http, &base, &reference, &mut repository_token, &mut scan).await;
         let mut warnings = Vec::new();
         if let Some(error) = tag_list_error {
             warnings.push((String::new(), error));
@@ -693,6 +973,7 @@ pub(crate) async fn discover_artifacts(
                     &mut repository_token,
                     platform,
                     requested,
+                    &mut scan,
                 )
                 .await
             }
@@ -703,30 +984,134 @@ pub(crate) async fn discover_artifacts(
                 Err(error) => warnings.push((tag, error)),
             }
         }
-        // A later manifest can negotiate a token reflected in earlier metadata or warning labels.
         for (tag, mut resource) in candidates {
-            if let Some(token) = repository_token.as_deref().filter(|token| !token.is_empty())
-                && resource.contains_credential(token) {
+            if repository_token.as_deref().is_some_and(|token| !token.is_empty() && resource.contains_credential(token)) {
                 warnings.push((tag, t!("oci.credentialMetadata").to_string()));
             } else {
                 resource.repository_token.clone_from(&repository_token);
                 resources.push(resource);
             }
         }
-        let token = repository_token.as_deref();
-        for (tag, error) in warnings {
-            warn(redact_label(&repository, token), redact_label(&tag, token), &error)?;
+        if let Some(grant) = &repository_token && !grant.is_empty() {
+            credentials.insert(grant.clone());
         }
+        let token = repository_token.as_deref();
+        if let Some(scan) = &mut scan {
+            scan.incomplete |= !warnings.is_empty();
+        }
+        for (tag, error) in warnings {
+            warn(redact_label(redact_label(&repository, token), catalog_token.as_deref()),
+                redact_label(redact_label(&tag, token), catalog_token.as_deref()), &error)?;
+        }
+    }
+    if reject_reflected_artifacts(&mut resources, &credentials)? {
+        if let Some(scan) = scan.as_mut() { scan.incomplete = true; }
+        warn("_metadata", "", &t!("oci.credentialMetadata"))?;
+    }
+    if let Some(scan) = scan {
+        for token in credentials { scan.remember_credential(token); }
     }
     Ok(resources)
 }
 
+#[cfg(test)]
+pub(crate) async fn discover_cached(
+    location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, root: Option<&Path>, refresh: bool,
+    warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+) -> Result<Vec<Value>, String> {
+    Ok(discover_with_pins(location, token, retries, retry_deadline, root, refresh, warn).await?.0
+        .into_iter().map(|artifact| artifact.metadata).collect())
+}
+
+pub(crate) async fn discover_with_pins(
+    location: &str,
+    token: Option<&str>,
+    retries: u32,
+    retry_deadline: Instant,
+    root: Option<&Path>,
+    refresh: bool,
+    mut warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
+) -> Result<(Vec<Artifact>, bool), String> {
+    let base = registry_url(location)?;
+    let cache_error = |warn: &mut dyn FnMut(&str, &str, &str) -> Result<(), String>, error: &str|
+        warn("_cache", "", error);
+    let store = match root.map(|root| Store::open(root, &base, token)).transpose() {
+        Ok(store) => store,
+        Err(error) if refresh => return Err(error),
+        Err(error) => { cache_error(&mut warn, &error)?; None }
+    };
+    let mut previous = None;
+    let mut lock = None;
+    if let Some(store) = &store {
+        let read = |warn: &mut dyn FnMut(&str, &str, &str) -> Result<(), String>| match store.load() {
+            Ok(snapshot) => Ok::<_, String>(snapshot),
+            Err(error) => { cache_error(warn, &error)?; Ok(None) }
+        };
+        previous = read(&mut warn)?;
+        if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
+            match cached_artifacts(snapshot) {
+                Ok(artifacts) => return Ok((artifacts, true)),
+                Err(error) => cache_error(&mut warn, &error)?,
+            }
+        }
+        match store.lock(Instant::now() + discovery_cache::LOCK_WAIT).await {
+            Ok(guard) => {
+                lock = Some(guard);
+                previous = read(&mut warn)?;
+                if !refresh && let Some(snapshot) = previous.as_ref().filter(|snapshot| snapshot.fresh()) {
+                    match cached_artifacts(snapshot) {
+                        Ok(artifacts) => return Ok((artifacts, true)),
+                        Err(error) => {
+                            cache_error(&mut warn, &error)?;
+                            previous = None;
+                            store.discard()?;
+                        }
+                    }
+                }
+                if refresh {
+                    // Keep the old validators in memory, but do not leave an installable snapshot
+                    // behind if this forced refresh cannot publish a replacement.
+                    store.discard()?;
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let http = http_client(retries, retry_deadline)?;
+    let mut scan = Scan::new(previous.unwrap_or_default(), refresh);
+    let mut complete = true;
+    let artifacts = scan_artifacts(&http, location, token, None, lock.as_ref().map(|_| &mut scan),
+        |repository, tag, error| {
+            complete = false;
+            warn(repository, tag, error)
+        }).await;
+    if let (Some(store), Some(_guard)) = (store, lock) {
+        if let Some(token) = token { scan.remember_credential(Arc::from(token)); }
+        scan.check_credentials();
+        let publication = if scan.incomplete || artifacts.is_err() {
+            store.discard()
+        } else {
+            store.save(scan.next)
+        };
+        if let Err(error) = publication {
+            cache_error(&mut warn, &error)?;
+        }
+    }
+    artifacts.map(|artifacts| (artifacts, complete))
+}
+
 pub(crate) fn contains_credential(value: &Value, token: &str) -> bool {
+    matches_credential(value, false, &|text| text.contains(token))
+}
+
+pub(crate) fn matches_credential(value: &Value, scalars: bool, matches: &impl Fn(&str) -> bool) -> bool {
     match value {
-        Value::String(text) => text.contains(token),
-        Value::Array(values) => values.iter().any(|value| contains_credential(value, token)),
-        Value::Object(values) => values.iter().any(|(key, value)| key.contains(token) || contains_credential(value, token)),
-        _ => false,
+        Value::String(text) => matches(text),
+        Value::Array(values) => values.iter().any(|value| matches_credential(value, scalars, matches)),
+        Value::Object(values) => values.iter().any(|(key, value)| matches(key) || matches_credential(value, scalars, matches)),
+        Value::Number(number) => scalars && matches(&number.to_string()),
+        Value::Bool(value) => scalars && matches(if *value { "true" } else { "false" }),
+        Value::Null => scalars && matches("null"),
     }
 }
 
@@ -750,9 +1135,14 @@ pub(crate) mod tests {
     pub(crate) const CATALOG_TOKEN: &str = "catalog-scoped-token";
     pub(crate) const REPOSITORY_TOKEN: &str = "repository-scoped-token";
 
+    type Routes = BTreeMap<String, (String, Vec<u8>)>;
+
     pub(crate) struct RegistryServer {
         pub(crate) url: String,
+        pub(crate) routes: Arc<Mutex<Routes>>,
         pub(crate) requests: Arc<Mutex<Vec<String>>>,
+        methods: Arc<Mutex<Vec<String>>>,
+        revalidations: Arc<Mutex<Vec<String>>>,
         pub(crate) authorized_requests: Arc<Mutex<Vec<(String, String)>>>,
         /// Number of HTTP 429 responses to return for a path before serving it normally.
         pub(crate) throttled: Arc<Mutex<BTreeMap<String, usize>>>,
@@ -783,13 +1173,19 @@ pub(crate) mod tests {
             required_scopes: &[(&str, &'static str)],
         ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let routes = Arc::new(Mutex::new(routes));
+            let worker_routes = routes.clone();
             let address = listener.local_addr().unwrap();
             listener.set_nonblocking(true).unwrap();
             let stop = Arc::new(AtomicBool::new(false));
             let requests = Arc::new(Mutex::new(Vec::new()));
+            let methods = Arc::new(Mutex::new(Vec::new()));
+            let revalidations = Arc::new(Mutex::new(Vec::new()));
             let authorized_requests = Arc::new(Mutex::new(Vec::new()));
             let worker_stop = stop.clone();
             let worker_requests = requests.clone();
+            let worker_methods = methods.clone();
+            let worker_revalidations = revalidations.clone();
             let worker_authorized_requests = authorized_requests.clone();
             let throttled = Arc::new(Mutex::new(BTreeMap::<String, usize>::new()));
             let worker_throttled = throttled.clone();
@@ -819,8 +1215,12 @@ pub(crate) mod tests {
                     let mut reader = BufReader::new(socket.try_clone().unwrap());
                     let mut line = String::new();
                     reader.read_line(&mut line).unwrap();
-                    let path = line.split_whitespace().nth(1).unwrap().to_string();
+                    let mut parts = line.split_whitespace();
+                    let method = parts.next().unwrap().to_string();
+                    let path = parts.next().unwrap().to_string();
                     let mut authorization = None;
+                    let mut validator = None;
+                    let mut revalidate = false;
                     loop {
                         line.clear();
                         reader.read_line(&mut line).unwrap();
@@ -828,11 +1228,21 @@ pub(crate) mod tests {
                             break;
                         }
                         if let Some((name, value)) = line.split_once(':')
-                            && name.eq_ignore_ascii_case("authorization") {
-                            authorization = Some(value.trim().to_string());
+                        {
+                            if name.eq_ignore_ascii_case("authorization") {
+                                authorization = Some(value.trim().to_string());
+                            } else if name.eq_ignore_ascii_case("if-none-match") {
+                                validator = Some(value.trim().to_string());
+                            } else if name.eq_ignore_ascii_case("cache-control") && value.trim() == "no-cache" {
+                                revalidate = true;
+                            }
                         }
                     }
                     worker_requests.lock().unwrap().push(path.clone());
+                    worker_methods.lock().unwrap().push(format!("{method} {path}"));
+                    if revalidate {
+                        worker_revalidations.lock().unwrap().push(format!("{method} {path}"));
+                    }
                     if let Some(value) = &authorization {
                         worker_authorized_requests.lock().unwrap().push((path.clone(), value.clone()));
                     }
@@ -842,6 +1252,7 @@ pub(crate) mod tests {
                     let expected_token = scope.and_then(scoped_token).or(token.as_deref());
                     let authorized = expected_token.is_none_or(|token|
                         authorization.as_deref() == Some(format!("Bearer {token}").as_str()));
+                    let routes = worker_routes.lock().unwrap();
                     let grant = routes
                         .get("/oauth2/token")
                         .filter(|_| path.starts_with("/oauth2/token?"));
@@ -879,14 +1290,19 @@ pub(crate) mod tests {
                         };
                         ("401 Unauthorized", challenge, Vec::new())
                     } else if let Some((headers, body)) = routes.get(&path) {
-                        ("200 OK", headers.clone(), body.clone())
+                        if validator.as_deref().is_some_and(|validator| headers.lines().any(|line|
+                            line.strip_prefix("ETag: ") == Some(validator))) {
+                            ("304 Not Modified", String::new(), Vec::new())
+                        } else {
+                            ("200 OK", headers.clone(), body.clone())
+                        }
                     } else if path == "/v2/" {
                         ("200 OK", String::new(), b"{}".to_vec())
                     } else {
                         ("404 Not Found", String::new(), b"{}".to_vec())
                     };
                     write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n", body.len()).unwrap();
-                    let mut remaining = body.as_slice();
+                    let mut remaining = if method == "HEAD" { &[] } else { body.as_slice() };
                     // write_all can restart the socket timeout after each partial write, and a single
                     // large write can keep blocking while the peer's buffer grows; write bounded
                     // chunks so the stop flag is observed promptly.
@@ -917,6 +1333,9 @@ pub(crate) mod tests {
             Self {
                 url: format!("http://{address}"),
                 requests,
+                methods,
+                revalidations,
+                routes,
                 authorized_requests,
                 throttled,
                 statuses,
@@ -959,6 +1378,325 @@ pub(crate) mod tests {
         warn: impl FnMut(&str, &str, &str) -> Result<(), String>,
     ) -> Result<Vec<Value>, String> {
         super::discover(location, token, retries, retry_deadline(Instant::now(), EXTENSION_TIMEOUT), warn).await
+    }
+
+    #[tokio::test]
+    async fn catalog_not_modified_updates_pagination_and_honors_response_age() {
+        let first = "/v2/_catalog?n=100";
+        let next = "/v2/_catalog?n=100&last=one";
+        let mut fixture = routes(false);
+        fixture.get_mut(first).unwrap().0.push_str("ETag: \"updated\"\r\nAge: 899\r\n");
+        let server = RegistryServer::new(fixture, None);
+        server.statuses.lock().unwrap().insert(first.into(), "304 Not Modified");
+        let base = registry_url(&server.url).unwrap();
+        let http = http_client(0).unwrap();
+        let previous = Page {
+            document: json!({"repositories": ["dsc/resource/test.oci"]}),
+            etag: Some("\"old\"".into()),
+            link: None,
+            freshness: Freshness { control: Some("max-age=900".into()), ..Freshness::default() },
+        };
+        let (page, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
+        assert_eq!(page.document, previous.document);
+        assert_eq!(page.etag.as_deref(), Some("\"updated\""));
+        assert!(page.link.unwrap().contains(next));
+        assert!(!cacheable);
+    }
+
+    #[tokio::test]
+    async fn discovery_cache_coalesces_cold_calls_and_revalidates_known_tags() {
+        for etag in [false, true] {
+            let mut routes = routes(false);
+            let catalog = "/v2/_catalog?n=100";
+            let tags = "/v2/dsc/resource/test.oci/tags/list?n=100";
+            for path in [catalog, tags] {
+                let (_, bytes) = routes.get_mut(path).unwrap();
+                let mut document: Value = serde_json::from_slice(bytes).unwrap();
+                document["echo"] = json!("unused-extension-field");
+                *bytes = serde_json::to_vec(&document).unwrap();
+            }
+            let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+            let (headers, body) = routes.get_mut(tag).unwrap();
+            if etag {
+                headers.push_str("ETag: \"index\"\r\n");
+            } else {
+                headers.push_str(&format!("Docker-Content-Digest: sha256:{}\r\n",
+                    discovery_cache::hex(&Sha256::digest(body))));
+            }
+
+            let server = RegistryServer::new(routes, None);
+            let cache = tempfile::tempdir().unwrap();
+            let lookup = |refresh| discover_cached(&server.url, None, 0,
+                retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), refresh,
+                |_, _, error| panic!("{error}"));
+            let (first, second) = tokio::join!(lookup(false), lookup(false));
+            let first = first.unwrap();
+            assert_eq!(first.len(), 1);
+            assert_eq!(first, second.unwrap());
+            assert_eq!(first, lookup(false).await.unwrap());
+            assert_eq!(server.requests.lock().unwrap().len(), 6);
+            let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+            let mut snapshot = store.load().unwrap().unwrap();
+            assert!(snapshot.pages.values().all(|page| page.document.get("echo").is_none()));
+            assert!(snapshot.pages.values().all(|page| page.document.get("name").is_none()));
+            snapshot.checked = 1;
+            store.save(snapshot).unwrap();
+            server.methods.lock().unwrap().clear();
+            assert_eq!(first, lookup(false).await.unwrap());
+            assert!(!server.methods.lock().unwrap().iter().any(|call| call.contains("_catalog")));
+            server.methods.lock().unwrap().clear();
+            server.revalidations.lock().unwrap().clear();
+            assert_eq!(first, lookup(true).await.unwrap());
+            let calls = server.methods.lock().unwrap();
+            assert!(calls.iter().any(|call| call.contains("_catalog")));
+            assert!(calls.contains(&format!("{} {tag}", if etag { "GET" } else { "HEAD" })));
+            assert_eq!(calls.iter().filter(|call| call.ends_with(tag)).count(), 1);
+            let metadata_calls: Vec<_> = calls.iter().filter(|call| call.as_str() != "GET /v2/").cloned().collect();
+            assert_eq!(*server.revalidations.lock().unwrap(), metadata_calls);
+        }
+    }
+
+    #[tokio::test]
+    async fn not_modified_does_not_extend_stored_expires() {
+        let first = "/v2/_catalog?n=100";
+        let server = RegistryServer::new(routes(false), None);
+        server.statuses.lock().unwrap().insert(first.into(), "304 Not Modified");
+        let base = registry_url(&server.url).unwrap();
+        let http = http_client(0).unwrap();
+        let previous = Page {
+            document: json!({"repositories":[]}),
+            etag: Some("\"old\"".into()),
+            link: None,
+            freshness: Freshness { expires: Some("Sun, 06 Nov 1994 08:49:37 GMT".into()), ..Freshness::default() },
+        };
+        let (_, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, Some(&previous)).await.unwrap();
+        assert!(!cacheable);
+    }
+
+    #[tokio::test]
+    async fn registry_freshness_accounts_for_date_and_vary() {
+        let first = "/v2/_catalog?n=100";
+        let now = SystemTime::now();
+        let old = httpdate::fmt_http_date(now - Duration::from_secs(899));
+        let future = httpdate::fmt_http_date(now + Duration::from_mins(30));
+        let expired = httpdate::fmt_http_date(now + Duration::from_mins(31));
+        for headers in [
+            format!("Cache-Control: max-age=900\r\nDate: {old}\r\n"),
+            format!("Date: {future}\r\nExpires: {expired}\r\n"),
+            "Vary: Accept\r\nVary: *\r\n".to_string(),
+        ] {
+            let mut fixture = routes(false);
+            fixture.get_mut(first).unwrap().0.push_str(&headers);
+            let server = RegistryServer::new(fixture, None);
+            let base = registry_url(&server.url).unwrap();
+            let http = http_client(0).unwrap();
+            let (_, cacheable) = fetch_catalog_page(&http, &base, &base.join(first).unwrap(), &mut None, None).await.unwrap();
+            assert!(!cacheable, "{headers}");
+        }
+    }
+
+    #[tokio::test]
+    async fn persisted_refresh_replaces_changed_and_removed_tags() {
+        let catalog = "/v2/_catalog?n=100";
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        fixture.get_mut(tag).unwrap().0.push_str("ETag: \"old\"\r\n");
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = || discover_cached(&server.url, None, 0,
+            retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), false,
+            |_, _, error| { panic!("{error}") });
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        assert_eq!(lookup().await.unwrap().len(), 1);
+        let mut snapshot = store.load().unwrap().unwrap();
+        snapshot.expire_catalog();
+        store.save(snapshot).unwrap();
+        {
+            let mut next = version_routes(false, "2.0.0");
+            let (mut headers, body) = routes(false).remove(tag).unwrap();
+            headers.push_str("ETag: \"updated\"\r\n");
+            let mut index: Value = serde_json::from_slice(&body).unwrap();
+            let digest = format!("sha256:{}", "b".repeat(64));
+            index["manifests"][0]["digest"] = json!(digest);
+            next.insert(tag.into(), (headers, serde_json::to_vec(&index).unwrap()));
+            let list = "/v2/dsc/resource/test.oci/tags/list?n=100";
+            let tags = json!({"name":"dsc/resource/test.oci","tags":["example-1.0.0","example-2.0.0"]});
+            next.get_mut(list).unwrap().1 = serde_json::to_vec(&tags).unwrap();
+            *server.routes.lock().unwrap() = next;
+        }
+        server.methods.lock().unwrap().clear();
+        lookup().await.unwrap();
+        assert!(server.methods.lock().unwrap().contains(&format!("GET {catalog}")));
+        let mut snapshot = store.load().unwrap().unwrap();
+        assert_eq!(snapshot.indexes.len(), 2);
+        let updated = snapshot.indexes.values().find(|index| index.etag.as_deref() == Some("\"updated\"")).unwrap();
+        assert_eq!(updated.candidate.as_ref().unwrap().descriptor["digest"], format!("sha256:{}", "b".repeat(64)));
+        snapshot.checked = 1;
+        store.save(snapshot).unwrap();
+        *server.routes.lock().unwrap() = version_routes(false, "2.0.0");
+        assert_eq!(lookup().await.unwrap()[0]["version"], "2.0.0");
+        let snapshot = store.load().unwrap().unwrap();
+        assert_eq!(snapshot.indexes.len(), 1);
+        assert!(snapshot.indexes.keys().all(|key| key.ends_with(":example-2.0.0")));
+    }
+
+    #[tokio::test]
+    async fn rate_limited_head_falls_back_to_get_and_disables_head() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0,
+            retry_deadline(Instant::now(), Duration::ZERO), Some(cache.path()), refresh,
+            |_, _, error| { panic!("{error}") });
+        let expected = lookup(false).await.unwrap();
+        server.throttled.lock().unwrap().insert(tag.into(), 1);
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        assert!(server.methods.lock().unwrap().contains(&format!("HEAD {tag}")));
+        assert!(server.methods.lock().unwrap().contains(&format!("GET {tag}")));
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        let methods = server.methods.lock().unwrap();
+        assert!(!methods.contains(&format!("HEAD {tag}")));
+        assert!(methods.contains(&format!("GET {tag}")));
+    }
+
+    #[tokio::test]
+    async fn unusable_head_skips_remaining_probes_in_the_refresh() {
+        let prefix = "/v2/dsc/resource/test.oci";
+        let mut fixture = routes(false);
+        let first = format!("{prefix}/manifests/example-1.0.0");
+        let second = format!("{prefix}/manifests/example-2.0.0");
+        fixture.extend(version_routes(false, "2.0.0"));
+        fixture.get_mut(&format!("{prefix}/tags/list?n=100")).unwrap().1 =
+            serde_json::to_vec(&json!({"tags":["example-1.0.0","example-2.0.0"]})).unwrap();
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let expected = lookup(false).await.unwrap();
+        assert_eq!(expected.len(), 2);
+        server.throttled.lock().unwrap().insert(first.clone(), 1);
+        server.methods.lock().unwrap().clear();
+        assert_eq!(lookup(true).await.unwrap(), expected);
+        let methods = server.methods.lock().unwrap();
+        assert!(methods.contains(&format!("HEAD {first}")));
+        assert!(!methods.contains(&format!("HEAD {second}")));
+        assert!(methods.contains(&format!("GET {second}")));
+    }
+
+    #[tokio::test]
+    async fn discovery_ignores_unused_child_descriptor_fields_with_or_without_cache() {
+        let mut fixture = routes(false);
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let credential = "unused-descriptor-fixture-token";
+        let bytes = &mut fixture.get_mut(tag).unwrap().1;
+        let mut index: Value = serde_json::from_slice(bytes).unwrap();
+        index["manifests"][0]["annotations"] = json!({"unused": credential});
+        *bytes = serde_json::to_vec(&index).unwrap();
+        let server = RegistryServer::new(fixture, Some(credential));
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |root| discover_with_pins(&server.url, Some(credential), 0, Instant::now(),
+            root, false, |_, _, error| panic!("{error}"));
+        let (uncached, _) = lookup(None).await.unwrap();
+        let (cached, _) = lookup(Some(cache.path())).await.unwrap();
+        assert_eq!(cached.len(), 1);
+        assert_eq!(uncached[0].metadata, cached[0].metadata);
+        assert_eq!(uncached[0].install_context(), cached[0].install_context());
+        server.requests.lock().unwrap().clear();
+        assert_eq!(lookup(Some(cache.path())).await.unwrap().0[0].metadata, cached[0].metadata);
+        assert!(server.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn invalid_cached_artifact_does_not_hide_live_discovery_results() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = || discover_cached(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), false, |repository, _, _| {
+                assert_eq!(repository, "_cache");
+                Ok(())
+            });
+        let expected = lookup().await.unwrap();
+        assert_eq!(expected.len(), 1);
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let mut snapshot = store.load().unwrap().unwrap();
+        snapshot.indexes.values_mut().next().unwrap().digest = "invalid".into();
+        store.save(snapshot).unwrap();
+        server.requests.lock().unwrap().clear();
+        assert_eq!(lookup().await.unwrap(), expected);
+        assert!(server.requests.lock().unwrap().iter().any(|path| path.starts_with("/v2/_catalog")));
+    }
+
+    #[tokio::test]
+    async fn discovery_waits_for_cache_lock_with_zero_retry_budget() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let lock = store.lock(Instant::now()).await.unwrap();
+        let (result, ()) = tokio::join!(
+            discover_cached(&server.url, None, 0, Instant::now(), Some(cache.path()), false,
+                |_, _, error| { panic!("{error}") }),
+            async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                drop(lock);
+            }
+        );
+        assert_eq!(result.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn discovery_does_not_scan_past_a_held_snapshot_lock() {
+        let server = RegistryServer::new(routes(false), None);
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |refresh| discover_cached(&server.url, None, 0,
+            Instant::now(), Some(cache.path()), refresh, |_, _, _| Ok(()));
+        assert_eq!(lookup(false).await.unwrap().len(), 1);
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let _lock = store.lock(Instant::now()).await.unwrap();
+        server.requests.lock().unwrap().clear();
+        let mut expired = store.load().unwrap().unwrap();
+        assert!(expired.fresh());
+        expired.checked = 1;
+        store.save(expired).unwrap();
+        let (forced, ordinary) = tokio::join!(lookup(true), lookup(false));
+        for result in [forced, ordinary] {
+            assert_eq!(result.unwrap_err(), discovery_cache::unavailable());
+        }
+        assert!(server.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn synthesized_metadata_does_not_reflect_scalar_credentials() {
+        for token in ["null", "true"] {
+            let server = RegistryServer::new(routes(false), Some(token));
+            let cache = tempfile::tempdir().unwrap();
+            let result = discover_cached(&server.url, Some(token), 0, Instant::now(), Some(cache.path()), false,
+                |_, _, error| { panic!("{error}") }).await.unwrap();
+            assert_eq!(result.len(), 1);
+            let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), Some(token)).unwrap();
+            assert!(store.load().unwrap().unwrap().fresh());
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_cache_does_not_cross_credentials_or_publish_partial_refresh() {
+        let accepted = "configured-credential-one";
+        let server = RegistryServer::new(routes(false), Some(accepted));
+        let cache = tempfile::tempdir().unwrap();
+        let lookup = |token, refresh| discover_cached(&server.url, token, 0,
+            retry_deadline(Instant::now(), EXTENSION_TIMEOUT), Some(cache.path()), refresh,
+            |_, _, _| Ok(()));
+        assert_eq!(lookup(Some(accepted), false).await.unwrap().len(), 1);
+        let enabled = Store::open(cache.path(), &registry_url(&server.url).unwrap(), Some(accepted)).unwrap();
+        let rotated = "configured-credential-two";
+        assert!(lookup(Some(rotated), false).await.unwrap().is_empty());
+        assert!(lookup(None, false).await.unwrap().is_empty());
+        assert!(enabled.load().unwrap().unwrap().fresh());
+        server.statuses.lock().unwrap().insert("/v2/_catalog?n=100".into(), "403 Forbidden");
+        assert!(lookup(Some(accepted), true).await.unwrap().is_empty());
+        assert!(enabled.load().unwrap().is_none());
+        assert!(lookup(Some(accepted), false).await.unwrap().is_empty());
     }
 
     fn take_retry_messages() -> Vec<String> {
@@ -1109,7 +1847,7 @@ pub(crate) mod tests {
             let base = registry_url(&server.url).unwrap();
             let authority = &base[url::Position::BeforeHost..url::Position::AfterPort];
             let reference: Reference = format!("{authority}/dsc/resource/test.oci:latest").parse().unwrap();
-            assert_eq!(list_tags(&http_client(0).unwrap(), &base, &reference, &mut None, None).await, expected, "{body}");
+            assert_eq!(list_tags(&http_client(0).unwrap(), &base, &reference, &mut None, None, &mut None).await, expected, "{body}");
         }
     }
 
@@ -1208,6 +1946,91 @@ pub(crate) mod tests {
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0]["version"], "2.0.0");
         assert_eq!(warnings, [("example-1.0.0".into(), t!("oci.credentialMetadata").to_string())]);
+    }
+
+    #[tokio::test]
+    async fn encoded_credential_in_repository_is_not_returned_with_or_without_cache() {
+        let token = "zzz";
+        let mut fixture = routes(false);
+        let reflected: Vec<_> = fixture.iter().filter(|(path, _)| path.contains("/dsc/resource/test.oci/"))
+            .map(|(path, response)| (path.replace("/dsc/resource/test.oci/", "/dsc/resource/enp6/"), response.clone()))
+            .collect();
+        fixture.extend(reflected);
+        fixture.get_mut("/v2/_catalog?n=100").unwrap().1 =
+            json!({"repositories":["dsc/resource/test.oci","dsc/resource/enp6"]}).to_string().into_bytes();
+        let server = RegistryServer::new(fixture, Some(token));
+        let cache = tempfile::tempdir().unwrap();
+        for root in [None, Some(cache.path())] {
+            let mut warnings = Vec::new();
+            let (artifacts, complete) = discover_with_pins(&server.url, Some(token), 0, Instant::now(),
+                root, false, |_, _, error| { warnings.push(error.to_owned()); Ok(()) }).await.unwrap();
+            assert!(!complete);
+            assert_eq!(artifacts.len(), 1);
+            assert_eq!(artifacts[0].reference.repository(), "dsc/resource/test.oci");
+            assert_eq!(warnings, [t!("oci.credentialMetadata").to_string()]);
+        }
+        let base = registry_url(&server.url).unwrap();
+        assert!(Store::open(cache.path(), &base, Some(token)).unwrap().load().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn negotiated_catalog_credential_is_not_returned_with_or_without_cache() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        let mut index: Value = serde_json::from_slice(&fixture[tag].1).unwrap();
+        index["annotations"]["org.opencontainers.image.description"] = json!(CATALOG_TOKEN);
+        fixture.get_mut(tag).unwrap().1 = index.to_string().into_bytes();
+        let server = RegistryServer::new_scoped(fixture, &[("/v2/_catalog", CATALOG_SCOPE)]);
+        let cache = tempfile::tempdir().unwrap();
+        for root in [None, Some(cache.path())] {
+            let mut warnings = Vec::new();
+            let (artifacts, _) = discover_with_pins(&server.url, None, 0, Instant::now(), root, false,
+                |_, _, error| { warnings.push(error.to_owned()); Ok(()) }).await.unwrap();
+            assert!(artifacts.is_empty());
+            assert_eq!(warnings, [t!("oci.credentialMetadata").to_string()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn negotiated_catalog_is_not_reused_across_scans() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let server = RegistryServer::new_scoped(routes(false), &[("/v2/_catalog", CATALOG_SCOPE)]);
+        let cache = tempfile::tempdir().unwrap();
+        let store = Store::open(cache.path(), &registry_url(&server.url).unwrap(), None).unwrap();
+        let discover = || discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), false, |_, _, _| Ok(()));
+        let (artifacts, complete) = discover().await.unwrap();
+        assert_eq!(artifacts.len(), 1);
+        assert!(complete);
+        assert!(store.load().unwrap().is_none());
+
+        {
+            let mut routes = server.routes.lock().unwrap();
+            let bytes = &mut routes.get_mut(tag).unwrap().1;
+            let mut index: Value = serde_json::from_slice(bytes).unwrap();
+            index["annotations"]["org.opencontainers.image.description"] = json!(CATALOG_TOKEN);
+            *bytes = serde_json::to_vec(&index).unwrap();
+        }
+        server.requests.lock().unwrap().clear();
+        let (artifacts, complete) = discover().await.unwrap();
+        assert!(artifacts.is_empty());
+        assert!(!complete);
+        assert!(store.load().unwrap().is_none());
+        assert!(server.requests.lock().unwrap().iter().any(|path| path.starts_with("/v2/_catalog")));
+    }
+
+    #[tokio::test]
+    async fn weak_index_etag_does_not_reuse_a_pin_when_bytes_change() {
+        let tag = "/v2/dsc/resource/test.oci/manifests/example-1.0.0";
+        let mut fixture = routes(false);
+        fixture.get_mut(tag).unwrap().0.push_str("ETag: W/\"stable\"\r\n");
+        let server = RegistryServer::new(fixture, None);
+        let cache = tempfile::tempdir().unwrap();
+        let discover = |refresh| discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let original = discover(false).await.unwrap().0[0].install_context();
+        server.routes.lock().unwrap().get_mut(tag).unwrap().1.push(b' ');
+        assert_ne!(discover(true).await.unwrap().0[0].install_context(), original);
     }
 
     #[tokio::test]
@@ -1438,7 +2261,7 @@ pub(crate) mod tests {
             );
             let server = RegistryServer::new(routes, Some("catalog-token"));
             let http = http_client(0).unwrap();
-            let repositories = catalog(&http, &registry_url(&server.url).unwrap(), None, |error| {
+            let (repositories, _) = catalog(&http, &registry_url(&server.url).unwrap(), None, &mut None, |error| {
                 panic!("{error}")
             })
             .await
@@ -1472,10 +2295,11 @@ pub(crate) mod tests {
         );
         let server = RegistryServer::new(routes, Some("catalog-token"));
         let mut warnings = Vec::new();
-        let repositories = catalog(
+        let (repositories, _) = catalog(
             &http_client(0).unwrap(),
             &registry_url(&server.url).unwrap(),
             None,
+            &mut None,
             |error| {
                 warnings.push(error.to_string());
                 Ok(())
@@ -1793,7 +2617,7 @@ pub(crate) mod tests {
             });
             let http = super::http_client(1, Instant::now() + Duration::from_secs(1)).unwrap();
             let result = tokio::time::timeout(Duration::from_secs(3), RETRY_DELAY.scope(
-                Duration::from_millis(10), catalog(&http, &base, None, |error| Err(error.to_string())),
+                Duration::from_millis(10), catalog(&http, &base, None, &mut None, |error| Err(error.to_string())),
             )).await;
             server.abort();
             assert!(server.await.unwrap_err().is_cancelled());
