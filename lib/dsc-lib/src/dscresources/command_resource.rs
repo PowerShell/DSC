@@ -861,11 +861,14 @@ fn verify_with_export_schema(input: &str, resource: &DscResource, context: &Cont
     };
     let compiled = context.schema_validators.get_or_compile(schema, SchemaVariant::Original)?;
     let json: Value = serde_json::from_str(input)?;
-    let hide_values = context.has_sensitive_evaluated_inputs();
-    let target_schema = matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_)))
+    let explicit_schema = matches!(&export.schema_or_filtering, Some(ExportSchemaOrFiltering::Schema(_)));
+    let target_schema = explicit_schema
         .then(|| input_diagnostic_schema(command_resource)
             .or_else(|| get_resource_schema(resource, command_resource)))
         .flatten();
+    let hide_values = context.has_sensitive_evaluated_inputs()
+        || (explicit_schema && target_schema.is_none()
+            && (manifest.schema.is_some() || command_resource.require_adapter.is_some()));
     if let Err(err) = compiled.validator.validate(&json) {
         if hide_values {
             let hidden = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -920,6 +923,27 @@ fn export_filter_errors_keep_target_sensitivity_without_target_constraints() {
             }))));
         assert!(verify_with_export_schema(r#"{"credential":"export-target-canary"}"#, &resource, &context).unwrap());
     }
+}
+
+#[test]
+fn cold_export_filter_omits_values_without_invoking_main_schema() {
+    use serde_json::json;
+    let mut resource = DscResource::new();
+    resource.type_name = "Test/ColdExportFilter".parse().unwrap();
+    resource.manifest = Some(serde_json::from_value(json!({
+        "$schema": "https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json",
+        "type": "Test/ColdExportFilter", "version": "1.0.0",
+        "schema": {"command": {"executable": "main-schema-must-not-run"}},
+        "export": {"executable": "export-must-not-run", "schema": {
+            "embedded": {"properties": {"credential": {"type": "integer"}}}
+        }}
+    })).unwrap());
+    let context = Context::new();
+    let error = verify_with_export_schema(r#"{"credential":"cold-export-canary"}"#, &resource, &context).unwrap_err();
+    assert!(matches!(error, DscError::Schema(_)), "{error}");
+    assert!(error.to_string().contains("redacted"), "{error}");
+    assert!(!error.to_string().contains("cold-export-canary"), "{error}");
+    assert!(verify_with_export_schema(r#"{"credential":42}"#, &resource, &context).unwrap());
 }
 
 #[test]
