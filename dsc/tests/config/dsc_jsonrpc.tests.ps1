@@ -273,6 +273,22 @@ Describe 'JSON-RPC resource lifecycle' {
         $trace | Should -Not -FileContentMatch $canary
     }
 
+    It 'Does not log computed keys during standalone delete comparison' {
+        $canary = 'private-standalone-delete-key'
+        $input = @{
+            _exist = $false
+            dropAfterDelete = $true
+            comparisonObject = @(@{ $canary = 'x' })
+        } | ConvertTo-Json -Depth 10 -Compress
+        $trace = Join-Path $TestDrive 'standalone-delete.log'
+        $output = dsc --trace-level info resource set -r Test/JsonRpc -i $input 2> $trace
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+        $result = $output | ConvertFrom-Json -AsHashtable
+        $result.beforeState.comparisonObject[0][$canary] | Should -BeExactly 'x'
+        $result.changedProperties | Should -Contain 'comparisonObject'
+        $trace | Should -Not -FileContentMatch $canary
+    }
+
     It 'Redacts malformed executable export output only for sensitive filters' {
         $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'export')).FullName
         $manifest = @{
@@ -284,6 +300,7 @@ Describe 'JSON-RPC resource lifecycle' {
                 args = @('jsonrpc', '--operation', 'export', @{ jsonInputArg = '--input' })
                 schema = @{ embedded = @{ properties = @{ malformedExport = @{ type = 'string'; writeOnly = $true } } } }
             }
+
             schema = @{ embedded = @{ type = 'object' } }
         }
         $previousResourcePath = $env:DSC_RESOURCE_PATH
@@ -324,8 +341,14 @@ Describe 'JSON-RPC resource lifecycle' {
         $canary = 'private-validator-canary'
         $configuration = New-RpcConfiguration -ResourceType 'Test/JsonRpcValidate' `
             -Properties @{ validatorDiagnostic = $canary } -Directives @{ reuseResources = $Reuse }
-        $output = dsc --trace-level trace config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
-        $LASTEXITCODE | Should -Not -Be 0
+        $previousReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
+        try {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
+            $output = dsc --trace-level trace config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
+            $LASTEXITCODE | Should -Not -Be 0
+        } finally {
+            $env:DSC_RESOURCE_REUSE_FORBIDDEN = $previousReuseForbidden
+        }
         $output | Should -Match 'invocation details are redacted'
         $output | Should -Not -Match $canary
         if ($Reuse) {

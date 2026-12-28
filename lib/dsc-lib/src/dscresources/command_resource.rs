@@ -80,7 +80,7 @@ fn resource_environment(context: &Context, env: Option<HashMap<String, String>>)
     Some(env)
 }
 
-fn prepare_resource_command<T>(sensitive: bool, prepare: impl FnOnce() -> Result<T, DscError>) -> Result<T, DscError> {
+pub(crate) fn prepare_resource_command<T>(sensitive: bool, prepare: impl FnOnce() -> Result<T, DscError>) -> Result<T, DscError> {
     if sensitive {
         crate::parser::evaluate_with_redacted_diagnostics(prepare, || {
             t!("dscresources.commandResource.sensitivePreparationFailed").to_string()
@@ -90,7 +90,7 @@ fn prepare_resource_command<T>(sensitive: bool, prepare: impl FnOnce() -> Result
     }
 }
 
-fn parse_resource_output<T: serde::de::DeserializeOwned>(output: &str, sensitive: bool) -> Result<T, DscError> {
+pub(crate) fn parse_resource_output<T: serde::de::DeserializeOwned>(output: &str, sensitive: bool) -> Result<T, DscError> {
     serde_json::from_str(output).map_err(|error| {
         if sensitive {
             DscError::Operation(t!("dscresources.commandResource.invalidSensitiveOutput").to_string())
@@ -1206,7 +1206,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         let mut filtered_stderr = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(stderr_line)) = stderr_reader.next_line().await {
             if redact_diagnostics {
-                warn!("{}", t!("dscresources.commandResource.redactedChildDiagnostic"));
+                log_redacted_stderr_line(&stderr_line, &t!("dscresources.commandResource.redactedChildDiagnostic"));
                 continue;
             }
             let filtered_stderr_line = log_stderr_line(&child_id, &stderr_line);
@@ -1311,7 +1311,7 @@ pub(crate) struct CommandInvocationOptions {
 }
 
 impl CommandInvocationOptions {
-    fn redact(redact_diagnostics: bool) -> Self {
+    pub(crate) fn redact(redact_diagnostics: bool) -> Self {
         Self { redact_diagnostics, ..Self::default() }
     }
 }
@@ -2003,6 +2003,26 @@ pub fn log_stderr_line<'a>(process_id: &u32, trace_line: &'a str) -> &'a str
     }
 
     ""
+}
+
+pub(super) fn log_redacted_stderr_line(line: &str, message: &str) {
+    if line.is_empty() {
+        return;
+    }
+    let level = serde_json::from_str::<Trace>(line).ok().map(|trace| trace.level)
+        .or_else(|| {
+            let value: Value = serde_json::from_str(line).ok()?;
+            [("error", TraceLevel::Error), ("warn", TraceLevel::Warn), ("info", TraceLevel::Info),
+                ("debug", TraceLevel::Debug), ("trace", TraceLevel::Trace)]
+                .into_iter().find_map(|(key, level)| value.get(key).map(|_| level))
+        });
+    match level.unwrap_or(TraceLevel::Trace) {
+        TraceLevel::Error => error!("{message}"),
+        TraceLevel::Warn => warn!("{message}"),
+        TraceLevel::Info => info!("{message}"),
+        TraceLevel::Debug => debug!("{message}"),
+        TraceLevel::Trace => trace!("{message}"),
+    }
 }
 
 pub(crate)fn validate_security_context(target_resource: Option<&DscResource>, required_security_context: &Option<SecurityContextKind>, resource_type: &str, operation: &Operation) -> Result<(), DscError> {

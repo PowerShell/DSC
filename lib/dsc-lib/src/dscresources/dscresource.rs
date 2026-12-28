@@ -1035,7 +1035,7 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 
 #[must_use]
 /// Compares state without logging potentially sensitive property names.
-pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
+pub fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
     get_diff_impl(expected, actual, None, false)
 }
 

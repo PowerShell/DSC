@@ -9,7 +9,7 @@ use dsc_lib::configure::context::Context;
 use dsc_lib::discovery::ResourceKind;
 use dsc_lib::discovery::discovery_trait::DiscoveryFilter;
 use dsc_lib::DscManager;
-use dsc_lib::dscresources::dscresource::{ResourceCapability, get_diff};
+use dsc_lib::dscresources::dscresource::{ResourceCapability, get_diff_without_logging};
 use dsc_lib::dscerror::DscError;
 use dsc_lib::progress::{Failure, ProgressBar, ProgressFormat};
 use dsc_lib::resources::{invoke_result::{DeleteResultKind, GetResult, ResourceGetResponse, SetResult, ResourceSetResponse}, resource_invoke::ResourceInvoke};
@@ -239,7 +239,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             }
         };
 
-        let diff = get_diff(&before_state, &after_state);
+        let diff = get_diff_without_logging(&before_state, &after_state);
         context.set_resource_progress(None);
         if let Err(err) = context.complete_resource_operation(Ok(())) {
             return Err(fail_resource_progress(progress, &err));

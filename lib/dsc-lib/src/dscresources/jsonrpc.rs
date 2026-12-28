@@ -27,7 +27,7 @@ use crate::{
     extensions::{dscextension::DscExtension, secret::resolve_secret},
 };
 use super::{
-    command_resource::{log_stderr_line, verify_executable_is_invokable},
+    command_resource::{log_redacted_stderr_line, log_stderr_line, verify_executable_is_invokable},
     dscresource::{DscResource, redact},
     resource_manifest::{JsonRpc, ReturnKind},
 };
@@ -290,7 +290,7 @@ impl RpcProcess {
                 match line {
                     Ok(line) => {
                         if redact_stderr.load(Ordering::Acquire) {
-                            tracing::warn!(pid, "{}", t!("dscresources.jsonrpc.redactedDiagnostic"));
+                            log_redacted_stderr_line(&line, &t!("dscresources.jsonrpc.redactedDiagnostic"));
                             continue;
                         }
                         let diagnostic = log_stderr_line(&pid, &line);

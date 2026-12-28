@@ -6,7 +6,8 @@ use crate::{
     configure::{config_doc::{ExecutionKind, Operation}, context::Context},
     discovery::{command_discovery::verify_executable, ResourceKind},
     dscerror::DscError,
-    dscresources::{command_resource::{invoke_command, validate_security_context}, dscresource::{DscResource, schema_error_message}},
+    dscresources::{command_resource::{CommandInvocationOptions, invoke_command, invoke_command_with_options, parse_resource_output, prepare_resource_command, validate_security_context},
+        dscresource::{DscResource, redact_expression_inputs, schema_error_message}},
     resources::{
         invoke_result::{DeleteResultKind, GetResult, SetResult, ExportResult, ResolveResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, TestResult, ValidateResult},
         ManifestKind, resource_invoke::{Capabilities, ResourceInvoke, process_expression_arg},
@@ -87,13 +88,20 @@ impl DscAction {
             validate_security_context(None, &Some(required_context.clone()), &self.manifest.type_name, &Operation::Invoke)?;
         }
 
+        let mut sensitive = context.has_sensitive_expression_inputs();
         if let Some(input_schema) = &self.input_schema {
             validate_json(if input.is_empty() { "null" } else { input }, input_schema, context.has_sensitive_evaluated_inputs())?;
+            if !sensitive && !input.is_empty() {
+                let input_value: Value = serde_json::from_str(input)?;
+                sensitive = redact_expression_inputs(&input_value, &Value::Object(input_schema.clone())) != input_value;
+            }
         } else if !input.is_empty() {
             error!("{}", t!("actions.dscaction.inputSchemaNotAvailable", type_name = self.type_name.to_string()).to_string());
             return Err(DscError::SchemaNotAvailable(self.type_name.to_string()));
         }
-        let (args, supports_whatif) = process_invoke_args(self.manifest.invoke.args.as_ref(), input, &context.execution_type, context)?;
+        let (args, supports_whatif) = prepare_resource_command(sensitive, || {
+            process_invoke_args(self.manifest.invoke.args.as_ref(), input, &context.execution_type, context)
+        })?;
         if context.execution_type == ExecutionKind::WhatIf && !supports_whatif {
             return Err(DscError::Operation(t!("actions.dscaction.whatIfNotSupported", type_name = self.type_name.to_string()).to_string()));
         }
@@ -106,15 +114,16 @@ impl DscAction {
             Some(input)
         };
 
-        let (_exit_code, stdout, _stderr) = invoke_command(&self.manifest.invoke.executable, args, input, self.directory.as_deref(), None, self.manifest.exit_codes.as_ref())?;
+        let (_exit_code, stdout, _stderr) = invoke_command_with_options(&self.manifest.invoke.executable, args, input,
+            self.directory.as_deref(), None, self.manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))?;
         if stdout.trim().is_empty() {
             return Ok(Value::Null);
         }
         if let Some(output_schema) = self.output_schema.as_ref().or(self.input_schema.as_ref()) {
-            validate_json(&stdout, output_schema, context.has_sensitive_expression_inputs())?;
+            validate_json(&stdout, output_schema, sensitive)?;
         }
 
-        let output = serde_json::from_str(&stdout)?;
+        let output = parse_resource_output(&stdout, sensitive)?;
         Ok(output)
     }
 }
@@ -254,7 +263,7 @@ fn validate_json(input: &str, schema: &Map<String, Value>, sensitive: bool) -> R
             return Err(DscError::Schema(e.to_string()));
         },
     };
-    let input_value = serde_json::from_str(input)?;
+    let input_value = parse_resource_output(input, sensitive)?;
     if let Err(err) = compiled_schema.validate(&input_value) {
         let error_message = if sensitive {
             t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()

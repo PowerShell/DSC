@@ -110,6 +110,11 @@ pub fn fallback(operation: &str, input: Option<&str>) -> Result<(), Box<dyn std:
         println!("not JSON: {value}");
         return Ok(());
     }
+    if operation == "action-diagnostic" {
+        eprintln!("{}", json!({"error": properties["token"]}));
+        write_message(&mut io::stdout().lock(), &properties)?;
+        return Ok(());
+    }
     let result = invoke(&json!({"operation": operation, "properties": properties}), &mut json!({}), 1, "executable");
     let mut output = io::stdout().lock();
     if operation == "set" || operation == "test" {

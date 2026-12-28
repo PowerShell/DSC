@@ -2,8 +2,20 @@
 # Licensed under the MIT License.
 
 function New-DscPublicEchoManifest {
+    <#
+    .SYNOPSIS
+    Writes an Echo test manifest with an embedded public schema.
+    .DESCRIPTION
+    Copies the installed Echo manifest and embeds the schema reported by dscecho.
+    .PARAMETER Directory
+    Directory in which to write the test manifest.
+    .OUTPUTS
+    None.
+    #>
+    [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
         [string]$Directory
     )
 

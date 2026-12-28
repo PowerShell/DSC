@@ -138,13 +138,24 @@ impl Context {
     }
 
     pub(crate) fn has_sensitive_resource_inputs(&self, resource: &dyn ResourceInvoke) -> bool {
-        self.has_sensitive_evaluated_inputs() || (self.properties_sensitive && !(self.properties_awaiting_schema
-            && self.properties.as_ref().is_some_and(|properties| {
-                super::input_diagnostic_schema(resource).is_some_and(|schema| {
-                    let input = Value::Object(properties.clone());
-                    redact_expression_inputs(&input, &schema) == input
-                })
-            })))
+        self.has_sensitive_evaluated_inputs() || (self.properties_sensitive
+            && self.classify_pending_properties(resource) != Some(false))
+    }
+
+    fn classify_pending_properties(&self, resource: &dyn ResourceInvoke) -> Option<bool> {
+        if !self.properties_awaiting_schema {
+            return None;
+        }
+        let input = Value::Object(self.properties.as_ref()?.clone());
+        let schema = super::input_diagnostic_schema(resource)?;
+        Some(redact_expression_inputs(&input, &schema) != input)
+    }
+
+    pub(super) fn refresh_property_sensitivity(&mut self, resource: &dyn ResourceInvoke) {
+        if let Some(sensitive) = self.classify_pending_properties(resource) {
+            self.properties_sensitive = sensitive;
+            self.properties_awaiting_schema = false;
+        }
     }
 
     pub(crate) fn has_sensitive_evaluated_inputs(&self) -> bool {

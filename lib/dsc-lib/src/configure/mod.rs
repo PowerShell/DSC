@@ -58,6 +58,10 @@ pub(crate) fn input_diagnostic_schema(resource: &dyn ResourceInvoke) -> Option<V
         return None;
     }
     if let Some(schema) = resource.schema_as_map() {
+        if resource.as_dsc_resource().is_some_and(|resource| resource.adapted_manifest.is_some())
+            && let Some(embedded) = schema.get("embedded") {
+            return Some(embedded.clone());
+        }
         return Some(Value::Object(schema));
     }
     let resource = resource.as_dsc_resource()?;
@@ -98,7 +102,8 @@ fn diagnostic_state(resource: &dyn ResourceInvoke, state: &str, context: &Contex
 }
 
 fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: String, value: Value) {
-    let sensitive = context.has_sensitive_resource_inputs(resource) || reference_output_is_sensitive(context, resource, &value);
+    context.refresh_property_sensitivity(resource);
+    let sensitive = context.has_sensitive_expression_inputs() || reference_output_is_sensitive(context, resource, &value);
     context.insert_reference(id, value, sensitive);
 }
 
@@ -1813,7 +1818,7 @@ impl Configurator {
                                 _ => DscError::Validation(t!("configure.mod.secureDefaultEvaluationFailed", name = name).to_string()),
                             })
                     } else {
-                        evaluate_with_redacted_diagnostics(evaluate_default, || t!("parser.sensitiveExpressionFailed").to_string())
+                        evaluate_with_redacted_diagnostics(evaluate_default, || t!("configure.mod.defaultEvaluationFailed", name = name).to_string())
                     };
                     self.context.process_mode.set(ProcessMode::Normal);
                     let mut value = result?;
@@ -1899,7 +1904,7 @@ impl Configurator {
                 } else {
                     Ok(value.clone())
                 }
-            }, || t!("parser.sensitiveExpressionFailed").to_string())?;
+            }, || t!("configure.mod.variableEvaluationFailed", name = name).to_string())?;
             info!("{}", t!("configure.mod.boundVariable", name = name));
             self.context.insert_variable(name.to_string(), new_value, sensitive);
         }
@@ -2358,6 +2363,24 @@ mod tests {
     }
 
     #[test]
+    fn diagnostic_schema_uses_embedded_adapted_resource_schema() {
+        let schema = json!({"properties": {"token": {"writeOnly": true}}});
+        let mut resource = crate::dscresources::dscresource::DscResource::new();
+        resource.adapted_manifest = Some(serde_json::from_value(json!({
+            "$schema": crate::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest::default_schema_id_uri(),
+            "type": "Test/Target",
+            "kind": "resource",
+            "version": "1.0.0",
+            "capabilities": [],
+            "path": "target",
+            "requireAdapter": "Test/Adapter",
+            "schema": {"embedded": schema},
+        })).unwrap());
+        resource.schema = Some(resource.adapted_manifest.as_ref().unwrap().schema.clone());
+        assert_eq!(input_diagnostic_schema(&resource), Some(schema));
+    }
+
+    #[test]
     fn configuration_reference_rechecks_inputs_only_when_the_schema_was_missing() {
         let mut resource = crate::actions::dscaction::DscAction::new();
         resource.input_schema = json!({"properties": {"secret": {"writeOnly": true}}}).as_object().cloned();
@@ -2371,6 +2394,8 @@ mod tests {
             context.properties_awaiting_schema = awaiting_schema;
             let output = json!({"name": "result"});
             store_reference(&mut context, &resource, "instance".to_string(), output.clone());
+            assert_eq!(context.properties(), input.as_object());
+            assert_eq!(context.has_sensitive_expression_inputs(), sensitive);
             context.set_evaluated_properties(None, false, false);
             assert_eq!(context.has_sensitive_evaluated_inputs(), sensitive);
             assert_eq!(context.reference("instance"), Some(&output));
