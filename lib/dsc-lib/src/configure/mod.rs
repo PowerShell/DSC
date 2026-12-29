@@ -127,7 +127,8 @@ fn reference_output_is_sensitive(context: &Context, resource: &dyn ResourceInvok
 /// # Errors
 ///
 /// Returns an error if the schema cannot be compiled or the configuration is invalid.
-pub fn validate_configuration_document(schema: &Value, value: &Value) -> Result<(), DscError> {
+#[cfg(test)]
+fn validate_configuration_document(schema: &Value, value: &Value) -> Result<(), DscError> {
     validate_configuration_document_with_diagnostics(schema, value, false)
 }
 

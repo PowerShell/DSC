@@ -255,6 +255,47 @@ Describe 'JSON-RPC resource lifecycle' {
         $trace | Should -Not -FileContentMatch $canary
     }
 
+    It 'Suppresses fallback comparison diagnostics only for sensitive get arguments' {
+        $fixture = (New-Item -ItemType Directory -Path (Join-Path $TestDrive ([guid]::NewGuid()))).FullName
+        $scriptPath = Join-Path $fixture 'get-state.ps1'
+        @'
+param([string]$StateKey)
+@{ items = @(@{ $StateKey = 1 }) } | ConvertTo-Json -Depth 5 -Compress
+'@ | Set-Content -LiteralPath $scriptPath
+        $manifest = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type = 'Test/FallbackComparisonDiagnostics'
+            version = '1.0.0'
+            get = @{ executable = 'pwsh' }
+            schema = @{ embedded = @{ type = 'object' } }
+        }
+        $manifestPath = Join-Path $fixture 'fallback.dsc.resource.json'
+        $trace = Join-Path $fixture 'trace.log'
+        $previousResourcePath = $env:DSC_RESOURCE_PATH
+        $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
+        try {
+            $env:DSC_RESTRICTED_PATH = $null
+            $env:DSC_RESOURCE_PATH = "$fixture$([IO.Path]::PathSeparator)$previousResourcePath"
+            foreach ($argument in @('observed-key', @{ expression = '[json(''{"secureString":"observed-key"}'').secureString]' })) {
+                $manifest.get.args = @('-NoProfile', '-File', $scriptPath, $argument)
+                $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+                $result = dsc --trace-level info resource test -r $manifest.type -i '{"items":[{"wanted-key":1}]}' 2> $trace |
+                    ConvertFrom-Json -AsHashtable
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+                $result.actualState.items[0]['observed-key'] | Should -Be 1
+                $result.differingProperties | Should -Contain 'items'
+                if ($argument -is [string]) {
+                    $trace | Should -FileContentMatch 'wanted-key'
+                } else {
+                    $trace | Should -Not -FileContentMatch 'wanted-key'
+                }
+            }
+        } finally {
+            $env:DSC_RESOURCE_PATH = $previousResourcePath
+            $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
+        }
+    }
+
     It 'Keeps sensitive computed keys out of delete comparison diagnostics' {
         $canary = 'private-delete-comparison-key'
         $configuration = New-RpcConfiguration -Properties @{

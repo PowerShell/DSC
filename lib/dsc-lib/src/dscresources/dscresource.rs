@@ -1059,7 +1059,9 @@ pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Opt
 }
 
 pub(crate) fn get_diff_with_diagnostics(expected: &Value, actual: &Value, schema: Option<&Value>, context: &Context) -> Vec<String> {
-    get_diff_with_diagnostic_sensitivity(expected, actual, schema, context.has_sensitive_expression_inputs())
+    let sensitive = context.has_sensitive_expression_inputs()
+        || context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed);
+    get_diff_with_diagnostic_sensitivity(expected, actual, schema, sensitive)
 }
 
 pub(super) fn get_diff_with_diagnostic_sensitivity(expected: &Value, actual: &Value, schema: Option<&Value>, sensitive: bool) -> Vec<String> {
