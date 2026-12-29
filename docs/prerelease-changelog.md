@@ -79,12 +79,17 @@ changes since the last release, see the [diff on GitHub][unreleased].
   unknown. Use `insert_reference` and `insert_variable` to keep diagnostic sensitivity synchronized
   with those values, and `properties`, `reference`, and `variable` to read them. This does not
   change the DSC CLI or configuration format.
-- **Breaking library API change:** `DscError` adds `ValueFreeFunctionArg`,
-  `RuntimeFunctionDuringResolve`, `SecureValueTransformation`, and `ExpressionSyntax`. Update
-  exhaustive matches to handle these variants. Invalid JSON text passed to `json()` returns `ValueFreeFunctionArg`
-  instead of `Parser`; rejected counts or integer overflow in `range()` now return
-  `ValueFreeFunctionArg` instead of `FunctionArg`. Calling `parameters()` in a parameter default
-  also returns `ValueFreeFunctionArg` instead of `Parser`. Argument type and arity errors are unchanged.
+- **Breaking library API change:** Update exhaustive `DscError` matches to handle the new variants:
+  - `BuiltinArgument` replaces `Parser` for built-in argument count and type errors.
+  - `ExpressionSyntax` replaces `Parser` for expression syntax errors and reports the location
+    without echoing the expression.
+  - `RuntimeFunctionDuringResolve` replaces `Parser` when a runtime-only function is called during
+    static resolution.
+  - `SecureValueTransformation` replaces `Validation` for disallowed transformations of secure
+    values in configuration resource scopes.
+  - `ValueFreeFunctionArg` replaces `Parser` for invalid JSON text passed to `json()` and calls to
+    `parameters()` in a parameter default. It replaces `FunctionArg` for rejected counts or
+    integer overflow in `range()`.
 
 <!-- Unreleased change links -->
 
