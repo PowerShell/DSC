@@ -231,6 +231,12 @@ if ($resource.properties.logPath) {
     Add-Content -LiteralPath $resource.properties.logPath -Value $Operation
 }
 $properties = @{ value = 'current'; id = 'generated' }
+if ($Operation -eq 'get' -and $TestState) {
+    $properties.value = $TestState
+    if ($resource.properties.value -like 'copied-*') {
+        $properties.value = $resource.properties.value
+    }
+}
 if ($Operation -eq 'set') {
     if ($resource.properties.value -eq 'current') {
         throw 'compliant adapter set should be skipped'
@@ -371,6 +377,41 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $directResult.changedProperties | Should -BeNullOrEmpty
         }
 
+        It 'protects references to full-adapter results derived from sensitive arguments' {
+            $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
+            $originalManifest = Get-Content -LiteralPath $manifestPath -Raw
+            $manifest = $originalManifest | ConvertFrom-Json -AsHashtable
+            $canary = 'private-full-adapter-argument'
+            $manifest.get.args = @('-NoProfile', '-File', $scriptPath, 'get', @{
+                expression = '[json(''{"secureString":"private-full-adapter-argument"}'').secureString]'
+            })
+            $configuration = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(
+                    @{ name = 'adapted'; type = 'Test/PretestAdapted'; properties = @{ value = 'public' } }
+                    @{
+                        name = 'consumer'
+                        type = 'Test/PretestAdapted'
+                        dependsOn = @("[resourceId('Test/PretestAdapted', 'adapted')]")
+                        properties = @{ value = "[concat('copied-', reference(resourceId('Test/PretestAdapted', 'adapted')).value)]" }
+                    }
+                )
+            }
+            $trace = Join-Path $TestDrive 'pretest-adapter-reference.log'
+            try {
+                $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
+                $result = dsc --trace-level trace --progress-format none config get -i ($configuration | ConvertTo-Json -Depth 10) 2> $trace |
+                    ConvertFrom-Json
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
+                $result.hadErrors | Should -BeFalse
+                $result.results[0].result.actualState.value | Should -BeExactly $canary
+                $result.results[1].result.actualState.value | Should -BeExactly "copied-$canary"
+                $trace | Should -Not -FileContentMatch $canary
+            } finally {
+                $originalManifest | Set-Content -LiteralPath $manifestPath -NoNewline
+            }
+        }
+
         It 'propagates get failures after a compliant adapter pretest' {
             $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
             $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
@@ -385,7 +426,9 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $out = dsc config set -i ($configuration | ConvertTo-Json -Depth 10) 2> $errorPath
             $LASTEXITCODE | Should -Not -Be 0
             $out | Should -BeNullOrEmpty
-            Get-Content -LiteralPath $errorPath -Raw | Should -Match 'adapter get failed'
+            $diagnostics = Get-Content -LiteralPath $errorPath -Raw
+            $diagnostics | Should -Match 'Child process diagnostic details are redacted'
+            $diagnostics | Should -Not -Match 'adapter get failed'
         }
 
         It 'reuses synthetic test get state without duplicate adapter get for <Mode>' -ForEach @(

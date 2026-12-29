@@ -253,7 +253,7 @@ impl DscResource {
             return adapter.get(filter, context);
         }
 
-        let result = configurator.invoke_get()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_get)?;
         let GetResult::Resource(ref resource_result) = result.results[0].result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult", operation = "get", resource = self.type_name).to_string()));
         };
@@ -276,7 +276,7 @@ impl DscResource {
             return adapter.set(desired, skip_test, context);
         }
 
-        let result = configurator.invoke_set(false)?;
+        let result = invoke_full_adapter(&mut configurator, context, |configurator| configurator.invoke_set(false))?;
         if !configurator.context.simulated_sets.is_empty() {
             // The adapter runs in its own configuration, so pass on that it simulated the what-if.
             context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -312,7 +312,7 @@ impl DscResource {
             return adapter.test(expected, context);
         }
 
-        let result = configurator.invoke_test()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_test)?;
         let TestResult::Resource(ref resource_result) = result.results[0].result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult", operation = "test", resource = self.type_name).to_string()));
         };
@@ -348,7 +348,7 @@ impl DscResource {
             return Err(DscError::NotSupported(t!("dscresources.dscresource.adapterDoesNotSupportDelete", adapter = adapter.type_name()).to_string()));
         }
 
-        configurator.invoke_set(false)?;
+        invoke_full_adapter(&mut configurator, context, |configurator| configurator.invoke_set(false))?;
         Ok(DeleteResultKind::ResourceActual)
     }
 
@@ -359,14 +359,16 @@ impl DscResource {
             return adapter.export(input, context);
         }
 
-        let result = configurator.invoke_export()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_export)?;
         let Some(configuration) = result.result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeExportReturnedNoResult", resource = self.type_name).to_string()));
         };
         let mut export_result = ExportResult {
             actual_state: Vec::new(),
         };
-        debug!("{}", t!("dscresources.dscresource.exportResult", result = serde_json::to_string(&configuration)?));
+        if !context.has_sensitive_expression_inputs() && !context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed) {
+            debug!("{}", t!("dscresources.dscresource.exportResult", result = serde_json::to_string(&configuration)?));
+        }
         for resource in configuration.resources {
             let Some(properties) = resource.properties else {
                 return Err(DscError::Operation(t!("dscresources.dscresource.invokeExportReturnedNoResult", resource = self.type_name).to_string()));
@@ -400,6 +402,16 @@ impl DscResource {
         }
         Err(DscError::Operation(t!("dscresources.dscresource.adapterResourceNotFound", adapter = adapter).to_string()))
     }
+}
+
+fn invoke_full_adapter<T>(
+    configurator: &mut Configurator, context: &Context, invoke: impl FnOnce(&mut Configurator) -> Result<T, DscError>,
+) -> Result<T, DscError> {
+    let result = invoke(configurator);
+    if configurator.context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed) {
+        context.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    result
 }
 
 impl Default for DscResource {

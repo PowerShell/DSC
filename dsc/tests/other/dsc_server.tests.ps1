@@ -1141,7 +1141,10 @@ resources:
         }
     }
 
-    It 'Calling invoke_dsc_expression with invalid expression returns error' {
+    It 'Calling invoke_dsc_expression redacts <failure> errors' -ForEach @(
+        @{ failure = 'syntax'; expression = '[invalid private-expression]' }
+        @{ failure = 'evaluation'; expression = "[variables('private-expression')]" }
+    ) {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 21
@@ -1149,7 +1152,7 @@ resources:
             params  = @{
                 name      = "invoke_dsc_expression"
                 arguments = @{
-                    expression = "[invalid private-expression]"
+                    expression = $expression
                 }
             }
         }
