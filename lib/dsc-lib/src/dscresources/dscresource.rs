@@ -366,9 +366,6 @@ impl DscResource {
         let mut export_result = ExportResult {
             actual_state: Vec::new(),
         };
-        if !context.has_sensitive_expression_inputs() && !context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed) {
-            debug!("{}", t!("dscresources.dscresource.exportResult", result = serde_json::to_string(&configuration)?));
-        }
         for resource in configuration.resources {
             let Some(properties) = resource.properties else {
                 return Err(DscError::Operation(t!("dscresources.dscresource.invokeExportReturnedNoResult", resource = self.type_name).to_string()));

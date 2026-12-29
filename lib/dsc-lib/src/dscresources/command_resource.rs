@@ -493,8 +493,8 @@ pub fn invoke_test(resource: &DscResource, expected: &str, context: &Context) ->
     };
     validate_security_context(context.target_resource.as_ref(), &test.require_security_context, &command_resource.type_name, &Operation::Test)?;
     info!("{}", t!("dscresources.commandResource.invokeTestUsing", resource = &command_resource.type_name, executable = &test.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, expected, context)
-        || get_args_are_sensitive(test.args.as_deref(), context);
+    let sensitive = get_args_are_sensitive(test.args.as_deref(), context)
+        || operation_input_is_sensitive(resource, command_resource, expected, context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "test", Some(expected), context, test.returns.as_ref(), None, &test.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(test.args.as_ref(), expected, command_resource, context)?,
@@ -652,8 +652,7 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
             schema
         },
     };
-    let sensitive = context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed)
-        || operation_input_is_sensitive(resource, target, expected, context);
+    let sensitive = operation_input_is_sensitive(resource, target, expected, context);
     let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_state, schema.as_ref(), sensitive);
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
@@ -1045,8 +1044,7 @@ pub fn invoke_export(resource: &DscResource, input: Option<&str>, context: &Cont
                     if is_single_resource_adapter(resource, context) {
                         let target = context.target_resource.as_ref().unwrap_or(resource);
                         let filter = input.unwrap_or_default();
-                        let sensitive = operation_input_is_sensitive(resource, target, filter, context)
-                            || context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed);
+                        let sensitive = operation_input_is_sensitive(resource, target, filter, context);
                         verify_json(resource, &serde_json::to_string(&response.actual_state)?, context, ValidationKind::Export { sensitive })?;
                     }
                     instances.push(response.actual_state);
@@ -1817,10 +1815,24 @@ fn classify_diagnostic_input(resource: &DscResource, value: &Value, context: &Co
 }
 
 fn operation_input_is_sensitive(resource: &DscResource, target: &DscResource, input: &str, context: &Context) -> bool {
-    context.has_sensitive_resource_inputs(target)
+    context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed)
+        || context.has_sensitive_resource_inputs(target)
         || (!input.is_empty() && serde_json::from_str::<Value>(input).map_or(true, |value| {
             classify_diagnostic_input(resource, &value, context).as_ref() != Some(&value)
         }))
+}
+
+#[test]
+fn operation_classification_keeps_earlier_argument_sensitivity() {
+    let mut resource = DscResource::new();
+    resource.schema = serde_json::json!({"type": "object"}).as_object().cloned();
+    let context = Context::new();
+    let input = r#"{"name":"public"}"#;
+    assert!(!operation_input_is_sensitive(&resource, &resource, input, &context));
+    assert!(crate::resources::resource_invoke::expression_args_are_sensitive(
+        std::iter::once(r#"[json('{"secureString":"private-argument"}').secureString]"#), &context,
+    ));
+    assert!(operation_input_is_sensitive(&resource, &resource, input, &context));
 }
 
 fn get_args_are_sensitive(args: Option<&[GetArgKind]>, context: &Context) -> bool {

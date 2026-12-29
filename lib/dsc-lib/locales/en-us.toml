@@ -355,7 +355,6 @@ adapterDoesNotSupportDelete = "Adapter '%{adapter}' does not support delete oper
 validatingAgainstSchema = "Validating against resource schema"
 deprecationMessage = "Resource '%{resource}' is deprecated: %{message}"
 retrievedSchemaFromCache = "Retrieved schema for resource '%{resource}' with version '%{version}' from cache"
-exportResult = "Export result: %{result}"
 json = "JSON: %{json}"
 schema = "Schema: %{schema}"
 invokeNotSupported = "Invoke operation is not supported for resource '%{resource}'"
