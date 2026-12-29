@@ -212,6 +212,7 @@ impl CommandDiscovery {
                     version: resource.version.clone(),
                     registry: resource.registry.clone().ok_or_else(||
                         DscError::Extension(t!("extensions.install.invalidResult", resource = resource.type_name).to_string()))?,
+                    install_context: resource.install_context.clone(),
                 };
                 let mut installed = extension.install(&request, &context)?;
                 if installed.require_adapter != resource.require_adapter {
