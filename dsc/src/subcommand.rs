@@ -10,7 +10,7 @@ use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
 use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
-    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
+    config_result::ResourceGetResult, parameters::{import_parameters, ParameterInput}, Configurator, context::Context},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
@@ -307,9 +307,10 @@ fn cli_parameters(config: &Configuration, existing: Option<&serde_json::Value>, 
                 return Err(t!("subcommand.cliParameterUnsupportedType", name = name, datatype = parameter.parameter_type.to_string()).to_string());
             }
         };
-        values.insert(name.clone(), value);
+        values.insert(name.clone(), ParameterInput::Value(value));
     }
-    Ok(serde_json::json!({ "parameters": crate::util::wrap_parameters(values) }))
+    let parameters = crate::util::wrap_parameters(values).map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({ "parameters": parameters }))
 }
 
 pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>, &[String]), mounted_path: Option<&String>, as_group: &bool, as_assert: &bool, as_include: &bool, progress_format: ProgressFormat) -> Result<(), ExitCode> {

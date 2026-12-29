@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: <HOST>/<PREFIX>/<VERSION>/config/parameters.yaml
+
+title: Parameters input
+description: >-
+  Defines the values to use for the parameters of a DSC configuration document.
+markdownDescription: |-
+  Defines the values to use for the parameters of a DSC configuration document. Pass this data with
+  the `--parameters-file` or `--parameters` option of the `dsc config` command.
+
+  DSC supports two formats. In the wrapped format, every parameter is an object with either a
+  `value` or a `reference` property. In any other case DSC uses the simple format, where every
+  parameter is a literal value.
+
+examples:
+  - parameters:
+      region: westeurope
+  - parameters:
+      region:
+        value: westeurope
+      adminPassword:
+        reference:
+          secretName: admin-password
+          vault: production
+
+type: object
+required:
+  - parameters
+# DSC ignores other root properties, such as `$schema`
+# (lib/dsc-lib/src/configure/parameters.rs, SimpleInput and import_parameters).
+unevaluatedProperties: true
+properties:
+  parameters:
+    title: Parameters
+    description: >-
+      Maps the name of each parameter to its input.
+    markdownDescription: |-
+      Maps the name of each parameter to its input. To reference a secret, define every parameter as
+      an object with a `value` or a `reference` property. If any parameter has another shape, DSC
+      uses all of them as literal values.
+    type: object
+    allOf:
+      - $comment: >-
+          DSC reads the input as wrapped only when every parameter is an object with a `value` or a
+          `reference` property. Otherwise every parameter is a literal value without constraints
+          (lib/dsc-lib/src/configure/parameters.rs, import_parameters).
+        if:
+          additionalProperties:
+            type: object
+            anyOf:
+              - required: [value]
+              - required: [reference]
+        then:
+          additionalProperties:
+            $ref: '#/$defs/wrappedParameter'
+
+$defs:
+  # Other properties are ignored (lib/dsc-lib/src/configure/parameters.rs, import_wrapped_parameter).
+  wrappedParameter:
+    title: Wrapped parameter
+    description: >-
+      Defines either the literal value of a parameter or a reference to a secret.
+    type: object
+    unevaluatedProperties: true
+    properties:
+      value:
+        title: Value
+        description: >-
+          The literal value for the parameter.
+      reference:
+        title: Secret reference
+        description: >-
+          Identifies the secret to use as the value of the parameter.
+        markdownDescription: |-
+          Identifies the secret to use as the value of the parameter. DSC retrieves the secret
+          through the installed extensions that have the `secret` capability. Only `secureString`
+          and `secureObject` parameters can reference a secret.
+        type: object
+        required:
+          - secretName
+        # SecretReference denies unknown fields (lib/dsc-lib/src/configure/parameters.rs).
+        unevaluatedProperties: false
+        properties:
+          secretName:
+            title: Secret name
+            description: >-
+              The name of the secret to retrieve.
+            type: string
+            minLength: 1
+          vault:
+            title: Vault
+            description: >-
+              The vault to retrieve the secret from. When omitted, DSC asks every secret extension.
+            oneOf:
+              - type: string
+              - type: 'null'
+    allOf:
+      - $comment: >-
+          DSC rejects a parameter that defines both `value` and `reference`
+          (lib/dsc-lib/src/configure/parameters.rs, import_wrapped_parameter).
+        not:
+          required: [value, reference]
+        errorMessage: >-
+          Define either 'value' or 'reference' for a parameter, not both.

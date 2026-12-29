@@ -4,7 +4,7 @@
 use crate::args::{SchemaType, OutputFormat};
 use crate::resolve::Include;
 use dsc_lib::configure::config_result::{ConfigurationExportResult, ResourceGetResult, ResourceSetResult};
-use dsc_lib::configure::parameters::import_parameters;
+use dsc_lib::configure::parameters::{import_parameters, ParameterInput};
 use dsc_lib::dscresources::adapted_resource_manifest::AdaptedDscResourceManifest;
 use dsc_lib::settings::DscSettingsResolved;
 use dsc_lib::settings::fields::TracingFormatField;
@@ -587,13 +587,23 @@ fn params_to_map(params: &str, context: &str) -> Result<serde_json::Map<String, 
     };
 
     let values = import_parameters(&value)?;
-    map.insert("parameters".to_string(), serde_json::Value::Object(wrap_parameters(values)));
+    map.insert("parameters".to_string(), serde_json::Value::Object(wrap_parameters(values)?));
     Ok(map)
 }
 
-pub(crate) fn wrap_parameters(values: std::collections::HashMap<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+/// Convert imported parameters to the wrapped format, where a literal value becomes
+/// `{"value": ...}` and a secret reference stays `{"reference": {...}}`.
+///
+/// # Arguments
+///
+/// * `values` - The imported parameters to wrap.
+///
+/// # Errors
+///
+/// Returns an error if a parameter input cannot be serialized to JSON
+pub(crate) fn wrap_parameters(values: std::collections::HashMap<String, ParameterInput>) -> Result<serde_json::Map<String, serde_json::Value>, serde_json::Error> {
     values.into_iter()
-        .map(|(name, value)| (name, serde_json::json!({ "value": value })))
+        .map(|(name, input)| Ok((name, serde_json::to_value(input)?)))
         .collect()
 }
 

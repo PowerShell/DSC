@@ -35,6 +35,12 @@ bundle_schemas:
     OutputDirectory: bundled/config
     OutputFormat:    ['Json', 'JsonVSCode']
 
+  # Parameters input bundle
+  - ConfigFilePath:  config/parameters.json
+    Name:            parameters
+    OutputDirectory: bundled/config
+    OutputFormat:    ['Json', 'JsonVSCode']
+
   # Output schema bundles
   - ConfigFilePath:  outputs/schema.json
     Name:            schema

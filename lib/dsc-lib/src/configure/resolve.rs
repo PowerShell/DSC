@@ -694,6 +694,16 @@ mod tests {
     }
 
     #[test]
+    fn static_resolve_rejects_secret_reference_parameters() {
+        let mut config = document(json!([]));
+        config["parameters"] = json!({"token":{"type":"secureString"}});
+        let parameters = json!({"parameters":{"token":{"reference":{"secretName":"password"}}}});
+        let error = resolve(&config, Some(&parameters)).unwrap_err().to_string();
+        assert!(error.contains("'token'"), "{error}");
+        assert!(error.contains("requires runtime information"), "{error}");
+    }
+
+    #[test]
     fn static_resolve_user_functions_keep_safety_policy() {
         let mut config = document(json!([{
             "type":"Unknown/Resource", "name":"Example", "properties":{"value":"[test.value()]"}
