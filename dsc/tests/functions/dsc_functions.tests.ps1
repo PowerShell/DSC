@@ -1851,9 +1851,12 @@ Describe 'tests for function expressions' {
     $out.outputs.stateChanged | Should -Be $expected -Because ($out | ConvertTo-Json -Depth 10 | Out-String)
   }
 
-  It 'stateChanged reports a redacted error for a non-existent resource during configuration evaluation' {
+  It 'stateChanged reports a redacted error for a non-existent resource in a sensitive configuration' {
     $config = @{
       '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+      parameters = @{
+        secret = @{ type = 'secureString'; defaultValue = 'private-state-change-default' }
+      }
       resources = @(
         @{
           name = 'Test'
@@ -1877,6 +1880,7 @@ Describe 'tests for function expressions' {
     $LASTEXITCODE | Should -Be 2 -Because $errorLog
     $errorLog | Should -Match 'Failed to evaluate expression; expression details are redacted'
     $errorLog | Should -Not -Match 'NonExistent/Resource'
+    $errorLog | Should -Not -Match 'private-state-change-default'
   }
 
   It 'properties function returns the properties of the current resource context' {

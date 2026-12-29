@@ -62,8 +62,11 @@ Describe 'WMI adapter resource tests' {
 
     It 'Set does not work without input for resource' -Skip:(!$IsWindows) {
         $out = dsc resource set --resource root.cimv2/Win32_Environment --input '{}' 2>$TestDrive/error.log
+        $errorLog = Get-Content $TestDrive/error.log -Raw
+        $LASTEXITCODE | Should -Be 2 -Because $errorLog
         $out | Should -BeNullOrEmpty
-        (Get-Content $TestDrive/error.log -Raw) | Should -BeLike "*No valid properties found in the CIM class 'Win32_Environment' for the provided properties.*"
+        $errorLog | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+        $errorLog | Should -Not -Match 'No valid properties found in the CIM class'
     }
 
     It 'Set does not work without a key property' -Skip:(!$IsWindows) {
@@ -73,8 +76,11 @@ Describe 'WMI adapter resource tests' {
         } | ConvertTo-Json
         
         $out = dsc resource set -r root.cimv2/Win32_Environment -i $i 2>$TestDrive/error2.log
+        $errorLog = Get-Content $TestDrive/error2.log -Raw
+        $LASTEXITCODE | Should -Be 2 -Because $errorLog
         $out | Should -BeNullOrEmpty
-        (Get-Content $TestDrive/error2.log -Raw) | Should -BeLike "*All properties specified in the CIM class 'Win32_Environment' are read-only, which is not supported.*"
+        $errorLog | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+        $errorLog | Should -Not -Match 'All properties specified in the CIM class'
     }
 
     It 'Set works on a WMI resource' -Skip:(!$IsWindows) {
