@@ -142,8 +142,9 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
 fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut Statement, context: &mut Context, config: &Configuration) -> Result<(), DscError> {
   // if the resource contains `Copy`, unroll it
   if let Some(copy) = &resource.copy {
-      debug!("{}", t!("configure.mod.unrollingCopy", name = &copy.name, count = super::diagnostic_copy_count(&copy.count)));
-      warn!("{}", t!("configure.mod.copyDeprecated", name = &copy.name));
+      let display_name = context.diagnostic_name(&copy.name);
+      debug!("{}", t!("configure.mod.unrollingCopy", name = display_name, count = super::diagnostic_copy_count(&copy.count)));
+      warn!("{}", t!("configure.mod.copyDeprecated", name = display_name));
       context.process_mode.set(ProcessMode::Copy);
       context.copy_current_loop_name.clone_from(&copy.name);
       let mut copy_resources = Vec::<Resource>::new();

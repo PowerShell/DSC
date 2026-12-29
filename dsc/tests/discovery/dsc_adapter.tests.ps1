@@ -231,16 +231,15 @@ if ($resource.properties.logPath) {
     Add-Content -LiteralPath $resource.properties.logPath -Value $Operation
 }
 $properties = @{ value = 'current'; id = 'generated' }
-if ($Operation -eq 'get' -and $TestState) {
-    $properties.value = $TestState
-    if ($resource.properties.value -like 'copied-*') {
-        $properties.value = $resource.properties.value
-    }
-}
 if ($Operation -eq 'set') {
     if ($resource.properties.value -eq 'current') {
         throw 'compliant adapter set should be skipped'
     }
+    $properties.value = $resource.properties.value
+}
+if ($Operation -in 'get', 'set' -and $TestState -and $resource.properties.value -notlike 'copied-*') {
+    $properties.value = $TestState
+} elseif ($Operation -eq 'get' -and $TestState) {
     $properties.value = $resource.properties.value
 }
 $state = @{ result = @(@{ name = $resource.name; type = $resource.type; properties = $properties }) }
@@ -377,12 +376,16 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $directResult.changedProperties | Should -BeNullOrEmpty
         }
 
-        It 'protects references to full-adapter results derived from sensitive arguments' {
+        It 'protects references to full-adapter <Operation> results derived from sensitive arguments' -ForEach @(
+            @{ Operation = 'get'; State = 'actualState' }
+            @{ Operation = 'set'; State = 'afterState' }
+        ) {
             $manifestPath = Join-Path $TestDrive 'pretest-adapter.dsc.resource.json'
             $originalManifest = Get-Content -LiteralPath $manifestPath -Raw
             $manifest = $originalManifest | ConvertFrom-Json -AsHashtable
             $canary = 'private-full-adapter-argument'
-            $manifest.get.args = @('-NoProfile', '-File', $scriptPath, 'get', @{
+            $manifest.get.args = @('-NoProfile', '-File', $scriptPath, 'get')
+            $manifest[$Operation].args = @('-NoProfile', '-File', $scriptPath, $Operation, @{
                 expression = '[json(''{"secureString":"private-full-adapter-argument"}'').secureString]'
             })
             $configuration = @{
@@ -400,12 +403,12 @@ $state | ConvertTo-Json -Depth 10 -Compress
             $trace = Join-Path $TestDrive 'pretest-adapter-reference.log'
             try {
                 $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
-                $result = dsc --trace-level trace --progress-format none config get -i ($configuration | ConvertTo-Json -Depth 10) 2> $trace |
+                $result = dsc --trace-level trace --progress-format none config $Operation -i ($configuration | ConvertTo-Json -Depth 10) 2> $trace |
                     ConvertFrom-Json
                 $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $trace -Raw)
                 $result.hadErrors | Should -BeFalse
-                $result.results[0].result.actualState.value | Should -BeExactly $canary
-                $result.results[1].result.actualState.value | Should -BeExactly "copied-$canary"
+                $result.results[0].result.$State.value | Should -BeExactly $canary
+                $result.results[1].result.$State.value | Should -BeExactly "copied-$canary"
                 $trace | Should -Not -FileContentMatch $canary
             } finally {
                 $originalManifest | Set-Content -LiteralPath $manifestPath -NoNewline

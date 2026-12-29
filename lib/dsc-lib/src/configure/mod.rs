@@ -2002,7 +2002,7 @@ impl Configurator {
                 }
                 // defer actual unrolling until parameters are available
                 if let Some(copy) = &resource.copy {
-                    debug!("{}", t!("configure.mod.validateCopy", name = &copy.name, count = diagnostic_copy_count(&copy.count)));
+                    debug!("{}", t!("configure.mod.validateCopy", name = self.context.diagnostic_name(&copy.name), count = diagnostic_copy_count(&copy.count)));
                     if copy.mode.is_some() {
                         return Err(DscError::Validation(t!("configure.mod.copyModeNotSupported").to_string()));
                     }

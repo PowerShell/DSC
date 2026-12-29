@@ -273,9 +273,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     };
     validate_security_context(context.target_resource.as_ref(), &get.require_security_context, &command_resource.type_name, &Operation::Get)?;
     info!("{}", t!("dscresources.commandResource.setGetCurrent", resource = &command_resource.type_name, executable = &get.executable));
-    let sensitive = operation_input_is_sensitive(resource, command_resource, desired, context)
+    let sensitive = set_delete_args_are_sensitive(set.args.as_deref(), context)
         || get_args_are_sensitive(get.args.as_deref(), context)
-        || set_delete_args_are_sensitive(set.args.as_deref(), context);
+        || operation_input_is_sensitive(resource, command_resource, desired, context);
     let (exit_code, stdout, stderr) = invoke_native_with_diagnostics(resource, "get", Some(desired), context, None, None, &get.executable, sensitive, || {
         let (args, command_input) = prepare_resource_command(sensitive, || Ok((
             process_get_args(get.args.as_ref(), desired, command_resource, context)?,
@@ -688,8 +688,8 @@ pub fn invoke_delete(resource: &DscResource, filter: &str, context: &Context) ->
     let command_resource = context.target_resource.as_ref().unwrap_or(resource);
     validate_security_context(context.target_resource.as_ref(), &delete.require_security_context, &command_resource.type_name, &Operation::Delete)?;
     let prefers_jsonrpc = use_jsonrpc(resource, &delete.executable, context);
-    let sensitive = operation_input_is_sensitive(resource, command_resource, filter, context)
-        || set_delete_args_are_sensitive(delete.args.as_deref(), context);
+    let sensitive = set_delete_args_are_sensitive(delete.args.as_deref(), context)
+        || operation_input_is_sensitive(resource, command_resource, filter, context);
     let (args, supports_whatif) = if prefers_jsonrpc {
         (None, delete.supports_what_if == Some(true))
     } else { prepare_resource_command(sensitive, || process_set_delete_args(delete.args.as_ref(), filter, command_resource, context))? };
