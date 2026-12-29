@@ -397,7 +397,8 @@ param([string]$StateKey)
         $previousReuseForbidden = $env:DSC_RESOURCE_REUSE_FORBIDDEN
         try {
             $env:DSC_RESOURCE_REUSE_FORBIDDEN = $null
-            $output = dsc --trace-level trace config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
+            $traceLevel = if ($Reuse) { 'warn' } else { 'trace' }
+            $output = dsc --trace-level $traceLevel config get -i ($configuration | ConvertTo-Json -Depth 20) 2>&1 | Out-String
             $LASTEXITCODE | Should -Not -Be 0
         } finally {
             $env:DSC_RESOURCE_REUSE_FORBIDDEN = $previousReuseForbidden
@@ -405,7 +406,7 @@ param([string]$StateKey)
         $output | Should -Match 'invocation details are redacted'
         $output | Should -Not -Match $canary
         if ($Reuse) {
-            $output | Should -Match 'JSON-RPC resource diagnostic details are redacted'
+            $output | Should -Match 'WARN.*JSON-RPC resource diagnostic details are redacted'
             $validation = (Get-RpcEvent) | Where-Object { $_.params.operation -eq 'validate' } | Select-Object -First 1
             $validation.params.properties.validatorDiagnostic | Should -BeExactly $canary
         } else {

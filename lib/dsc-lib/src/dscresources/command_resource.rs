@@ -1244,7 +1244,7 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
         let mut filtered_stderr = String::with_capacity(INITIAL_BUFFER_CAPACITY);
         while let Ok(Some(stderr_line)) = stderr_reader.next_line().await {
             if redact_diagnostics {
-                log_redacted_stderr_line(&stderr_line, &t!("dscresources.commandResource.redactedChildDiagnostic"));
+                log_redacted_stderr_line(&stderr_line, &t!("dscresources.commandResource.redactedChildDiagnostic"), TraceLevel::Trace);
                 continue;
             }
             let filtered_stderr_line = log_stderr_line(&child_id, &stderr_line);
@@ -2140,7 +2140,7 @@ pub fn log_stderr_line<'a>(process_id: &u32, trace_line: &'a str) -> &'a str
     ""
 }
 
-pub(super) fn log_redacted_stderr_line(line: &str, message: &str) {
+pub(super) fn log_redacted_stderr_line(line: &str, message: &str, fallback_level: TraceLevel) {
     if line.is_empty() {
         return;
     }
@@ -2151,7 +2151,7 @@ pub(super) fn log_redacted_stderr_line(line: &str, message: &str) {
                 ("debug", TraceLevel::Debug), ("trace", TraceLevel::Trace)]
                 .into_iter().find_map(|(key, level)| value.get(key).map(|_| level))
         });
-    match level.unwrap_or(TraceLevel::Trace) {
+    match level.unwrap_or(fallback_level) {
         TraceLevel::Error => error!("{message}"),
         TraceLevel::Warn => warn!("{message}"),
         TraceLevel::Info => info!("{message}"),

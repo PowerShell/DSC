@@ -180,7 +180,7 @@ pub(crate) fn evaluate_with_redacted_diagnostics<T>(
     evaluate: impl FnOnce() -> Result<T, DscError>, message: impl FnOnce() -> String,
 ) -> Result<T, DscError> {
     without_input_tracing(evaluate).map_err(|error| match error {
-        DscError::SecureValueTransformation | DscError::ValueFreeFunctionArg(..)
+        DscError::SecureValueTransformation | DscError::ValueFreeFunctionArg(..) | DscError::BuiltinArgument(_)
         | DscError::RuntimeFunctionDuringResolve { .. } | DscError::ExpressionSyntax { .. } => error,
         _ => DscError::Parser(message()),
     })
@@ -271,6 +271,22 @@ mod tests {
         context.user_functions.get_mut("example.token").unwrap().output.value = "public".to_string();
         assert!(!parser.redacts_expression_diagnostics(expression, &context));
         assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "public");
+    }
+
+    #[test]
+    fn sensitive_expressions_keep_builtin_argument_diagnostics() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        context.mark_inherited_inputs_sensitive();
+        for (expression, expected) in [
+            ("[toUpper('private-canary', 'extra')]", "requires exactly 1 arguments"),
+            ("[add('private-canary', 2)]", "does not accept string arguments"),
+        ] {
+            let error = parser.parse_and_execute(expression, &context).unwrap_err();
+            assert!(matches!(error, DscError::BuiltinArgument(_)), "{error}");
+            assert!(error.to_string().contains(expected), "{error}");
+            assert!(!error.to_string().contains("private-canary"), "{error}");
+        }
     }
 
     #[test]

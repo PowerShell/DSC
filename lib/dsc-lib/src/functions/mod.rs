@@ -300,16 +300,16 @@ impl FunctionDispatcher {
         let max_args = metadata.max_args;
         if args.len() < min_args || args.len() > max_args {
             if max_args == 0 {
-                return Err(DscError::Parser(t!("functions.noArgsAccepted", name = name).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.noArgsAccepted", name = name).to_string()));
             }
             else if min_args == max_args {
-                return Err(DscError::Parser(t!("functions.invalidArgCount", name = name, count = min_args).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.invalidArgCount", name = name, count = min_args).to_string()));
             }
             else if max_args == usize::MAX {
-                return Err(DscError::Parser(t!("functions.minArgsRequired", name = name, count = min_args).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.minArgsRequired", name = name, count = min_args).to_string()));
             }
 
-            return Err(DscError::Parser(t!("functions.argCountRequired", name = name, min = min_args, max = max_args).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.argCountRequired", name = name, min = min_args, max = max_args).to_string()));
         }
 
         for (index, value) in args.iter().enumerate() {
@@ -343,19 +343,19 @@ impl FunctionDispatcher {
         let is_lambda = arg.as_str().is_some_and(|s| s.starts_with("__lambda_"));
 
         if arg.is_array() && !expected_types.contains(&FunctionArgKind::Array) {
-            return Err(DscError::Parser(t!("functions.noArrayArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noArrayArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_boolean() && !expected_types.contains(&FunctionArgKind::Boolean) {
-            return Err(DscError::Parser(t!("functions.noBooleanArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noBooleanArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if is_lambda && !expected_types.contains(&FunctionArgKind::Lambda) {
-            return Err(DscError::Parser(t!("functions.noLambdaArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noLambdaArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_null() && !expected_types.contains(&FunctionArgKind::Null) {
-            return Err(DscError::Parser(t!("functions.noNullArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noNullArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_number() && !expected_types.contains(&FunctionArgKind::Number) {
-            return Err(DscError::Parser(t!("functions.noNumberArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noNumberArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_object() && !expected_types.contains(&FunctionArgKind::Object) {
-            return Err(DscError::Parser(t!("functions.noObjectArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noObjectArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_string() && !is_lambda && !expected_types.contains(&FunctionArgKind::String) {
-            return Err(DscError::Parser(t!("functions.noStringArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noStringArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         }
         Ok(())
     }

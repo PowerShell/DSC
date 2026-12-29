@@ -131,6 +131,10 @@ pub enum DscError {
     #[error("{t}: {0}", t = t!("dscerror.parser"))]
     Parser(String),
 
+    /// A built-in argument diagnostic that contains no input values.
+    #[error("{t}: {0}", t = t!("dscerror.parser"))]
+    BuiltinArgument(String),
+
     #[error("{t}: {reason}", t = t!("dscerror.parser"),
         reason = t!("parser.redactedSyntaxError", line = .line, column = .column))]
     ExpressionSyntax { line: usize, column: usize },
