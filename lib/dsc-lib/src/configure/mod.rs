@@ -1586,8 +1586,8 @@ impl Configurator {
 
     fn skip_resource(&mut self, resource: &Resource) -> Result<bool, DscError> {
         if let Some(condition) = &resource.condition {
-            let redact = self.statement_parser.redacts_expression_diagnostics(condition, &self.context);
-            let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
+            let (condition_result, redact) = self.statement_parser.parse_and_execute_with_redaction(condition, &self.context);
+            let condition_result = condition_result?;
             if condition_result != Value::Bool(true) {
                 let name = if self.statement_parser.redacts_expression_diagnostics(&resource.name, &self.context)
                     && value_is_expression(&resource.name) {
@@ -1672,8 +1672,8 @@ impl Configurator {
                 }
 
                 if let ValueOrCopy::Value(value) = &output.value_or_copy {
-                    let sensitive = self.statement_parser.redacts_expression_diagnostics(value, &self.context);
-                    let value_result = self.statement_parser.parse_and_execute(value, &self.context)?;
+                    let (value_result, sensitive) = self.statement_parser.parse_and_execute_with_redaction(value, &self.context);
+                    let value_result = value_result?;
                     // TODO: handle nullable when supported
                     if value_result.is_string() && output.r#type != DataType::String ||
                         value_result.is_i64() && output.r#type != DataType::Int ||
@@ -1682,8 +1682,7 @@ impl Configurator {
                         value_result.is_object() && output.r#type != DataType::Object {
                             return Err(DscError::Validation(t!("configure.mod.outputTypeNotMatch", name = name, expected_type = output.r#type).to_string()));
                     }
-                    self.context.outputs.insert(name.clone(), value_result);
-                    self.context.sensitive_output_expressions |= sensitive;
+                    self.context.insert_output(name.clone(), value_result, sensitive);
                 } else {
                     warn!("{}", t!("configure.mod.copyNotSupported", name = name));
                 }
@@ -2058,12 +2057,12 @@ impl Configurator {
         }
 
         // evaluate the resource name (handles both expressions and literals)
-        let sensitive = value_is_expression(name) && self.statement_parser.redacts_expression_diagnostics(name, &self.context);
-        let Value::String(evaluated_name) = self.statement_parser.parse_and_execute(name, &self.context)? else {
+        let (evaluated_name, redact) = self.statement_parser.parse_and_execute_with_redaction(name, &self.context);
+        let Value::String(evaluated_name) = evaluated_name? else {
             return Err(DscError::Parser(t!("configure.mod.nameResultNotString").to_string()))
         };
 
-        if sensitive {
+        if redact && value_is_expression(name) {
             self.context.mark_sensitive_name(evaluated_name.clone());
         }
         Ok(evaluated_name)

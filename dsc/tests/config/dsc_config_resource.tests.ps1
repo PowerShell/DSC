@@ -472,6 +472,18 @@ outputs:
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
         $configuration.results[0].metadata.whatIf | Should -Be @('Delete what-if message 1', 'Delete what-if message 2')
         $configuration.results[0].result.afterState.PSObject.Properties.Name | Should -Not -Contain '_metadata'
+
+        $consumer.resources += @{
+            name = 'consumer'
+            type = 'Test/ConfigResource'
+            dependsOn = @("[resourceId('Test/ConfigResource', 'configResource')]")
+            condition = "[restartRequired(reference(resourceId('Test/ConfigResource', 'configResource'))._metadata.whatIf[0])]"
+        }
+        $null = dsc --trace-level trace config set --what-if -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        $errors | Should -Match 'ERROR.*expression details are redacted'
+        $errors | Should -Not -Match 'Delete what-if message 1'
     }
 
     It 'handles _exist through set when the definition declares it as a parameter' {
@@ -534,11 +546,12 @@ outputs:
         @{ Operation = 'get'; Child = 'sensitive' }
         @{ Operation = 'export'; Child = 'public' }
         @{ Operation = 'export'; Child = 'sensitive' }
+        @{ Operation = 'export'; Child = 'sensitive read-only' }
         @{ Operation = 'set'; Child = 'public' }
         @{ Operation = 'test'; Child = 'public' }
     ) {
         $definition.manifest.operations += 'export'
-        if ($Child -eq 'sensitive') {
+        if ($Child -ne 'public') {
             $manifest = Get-Content -LiteralPath (Join-Path $TestDrive 'child.dsc.resource.json') -Raw |
                 ConvertFrom-Json -AsHashtable
             $manifest.type = 'Test/SensitiveConfigResourceChild'
@@ -547,6 +560,10 @@ outputs:
                 Set-Content -LiteralPath (Join-Path $TestDrive 'sensitive-child.dsc.resource.json')
             $definition.resources[0].type = $manifest.type
             $definition.outputs.publicValue.value = "[reference(resourceId('Test/SensitiveConfigResourceChild', 'child')).value]"
+        }
+        if ($Child -eq 'sensitive read-only') {
+            $definition.outputs.readOnlyValue = $definition.outputs.publicValue
+            $definition.outputs.publicValue = @{ type = 'string'; value = 'public-export-output-canary' }
         }
         Save-ConfigResourceDefinition $definition
 
@@ -568,7 +585,12 @@ outputs:
             $errors | Should -Match 'ERROR.*expression details are redacted'
             $errors | Should -Not -Match ([regex]::Escape($canary))
         } else {
-            $errors | Should -Match "ERROR.*$([regex]::Escape($canary))"
+            if ($Child -eq 'sensitive read-only') {
+                $errors | Should -Match 'ERROR.*public-export-output-canary'
+                $errors | Should -Not -Match ([regex]::Escape($canary))
+            } else {
+                $errors | Should -Match "ERROR.*$([regex]::Escape($canary))"
+            }
         }
     }
 

@@ -293,11 +293,11 @@ impl Configurator {
             return Ok(());
         }
         let mut resource = resource.clone();
-        let sensitive_name = super::value_is_expression(&resource.name)
-            && self.statement_parser.redacts_expression_diagnostics(&resource.name, &self.context);
-        resource.name = self
+        let (name, redact) = self
             .statement_parser
-            .parse_and_execute(&resource.name, &self.context)?
+            .parse_and_execute_with_redaction(&resource.name, &self.context);
+        let sensitive_name = redact && super::value_is_expression(&resource.name);
+        resource.name = name?
             .as_str()
             .ok_or_else(|| {
                 DscError::Validation(t!("configure.mod.nameResultNotString").to_string())
@@ -308,10 +308,10 @@ impl Configurator {
         }
         if let Some(dependencies) = &mut resource.depends_on {
             for dependency in dependencies {
-                let redact = self.statement_parser.redacts_expression_diagnostics(dependency, &self.context);
-                *dependency = self
+                let (result, redact) = self
                     .statement_parser
-                    .parse_and_execute(dependency, &self.context)?
+                    .parse_and_execute_with_redaction(dependency, &self.context);
+                *dependency = result?
                     .as_str()
                     .ok_or_else(|| invalid_dependency(dependency, redact))?
                     .to_owned();

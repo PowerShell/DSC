@@ -82,7 +82,7 @@ pub struct Context {
     pub lambdas: std::cell::RefCell<HashMap<String, crate::parser::functions::Lambda>>,
     pub operation: Option<Operation>,
     pub outputs: Map<String, Value>,
-    pub(crate) sensitive_output_expressions: bool,
+    pub(crate) sensitive_outputs: HashSet<String>,
     pub parameters: HashMap<String, (Value, DataType)>,
     pub process_expressions: bool,
     pub process_mode: ProcessMode,
@@ -257,6 +257,20 @@ impl Context {
         self.references.get(id)
     }
 
+    pub(super) fn insert_output(&mut self, name: String, value: Value, sensitive: bool) {
+        if sensitive {
+            self.sensitive_outputs.insert(name.clone());
+        } else {
+            self.sensitive_outputs.remove(&name);
+        }
+        self.outputs.insert(name, value);
+    }
+
+    pub(crate) fn clear_outputs(&mut self) {
+        self.outputs.clear();
+        self.sensitive_outputs.clear();
+    }
+
     pub(crate) fn has_sensitive_references(&self) -> bool {
         !self.sensitive_references.is_empty()
     }
@@ -374,7 +388,7 @@ impl Context {
             lambdas: std::cell::RefCell::new(HashMap::new()),
             operation: None,
             outputs: Map::new(),
-            sensitive_output_expressions: false,
+            sensitive_outputs: HashSet::new(),
             parameters: HashMap::new(),
             process_expressions: true,
             process_mode: ProcessMode::Normal,

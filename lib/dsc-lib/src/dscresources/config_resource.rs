@@ -475,7 +475,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let actual_state = Self::observed_outputs(&mut config)?;
-        Self::report_output_sensitivity(context, config.context.sensitive_output_expressions);
+        Self::report_output_sensitivity(context, !config.context.sensitive_outputs.is_empty());
         Self::report(&config, context, false);
         Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
     }
@@ -501,22 +501,23 @@ impl ConfigResource {
             config.project_outputs()?;
         }
         let mut after_state = Self::outputs(&config)?;
-        let after_state_sensitive = config.context.sensitive_output_expressions;
+        let after_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), set_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.project_outputs()?;
         let before_state = Self::outputs(&config)?;
         let changed_properties = output_diff(&before_state, &after_state);
         let changed = config.context.state_changed.values().any(|changed| *changed);
-        Self::report_output_sensitivity(context, after_state_sensitive);
-        Self::report(&config, context, changed);
         let messages = what_if_messages(&result.results);
-        if what_if && !messages.is_empty() {
+        let has_unclassified_messages = what_if && !messages.is_empty();
+        if has_unclassified_messages {
             // Native what-if resources return their messages the same way.
             after_state["_metadata"] = json!({"whatIf": messages});
         }
+        Self::report_output_sensitivity(context, after_state_sensitive || has_unclassified_messages);
+        Self::report(&config, context, changed);
         Ok(SetResult::Resource(ResourceSetResponse {
             before_state, after_state, changed_properties: Some(changed_properties),
         }))
@@ -559,7 +560,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let mut state = Self::observed_outputs(&mut config)?;
-        Self::report_output_sensitivity(context, config.context.sensitive_output_expressions);
+        Self::report_output_sensitivity(context, config.context.sensitive_outputs.iter().any(|name| self.accepts_input(name)));
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }
@@ -572,11 +573,11 @@ impl ConfigResource {
         let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::observed_outputs(&mut config)?;
-        let actual_state_sensitive = config.context.sensitive_output_expressions;
+        let actual_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), test_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.process_parameter_outputs()?;
         let mut desired_state = Self::outputs(&config)?;
         // DSC handles `_exist` itself, so an `_exist` output has no parameter to compare against.
