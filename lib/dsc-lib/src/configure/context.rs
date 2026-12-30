@@ -84,6 +84,7 @@ pub struct Context {
     pub lambdas: std::cell::RefCell<HashMap<String, crate::parser::functions::Lambda>>,
     pub operation: Option<Operation>,
     pub outputs: Map<String, Value>,
+    pub(crate) sensitive_outputs: HashSet<String>,
     parameters: HashMap<String, (Value, DataType)>,
     pub process_expressions: bool,
     pub process_mode: ProcessMode,
@@ -99,7 +100,7 @@ pub struct Context {
     sensitive_names: HashSet<String>,
     sensitive_declarations: bool,
     pub(crate) inherited_sensitive_inputs: bool,
-    // Transport and adapter contexts can report sensitive arguments back to the configurator.
+    // Transport, adapter, and nested configuration contexts can report sensitive invocation data.
     pub(crate) sensitive_invocation_arguments: Arc<std::sync::atomic::AtomicBool>,
     pub restart_required: Option<Vec<RestartRequired>>,
     pub security_context: SecurityContextKind,
@@ -138,7 +139,7 @@ impl Context {
     }
 
     pub(crate) fn has_sensitive_expression_inputs(&self) -> bool {
-        self.properties_sensitive || self.has_sensitive_evaluated_inputs()
+        self.has_sensitive_properties() || self.has_sensitive_ambient_inputs()
     }
 
     pub(crate) fn has_sensitive_resource_inputs(&self, resource: &dyn ResourceInvoke) -> bool {
@@ -163,8 +164,15 @@ impl Context {
     }
 
     pub(crate) fn has_sensitive_evaluated_inputs(&self) -> bool {
-        self.inherited_sensitive_inputs || self.sensitive_declarations || self.evaluated_properties_sensitive
-            || !self.sensitive_references.is_empty() || !self.sensitive_variables.is_empty()
+        self.evaluated_properties_sensitive || self.has_sensitive_ambient_inputs()
+    }
+
+    pub(crate) fn has_sensitive_properties(&self) -> bool {
+        self.properties_sensitive || self.evaluated_properties_sensitive
+    }
+
+    pub(crate) fn has_sensitive_ambient_inputs(&self) -> bool {
+        self.inherited_sensitive_inputs || self.sensitive_declarations || !self.sensitive_variables.is_empty()
             || !self.sensitive_bound_parameters.is_empty()
             || self.has_sensitive_functions()
     }
@@ -246,6 +254,28 @@ impl Context {
     /// Borrow a stored reference result.
     pub fn reference(&self, id: &str) -> Option<&Value> {
         self.references.get(id)
+    }
+
+    pub(super) fn insert_output(&mut self, name: String, value: Value, sensitive: bool) {
+        if sensitive {
+            self.sensitive_outputs.insert(name.clone());
+        } else {
+            self.sensitive_outputs.remove(&name);
+        }
+        self.outputs.insert(name, value);
+    }
+
+    pub(crate) fn clear_outputs(&mut self) {
+        self.outputs.clear();
+        self.sensitive_outputs.clear();
+    }
+
+    pub(crate) fn has_sensitive_references(&self) -> bool {
+        !self.sensitive_references.is_empty()
+    }
+
+    pub(crate) fn is_sensitive_reference(&self, id: &str) -> bool {
+        self.sensitive_references.contains(id)
     }
 
     /// Borrow the current parameter bindings.
@@ -377,6 +407,7 @@ impl Context {
             lambdas: std::cell::RefCell::new(HashMap::new()),
             operation: None,
             outputs: Map::new(),
+            sensitive_outputs: HashSet::new(),
             parameters: HashMap::new(),
             process_expressions: true,
             process_mode: ProcessMode::Normal,

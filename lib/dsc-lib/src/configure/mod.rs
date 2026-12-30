@@ -105,6 +105,11 @@ fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: Str
 }
 
 fn reference_output_is_sensitive(context: &Context, resource: &dyn ResourceInvoke, value: &Value) -> bool {
+    // Configuration resources report output sensitivity explicitly. A missing manifest schema
+    // does not make their projected state unclassified.
+    if resource.as_dsc_resource().is_some_and(|resource| matches!(resource.as_config_resource(), Ok(Some(_)))) {
+        return false;
+    }
     let is_sensitive = |schema: &Value| {
         let redacts = |state: &Value| redact_with_schema(state, schema) != *state;
         redacts(value) || value.as_array().is_some_and(|states| states.iter().any(redacts))
@@ -923,8 +928,8 @@ impl Configurator {
         let may_derive_sensitive = resource.properties.as_ref().is_some_and(|properties| {
             properties.values().any(|value| {
                 value_contains_expression(value)
-                    && (export_hidden || schema.is_none() || self.context.has_sensitive_expression_inputs()
-                        || self.statement_parser.value_may_produce_sensitive_value(value))
+                    && (export_hidden || schema.is_none()
+                        || self.statement_parser.value_may_use_sensitive_inputs(value, &self.context))
             })
         });
         let result = if dsc_resource.is_group() {
@@ -1667,7 +1672,8 @@ impl Configurator {
                 }
 
                 if let ValueOrCopy::Value(value) = &output.value_or_copy {
-                    let value_result = self.statement_parser.parse_and_execute(value, &self.context)?;
+                    let (value_result, sensitive) = self.statement_parser.parse_and_execute_with_redaction(value, &self.context);
+                    let value_result = value_result?;
                     // TODO: handle nullable when supported
                     if value_result.is_string() && output.r#type != DataType::String ||
                         value_result.is_i64() && output.r#type != DataType::Int ||
@@ -1676,7 +1682,7 @@ impl Configurator {
                         value_result.is_object() && output.r#type != DataType::Object {
                             return Err(DscError::Validation(t!("configure.mod.outputTypeNotMatch", name = name, expected_type = output.r#type).to_string()));
                     }
-                    self.context.outputs.insert(name.clone(), value_result);
+                    self.context.insert_output(name.clone(), value_result, sensitive);
                 } else {
                     warn!("{}", t!("configure.mod.copyNotSupported", name = name));
                 }
@@ -1803,8 +1809,7 @@ impl Configurator {
                     debug!("{}", t!("configure.mod.setDefaultParameter", name = name));
                     let secure_type = matches!(parameter.parameter_type, DataType::SecureString | DataType::SecureObject);
                     let sensitive_source = secure_type
-                        || (value_contains_expression(default_value) && self.context.has_sensitive_expression_inputs())
-                        || self.statement_parser.value_may_produce_sensitive_value(default_value);
+                        || self.statement_parser.value_may_use_sensitive_inputs(default_value, &self.context);
                     self.context.process_mode.set(ProcessMode::ParametersDefault);
                     let evaluate_default = || {
                         if self.context.process_mode.is_static_resolution() {
@@ -1893,8 +1898,7 @@ impl Configurator {
         };
 
         for (name, value) in variables {
-            let sensitive = self.statement_parser.value_may_produce_sensitive_value(value)
-                || (value_contains_expression(value) && self.context.has_sensitive_expression_inputs());
+            let sensitive = self.statement_parser.value_may_use_sensitive_inputs(value, &self.context);
             let new_value = evaluate_with_redacted_diagnostics(|| {
                 if self.context.process_mode.is_static_resolution() {
                     resolve::evaluate_value(&mut self.statement_parser, &self.context, value)
@@ -2096,7 +2100,7 @@ fn evaluate_property_map(
     let mut result: Map<String, Value> = Map::new();
     for (name, value) in properties {
         let diagnostic = diagnostics.and_then(|values| values.get(name));
-        let hide_values = context.has_sensitive_expression_inputs() || parser.value_may_produce_sensitive_value(value);
+        let hide_values = context.has_sensitive_ambient_inputs() || parser.value_may_use_sensitive_inputs(value, context);
         if let Some(diagnostic) = diagnostic && !hide_values {
             trace!("{}", t!("configure.mod.invokeExpression", name = name, value = diagnostic));
         } else {
@@ -2354,9 +2358,9 @@ mod tests {
         for resource in [&action as &dyn ResourceInvoke, &adapted] {
             let mut context = Context::new();
             store_reference(&mut context, resource, "instance".to_string(), public.clone());
-            assert!(!context.has_sensitive_expression_inputs());
+            assert!(!context.is_sensitive_reference("instance"));
             store_reference(&mut context, resource, "instance".to_string(), private.clone());
-            assert!(context.has_sensitive_expression_inputs());
+            assert!(context.is_sensitive_reference("instance"));
             assert_eq!(context.reference("instance"), Some(&private));
         }
     }
@@ -2366,14 +2370,15 @@ mod tests {
         let mut action = crate::actions::dscaction::DscAction::new();
         action.input_schema = json!({"type": "object"}).as_object().cloned();
         let mut context = Context::new();
+        context.insert_reference("Test/Resource:source".to_string(), "private-argument".into(), true);
         let transport_context = context.clone();
         assert!(crate::resources::resource_invoke::expression_args_are_sensitive(
-            std::iter::once(r#"[json('{"secureString":"private-argument"}').secureString]"#),
+            std::iter::once("[reference(resourceId('Test/Resource', 'source'))]"),
             &transport_context,
         ));
         let output = json!({"observed": "private-argument"});
         store_reference(&mut context, &action, "instance".to_string(), output.clone());
-        assert!(context.has_sensitive_expression_inputs());
+        assert!(context.is_sensitive_reference("instance"));
         assert_eq!(context.reference("instance"), Some(&output));
     }
 
@@ -2412,9 +2417,43 @@ mod tests {
             assert_eq!(context.properties(), input.as_object());
             assert_eq!(context.has_sensitive_expression_inputs(), sensitive);
             context.set_evaluated_properties(None, false, false);
-            assert_eq!(context.has_sensitive_evaluated_inputs(), sensitive);
+            assert_eq!(context.is_sensitive_reference("instance"), sensitive);
             assert_eq!(context.reference("instance"), Some(&output));
         }
+    }
+
+    #[test]
+    fn configuration_references_propagate_only_to_dependent_results() {
+        let document = json!({"$schema": Configuration::default_schema_id_uri(), "resources": []});
+        let mut configurator = Configurator::new(&document.to_string(), ProgressFormat::None).unwrap();
+        let mut target = crate::dscresources::dscresource::DscResource::new();
+        target.schema = json!({"type": "object"}).as_object().cloned();
+        configurator.context.insert_reference("Test/Resource:source".to_string(), "private-reference-value".into(), true);
+
+        for (name, expression, expected, sensitive) in [
+            ("derived", "[reference('Test/Resource:source')]", "private-reference-value", true),
+            ("properties", "[properties().output]", "private-reference-value", true),
+            ("public", "[concat('public', '-value')]", "public-value", false),
+        ] {
+            let resource = serde_json::from_value(json!({
+                "type": "Test/Resource", "name": name, "properties": {"output": expression},
+            })).unwrap();
+            let result = configurator.get_properties(&resource, &target, Operation::Get).unwrap().unwrap();
+            assert_eq!(result["output"], expected);
+            let id = resource_id("Test/Resource", name);
+            store_reference(&mut configurator.context, &target, id.clone(), Value::Object(result));
+            assert_eq!(configurator.context.is_sensitive_reference(&id), sensitive);
+        }
+
+        let error = configurator.statement_parser.parse_and_execute(
+            "[restartRequired(reference('Test/Resource:derived').output)]", &configurator.context,
+        ).unwrap_err().to_string();
+        assert!(error.contains("expression details are redacted"), "{error}");
+        assert!(!error.contains("private-reference-value"), "{error}");
+        let error = configurator.statement_parser.parse_and_execute(
+            "[restartRequired(reference('Test/Resource:public').output)]", &configurator.context,
+        ).unwrap_err().to_string();
+        assert!(error.contains("public-value"), "{error}");
     }
 
     #[test]

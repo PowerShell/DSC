@@ -16,6 +16,7 @@ use crate::functions::FunctionDispatcher;
 pub mod expressions;
 pub mod functions;
 pub mod inspect;
+mod sensitivity;
 
 pub struct Statement {
     parser: Parser,
@@ -66,8 +67,10 @@ impl Statement {
         let already_redacted = input_tracing_is_redacted();
         let redact = (report_redaction || !already_redacted)
             && (Self::context_redacts_diagnostics(statement, context)
-                || (crate::configure::value_is_expression(statement)
-                    && Self::tree_may_produce_sensitive_value(statement, tree.get_or_init(|| self.parse_tree(statement)).as_ref())));
+                || (crate::configure::value_is_expression(statement) && {
+                    let tree = tree.get_or_init(|| self.parse_tree(statement));
+                    self.classify_tree(statement, tree.as_ref(), Some(context), context.process_mode.is(ProcessMode::UserFunction))
+                }));
         let mut execute = || self.execute(statement, context, &tree);
         let result = if redact && !already_redacted {
             evaluate_with_redacted_diagnostics(execute, || t!("parser.sensitiveExpressionFailed").to_string())
@@ -78,52 +81,55 @@ impl Statement {
     }
 
     fn context_redacts_diagnostics(statement: &str, context: &Context) -> bool {
-        context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
+        context.has_sensitive_ambient_inputs() || context.is_sensitive_name(statement)
     }
 
     pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
-        Self::context_redacts_diagnostics(statement, context) || self.expression_may_produce_sensitive_value(statement)
+        Self::context_redacts_diagnostics(statement, context)
+            || self.expression_is_sensitive(statement, Some(context))
     }
 
     pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
+        self.expression_is_sensitive(statement, None)
+    }
+
+    fn expression_is_sensitive(&mut self, statement: &str, context: Option<&Context>) -> bool {
+        self.inspect_expression_sensitivity(statement, context,
+            context.is_some_and(|context| context.process_mode.is(ProcessMode::UserFunction)))
+    }
+
+    fn inspect_expression_sensitivity(&mut self, statement: &str, context: Option<&Context>, in_user_function: bool) -> bool {
         if !crate::configure::value_is_expression(statement) {
             return false;
         }
-        Self::tree_may_produce_sensitive_value(statement, self.parse_tree(statement).as_ref())
+        let tree = self.parse_tree(statement);
+        self.classify_tree(statement, tree.as_ref(), context, in_user_function)
     }
 
-    fn tree_may_produce_sensitive_value(statement: &str, tree: Option<&Tree>) -> bool {
+    fn classify_tree(&mut self, statement: &str, tree: Option<&Tree>, context: Option<&Context>, in_user_function: bool) -> bool {
         let Some(tree) = tree else { return true; };
         let root = tree.root_node();
-        if root.has_error() {
-            return true;
-        }
-        let mut cursor = root.walk();
-        loop {
-            let node = cursor.node();
-            if node.kind() == "functionName"
-                && node.utf8_text(statement.as_bytes()).is_ok_and(|name| {
-                    ["secret", "json", "createObject"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
-                }) {
-                return true;
-            }
-            if cursor.goto_first_child() {
-                continue;
-            }
-            while !cursor.goto_next_sibling() {
-                if !cursor.goto_parent() {
-                    return false;
-                }
-            }
-        }
+        root.has_error() || self.tree_may_read_sensitive_inputs(root, statement.as_bytes(), context, in_user_function)
     }
 
     pub(crate) fn value_may_produce_sensitive_value(&mut self, value: &Value) -> bool {
+        self.value_is_sensitive(value, None)
+    }
+
+    pub(crate) fn value_may_use_sensitive_inputs(&mut self, value: &Value, context: &Context) -> bool {
+        self.value_is_sensitive(value, Some(context))
+    }
+
+    fn value_is_sensitive(&mut self, value: &Value, context: Option<&Context>) -> bool {
         match value {
-            Value::String(statement) => self.expression_may_produce_sensitive_value(statement),
+            Value::String(statement) => match context {
+                Some(context) => crate::configure::value_is_expression(statement)
+                    && self.redacts_expression_diagnostics(statement, context),
+                None => self.expression_may_produce_sensitive_value(statement),
+            },
             Value::Object(map) => map.contains_key("secureString") || map.contains_key("secureObject")
-                || map.values().any(|value| self.value_may_produce_sensitive_value(value)),
-            Value::Array(values) => values.iter().any(|value| self.value_may_produce_sensitive_value(value)),
+                || map.values().any(|value| self.value_is_sensitive(value, context)),
+            Value::Array(values) => values.iter().any(|value| self.value_is_sensitive(value, context)),
             _ => false,
         }
     }
@@ -375,6 +381,55 @@ mod tests {
             assert_eq!(redact, sensitive);
             assert_eq!(result.unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn reference_sensitivity_is_scoped_to_possible_reads() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        context.insert_reference("Test/Resource:public".to_string(), "public-value".into(), false);
+        let private_id = crate::util::resource_id("Test/Resource", "private/'name");
+        context.insert_reference(private_id.clone(), "private-reference-value".into(), true);
+        context.insert_variable("target".to_string(), private_id.clone().into(), false);
+        context.user_functions.insert("example.convert".to_string(), serde_json::from_value(serde_json::json!({
+            "parameters": [{"name": "value", "type": "string"}],
+            "output": {"type": "bool", "value": "[restartRequired(parameters('value'))]"},
+        })).unwrap());
+        context.user_functions.insert("example.read".to_string(), serde_json::from_value(serde_json::json!({
+            "output": {"type": "array", "value": "[map(createArray(1), lambda('item', restartRequired(reference(variables('target')))))]"},
+        })).unwrap());
+        context.user_functions.insert("example.forbidden".to_string(), serde_json::from_value(serde_json::json!({
+            "output": {"type": "string", "value": format!("[reference('{private_id}')]")},
+        })).unwrap());
+
+        for (expression, expected) in [
+            ("[restartRequired('invalidKind')]", "invalidKind"),
+            ("[restartRequired(reference('Test/Resource:public'))]", "public-value"),
+            ("[restartRequired(reference(resourceId('Test/Resource', 'public')))]", "public-value"),
+            ("[example.convert(reference('Test/Resource:public'))]", "public-value"),
+            ("[example.forbidden()]", "not available in user-defined functions"),
+        ] {
+            let error = parser.parse_and_execute(expression, &context).unwrap_err().to_string();
+            assert!(error.contains(expected), "{expression}: {error}");
+        }
+
+        for expression in [
+            format!("[restartRequired(reference('{private_id}'))]"),
+            format!("[createArray('public')[reference('{private_id}')]]"),
+            "[restartRequired(reference(resourceId('Test/Resource', 'private/''name')))]".to_string(),
+            "[restartRequired(reference(variables('target')))]".to_string(),
+            format!("[example.convert(reference('{private_id}'))]"),
+            "[example.read()]".to_string(),
+        ] {
+            let error = parser.parse_and_execute(&expression, &context).unwrap_err().to_string();
+            assert!(error.contains("expression details are redacted"), "{expression}: {error}");
+            assert!(!error.contains("private-reference-value"), "{error}");
+        }
+
+        context.insert_reference(private_id, "now-public".into(), false);
+        let error = parser.parse_and_execute("[restartRequired(reference(variables('target')))]", &context)
+            .unwrap_err().to_string();
+        assert!(error.contains("now-public"), "{error}");
     }
 
     #[test]

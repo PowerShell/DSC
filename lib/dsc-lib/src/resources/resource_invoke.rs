@@ -249,6 +249,12 @@ impl Clone for Box<dyn ResourceInvoke> {
 }
 
 pub(crate) fn expression_args_are_sensitive<'a>(mut expressions: impl Iterator<Item = &'a str>, context: &Context) -> bool {
+    let normal_context = context.process_mode.is(ProcessMode::UserFunction).then(|| {
+        let mut context = context.clone();
+        context.process_mode.set(ProcessMode::Normal);
+        context
+    });
+    let context = normal_context.as_ref().unwrap_or(context);
     let mut parser = None;
     let sensitive = expressions.any(|expression| {
         parser.get_or_insert_with(|| Statement::new().ok()).as_mut()
