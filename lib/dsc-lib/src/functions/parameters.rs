@@ -38,8 +38,7 @@ impl Function for Parameters {
 
         if let Some(key) = args[0].as_str() {
             trace!("{}", t!("functions.parameters.traceKey", key = key));
-            if context.parameters.contains_key(key) {
-                let (value, data_type) = &context.parameters[key];
+            if let Some((value, data_type)) = context.parameters().get(key) {
 
                 // if secureString or secureObject types, we keep it as JSON object
                 match data_type {

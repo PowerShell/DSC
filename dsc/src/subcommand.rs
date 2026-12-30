@@ -509,11 +509,11 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
                 }
             };
             // get the parameters out of the configurator
-            let parameters_hashmap = if configurator.context.parameters.is_empty() {
+            let parameters_hashmap = if configurator.context.parameters().is_empty() {
                 None
             } else {
                 let mut parameters: HashMap<String, serde_json::Value> = HashMap::new();
-                for (key, value) in &configurator.context.parameters {
+                for (key, value) in configurator.context.parameters() {
                     parameters.insert(key.clone(), value.0.clone());
                 }
                 Some(parameters)

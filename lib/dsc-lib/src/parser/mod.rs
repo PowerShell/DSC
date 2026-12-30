@@ -399,7 +399,7 @@ mod tests {
         let mut context = Context::new();
         context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
         let secret = serde_json::json!({"secureString": "private"});
-        context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
+        context.bind_parameter("secret".to_string(), secret.clone(), crate::configure::config_doc::DataType::SecureString, false);
         context.insert_variable("secret".to_string(), secret.clone(), true);
         assert_eq!(parser.parse_and_execute("[parameters('secret')]", &context).unwrap(), secret);
         for expression in [
