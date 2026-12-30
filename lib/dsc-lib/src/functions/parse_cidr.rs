@@ -54,13 +54,14 @@ impl Function for ParseCidr {
             IpNetwork::V4(net) => {
                 let network_addr = net.network();
                 let broadcast_addr = net.broadcast();
-                let first_usable = if net.prefix() == 32 {
+                // /31 (point-to-point) and /32 have no separate network and broadcast addresses
+                let first_usable = if net.prefix() >= 31 {
                     network_addr
                 } else {
                     let first_ip = u32::from(network_addr);
                     std::net::Ipv4Addr::from(first_ip + 1)
                 };
-                let last_usable = if net.prefix() == 32 {
+                let last_usable = if net.prefix() >= 31 {
                     broadcast_addr
                 } else {
                     let last_ip = u32::from(broadcast_addr);
@@ -152,6 +153,24 @@ mod tests {
             "192.168.1.100"
         );
         assert_eq!(obj.get("cidr").unwrap().as_u64().unwrap(), 32);
+    }
+
+    #[test]
+    fn parse_cidr_ipv4_slash_31() {
+        let mut parser = Statement::new().unwrap();
+        let result = parser
+            .parse_and_execute("[parseCidr('10.0.1.7/31')]", &Context::new())
+            .unwrap();
+
+        let obj = result.as_object().unwrap();
+        assert_eq!(obj.get("network").unwrap().as_str().unwrap(), "10.0.1.6");
+        assert_eq!(obj.get("broadcast").unwrap().as_str().unwrap(), "10.0.1.7");
+        assert_eq!(
+            obj.get("firstUsable").unwrap().as_str().unwrap(),
+            "10.0.1.6"
+        );
+        assert_eq!(obj.get("lastUsable").unwrap().as_str().unwrap(), "10.0.1.7");
+        assert_eq!(obj.get("cidr").unwrap().as_u64().unwrap(), 31);
     }
 
     #[test]
