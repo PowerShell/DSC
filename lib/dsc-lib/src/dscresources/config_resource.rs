@@ -396,7 +396,7 @@ impl ConfigResource {
         configurator.set_context(parameters.as_ref())
             .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()))?;
         if configuration.parameters.as_ref().is_some_and(|parameters|
-            parameters.keys().any(|name| !configurator.context.parameters.contains_key(name))) {
+            parameters.keys().any(|name| !configurator.context.parameters().contains_key(name))) {
             return Err(DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()));
         }
         Ok((configurator, exist))
@@ -578,7 +578,7 @@ impl ConfigResource {
             get_in_desired_state(&child.result) || (!exist && is_absent(&child.result)));
         let diff_properties = if exist {
             output_diff(&desired_state, &actual_state).into_iter()
-                .filter(|name| config.context.parameters.contains_key(name)
+                .filter(|name| config.context.parameters().contains_key(name)
                     || (reports_exist && name == EXIST_PROPERTY)).collect()
         } else if in_desired_state {
             Vec::new()
@@ -963,7 +963,7 @@ mod tests {
                 let resource = resource(definition).unwrap();
                 let config_resource = resource.config_resource.as_ref().unwrap();
                 let config = config_resource.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
-                let bound = &config.context.parameters["settings"].0;
+                let bound = &config.context.parameters()["settings"].0;
                 assert_eq!(if kind == "secureObject" { &bound["secureObject"] } else { bound }, &value);
             }
         }
@@ -1001,12 +1001,12 @@ mod tests {
     fn config_resource_scopes_and_unsupported_operations() {
         let resource = resource(definition()).unwrap();
         let mut parent = Context::new();
-        parent.parameters.insert("parent".to_string(), (json!("private"), DataType::String));
+        parent.bind_parameter("parent".to_string(), json!("private"), DataType::String, false);
         parent.insert_reference("parent".to_string(), json!("private"), false);
         parent.reuse_resources = false;
         let config_resource = resource.config_resource.as_ref().unwrap();
         let child = config_resource.prepare(&resource, "", &parent).unwrap();
-        assert!(!child.context.parameters.contains_key("parent"));
+        assert!(!child.context.parameters().contains_key("parent"));
         assert!(child.context.reference("parent").is_none());
         assert!(!child.context.reuse_resources);
         assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));

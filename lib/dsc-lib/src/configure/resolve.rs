@@ -894,7 +894,7 @@ mod tests {
             Configurator::new_for_include(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
         configurator.set_context(None).unwrap();
         assert_eq!(
-            configurator.context.parameters["text"].0,
+            configurator.context.parameters()["text"].0,
             std::env::var("PATH").unwrap()
         );
         assert_eq!(

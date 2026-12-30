@@ -27,14 +27,14 @@ pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Re
         let mut user_context = context.clone();
         user_context.process_mode.set(ProcessMode::UserFunction);
         // can only use its own parameters and not the global ones
-        user_context.parameters.clear();
+        user_context.clear_parameters();
         // cannot call other user functions
         user_context.user_functions.clear();
         for (i, arg) in args.iter().enumerate() {
             let Some(params) = &function_definition.parameters else {
                 return Err(DscError::Parser(t!("functions.userFunction.expectedNoParameters", name = name).to_string()));
             };
-            user_context.parameters.insert(params[i].name.clone(), (arg.clone(), params[i].r#type.clone()));
+            user_context.bind_parameter(params[i].name.clone(), arg.clone(), params[i].r#type.clone(), false);
         }
         let mut parser = Statement::new()?;
         let result = parser.parse_and_execute(&function_definition.output.value, &user_context)?;
@@ -87,4 +87,33 @@ fn validate_output_type(name: &str, function_definition: &UserFunctionDefinition
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn function_parameter_scope_classifies_its_arguments() {
+        let mut context = Context::new();
+        context.bind_parameter("input".into(), json!({"value": "derived"}), DataType::Object, true);
+        context.user_functions.insert("example.check".into(), serde_json::from_value(json!({
+            "parameters": [{"name": "input", "type": "object"}],
+            "output": {"type": "string", "value": "[unknownFunction(parameters('input'))]"}
+        })).unwrap());
+
+        let public_error = invoke_user_function("example.check", &[json!({})], &context).unwrap_err().to_string();
+        assert!(public_error.contains("unknownFunction"), "{public_error}");
+
+        let nested_error = invoke_user_function(
+            "example.check", &[json!({"items": [{"secureString": "private"}]})], &context,
+        ).unwrap_err().to_string();
+        assert!(!nested_error.contains("unknownFunction"), "{nested_error}");
+        assert!(!nested_error.contains("private"), "{nested_error}");
+
+        let caller_error = Statement::new().unwrap()
+            .parse_and_execute("[example.check(parameters('input'))]", &context).unwrap_err().to_string();
+        assert_eq!(caller_error, nested_error);
+    }
 }
