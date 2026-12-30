@@ -1581,8 +1581,8 @@ impl Configurator {
 
     fn skip_resource(&mut self, resource: &Resource) -> Result<bool, DscError> {
         if let Some(condition) = &resource.condition {
-            let redact = self.statement_parser.redacts_expression_diagnostics(condition, &self.context);
-            let condition_result = self.statement_parser.parse_and_execute(condition, &self.context)?;
+            let (condition_result, redact) = self.statement_parser.parse_and_execute_with_redaction(condition, &self.context);
+            let condition_result = condition_result?;
             if condition_result != Value::Bool(true) {
                 let name = if self.statement_parser.redacts_expression_diagnostics(&resource.name, &self.context)
                     && value_is_expression(&resource.name) {
@@ -2053,12 +2053,12 @@ impl Configurator {
         }
 
         // evaluate the resource name (handles both expressions and literals)
-        let sensitive = value_is_expression(name) && self.statement_parser.redacts_expression_diagnostics(name, &self.context);
-        let Value::String(evaluated_name) = self.statement_parser.parse_and_execute(name, &self.context)? else {
+        let (evaluated_name, redact) = self.statement_parser.parse_and_execute_with_redaction(name, &self.context);
+        let Value::String(evaluated_name) = evaluated_name? else {
             return Err(DscError::Parser(t!("configure.mod.nameResultNotString").to_string()))
         };
 
-        if sensitive {
+        if redact && value_is_expression(name) {
             self.context.mark_sensitive_name(evaluated_name.clone());
         }
         Ok(evaluated_name)
