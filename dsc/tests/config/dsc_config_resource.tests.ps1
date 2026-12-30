@@ -259,6 +259,17 @@ outputs:
         }
     }
 
+    It 'uses an omitted write-only parameter default without tracing its value' {
+        $definition.parameters.publicValue.defaultValue = 'private-config-default'
+        $definition.outputs = @{ size = @{ type = 'int'; value = "[length(parameters('publicValue'))]" } }
+        Save-ConfigResourceDefinition $definition
+        $errorPath = Join-Path $TestDrive 'private-default.log'
+        $result = dsc --trace-level trace resource get -r Test/ConfigResource 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $result.actualState.size | Should -Be 'private-config-default'.Length
+        Get-Content -LiteralPath $errorPath -Raw | Should -Not -Match 'private-config-default'
+    }
+
     It 'rejects shared property names with mismatched types before executing children' {
         $definition.outputs.publicValue = @{ type = 'int'; value = "[length(parameters('publicValue'))]" }
         Save-ConfigResourceDefinition $definition
@@ -790,7 +801,7 @@ if (Test-Path -LiteralPath $path) {
         $errorFile = Join-Path $TestDrive 'group-recursion.log'
         $null = dsc resource get -r Test/ConfigResource 2> $errorFile
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'Recursive configuration resource'
+        Get-Content -LiteralPath $errorFile -Raw | Should -Match 'ERROR.*Child process diagnostic details are redacted'
         Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
@@ -1177,7 +1188,7 @@ Get-Content -LiteralPath $ResponsePath
         $LASTEXITCODE | Should -Not -Be 0
         $errors = Get-Content -LiteralPath $errorFile -Raw
         $errors.Contains($secret) | Should -BeFalse
-        $errors | Should -Match 'Invalid parameters for configuration resource'
+        $errors | Should -Match 'Expression syntax error at line \d+, column \d+; expression details are redacted'
         Test-Path -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -BeFalse
     }
 
@@ -1278,7 +1289,7 @@ Get-Content -LiteralPath $ResponsePath
         $LASTEXITCODE | Should -Not -Be 0
         $errors = Get-Content -LiteralPath $errorFile -Raw
         $errors.Contains($secret) | Should -BeFalse
-        $errors | Should -Match "Failed to evaluate the default for secure parameter 'secret'"
+        $errors | Should -Match 'Expression syntax error at line \d+, column \d+; expression details are redacted'
     }
 
     It 'forwards <Source> <ParameterType> values during <Operation> without tracing plaintext' -ForEach @(
@@ -1389,7 +1400,11 @@ Set-Content -LiteralPath $CapturePath -Value $payload
         $result | Should -Not -Match 'private_document_secret'
         $errors = Get-Content -LiteralPath $errorFile -Raw
         $errors | Should -Not -Match 'private_document_secret'
-        $errors | Should -Match 'Secure values must be passed intact'
+        if ($ThroughGroup) {
+            $errors | Should -Match 'ERROR.*Child process diagnostic details are redacted'
+        } else {
+            $errors | Should -Match 'Secure values must be passed intact'
+        }
     }
 
     It 'does not return secure values or include them in input validation diagnostics' {

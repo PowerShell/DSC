@@ -91,6 +91,14 @@ pub fn check_length(name: &str, value: &Value, constraint: &Parameter) -> Result
 ///
 /// * `DscError::Validation` if the value does not match the constraints.
 pub fn check_number_limits(name: &str, value: &Value, constraint: &Parameter) -> Result<(), DscError> {
+    check_number_limits_with_diagnostics(name, value, constraint, false)
+}
+
+pub(super) fn check_number_limits_redacted(name: &str, value: &Value, constraint: &Parameter) -> Result<(), DscError> {
+    check_number_limits_with_diagnostics(name, value, constraint, true)
+}
+
+fn check_number_limits_with_diagnostics(name: &str, value: &Value, constraint: &Parameter, hide_value: bool) -> Result<(), DscError> {
     if let Some(min_value) = constraint.min_value {
         if value.is_i64() && value.as_i64().is_some() {
             let Some(value) = value.as_i64() else {
@@ -98,6 +106,9 @@ pub fn check_number_limits(name: &str, value: &Value, constraint: &Parameter) ->
             };
 
             if value < min_value {
+                if hide_value {
+                    return Err(DscError::Validation(t!("configure.constraints.belowMinimum", name = name).to_string()));
+                }
                 return Err(DscError::Validation(t!("configure.constraints.notMinValue", name = name, min_value = min_value, value = value).to_string()));
             }
         }
@@ -113,6 +124,9 @@ pub fn check_number_limits(name: &str, value: &Value, constraint: &Parameter) ->
             };
 
             if value > max_value {
+                if hide_value {
+                    return Err(DscError::Validation(t!("configure.constraints.aboveMaximum", name = name).to_string()));
+                }
                 return Err(DscError::Validation(t!("configure.constraints.notMaxValue", name = name, max_value = max_value, value = value).to_string()));
             }
         }

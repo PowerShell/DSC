@@ -10,12 +10,12 @@ use dsc_lib::actions::action_manifest::SupportedOperation;
 use dsc_lib::dscresources::dscresource::ResourceCapability;
 use dsc_lib::types::{FullyQualifiedTypeName, ResourceVersionReq, TypeNameFilter};
 use dsc_lib::{configure::{config_doc::{Configuration, DataType, ExecutionKind, Resource},
-    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context},
+    config_result::ResourceGetResult, parameters::import_parameters, Configurator, context::Context, validate_configuration_document_with_diagnostics},
     discovery::discovery_trait::{DiscoveryFilter, DiscoveryKind},
     discovery::command_discovery::ImportedManifest,
     dscerror::DscError,
     DscManager,
-    dscresources::dscresource::{validate_json, validate_properties},
+    dscresources::dscresource::validate_properties,
     extensions::dscextension::Capability as ExtensionCapability,
     functions::{FunctionCategory, FunctionDispatcher},
     progress::ProgressFormat,
@@ -350,6 +350,9 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     } else {
         let mut context = Context::new();
         context.dsc_version = current_dsc_version();
+        if *as_include || *as_group || *as_assert {
+            context.mark_inherited_inputs_sensitive();
+        }
         if matches!(subcommand, ConfigSubCommand::Set { what_if: true, .. }) {
             context.execution_type = ExecutionKind::WhatIf;
         }
@@ -358,11 +361,14 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
     let mut configurator = match configuration {
         Ok(configurator) => configurator,
         Err(err) => {
-            error!("Error: {err}");
+            if matches!(err, DscError::Json(_) | DscError::Yaml(_)) {
+                error!("{}", t!("subcommand.invalidConfiguration"));
+            } else {
+                error!("Error: {err}");
+            }
             return Err(ExitCode::from(EXIT_DSC_ERROR));
         }
     };
-
     if let ConfigSubCommand::Set { what_if , .. } = subcommand && *what_if {
         configurator.context.execution_type = ExecutionKind::WhatIf;
     }
@@ -452,13 +458,13 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
                     Ok(_) => {
                         // valid, so do nothing
                     },
-                    Err(err) => {
-                        error!("{}: {err}", t!("subcommand.invalidInclude"));
+                    Err(_) => {
+                        error!("{}", t!("subcommand.invalidInclude"));
                         result.valid = false;
                     }
                 }
             } else {
-                match validate_config(configurator.get_config(), progress_format) {
+                match validate_config(configurator.get_config(), progress_format, *as_group || *as_assert) {
                     Ok(()) => {
                         // valid, so do nothing
                     },
@@ -542,12 +548,12 @@ pub fn config(subcommand: &ConfigSubCommand, parameter_inputs: (&Option<String>,
 /// # Errors
 ///
 /// * `DscError` - The error that occurred.
-pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) -> Result<(), DscError> {
+pub fn validate_config(config: &Configuration, progress_format: ProgressFormat, inherited_sensitive: bool) -> Result<(), DscError> {
     // first validate against the config schema
     debug!("{}", t!("subcommand.validatingConfiguration"));
     let schema = serde_json::to_value(get_schema(SchemaType::Configuration))?;
     let config_value = serde_json::to_value(config)?;
-    validate_json("Configuration", &schema, &config_value)?;
+    validate_configuration_document_with_diagnostics(&schema, &config_value, inherited_sensitive)?;
     let mut dsc = DscManager::new();
 
     // then validate each resource
@@ -580,7 +586,14 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
             .map(ResourceVersionReq::parse)
             .transpose()?;
 
-        trace!("{} '{}'", t!("subcommand.validatingResource"), resource_block["name"].as_str().unwrap_or_default());
+        let name = resource_block["name"].as_str().unwrap_or_default();
+        let trimmed_name = name.trim_start();
+        let display_name = if inherited_sensitive || (trimmed_name.starts_with('[') && !trimmed_name.starts_with("[[")) {
+            dsc_lib::configure::parameters::SECURE_VALUE_REDACTED
+        } else {
+            name
+        };
+        trace!("{} '{}'", t!("subcommand.validatingResource"), display_name);
 
         // get the actual resource
         let Some(resource) = get_resource(&mut dsc, type_name, require_version.as_ref()) else {
@@ -588,6 +601,10 @@ pub fn validate_config(config: &Configuration, progress_format: ProgressFormat) 
         };
 
         let mut context = Context::new();
+        if inherited_sensitive {
+            context.mark_inherited_inputs_sensitive();
+        }
+        context.classify_configuration_inputs(config);
         context.restrict_resource_reuse(
             config.directives.as_ref().and_then(|directives| directives.reuse_resources),
             resource_block["directives"]["reuseResource"].as_bool(),

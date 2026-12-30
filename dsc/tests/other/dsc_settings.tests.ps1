@@ -817,6 +817,77 @@ BeforeAll {
 Describe 'dsc settings tests' {
     BeforeAll {
         Initialize-SettingsContext
+
+        $traceResourcePath = Join-Path $TestDrive 'settings-trace'
+        $null = New-Item -ItemType Directory -Path $traceResourcePath
+        $traceScriptPath = Join-Path $traceResourcePath 'Write-SettingsTrace.ps1'
+        $traceResourceType = 'DSC.Test/SettingsTrace'
+        $messages = [ordered]@{
+            Error   = 'settings fixture error message'
+            Warning = 'settings fixture warning message'
+            Info    = 'settings fixture info message'
+            Debug   = 'settings fixture debug message'
+            Trace   = 'settings fixture trace message'
+        }
+
+        # Emit fixed messages independent of resource input, so redaction does not affect these tests.
+        $traceScript = foreach ($severity in $messages.Keys) {
+            $level = if ($severity -eq 'Warning') { 'warn' } else { $severity.ToLowerInvariant() }
+            $line = @{ $level = $messages[$severity] } | ConvertTo-Json -Compress
+            "[Console]::Error.WriteLine('$line')"
+        }
+        $traceScript + "'{}'" | Set-Content -LiteralPath $traceScriptPath
+
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type      = $traceResourceType
+            version   = '0.1.0'
+            get       = @{
+                executable = 'pwsh'
+                args       = @('-NoProfile', '-NonInteractive', '-File', $traceScriptPath)
+            }
+            schema    = @{
+                embedded = @{
+                    type                 = 'object'
+                    additionalProperties = $false
+                }
+            }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $traceResourcePath 'settings-trace.dsc.resource.json')
+
+        function Invoke-SettingsTraceResource {
+            [CmdletBinding()]
+            param([string[]]$DscArguments)
+
+            $previousResourcePath = $env:DSC_RESOURCE_PATH
+            try {
+                $env:DSC_RESOURCE_PATH = $traceResourcePath
+                $null = dsc @DscArguments resource get --resource $traceResourceType --input '{}' 2> $TestDrive/tracing.txt
+                $LASTEXITCODE | Should -Be 0 -Because (New-TestContext -TraceFilePath $TestDrive/tracing.txt)
+            } finally {
+                $env:DSC_RESOURCE_PATH = $previousResourcePath
+            }
+        }
+
+        function Assert-SettingsTraceLevel {
+            [CmdletBinding()]
+            param([string]$Level)
+
+            $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
+            if ($Level -eq 'warn') {
+                $Level = 'Warning'
+            }
+            $enabled = $true
+            foreach ($severity in $messages.Keys) {
+                if ($enabled) {
+                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages[$severity] -Because $testContext
+                } else {
+                    "$TestDrive/tracing.txt" | Should -Not -FileContentMatchExactly $messages[$severity] -Because $testContext
+                }
+                if ($severity -eq $Level) {
+                    $enabled = $false
+                }
+            }
+        }
     }
     AfterAll {
         Restore-SettingsContext
@@ -828,46 +899,9 @@ Describe 'dsc settings tests' {
 
     Context 'cli settings' {
         Context '--trace-level' {
-            it "emits expected messaages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
-                $level = $_
-                $messages = [pscustomobject]@{
-                    Trace   = "trace resource message for level: $level"
-                    Debug   = "debug message for level: $level"
-                    Info    = "info message for level: $level"
-                    Warning = "warning message for level: $level"
-                    Error   = "error message for level: $level"
-                }
-                $params = @(
-                    '--trace-level', $level
-                    'resource', 'get'
-                    '--resource', 'Microsoft.DSC.Transitional/PowerShellScript'
-                    '--input', ([ordered]@{
-                        getScript = @(
-                            "Write-Information '$($messages.Trace)'"
-                            "Write-Debug       '$($messages.Debug)'"
-                            "Write-Verbose     '$($messages.Info)'"
-                            "Write-Warning     '$($messages.Warning)'"
-                            "Write-Error       '$($messages.Error)'"
-                        ) -join "`n"
-                    } | ConvertTo-Json)
-                )
-                dsc @params 2> $TestDrive/tracing.txt
-                $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
-
-                # All levels should find the error message
-                "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                if ($level -ne "error") {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                }
-                if ($level -notin @('error', 'warn')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                }
-                if ($level -notin ('error', 'warn', 'info')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
-                }
-                if ($level -eq 'trace') {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Trace -Because $testContext
-                }
+            It "emits expected messages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
+                Invoke-SettingsTraceResource -DscArguments @('--trace-level', $_)
+                Assert-SettingsTraceLevel -Level $_
             }
             It "errors for an invalid value" {
                 $value = 'invalid'
@@ -952,46 +986,10 @@ Describe 'dsc settings tests' {
 
     Context 'environment settings' {
         Context 'DSC_TRACE_LEVEL' {
-            it "emits expected messaages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
-                $level = $_
-                Set-SettingsEnvironment -TraceLevel $level
-                $messages = [pscustomobject]@{
-                    Trace   = "trace resource message for level: $level"
-                    Debug   = "debug message for level: $level"
-                    Info    = "info message for level: $level"
-                    Warning = "warning message for level: $level"
-                    Error   = "error message for level: $level"
-                }
-                $params = @(
-                    'resource', 'get'
-                    '--resource', 'Microsoft.DSC.Transitional/PowerShellScript'
-                    '--input', ([ordered]@{
-                        getScript = @(
-                            "Write-Information '$($messages.Trace)'"
-                            "Write-Debug       '$($messages.Debug)'"
-                            "Write-Verbose     '$($messages.Info)'"
-                            "Write-Warning     '$($messages.Warning)'"
-                            "Write-Error       '$($messages.Error)'"
-                        ) -join "`n"
-                    } | ConvertTo-Json)
-                )
-                dsc @params 2> $TestDrive/tracing.txt
-                $testContext = New-TestContext -TraceFilePath $TestDrive/tracing.txt
-
-                # All levels should find the error message
-                "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                if ($level -ne "error") {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                }
-                if ($level -notin @('error', 'warn')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                }
-                if ($level -notin ('error', 'warn', 'info')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
-                }
-                if ($level -eq 'trace') {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Trace -Because $testContext
-                }
+            It "emits expected messages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
+                Set-SettingsEnvironment -TraceLevel $_
+                Invoke-SettingsTraceResource
+                Assert-SettingsTraceLevel -Level $_
             }
             It "raises a warning for an invalid value" {
                 $value = 'invalid'
@@ -1227,7 +1225,7 @@ Describe 'dsc settings tests' {
             }
 
             Context 'tracing.level' {
-                It "emits expected messaages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
+                It "emits expected messages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
                     $level = $_
                     $data = [ordered]@{
                         tracing = [ordered]@{
@@ -1235,43 +1233,8 @@ Describe 'dsc settings tests' {
                         }
                     }
                     Set-SettingsFile -Scope $scope -Settings $data
-                    $messages = [pscustomobject]@{
-                        Trace   = "trace resource message for level: $level"
-                        Debug   = "debug message for level: $level"
-                        Info    = "info message for level: $level"
-                        Warning = "warning message for level: $level"
-                        Error   = "error message for level: $level"
-                    }
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', 'Microsoft.DSC.Transitional/PowerShellScript'
-                        '--input', ([ordered]@{
-                            getScript = @(
-                                "Write-Information '$($messages.Trace)'"
-                                "Write-Debug       '$($messages.Debug)'"
-                                "Write-Verbose     '$($messages.Info)'"
-                                "Write-Warning     '$($messages.Warning)'"
-                                "Write-Error       '$($messages.Error)'"
-                            ) -join "`n"
-                        } | ConvertTo-Json)
-                    )
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    # All levels should find the error message
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    if ($level -ne "error") {
-                        "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    }
-                    if ($level -notin @('error', 'warn')) {
-                        "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                    }
-                    if ($level -notin ('error', 'warn', 'info')) {
-                        "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
-                    }
-                    if ($level -eq 'trace') {
-                        "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Trace -Because $testContext
-                    }
+                    Invoke-SettingsTraceResource
+                    Assert-SettingsTraceLevel -Level $level
                 }
                 It "raises a warning for an invalid value" {
                     $value = 'invalid'
@@ -1887,21 +1850,6 @@ Describe 'dsc settings tests' {
                     }
                 }
                 $policyData = [ordered]@{}
-                $messages = [pscustomobject]@{
-                    Debug   = "debug message for test"
-                    Info    = "info message for test"
-                    Warning = "warning message for test"
-                    Error   = "error message for test"
-                }
-                $resourceInput = [ordered]@{
-                    getScript =  @(
-                        "Write-Debug       '$($messages.Debug)'"
-                        "Write-Verbose     '$($messages.Info)'"
-                        "Write-Warning     '$($messages.Warning)'"
-                        "Write-Error       '$($messages.Error)'"
-                    ) -join "`n"
-                } | ConvertTo-Json
-                $resourceType = 'Microsoft.DSC.Transitional/PowerShellScript'
             }
 
             BeforeEach {
@@ -1911,42 +1859,23 @@ Describe 'dsc settings tests' {
             Context 'when undefined' {
                 it "loads settings from preference files when ``ignoreSettingsFile`` is not ``true``" {
                     Set-SettingsFile -Scope $scope -Settings $policyData
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
+                    Invoke-SettingsTraceResource
+                    Assert-SettingsTraceLevel -Level 'debug'
                 }
                 It "allows non-policy scope '<_>' to ignore settings files" -ForEach @('environment', 'cli') {
                     Set-SettingsFile -Scope $scope -Settings $policyData
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
+                    $dscArguments = @()
                     switch ($_) {
                         'environment' {
                             Set-SettingsEnvironment -IgnoreSettingsFile 'true'
                         }
                         'cli' {
-                            $params = @('--ignore-settings-file') + $params
+                            $dscArguments = @('--ignore-settings-file')
                         }
                     }
 
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -Not -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -Not -FileContentMatchExactly $messages.Debug -Because $testContext
+                    Invoke-SettingsTraceResource -DscArguments $dscArguments
+                    Assert-SettingsTraceLevel -Level 'warn'
                 }
             }
             Context 'when false' {
@@ -1960,35 +1889,21 @@ Describe 'dsc settings tests' {
                 }
                 it "loads settings from preference files when ``ignoreSettingsFile`` is not ``true``" {
                     Set-SettingsFile -Scope $scope -Settings $policyData
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
+                    Invoke-SettingsTraceResource
+                    Assert-SettingsTraceLevel -Level 'debug'
                 }
                 It "allows ignoring settings files with the <setting>" -ForEach @(
                     @{ id = 'env'; setting = 'DSC_IGNORE_SETTINGS_FILE env var' }
                     @{ id = 'cli'; setting = '--ignore-settings-file cli arg' }
                     @{ id = 'policy'; setting = 'ignoreSettingsFile policy field'}
                 ) {
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
+                    $dscArguments = @()
                     switch ($id) {
                         'env' {
                             Set-SettingsEnvironment -IgnoreSettingsFile 'true'
                         }
                         'cli' {
-                            $params = @('--ignore-settings-file') + $params
+                            $dscArguments = @('--ignore-settings-file')
                         }
                         'policy' {
                             $policyData.ignoreSettingsFile = $true
@@ -1996,13 +1911,8 @@ Describe 'dsc settings tests' {
                     }
                     Set-SettingsFile -Scope $scope -Settings $policyData
 
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -Not -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -Not -FileContentMatchExactly $messages.Debug -Because $testContext
+                    Invoke-SettingsTraceResource -DscArguments $dscArguments
+                    Assert-SettingsTraceLevel -Level 'warn'
                 }
             }
             Context "when true" {
@@ -2015,29 +1925,15 @@ Describe 'dsc settings tests' {
 
                 it 'loads settings from preference files when `ignoreSettingsFile` is not `true`'  {
                     Set-SettingsFile -Scope $scope -Settings $policyData
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
-                    dsc @params 2> $TestDrive/tracing.txt
-                    $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
+                    Invoke-SettingsTraceResource
+                    Assert-SettingsTraceLevel -Level 'debug'
                 }
                 It 'forbids ignoring settings files with the <setting>' -ForEach @(
                     @{ id = 'env'; setting = 'DSC_IGNORE_SETTINGS_FILE env var' }
                     @{ id = 'cli'; setting = '--ignore-settings-file cli arg' }
                     @{ id = 'policy'; setting = 'ignoreSettingsFile policy field'}
                 ) {
-                    $params = @(
-                        'resource', 'get'
-                        '--resource', $resourceType
-                        '--input', $resourceInput
-                    )
+                    $dscArguments = @()
                     $messagePrefix = 'WARN\s+.+:\s+\d+:'
                     $messageSuffix = '.+`forbidIgnoreSettingsFile`'
                     switch ($id) {
@@ -2046,7 +1942,7 @@ Describe 'dsc settings tests' {
                             $message = 'ignoring the environment variable `DSC_IGNORE_SETTINGS_FILE`'
                         }
                         'cli' {
-                            $params = @('--ignore-settings-file') + $params
+                            $dscArguments = @('--ignore-settings-file')
                             $message = 'ignoring the command line argument `--ignore-settings-file`'
                         }
                         'policy' {
@@ -2056,7 +1952,8 @@ Describe 'dsc settings tests' {
                     }
                     Set-SettingsFile -Scope $scope -Settings $policyData
 
-                    dsc @params 2> $TestDrive/tracing.txt
+                    Invoke-SettingsTraceResource -DscArguments $dscArguments
+                    Assert-SettingsTraceLevel -Level 'debug'
                     $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                     $expectedMessage = @(
@@ -2065,10 +1962,6 @@ Describe 'dsc settings tests' {
                         $messageSuffix
                     ) -join '\s+'
 
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
                     "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $expectedMessage -Because $testContext
                 }
             }
@@ -2139,7 +2032,7 @@ Describe 'dsc settings tests' {
         }
 
         Context 'tracing.level' {
-            It "emits expected messaages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
+            It "emits expected messages for '<_>' trace level" -ForEach @("error", "warn", "info", "debug", "trace") {
                 $level = $_
                 $data = [ordered]@{
                     tracing = [ordered]@{
@@ -2147,43 +2040,8 @@ Describe 'dsc settings tests' {
                     }
                 }
                 Set-SettingsFile -Scope $scope -Settings $data
-                $messages = [pscustomobject]@{
-                    Trace   = "trace resource message for level: $level"
-                    Debug   = "debug message for level: $level"
-                    Info    = "info message for level: $level"
-                    Warning = "warning message for level: $level"
-                    Error   = "error message for level: $level"
-                }
-                $params = @(
-                    'resource', 'get'
-                    '--resource', 'Microsoft.DSC.Transitional/PowerShellScript'
-                    '--input', ([ordered]@{
-                        getScript = @(
-                            "Write-Information '$($messages.Trace)'"
-                            "Write-Debug       '$($messages.Debug)'"
-                            "Write-Verbose     '$($messages.Info)'"
-                            "Write-Warning     '$($messages.Warning)'"
-                            "Write-Error       '$($messages.Error)'"
-                        ) -join "`n"
-                    } | ConvertTo-Json)
-                )
-                dsc @params 2> $TestDrive/tracing.txt
-                $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
-
-                # All levels should find the error message
-                "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
-                if ($level -ne "error") {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Warning -Because $testContext
-                }
-                if ($level -notin @('error', 'warn')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Info -Because $testContext
-                }
-                if ($level -notin ('error', 'warn', 'info')) {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Debug -Because $testContext
-                }
-                if ($level -eq 'trace') {
-                    "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Trace -Because $testContext
-                }
+                Invoke-SettingsTraceResource
+                Assert-SettingsTraceLevel -Level $level
             }
 
             It "raises a warning for an invalid value" {
@@ -2786,26 +2644,6 @@ Describe 'dsc settings tests' {
     }
     Context "settings cascade" {
         BeforeAll {
-            $messages = [pscustomobject]@{
-                Trace   = "trace message for test"
-                Debug   = "debug message for test"
-                Info    = "info message for test"
-                Warning = "warning message for test"
-                Error   = "error message for test"
-            }
-            $params = @(
-                'resource', 'get'
-                '--resource', 'Microsoft.DSC.Transitional/PowerShellScript'
-                '--input', ([ordered]@{
-                    getScript = @(
-                        "Write-Information '$($messages.Trace)'"
-                        "Write-Debug       '$($messages.Debug)'"
-                        "Write-Verbose     '$($messages.Info)'"
-                        "Write-Warning     '$($messages.Warning)'"
-                        "Write-Error       '$($messages.Error)'"
-                    ) -join "`n"
-                } | ConvertTo-Json)
-            )
             $machinePreferences = @{
                 Scope = 'machine'
                 Settings = [ordered]@{
@@ -2849,7 +2687,7 @@ Describe 'dsc settings tests' {
             It 'overrides default settings' {
                 Set-SettingsFile @machinePreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10
@@ -2862,7 +2700,7 @@ Describe 'dsc settings tests' {
             It 'overrides default settings' {
                 Set-SettingsFile @userPreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2875,7 +2713,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @machinePreferences
                 Set-SettingsFile @userPreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2889,7 +2727,7 @@ Describe 'dsc settings tests' {
             It 'overrides default settings' {
                 Set-SettingsFile @workspacePreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2902,7 +2740,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @machinePreferences
                 Set-SettingsFile @workspacePreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10
@@ -2916,7 +2754,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @userPreferences
                 Set-SettingsFile @workspacePreferences
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2930,7 +2768,7 @@ Describe 'dsc settings tests' {
             It 'overrides default settings' {
                 Set-SettingsEnvironment @environmentSettings
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2943,7 +2781,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @machinePreferences
                 Set-SettingsEnvironment @environmentSettings
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10
@@ -2958,7 +2796,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @userPreferences
                 Set-SettingsEnvironment @environmentSettings
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2971,7 +2809,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsFile @workspacePreferences
                 Set-SettingsEnvironment @environmentSettings
 
-                dsc @params 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2982,11 +2820,8 @@ Describe 'dsc settings tests' {
             }
         }
         Context 'cli scope' {
-            BeforeAll {
-                [string[]]$dscParams = $cliArgs + $params
-            }
             It 'overrides default settings' {
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -2998,7 +2833,7 @@ Describe 'dsc settings tests' {
             It 'overrides machine scope' -Skip:$script:skipSystem {
                 Set-SettingsFile @machinePreferences
 
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10
@@ -3011,7 +2846,7 @@ Describe 'dsc settings tests' {
             It 'overrides user scope' {
                 Set-SettingsFile @userPreferences
 
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -3023,7 +2858,7 @@ Describe 'dsc settings tests' {
             It 'overrides workspace scope' {
                 Set-SettingsFile @workspacePreferences
 
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -3035,7 +2870,7 @@ Describe 'dsc settings tests' {
             It 'overrides environment scope' {
                 Set-SettingsEnvironment @environmentSettings
 
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 "$TestDrive/tracing.txt" | Should -FileContentMatchExactly $messages.Error -Because $testContext
@@ -3053,9 +2888,7 @@ Describe 'dsc settings tests' {
                 Set-SettingsEnvironment @environmentSettings
                 Set-SettingsFile @policySettings
 
-                [string[]]$dscParams = $cliArgs + $params
-
-                dsc @dscParams 2> $TestDrive/tracing.txt
+                Invoke-SettingsTraceResource -DscArguments $cliArgs
                 $testContext = New-TestContext  -TraceFilePath $TestDrive/tracing.txt
 
                 $traces = Get-Content -Path $TestDrive/tracing.txt | ConvertFrom-Json -Depth 10

@@ -4,8 +4,8 @@
 use expressions::Expression;
 use rust_i18n::t;
 use serde_json::Value;
-use tracing::debug;
-use tree_sitter::Parser;
+use tracing::{Dispatch, debug, dispatcher};
+use tree_sitter::{Node, Parser};
 
 use crate::configure::context::{Context, ProcessMode};
 use crate::dscerror::DscError;
@@ -46,6 +46,59 @@ impl Statement {
     ///
     /// This function will return an error if the statement fails to parse or execute.
     pub fn parse_and_execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
+        if !input_tracing_is_redacted() && self.redacts_expression_diagnostics(statement, context) {
+            return evaluate_with_redacted_diagnostics(|| self.execute(statement, context), || {
+                t!("parser.sensitiveExpressionFailed").to_string()
+            });
+        }
+        self.execute(statement, context)
+    }
+
+    pub(crate) fn redacts_expression_diagnostics(&mut self, statement: &str, context: &Context) -> bool {
+        context.has_sensitive_expression_inputs() || context.is_sensitive_name(statement)
+            || self.expression_may_produce_sensitive_value(statement)
+    }
+
+    pub(crate) fn expression_may_produce_sensitive_value(&mut self, statement: &str) -> bool {
+        if !crate::configure::value_is_expression(statement) {
+            return false;
+        }
+        let Some(tree) = self.parser.parse(statement, None) else { return true; };
+        let root = tree.root_node();
+        if root.has_error() {
+            return true;
+        }
+        let mut cursor = root.walk();
+        loop {
+            let node = cursor.node();
+            if node.kind() == "functionName"
+                && node.utf8_text(statement.as_bytes()).is_ok_and(|name| {
+                    ["secret", "json", "createObject"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
+                }) {
+                return true;
+            }
+            if cursor.goto_first_child() {
+                continue;
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return false;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn value_may_produce_sensitive_value(&mut self, value: &Value) -> bool {
+        match value {
+            Value::String(statement) => self.expression_may_produce_sensitive_value(statement),
+            Value::Object(map) => map.contains_key("secureString") || map.contains_key("secureObject")
+                || map.values().any(|value| self.value_may_produce_sensitive_value(value)),
+            Value::Array(values) => values.iter().any(|value| self.value_may_produce_sensitive_value(value)),
+            _ => false,
+        }
+    }
+
+    fn execute(&mut self, statement: &str, context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("parser.parsingStatement", statement = statement));
         if context.process_mode.is(ProcessMode::NoExpressionEvaluation) {
             debug!("{}", t!("parser.skippingExpressionProcessing"));
@@ -61,6 +114,23 @@ impl Statement {
             return Err(DscError::Parser(t!("parser.failedToParse", statement = statement).to_string()));
         };
         let root_node = tree.root_node();
+        let result = Self::execute_tree(root_node, statement, &self.function_dispatcher, context);
+        if result.is_err() && root_node.has_error() && crate::configure::value_is_expression(statement) {
+            let mut node = root_node;
+            while !node.is_error() && !node.is_missing() {
+                let mut cursor = node.walk();
+                let Some(child) = node.children(&mut cursor).find(|child| child.has_error() || child.is_missing()) else {
+                    break;
+                };
+                node = child;
+            }
+            let position = node.start_position();
+            return Err(DscError::ExpressionSyntax { line: position.row + 1, column: position.column + 1 });
+        }
+        result
+    }
+
+    fn execute_tree(root_node: Node<'_>, statement: &str, functions: &FunctionDispatcher, context: &Context) -> Result<Value, DscError> {
         if root_node.is_error() {
             return Err(DscError::Parser(t!("parser.failedToParseRoot", statement = statement).to_string()));
         }
@@ -94,7 +164,7 @@ impl Statement {
                 "expression" => {
                     debug!("{}", t!("parser.parsingExpression"));
                     let expression = Expression::new(statement_bytes, &child_node)?;
-                    return_value = expression.invoke(&self.function_dispatcher, context)?;
+                    return_value = expression.invoke(functions, context)?;
                 },
                 _ => {
                     return Err(DscError::Parser(t!("parser.unknownExpressionType", kind = child_node.kind()).to_string()));
@@ -103,6 +173,49 @@ impl Statement {
         }
 
         Ok(return_value)
+    }
+}
+
+pub(crate) fn evaluate_with_redacted_diagnostics<T>(
+    evaluate: impl FnOnce() -> Result<T, DscError>, message: impl FnOnce() -> String,
+) -> Result<T, DscError> {
+    without_input_tracing(evaluate).map_err(|error| match error {
+        DscError::SecureValueTransformation | DscError::ValueFreeFunctionArg(..) | DscError::BuiltinArgument(_)
+        | DscError::RuntimeFunctionDuringResolve { .. } | DscError::ExpressionSyntax { .. } => error,
+        _ => DscError::Parser(message()),
+    })
+}
+
+thread_local! {
+    static SAFE_DIAGNOSTIC_DISPATCH: std::cell::RefCell<Option<Dispatch>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn without_input_tracing<T>(evaluate: impl FnOnce() -> T) -> T {
+    struct ResetDispatch;
+    impl Drop for ResetDispatch {
+        fn drop(&mut self) {
+            SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow_mut().take());
+        }
+    }
+    if input_tracing_is_redacted() {
+        return evaluate();
+    }
+    let dispatch = dispatcher::get_default(Clone::clone);
+    SAFE_DIAGNOSTIC_DISPATCH.with(|slot| *slot.borrow_mut() = Some(dispatch));
+    let _reset = ResetDispatch;
+    dispatcher::with_default(&Dispatch::none(), evaluate)
+}
+
+pub(crate) fn input_tracing_is_redacted() -> bool {
+    SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow().is_some())
+}
+
+pub(crate) fn emit_value_free_diagnostic(emit: impl FnOnce()) {
+    let dispatch = SAFE_DIAGNOSTIC_DISPATCH.with(|slot| slot.borrow().clone());
+    if let Some(dispatch) = dispatch {
+        dispatcher::with_default(&dispatch, emit);
+    } else {
+        emit();
     }
 }
 
@@ -118,13 +231,72 @@ mod tests {
     }
 
     #[test]
+    fn sensitive_evaluation_preserves_only_value_free_errors() {
+        let mut parser = Statement::new().unwrap();
+        let message = || "redacted".to_string();
+        let context = Context::new();
+        for (expression, expected) in [
+            ("[int('private-canary')]", "redacted"),
+            ("[range(1, -1)]", "Count must be non-negative"),
+        ] {
+            let error = evaluate_with_redacted_diagnostics(|| parser.parse_and_execute(expression, &context), message)
+                .unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("private-canary"), "{error}");
+        }
+    }
+
+    #[test]
+    fn malformed_expression_preserves_only_its_syntax_location() {
+        let mut parser = Statement::new().unwrap();
+        let error = parser.parse_and_execute("[concat('private-syntax-canary',)]", &Context::new()).unwrap_err();
+        assert!(matches!(error, DscError::ExpressionSyntax { line: 1, column } if column > 0), "{error}");
+        assert!(!error.to_string().contains("private-syntax-canary"));
+    }
+
+    #[test]
+    fn live_user_function_bodies_protect_the_callers_diagnostics() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        let function = serde_json::from_value(serde_json::json!({
+            "output": {
+                "type": "string",
+                "value": r#"[json('{"secureString":"private-live-function"}').secureString]"#,
+            },
+        })).unwrap();
+        let expression = "[example.token()]";
+        context.user_functions.insert("example.token".to_string(), function);
+        assert!(parser.redacts_expression_diagnostics(expression, &context));
+        assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "private-live-function");
+        context.user_functions.get_mut("example.token").unwrap().output.value = "public".to_string();
+        assert!(!parser.redacts_expression_diagnostics(expression, &context));
+        assert_eq!(parser.parse_and_execute(expression, &context).unwrap(), "public");
+    }
+
+    #[test]
+    fn sensitive_expressions_keep_builtin_argument_diagnostics() {
+        let mut parser = Statement::new().unwrap();
+        let mut context = Context::new();
+        context.mark_inherited_inputs_sensitive();
+        for (expression, expected) in [
+            ("[toUpper('private-canary', 'extra')]", "requires exactly 1 arguments"),
+            ("[add('private-canary', 2)]", "does not accept string arguments"),
+        ] {
+            let error = parser.parse_and_execute(expression, &context).unwrap_err();
+            assert!(matches!(error, DscError::BuiltinArgument(_)), "{error}");
+            assert!(error.to_string().contains(expected), "{error}");
+            assert!(!error.to_string().contains("private-canary"), "{error}");
+        }
+    }
+
+    #[test]
     fn secure_values_cannot_be_converted_or_unwrapped_in_expressions() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
         context.config_resource_stack.push(("Test/ConfigResource".to_string(), "1.0.0".to_string()));
         let secret = serde_json::json!({"secureString": "private"});
         context.parameters.insert("secret".to_string(), (secret.clone(), crate::configure::config_doc::DataType::SecureString));
-        context.variables.insert("secret".to_string(), secret.clone());
+        context.insert_variable("secret".to_string(), secret.clone(), true);
         assert_eq!(parser.parse_and_execute("[parameters('secret')]", &context).unwrap(), secret);
         for expression in [
             "[string(parameters('secret'))]",

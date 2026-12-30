@@ -46,8 +46,10 @@ Describe 'PowerShell adapter resource tests' {
                   type: TestClassResourceNotExist/TestClassResourceNotExist
 '@
     $yaml | dsc -l trace config get -f - 2> "$TestDrive/tracing.txt"
-    $LASTEXITCODE | Should -Be 2
-    "$TestDrive/tracing.txt" | Should -FileContentMatch "DSC resource 'TestClassResourceNotExist/TestClassResourceNotExist' module not found."
+    $logContent = Get-Content -Raw -Path "$TestDrive/tracing.txt"
+    $LASTEXITCODE | Should -Be 2 -Because $logContent
+    $logContent | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $logContent | Should -Not -Match "DSC resource 'TestClassResourceNotExist/TestClassResourceNotExist' module not found"
   }
 
   It 'Test works on config with class-based resources' {
@@ -102,7 +104,8 @@ Describe 'PowerShell adapter resource tests' {
     $null = $yaml | dsc -l trace config export -f - 2>$TestDrive/error.log
     $logContent = Get-Content -Raw -Path $TestDrive/error.log
     $LASTEXITCODE | Should -Be 2 -Because $logContent
-    $logContent | Should -BeLike "*ERROR*Export method not implemented by resource 'TestClassResource/NoExport'*"
+    $logContent | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $logContent | Should -Not -Match 'Export method not implemented by resource'
   }
 
   It 'Export works with filtered export property' {
@@ -127,7 +130,7 @@ Describe 'PowerShell adapter resource tests' {
     $res.resources[0].properties.result[0].Name | Should -Be "FilteredExport"
     $res.resources[0].properties.result[0].Prop1 | Should -Be "Filtered Property for FilteredExport"
     $traceLog = Get-Content -Raw -Path "$TestDrive/export_trace.txt"
-    $traceLog | Should -BeLike "*Properties provided for filtered export*" -Because $traceLog
+    $traceLog | Should -Not -Match 'Properties provided for filtered export'
   }
 
   It 'Export fails when filtered export is requested but not implemented' {
@@ -146,7 +149,8 @@ Describe 'PowerShell adapter resource tests' {
     $out = $yaml | dsc config export -f - 2>&1 | Out-String
     $LASTEXITCODE | Should -Be 2
     $out | Should -Not -BeNullOrEmpty
-    $out | Should -BeLike "*ERROR*Export method with parameters not implemented by resource 'TestClassResource/NoExport'*"
+    $out | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $out | Should -Not -Match 'Export method with parameters not implemented by resource'
   }
 
   It 'Custom psmodulepath in config works' {
@@ -340,7 +344,8 @@ Describe 'PowerShell adapter resource tests' {
     $out = dsc config get -i $yaml 2>&1 | Out-String
     $LASTEXITCODE | Should -Be 2
     $out | Should -Not -BeNullOrEmpty
-    $out | Should -BeLike "*ERROR*Credential object 'Credential' requires both 'username' and 'password' properties*"
+    $out | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $out | Should -Not -Match "requires both 'username' and 'password' properties"
   }
 
   It 'Config get is able to return proper enum value' {

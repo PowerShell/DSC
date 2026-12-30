@@ -2,6 +2,19 @@
 # Licensed under the MIT License.
 
 Describe 'Configruation variables tests' {
+    BeforeAll {
+        $originalResourcePath = $env:DSC_RESOURCE_PATH
+        $originalRestrictedPath = $env:DSC_RESTRICTED_PATH
+        Import-Module (Join-Path $PSScriptRoot '../helpers/DscTestPublicEcho.psm1')
+        New-DscPublicEchoManifest -Directory $TestDrive
+        $env:DSC_RESTRICTED_PATH = $null
+        $env:DSC_RESOURCE_PATH = (@($TestDrive, $originalResourcePath) -ne $null) -join [System.IO.Path]::PathSeparator
+    }
+
+    AfterAll {
+        $env:DSC_RESOURCE_PATH = $originalResourcePath
+        $env:DSC_RESTRICTED_PATH = $originalRestrictedPath
+    }
   It 'Variables example config works' {
     $configFile = "$PSScriptRoot/../../examples/variables.dsc.yaml"
     $out = dsc config get -f $configFile | ConvertFrom-Json

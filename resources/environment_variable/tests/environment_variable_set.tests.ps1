@@ -171,9 +171,15 @@ Describe 'Microsoft.Windows/EnvironmentVariableList set operation' -Skip:(!$IsWi
             )
         } | ConvertTo-Json -Compress -Depth 5
 
-        $json | dsc resource set -r $resourceType -f - 2>$testdrive/error.log | Out-Null
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $testdrive/error.log | Should -Match 'delimiter'
+        $out = $json | dsc resource set -r $resourceType -f - 2>$testdrive/error.log
+        $errorLog = Get-Content -Raw $testdrive/error.log
+        $LASTEXITCODE | Should -Be 2 -Because $errorLog
+        $out | Should -BeNullOrEmpty
+        $errorLog | Should -Match 'ERROR.*\(-32602\): JSON-RPC resource diagnostic details are redacted'
+        $errorLog | Should -Not -Match 'one::two'
+        [Environment]::GetEnvironmentVariable(
+            $testNames[0],
+            [EnvironmentVariableTarget]::User) | Should -BeNullOrEmpty
     }
 
     It 'Returns an actionable elevation error for AllUsers' -Skip:$isAdmin {

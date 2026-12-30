@@ -394,7 +394,12 @@ if (Test-Path -LiteralPath $VersionDirectory) {
         }
         & $dscCommand @arguments 2> (Join-Path $fixture 'error.log')
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content (Join-Path $fixture 'error.log') -Raw | Should -Match 'cache it before running what-if'
+        $expectedError = if ($Mode -eq 'grouped config') {
+            'Resource validation failed; invocation details are redacted'
+        } else {
+            'cache it before running what-if'
+        }
+        Get-Content (Join-Path $fixture 'error.log') -Raw | Should -Match $expectedError
         Join-Path $fixture 'install.log' | Should -Not -Exist
     }
 
