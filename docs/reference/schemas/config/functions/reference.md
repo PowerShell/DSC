@@ -33,6 +33,10 @@ earlier instances. The instances don't need to be of the same type.
 > instance. If DSC hasn't already operated on the referenced instance, DSC will throw an error when
 > it encounters the reference.
 
+DSC redacts diagnostic details for expressions that may read a sensitive reference result,
+including when it can't determine the target safely. Results derived from sensitive reads are also
+treated as sensitive in diagnostics. This redaction doesn't change the operation's output values.
+
 ## Examples
 
 ### Example 1 - Referencing a top-level instance

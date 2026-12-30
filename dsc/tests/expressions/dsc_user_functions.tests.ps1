@@ -142,6 +142,78 @@ resources:
         }
     }
 
+    It 'Scopes reference diagnostics across sensitive, derived, and public results' {
+        $echoManifest = Join-Path $TestDrive 'echo.dsc.resource.json'
+        $manifestPath = Join-Path $TestDrive 'sensitiveecho.dsc.resource.json'
+        $manifest = Get-Content -LiteralPath $echoManifest -Raw | ConvertFrom-Json -AsHashtable
+        $manifest.type = 'Test/SensitiveEcho'
+        $manifest.Remove('jsonrpc')
+        $manifest.schema.embedded.properties.output = @{
+            allOf = @(
+                $manifest.schema.embedded.properties.output
+                @{ properties = @{ token = @{ type = 'string'; writeOnly = $true } } }
+            )
+        }
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{
+                    name = 'Source'
+                    type = 'Test/SensitiveEcho'
+                    properties = @{ output = @{ token = 'private-reference-canary' } }
+                }
+                @{
+                    name = 'Derived'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    dependsOn = @("[resourceId('Test/SensitiveEcho', 'Source')]")
+                    properties = @{ output = "[reference(resourceId('Test/SensitiveEcho', 'Source')).output.token]" }
+                }
+                @{
+                    name = 'Public'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    dependsOn = @("[resourceId('Microsoft.DSC.Debug/Echo', 'Derived')]")
+                    properties = @{ output = "[concat('public', '-reference-canary')]" }
+                }
+            )
+        }
+        $errorLog = Join-Path $TestDrive 'reference-scope.log'
+        try {
+            $manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $manifestPath
+            $output = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorLog | Select-String 'ERROR' | Out-String)
+            $results = ($output | ConvertFrom-Json).results
+            $results[1].result.actualState.output | Should -BeExactly 'private-reference-canary'
+            $results[2].result.actualState.output | Should -BeExactly 'public-reference-canary'
+            Get-Content -LiteralPath $errorLog -Raw | Should -Not -Match 'private-reference-canary'
+
+            $probe = @{
+                name = 'Probe'
+                type = 'Microsoft.DSC.Debug/Echo'
+                dependsOn = @("[resourceId('Microsoft.DSC.Debug/Echo', 'Public')]")
+                properties = @{ output = "[restartRequired('invalidKind')]" }
+            }
+            $config.resources += $probe
+            $null = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorLog -Raw | Should -Match 'ERROR.*invalidKind'
+
+            $probe.properties.output = "[restartRequired(reference(resourceId('Microsoft.DSC.Debug/Echo', 'Public')).output)]"
+            $null = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+            $LASTEXITCODE | Should -Not -Be 0
+            Get-Content -LiteralPath $errorLog -Raw | Should -Match 'ERROR.*public-reference-canary'
+
+            $probe.properties.output = "[restartRequired(reference(resourceId('Microsoft.DSC.Debug/Echo', 'Derived')).output)]"
+            $null = dsc --trace-level trace config get -i ($config | ConvertTo-Json -Depth 20 -Compress) 2> $errorLog
+            $LASTEXITCODE | Should -Not -Be 0
+            $trace = Get-Content -LiteralPath $errorLog -Raw
+            $trace | Should -Match 'ERROR.*expression details are redacted'
+            $trace | Should -Not -Match 'private-reference-canary'
+        }
+        finally {
+            Remove-Item -LiteralPath $manifestPath
+        }
+    }
+
     It 'user function returning object works' {
         $configYaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json

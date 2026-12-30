@@ -1811,7 +1811,7 @@ fn classify_diagnostic_input(resource: &DscResource, value: &Value, context: &Co
     };
     let schema = input_diagnostic_schema(target?)?;
     let mut parser = crate::parser::Statement::new().ok()?;
-    (!parser.value_may_produce_sensitive_value(value)).then(|| redact_expression_inputs(value, &schema))
+    (!parser.value_may_use_sensitive_inputs(value, context)).then(|| redact_expression_inputs(value, &schema))
 }
 
 fn operation_input_is_sensitive(resource: &DscResource, target: &DscResource, input: &str, context: &Context) -> bool {
@@ -1947,7 +1947,10 @@ fn configuration_validation_traces_mask_sensitive_and_unclassified_inputs() {
     assert_eq!(validation_input_diagnostics(&resource, input, &context, true), hidden);
     let mut sensitive_context = context.clone();
     sensitive_context.insert_reference("prior".to_string(), json!({"token": {"secureString": "private-canary"}}), false);
-    assert_eq!(validation_input_diagnostics(&resource, input, &sensitive_context, false), hidden);
+    assert_eq!(validation_input_diagnostics(&resource, input, &sensitive_context, false),
+        json!({"token": SECURE_VALUE_REDACTED, "name": "public"}));
+    assert_eq!(validation_input_diagnostics(&resource,
+        r#"{"name":"[reference('prior').token]"}"#, &sensitive_context, false), hidden);
     resource.schema = json!({"type": "object"}).as_object().cloned();
     let mut export_context = Context::new();
     export_context.set_properties(serde_json::from_str(input).unwrap(), true);

@@ -444,12 +444,19 @@ impl ConfigResource {
         Self::outputs(configurator)
     }
 
+    fn report_output_sensitivity(configurator: &Configurator, parent: &Context) {
+        if configurator.context.sensitive_output_expressions {
+            parent.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
     /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
     /// delete, and get again before the invoking configuration reads the outcome. Without that,
     /// the final get would erase the change and the restart requirements that the delete reported.
     fn report(configurator: &Configurator, parent: &Context, changed: bool) {
+        Self::report_output_sensitivity(configurator, parent);
         let mut outcome = parent.config_resource_outcome.lock().unwrap();
         let pending = outcome.take();
         let changed = changed || pending.as_ref().is_some_and(|pending| pending.changed);
@@ -550,6 +557,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let mut state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(&config, context);
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }

@@ -152,6 +152,10 @@ impl Function {
     }
 }
 
+pub(super) fn decode_string_arg(node: Node<'_>, source: &[u8]) -> Result<String, std::str::Utf8Error> {
+    Ok(node.utf8_text(source)?.replace("''", "'"))
+}
+
 fn convert_args_node(statement_bytes: &[u8], args: Option<&Node>) -> Result<Option<Vec<FunctionArg>>, DscError> {
     let Some(args) = args else {
         return Ok(None);
@@ -161,9 +165,7 @@ fn convert_args_node(statement_bytes: &[u8], args: Option<&Node>) -> Result<Opti
     for arg in args.named_children(&mut cursor) {
         match arg.kind() {
             "string" => {
-                let value = arg.utf8_text(statement_bytes)?;
-                // Resolve escaped single quotes
-                result.push(FunctionArg::Value(Value::String(value.to_string().replace("''", "'"))));
+                result.push(FunctionArg::Value(Value::String(decode_string_arg(arg, statement_bytes)?)));
             },
             "number" => {
                 let value = arg.utf8_text(statement_bytes)?;
