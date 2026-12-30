@@ -529,6 +529,49 @@ outputs:
         $get.actualState.computed | Should -Be 7
     }
 
+    It 'Classifies stored configuration resource output for <Operation> with a <Child> child' -ForEach @(
+        @{ Operation = 'get'; Child = 'public' }
+        @{ Operation = 'get'; Child = 'sensitive' }
+        @{ Operation = 'export'; Child = 'public' }
+        @{ Operation = 'export'; Child = 'sensitive' }
+        @{ Operation = 'set'; Child = 'public' }
+        @{ Operation = 'test'; Child = 'public' }
+    ) {
+        $definition.manifest.operations += 'export'
+        if ($Child -eq 'sensitive') {
+            $manifest = Get-Content -LiteralPath (Join-Path $TestDrive 'child.dsc.resource.json') -Raw |
+                ConvertFrom-Json -AsHashtable
+            $manifest.type = 'Test/SensitiveConfigResourceChild'
+            $manifest.schema.embedded.properties.value.writeOnly = $true
+            $manifest | ConvertTo-Json -Depth 10 |
+                Set-Content -LiteralPath (Join-Path $TestDrive 'sensitive-child.dsc.resource.json')
+            $definition.resources[0].type = $manifest.type
+            $definition.outputs.publicValue.value = "[reference(resourceId('Test/SensitiveConfigResourceChild', 'child')).value]"
+        }
+        Save-ConfigResourceDefinition $definition
+
+        $canary = "$Child-child-output-canary"
+        $consumer = New-ConfigResourceConsumer
+        if ($Operation -eq 'set') {
+            $consumer.variables.desired = $canary
+        } else {
+            ConvertTo-Json -InputObject $canary | Set-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_STATE
+        }
+        $reference = "reference(resourceId('Test/ConfigResource', 'configResource'))"
+        $referenceValue = if ($Operation -eq 'export') { "$reference[0].publicValue" } else { "$reference.publicValue" }
+        $consumer.outputs.value = @{ type = 'bool'; value = "[restartRequired($referenceValue)]" }
+        $errorFile = Join-Path $TestDrive 'stored-output.log'
+        $null = dsc --trace-level trace config $Operation -i ($consumer | ConvertTo-Json -Depth 20 -Compress) 2> $errorFile
+        $LASTEXITCODE | Should -Not -Be 0
+        $errors = Get-Content -LiteralPath $errorFile -Raw
+        if ($Child -eq 'sensitive') {
+            $errors | Should -Match 'ERROR.*expression details are redacted'
+            $errors | Should -Not -Match ([regex]::Escape($canary))
+        } else {
+            $errors | Should -Match "ERROR.*$([regex]::Escape($canary))"
+        }
+    }
+
     Context 'delete' {
         BeforeAll {
             $removableScript = Join-Path $TestDrive 'removable.ps1'

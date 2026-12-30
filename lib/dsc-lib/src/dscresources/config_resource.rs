@@ -444,8 +444,8 @@ impl ConfigResource {
         Self::outputs(configurator)
     }
 
-    fn report_output_sensitivity(configurator: &Configurator, parent: &Context) {
-        if configurator.context.sensitive_output_expressions {
+    fn report_output_sensitivity(parent: &Context, sensitive: bool) {
+        if sensitive {
             parent.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
@@ -456,7 +456,6 @@ impl ConfigResource {
     /// delete, and get again before the invoking configuration reads the outcome. Without that,
     /// the final get would erase the change and the restart requirements that the delete reported.
     fn report(configurator: &Configurator, parent: &Context, changed: bool) {
-        Self::report_output_sensitivity(configurator, parent);
         let mut outcome = parent.config_resource_outcome.lock().unwrap();
         let pending = outcome.take();
         let changed = changed || pending.as_ref().is_some_and(|pending| pending.changed);
@@ -476,6 +475,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(context, config.context.sensitive_output_expressions);
         Self::report(&config, context, false);
         Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
     }
@@ -501,6 +501,7 @@ impl ConfigResource {
             config.project_outputs()?;
         }
         let mut after_state = Self::outputs(&config)?;
+        let after_state_sensitive = config.context.sensitive_output_expressions;
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), set_view(&child.result)?, true);
         }
@@ -509,6 +510,7 @@ impl ConfigResource {
         let before_state = Self::outputs(&config)?;
         let changed_properties = output_diff(&before_state, &after_state);
         let changed = config.context.state_changed.values().any(|changed| *changed);
+        Self::report_output_sensitivity(context, after_state_sensitive);
         Self::report(&config, context, changed);
         let messages = what_if_messages(&result.results);
         if what_if && !messages.is_empty() {
@@ -557,7 +559,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let mut state = Self::observed_outputs(&mut config)?;
-        Self::report_output_sensitivity(&config, context);
+        Self::report_output_sensitivity(context, config.context.sensitive_output_expressions);
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }
@@ -570,6 +572,7 @@ impl ConfigResource {
         let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        let actual_state_sensitive = config.context.sensitive_output_expressions;
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), test_view(&child.result)?, true);
         }
@@ -593,6 +596,7 @@ impl ConfigResource {
         } else {
             vec![EXIST_PROPERTY.to_string()]
         };
+        Self::report_output_sensitivity(context, actual_state_sensitive);
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
             desired_state, actual_state, diff_properties, in_desired_state,
@@ -1145,6 +1149,31 @@ mod tests {
             vec![json!({"text": "supplied"})]);
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({"text": "default", "computed": 7}));
+    }
+
+    #[test]
+    fn config_resource_get_and_export_report_output_sensitivity_to_the_parent() {
+        use std::sync::atomic::Ordering;
+
+        for sensitive in [false, true] {
+            let mut definition = full_definition();
+            let input = if sensitive {
+                definition["parameters"]["credential"] = json!({"type": "secureString"});
+                r#"{"credential":"private-canary"}"#
+            } else {
+                ""
+            };
+            let resource = resource(definition).unwrap();
+            let parent = Context::new();
+            let GetResult::Resource(result) = resource.get(input, &parent).unwrap() else { panic!() };
+            assert_eq!(result.actual_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "get");
+
+            let parent = Context::new();
+            let result = resource.export(input, &parent).unwrap();
+            assert_eq!(result.actual_state, vec![json!({"text": "default"})]);
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "export");
+        }
     }
 
     #[test]

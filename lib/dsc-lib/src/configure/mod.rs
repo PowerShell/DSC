@@ -105,6 +105,11 @@ fn store_reference(context: &mut Context, resource: &dyn ResourceInvoke, id: Str
 }
 
 fn reference_output_is_sensitive(context: &Context, resource: &dyn ResourceInvoke, value: &Value) -> bool {
+    // Configuration resources report output sensitivity explicitly. A missing manifest schema
+    // does not make their projected state unclassified.
+    if resource.as_dsc_resource().is_some_and(|resource| matches!(resource.as_config_resource(), Ok(Some(_)))) {
+        return false;
+    }
     let is_sensitive = |schema: &Value| {
         let redacts = |state: &Value| redact_with_schema(state, schema) != *state;
         redacts(value) || value.as_array().is_some_and(|states| states.iter().any(redacts))
