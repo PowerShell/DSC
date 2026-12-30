@@ -1656,7 +1656,7 @@ impl Configurator {
         }
         if let Some(outputs) = &self.config.outputs {
             for (name, output) in outputs {
-                if parameters_only && !self.context.parameters.contains_key(name) {
+                if parameters_only && !self.context.parameters().contains_key(name) {
                     continue;
                 }
                 if matches!(output.r#type, DataType::SecureString | DataType::SecureObject) {
@@ -1796,7 +1796,7 @@ impl Configurator {
         // Now process default values for parameters that weren't provided in input
         let mut unresolved_parameters: HashMap<String, &Parameter> = parameters
             .iter()
-            .filter(|(name, _)| !self.context.parameters.contains_key(*name))
+            .filter(|(name, _)| !self.context.parameters().contains_key(*name))
             .map(|(k, v)| (k.clone(), v))
             .collect();
 
@@ -1842,15 +1842,13 @@ impl Configurator {
                     } else {
                         &value
                     };
-                    let sensitive = sensitive_source
-                        || crate::util::contains_secure_value(&value);
                     let check_constraints = || {
                         check_length(name, constraint_value, parameter)?;
                         check_allowed_values(name, constraint_value, parameter)?;
                         check_number_limits_redacted(name, constraint_value, parameter)
                     };
                     check_constraints().map_err(|error| {
-                        if sensitive {
+                        if sensitive_source || crate::util::contains_secure_value(&value) {
                             DscError::Validation(t!("configure.mod.sensitiveDefaultConstraintFailed", name = name).to_string())
                         } else {
                             error
@@ -1870,7 +1868,7 @@ impl Configurator {
                     }
 
                     validate_parameter_type(name, &value, &parameter.parameter_type)?;
-                    self.context.bind_parameter(name.to_string(), value, parameter.parameter_type.clone(), sensitive);
+                    self.context.bind_parameter(name.to_string(), value, parameter.parameter_type.clone(), sensitive_source);
                     resolved_in_this_pass.push(name.clone());
                 } else {
                     if self.context.process_mode.is_static_resolution() {
@@ -2594,7 +2592,7 @@ mod tests {
                     let result = configurator.set_context(input.as_ref());
                     assert_eq!(result.is_ok(), valid, "{constraints}, {default}, supplied={supplied}: {result:?}");
                     if valid {
-                        assert_eq!(configurator.context.parameters["secret"].0, json!({"secureString": "abc"}));
+                        assert_eq!(configurator.context.parameters()["secret"].0, json!({"secureString": "abc"}));
                     }
                 }
             }

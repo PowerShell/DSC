@@ -56,6 +56,8 @@ pub(crate) struct ConfigResourceOutcome {
 /// Hosts that previously assigned `properties`, `references`, or `variables` directly
 /// must now use [`Self::set_unclassified_properties`], [`Self::insert_reference`], or
 /// [`Self::insert_variable`] so the values and their diagnostic classification stay in sync.
+/// For parameters, replace direct map reads with [`Self::parameters`] and mutations with
+/// [`Self::bind_parameter`], [`Self::remove_parameter`], or [`Self::clear_parameters`].
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) config_resource_outcome: std::sync::Arc<std::sync::Mutex<Option<ConfigResourceOutcome>>>,
@@ -83,7 +85,7 @@ pub struct Context {
     pub operation: Option<Operation>,
     pub outputs: Map<String, Value>,
     pub(crate) sensitive_outputs: HashSet<String>,
-    pub parameters: HashMap<String, (Value, DataType)>,
+    parameters: HashMap<String, (Value, DataType)>,
     pub process_expressions: bool,
     pub process_mode: ProcessMode,
     pub processing_parameter_defaults: bool,
@@ -171,10 +173,7 @@ impl Context {
 
     pub(crate) fn has_sensitive_ambient_inputs(&self) -> bool {
         self.inherited_sensitive_inputs || self.sensitive_declarations || !self.sensitive_variables.is_empty()
-            || self.sensitive_bound_parameters.iter().any(|name| self.parameters.contains_key(name))
-            || self.parameters.values().any(|(value, kind)| {
-                is_secure_type(kind) || crate::util::contains_secure_value(value)
-            })
+            || !self.sensitive_bound_parameters.is_empty()
             || self.has_sensitive_functions()
     }
 
@@ -279,13 +278,33 @@ impl Context {
         self.sensitive_references.contains(id)
     }
 
-    pub(super) fn bind_parameter(&mut self, name: String, value: Value, kind: DataType, sensitive: bool) {
-        if sensitive {
+    /// Borrow the current parameter bindings.
+    pub fn parameters(&self) -> &HashMap<String, (Value, DataType)> {
+        &self.parameters
+    }
+
+    /// Insert or replace a parameter binding. Pass `true` if its sensitivity is unknown or
+    /// the value is sensitive without a secure type or wrapper. Secure types and wrappers
+    /// are detected even when `sensitive` is `false`.
+    pub fn bind_parameter(&mut self, name: String, value: Value, kind: DataType, sensitive: bool) {
+        if sensitive || is_secure_type(&kind) || crate::util::contains_secure_value(&value) {
             self.sensitive_bound_parameters.insert(name.clone());
         } else {
             self.sensitive_bound_parameters.remove(&name);
         }
         self.parameters.insert(name, (value, kind));
+    }
+
+    /// Remove a parameter binding and return its value and type, if present.
+    pub fn remove_parameter(&mut self, name: &str) -> Option<(Value, DataType)> {
+        self.sensitive_bound_parameters.remove(name);
+        self.parameters.remove(name)
+    }
+
+    /// Remove all parameter bindings and their sensitivity classifications.
+    pub fn clear_parameters(&mut self) {
+        self.sensitive_bound_parameters.clear();
+        self.parameters.clear();
     }
 
     /// Store a variable. Pass `true` if its sensitivity is unknown or it contains
@@ -475,4 +494,54 @@ fn get_default_os_system_root() -> PathBuf {
 #[cfg(not(target_os = "windows"))]
 fn get_default_os_system_root() -> PathBuf {
     PathBuf::from("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parameter_sensitivity_tracks_rebinding_and_removal() {
+        let mut context = Context::new();
+        context.bind_parameter("input".into(), json!({"items": ["public"]}), DataType::Object, false);
+        assert!(!context.has_sensitive_evaluated_inputs());
+
+        for (value, kind, sensitive) in [
+            (json!({"items": [{"secureString": "private"}]}), DataType::Object, false),
+            (json!([{"nested": {"secureObject": {}}}]), DataType::Array, false),
+            (json!("private"), DataType::SecureString, false),
+            (json!({}), DataType::SecureObject, false),
+            (json!("derived"), DataType::String, true),
+        ] {
+            context.bind_parameter("input".into(), value, kind, sensitive);
+            assert!(context.has_sensitive_evaluated_inputs());
+            context.bind_parameter("input".into(), json!("public"), DataType::String, false);
+            assert!(!context.has_sensitive_evaluated_inputs());
+        }
+
+        context.bind_parameter("input".into(), json!("derived"), DataType::String, true);
+        context.bind_parameter("other".into(), json!("derived"), DataType::String, true);
+        assert_eq!(context.remove_parameter("input"), Some((json!("derived"), DataType::String)));
+        assert!(context.has_sensitive_evaluated_inputs());
+        context.remove_parameter("other");
+        assert!(!context.has_sensitive_evaluated_inputs());
+        context.bind_parameter("input".into(), json!("public"), DataType::String, false);
+        assert!(!context.has_sensitive_evaluated_inputs());
+    }
+
+    #[test]
+    fn clearing_cloned_parameters_resets_only_the_clone() {
+        let mut original = Context::new();
+        original.bind_parameter("input".into(), json!("derived"), DataType::String, true);
+        let mut clone = original.clone();
+        assert!(clone.has_sensitive_evaluated_inputs());
+
+        clone.clear_parameters();
+        assert!(clone.parameters().is_empty());
+        assert!(!clone.has_sensitive_evaluated_inputs());
+        clone.bind_parameter("input".into(), json!("public"), DataType::String, false);
+        assert!(!clone.has_sensitive_evaluated_inputs());
+        assert!(original.has_sensitive_evaluated_inputs());
+    }
 }
