@@ -40,8 +40,8 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
         if resource.copy.is_none()
             && let Some(depends_on) = resource.depends_on.clone() {
                 for dependency in depends_on {
-                    let redact = parser.redacts_expression_diagnostics(&dependency, context);
-                    let statement = parser.parse_and_execute(&dependency, context)?;
+                    let (statement, redact) = parser.parse_and_execute_with_redaction(&dependency, context);
+                    let statement = statement?;
                     let Some(string_result) = statement.as_str() else {
                         return Err(invalid_dependency(&dependency, redact));
                     };
@@ -74,8 +74,8 @@ pub fn get_resource_invocation_order(config: &Configuration, parser: &mut Statem
                 // check if the order has resource before its dependencies
                 let resource_index = order.iter().position(|r| dependency_name(r) == dependency_name(resource) && r.resource_type == resource.resource_type).ok_or(DscError::Validation(t!("configure.dependsOn.resourceNotInOrder").to_string()))?;
                 for dependency in depends_on {
-                  let redact = parser.redacts_expression_diagnostics(dependency, context);
-                  let statement = parser.parse_and_execute(dependency, context)?;
+                  let (statement, redact) = parser.parse_and_execute_with_redaction(dependency, context);
+                  let statement = statement?;
                   let Some(string_result) = statement.as_str() else {
                       return Err(invalid_dependency(dependency, redact));
                   };
@@ -164,8 +164,8 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           // Handle dependencies for this copy iteration
           if let Some(depends_on) = &resource.depends_on {
               for dependency in depends_on {
-                  let redact = parser.redacts_expression_diagnostics(dependency, context);
-                  let statement = parser.parse_and_execute(dependency, context)?;
+                  let (statement, redact) = parser.parse_and_execute_with_redaction(dependency, context);
+                  let statement = statement?;
                   let Some(string_result) = statement.as_str() else {
                       return Err(invalid_dependency(dependency, redact));
                   };
@@ -207,12 +207,11 @@ fn unroll_and_push(order: &mut Vec<Resource>, resource: &Resource, parser: &mut 
           }
 
           let mut new_resource = resource.clone();
-          let sensitive_name = super::value_is_expression(&resource.name)
-              && parser.redacts_expression_diagnostics(&resource.name, context);
-          let Value::String(new_name) = parser.parse_and_execute(&resource.name, context)? else {
+          let (name, redact) = parser.parse_and_execute_with_redaction(&resource.name, context);
+          let Value::String(new_name) = name? else {
               return Err(DscError::Parser(t!("configure.mod.copyNameResultNotString").to_string()))
           };
-          if sensitive_name {
+          if redact && super::value_is_expression(&resource.name) {
               context.mark_sensitive_name(new_name.clone());
           }
           new_resource.name = new_name;
