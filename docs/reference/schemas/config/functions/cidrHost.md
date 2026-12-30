@@ -20,21 +20,21 @@ cidrHost(<cidrNotation>, <hostNumber>)
 ## Description
 
 The `cidrHost()` function calculates a specific host IP address within a given
-[CIDR][01] network block by adding a host number offset to the network address.
+[CIDR][01] network block by adding a host number offset to the first usable address.
 This function is particularly useful for systematically assigning IP addresses
 to hosts, generating gateway addresses, or allocating IP addresses for network
 resources in infrastructure-as-code scenarios.
 
-The host number is zero-indexed, where `0` represents the network address
-itself. For typical host assignments, start with `1` to get the first usable
-IP address in the network.
+The host number is zero-indexed, where `0` represents the first usable IP
+address in the network. This is the address after the network address, except in
+IPv4 `/31` and IPv6 `/127` networks, where it is the network address itself.
 
 ## Examples
 
 ### Example 1 - Calculate gateway address
 
 Network configurations commonly use the first usable IP address as the gateway.
-This example calculates that address using host number `1`.
+This example calculates that address using host number `0`.
 
 ```yaml
 # cidrHost.example.1.dsc.config.yaml
@@ -43,7 +43,7 @@ resources:
   - name: Gateway address
     type: Microsoft.DSC.Debug/Echo
     properties:
-      output: "[cidrHost('10.0.1.0/24', 1)]"
+      output: "[cidrHost('10.0.1.0/24', 0)]"
 ```
 
 ```bash
@@ -132,13 +132,13 @@ resources:
     properties:
       output:
         network: "[parameters('networkCidr')]"
-        gateway: "[cidrHost(parameters('networkCidr'), 1)]"
-        primaryDNS: "[cidrHost(parameters('networkCidr'), 2)]"
-        secondaryDNS: "[cidrHost(parameters('networkCidr'), 3)]"
-        loadBalancer: "[cidrHost(parameters('networkCidr'), 10)]"
-        webServer1: "[cidrHost(parameters('networkCidr'), 20)]"
-        webServer2: "[cidrHost(parameters('networkCidr'), 21)]"
-        dbServer: "[cidrHost(parameters('networkCidr'), 50)]"
+        gateway: "[cidrHost(parameters('networkCidr'), 0)]"
+        primaryDNS: "[cidrHost(parameters('networkCidr'), 1)]"
+        secondaryDNS: "[cidrHost(parameters('networkCidr'), 2)]"
+        loadBalancer: "[cidrHost(parameters('networkCidr'), 9)]"
+        webServer1: "[cidrHost(parameters('networkCidr'), 19)]"
+        webServer2: "[cidrHost(parameters('networkCidr'), 20)]"
+        dbServer: "[cidrHost(parameters('networkCidr'), 49)]"
 ```
 
 ```bash
@@ -182,9 +182,9 @@ resources:
     properties:
       output:
         network: "[parameters('ipv6Network')]"
-        router: "[cidrHost(parameters('ipv6Network'), 1)]"
-        server1: "[cidrHost(parameters('ipv6Network'), 10)]"
-        server2: "[cidrHost(parameters('ipv6Network'), 11)]"
+        router: "[cidrHost(parameters('ipv6Network'), 0)]"
+        server1: "[cidrHost(parameters('ipv6Network'), 9)]"
+        server2: "[cidrHost(parameters('ipv6Network'), 10)]"
 ```
 
 ```bash
@@ -223,15 +223,18 @@ MaximumCount: 1
 
 ### hostNumber
 
-The second parameter specifies the host number offset from the network address.
+The second parameter specifies the host number offset from the first usable
+address.
 The value must be a non-negative integer within the valid range of the network.
 
-- For a `/24` network (254 usable hosts), valid values are `0` to `255`
-- For a `/16` network (65,534 usable hosts), valid values are `0` to `65535`
-- Value `0` returns the network address itself
-- Value `1` typically returns the first usable host (often used for gateways)
+- For a `/24` network (254 usable hosts), valid values are `0` to `253`
+- For a `/16` network (65,534 usable hosts), valid values are `0` to `65533`
+- For an IPv4 `/31` or IPv6 `/127` network, both addresses are usable and valid
+  values are `0` and `1`
+- Value `0` returns the first usable host (often used for gateways)
 
-The function raises an error if the host number exceeds the network capacity.
+The function raises an error if the host number is past the last usable address
+in the network.
 
 ```yaml
 Type:         integer
@@ -255,9 +258,11 @@ The `cidrHost()` function raises errors for the following conditions:
 
 - **Invalid CIDR notation**: When the CIDR string is malformed or missing the
   prefix length
-- **Host number out of range**: When the host number exceeds the maximum number
-  of addresses in the network
+- **Host number out of range**: When the host number is past the last usable
+  address in the network
 - **Invalid host number**: When the host number is negative
+- **No usable addresses**: When the network contains a single address (IPv4 `/32`
+  or IPv6 `/128`)
 
 ## Related functions
 

@@ -28,10 +28,11 @@ value.
 Placeholders must be defined with the following syntax:
 
 ```Syntax
-{<index>[:<formatSpecifier>]}
+{[<index>][:<formatSpecifier>]}
 ```
 
-Every placeholder must specify the zero-based index of the argument.
+A placeholder can specify the zero-based index of the argument. If you omit the index, placeholders
+use the arguments in order.
 
 This function supports a subset of format specifiers for controlling how data is formatted in the
 string. To use a format specifier, define a placeholder followed by a colon and then a specifier.
@@ -45,8 +46,8 @@ If you use a format specifier with an invalid data type, DSC raises an error.
 | `e`       | Lowercase exponential | `integer`   |
 | `E`       | Uppercase exponential | `integer`   |
 | `o`       | Octal                 | `integer`   |
-| `e`       | Lowercase hexadecimal | `integer`   |
-| `E`       | Uppercase hexadecimal | `integer`   |
+| `x`       | Lowercase hexadecimal | `integer`   |
+| `X`       | Uppercase hexadecimal | `integer`   |
 
 ## Examples
 
@@ -71,10 +72,10 @@ dsc config get --file format.example.1.dsc.config.yaml
 ```yaml
 results:
 - name: Echo formatted string
-    type: Microsoft.DSC.Debug/Echo
-    result:
-        actualState:
-            output: Hello, World! Today is Monday.
+  type: Microsoft.DSC.Debug/Echo
+  result:
+    actualState:
+      output: Hello, World! Today is Monday.
 messages: []
 hadErrors: false
 ```
@@ -116,12 +117,12 @@ results:
         string: hello world
         boolean: true or false
         integer:
-          binary: 1111011
-          octal: 173
-          lowercaseHex: 7b
-          uppercaseHex: 7B
-          lowercaseExponent: 1.23e2
-          uppercaseExponent: 1.23E2
+          binary: 123 => 1111011
+          octal: 123 => 173
+          lowercaseHex: 123 => 7b
+          uppercaseHex: 123 => 7B
+          lowercaseExponent: 123 => 1.23e2
+          uppercaseExponent: 123 => 1.23E2
 messages: []
 hadErrors: false
 ```
@@ -157,7 +158,7 @@ resources:
 ```
 
 ```bash
-dsc --file format.example.3.dsc.config.yaml config get
+dsc config get --file format.example.3.dsc.config.yaml
 ```
 
 ```yaml
