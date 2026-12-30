@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::DscError;
 use crate::configure::context::{Context, ProcessMode};
 use crate::functions::user_function::{invoke_user_function, invoke_user_function_with_classified_args};
+use crate::parser::evaluate_with_redacted_diagnostics;
 use crate::schemas::dsc_repo::DscRepoSchema;
 use dsc_lib_jsonschema::transforms::idiomaticize_string_enum;
 use rust_i18n::t;
@@ -346,7 +347,13 @@ impl FunctionDispatcher {
         if accepts_lambda {
             let mut lambda_context = context.clone();
             lambda_context.process_mode.set(ProcessMode::Lambda);
-            function.invoke(args, &lambda_context)
+            let invoke = || function.invoke(args, &lambda_context);
+            // Direct calls have no enclosing statement to classify the lambda invocation.
+            if !from_expression && unclassified_arguments_are_sensitive(args, context) {
+                evaluate_with_redacted_diagnostics(invoke, || t!("parser.sensitiveExpressionFailed").to_string())
+            } else {
+                invoke()
+            }
         } else {
             function.invoke(args, context)
         }
@@ -392,6 +399,11 @@ impl FunctionDispatcher {
             }
         }).collect()
     }
+}
+
+fn unclassified_arguments_are_sensitive(args: &[Value], context: &Context) -> bool {
+    !args.is_empty() && (context.has_sensitive_references() || context.has_sensitive_expression_inputs()
+        || args.iter().any(crate::util::contains_secure_value))
 }
 
 impl Default for FunctionDispatcher {

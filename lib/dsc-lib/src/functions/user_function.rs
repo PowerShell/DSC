@@ -23,8 +23,7 @@ use serde_json::Value;
 ///
 pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
     // Direct callers supply values without an expression tree to establish their provenance.
-    let sensitive_args = !args.is_empty()
-        && (context.has_sensitive_references() || context.has_sensitive_expression_inputs());
+    let sensitive_args = super::unclassified_arguments_are_sensitive(args, context);
     invoke_user_function_with_classified_args(name, args, context, sensitive_args)
 }
 
@@ -161,5 +160,37 @@ mod tests {
             assert!(error.contains("expression details are redacted"), "{error}");
             assert!(!error.contains(canary), "{error}");
         }
+
+    }
+
+    #[test]
+    fn function_direct_lambda_calls_classify_callback_arguments() {
+        let mut context = Context::new();
+        context.user_functions.insert("example.check".into(), serde_json::from_value(json!({
+            "parameters": [{"name": "input", "type": "string"}],
+            "output": {"type": "bool", "value": "[unknownFunction(parameters('input'))]"}
+        })).unwrap());
+        let mut parser = Statement::new().unwrap();
+        let lambda = parser.parse_and_execute(
+            "[lambda('item', example.check(lambdaVariables('item')))]", &context,
+        ).unwrap();
+        let dispatcher = crate::functions::FunctionDispatcher::new();
+        let args = [json!(["sample"]), lambda];
+
+        for operation in ["map", "filter"] {
+            let error = dispatcher.invoke(operation, &args, &context).unwrap_err().to_string();
+            assert!(error.contains("unknownFunction"), "{error}");
+        }
+
+        context.insert_reference("Test/Resource:source".into(), json!("sample"), true);
+        for operation in ["map", "filter"] {
+            let error = dispatcher.invoke(operation, &args, &context).unwrap_err().to_string();
+            assert!(error.contains("expression details are redacted"), "{error}");
+        }
+
+        let public_error = parser.parse_and_execute(
+            "[map(createArray('public'), lambda('item', example.check(lambdaVariables('item'))))]", &context,
+        ).unwrap_err().to_string();
+        assert!(public_error.contains("unknownFunction"), "{public_error}");
     }
 }
