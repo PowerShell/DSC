@@ -4,7 +4,7 @@
 use crate::configure::{{config_doc::{DataType, UserFunctionDefinition}, context::ProcessMode}, validate_parameter_type};
 use crate::dscerror::DscError;
 use crate::functions::Context;
-use crate::parser::Statement;
+use crate::parser::{Statement, input_tracing_is_redacted};
 use rust_i18n::t;
 use serde_json::Value;
 
@@ -24,6 +24,9 @@ use serde_json::Value;
 pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
     if let Some(function_definition) = context.user_functions.get(name) {
         validate_parameters(name, function_definition, args)?;
+        // Direct callers pass plain JSON without provenance; parser calls may already be redacted.
+        let sensitive_args = !args.is_empty() && !input_tracing_is_redacted()
+            && context.has_sensitive_expression_inputs();
         let mut user_context = context.clone();
         user_context.process_mode.set(ProcessMode::UserFunction);
         // can only use its own parameters and not the global ones
@@ -34,7 +37,7 @@ pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Re
             let Some(params) = &function_definition.parameters else {
                 return Err(DscError::Parser(t!("functions.userFunction.expectedNoParameters", name = name).to_string()));
             };
-            user_context.bind_parameter(params[i].name.clone(), arg.clone(), params[i].r#type.clone(), false);
+            user_context.bind_parameter(params[i].name.clone(), arg.clone(), params[i].r#type.clone(), sensitive_args);
         }
         let mut parser = Statement::new()?;
         let result = parser.parse_and_execute(&function_definition.output.value, &user_context)?;
@@ -97,7 +100,7 @@ mod tests {
     #[test]
     fn function_parameter_scope_classifies_its_arguments() {
         let mut context = Context::new();
-        context.bind_parameter("input".into(), json!({"value": "derived"}), DataType::Object, true);
+        context.bind_parameter("input".into(), json!({"value": "public"}), DataType::Object, false);
         context.user_functions.insert("example.check".into(), serde_json::from_value(json!({
             "parameters": [{"name": "input", "type": "object"}],
             "output": {"type": "string", "value": "[unknownFunction(parameters('input'))]"}
@@ -111,9 +114,32 @@ mod tests {
         ).unwrap_err().to_string();
         assert!(!nested_error.contains("unknownFunction"), "{nested_error}");
         assert!(!nested_error.contains("private"), "{nested_error}");
+    }
 
-        let caller_error = Statement::new().unwrap()
-            .parse_and_execute("[example.check(parameters('input'))]", &context).unwrap_err().to_string();
-        assert_eq!(caller_error, nested_error);
+    #[test]
+    fn function_parameter_scope_redacts_derived_arguments_in_direct_calls() {
+        let mut context = Context::new();
+        let name = "example.lookup";
+        context.user_functions.insert(name.into(), serde_json::from_value(json!({
+            "parameters": [{"name": "input", "type": "string"}],
+            "output": {"type": "string", "value": "[parameters(parameters('input'))]"}
+        })).unwrap());
+
+        let canary = "derived-sensitive-key";
+        let value = json!(canary);
+        let args = std::slice::from_ref(&value);
+        let public_error = invoke_user_function(name, args, &context).unwrap_err().to_string();
+        assert!(public_error.contains(canary), "{public_error}");
+
+        context.bind_parameter("input".into(), value.clone(), DataType::String, true);
+        for result in [
+            invoke_user_function(name, args, &context),
+            crate::functions::FunctionDispatcher::new().invoke(name, args, &context),
+            Statement::new().unwrap().parse_and_execute("[example.lookup(parameters('input'))]", &context),
+        ] {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("expression details are redacted"), "{error}");
+            assert!(!error.contains(canary), "{error}");
+        }
     }
 }
