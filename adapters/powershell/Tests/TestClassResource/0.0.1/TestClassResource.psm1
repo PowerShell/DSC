@@ -83,6 +83,20 @@ class TestClassResource : BaseTestClass
         {
             # don't change the property, just echo it back
         }
+        elseif ($this.Name -eq 'RpcCheckStdin')
+        {
+            if ($env:DSC_ADAPTER_RPC_TEST_ISOLATION)
+            {
+                throw 'An earlier invocation changed the process environment.'
+            }
+            $env:DSC_ADAPTER_RPC_TEST_ISOLATION = '1'
+            & pwsh -NoProfile -NonInteractive -Command 'if ([Console]::Read() -ne -1) { exit 1 }'
+            if ($LASTEXITCODE -ne 0)
+            {
+                throw 'The native subprocess did not receive EOF on stdin.'
+            }
+            [Console]::WriteLine('Adapter resource diagnostic')
+        }
         else
         {
             $this.Prop1 = $env:DSC_CONFIG_ROOT

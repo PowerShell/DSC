@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Adapter/WindowsPowerShell resource adapter reference documentation
-ms.date:     03/23/2026
+ms.date:     12/31/2026
 ms.topic:    reference
 title:       Microsoft.Adapter/WindowsPowerShell
 ---
@@ -14,7 +14,7 @@ Adapter for resources implemented as binary, script, or PowerShell classes in Wi
 ## Metadata
 
 ```yaml
-Version:            0.1.0
+Version:            0.2.0
 Kind:               adapter
 Tags:               [windows, powershell]
 Executable:         powershell
@@ -44,6 +44,10 @@ MinimumDSCVersion:  3.2.0
 ```
 
 ## Description
+
+DSC uses JSON-RPC for get, set, test, and export when resource reuse is enabled. It starts a
+separate Windows PowerShell process for each operation when reuse is disabled or a request exceeds
+the JSON-RPC size limit. Resource discovery continues to use a separate process.
 
 The `Microsoft.Adapter/WindowsPowerShell` adapter resource enables you to use PowerShell Desired
 State Configuration (PSDSC) resources in DSC. The adapter discovers and invokes PSDSC resources

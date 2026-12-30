@@ -6,8 +6,8 @@
     ''
 )]
 param(
-    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
-    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
+    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache, JsonRpc.')]
+    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache', 'JsonRpc')]
     [string]$Operation,
     [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
     [string]$jsonInput = '{}',
@@ -26,6 +26,7 @@ function Write-DscTrace {
         [ValidateSet('Error', 'Warn', 'Info', 'Debug', 'Trace')]
         [string]$Operation,
         [Parameter(Mandatory = $true, ValueFromPipeline = $true)]
+        [AllowEmptyString()]
         [string]$Message,
         [switch]$Now
     )
@@ -58,7 +59,7 @@ function Clear-EventSubscribers {
     Get-EventSubscriber | Where-Object { $_.SourceIdentifier -like 'PSAdapter.*' } | ForEach-Object { Unregister-Event -SourceIdentifier $_.SourceIdentifier }
 }
 
-$ps = [PowerShell]::Create().AddScript({
+$operationScript = {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
@@ -71,7 +72,9 @@ $ps = [PowerShell]::Create().AddScript({
         [Parameter()]
         [string]$ResourcePath,
         [Parameter()]
-        [string]$ScriptRoot
+        [string]$ScriptRoot,
+        [Parameter()]
+        [pscustomobject]$RpcProperties
     )
 
     process {
@@ -420,15 +423,16 @@ $ps = [PowerShell]::Create().AddScript({
             }
         }
 
-        if ($jsonInput) {
+        if ($PSBoundParameters.ContainsKey('RpcProperties')) {
+            $inputobj_pscustomobj = $RpcProperties
+        } elseif ($jsonInput) {
             if ($jsonInput -ne '{}') {
                 $inputobj_pscustomobj = $jsonInput | ConvertFrom-Json
             }
-            $new_psmodulepath = $inputobj_pscustomobj.psmodulepath
-            if ($new_psmodulepath)
-            {
-                $env:PSModulePath = $ExecutionContext.InvokeCommand.ExpandString($new_psmodulepath)
-            }
+        }
+        $new_psmodulepath = $inputobj_pscustomobj.psmodulepath
+        if ($new_psmodulepath) {
+            $env:PSModulePath = $ExecutionContext.InvokeCommand.ExpandString($new_psmodulepath)
         }
 
         # process the operation requested to the script
@@ -520,7 +524,7 @@ $ps = [PowerShell]::Create().AddScript({
                     }
 
                     $dscResourceCache = Invoke-DscCacheRefresh -Module $ResourceType.Split('/')[0]
-                    if ($null -eq $dscResourceCache) {
+                    if ($dscResourceCache.Type -notcontains $ResourceType) {
                         throw ("DSC resource '{0}' module not found." -f $ResourceType)
                     }
                     $resourceInfo = ($dscResourceCache | Where-Object -Property Type -EQ $ResourceType |
@@ -528,7 +532,14 @@ $ps = [PowerShell]::Create().AddScript({
                     $resourceProperties = $resourceInfo.Properties
                     $excludeLcmProperties = Test-LcmResource -ResourceInfo $resourceInfo
 
-                    $desiredState = $psDscAdapter.invoke(   { param($jsonInput, $type) Get-DscResourceObject -jsonInput $jsonInput -type $type }, $jsonInput, $ResourceType )
+                    $desiredState = if ($PSBoundParameters.ContainsKey('RpcProperties')) {
+                        $psDscAdapter.Invoke({
+                            param($Properties, $Type)
+                            [dscResourceObject]@{ name = ''; type = $Type; properties = $Properties }
+                        }, $RpcProperties, $ResourceType)
+                    } else {
+                        $psDscAdapter.Invoke({ param($jsonInput, $type) Get-DscResourceObject -jsonInput $jsonInput -type $type }, $jsonInput, $ResourceType)
+                    }
                     if ($null -eq $desiredState) {
                         Write-Error 'Failed to create configuration object from provided input JSON.'
                         exit 1
@@ -553,7 +564,7 @@ $ps = [PowerShell]::Create().AddScript({
                         foreach ($instance in $actualState) {
                             ConvertTo-ResourceState -State $instance -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties
                         }
-                        exit 0
+                        return
                     }
                     $result = ConvertTo-ResourceState -State $actualState.Properties -Properties $resourceProperties -ExcludeLcmProperties $excludeLcmProperties -KeyValues $inputobj_pscustomobj
                     if ($Operation -eq 'Test') {
@@ -633,7 +644,7 @@ $ps = [PowerShell]::Create().AddScript({
             [hashtable] $schema
         }
     }
-}).AddParameter('Operation', $Operation).AddParameter('jsonInput', $jsonInput).AddParameter('ResourceType', $ResourceType).AddParameter('ResourcePath', $ResourcePath).AddParameter('ScriptRoot', $PSScriptRoot)
+}
 
 enum DscTraceLevel {
     Error
@@ -653,6 +664,306 @@ $traceLevel = if ($env:DSC_TRACE_LEVEL) {
 } else {
     [DscTraceLevel]::Warn
 }
+
+function Invoke-DscRpcOperation {
+    param($RequestParams, [hashtable]$Response)
+
+    $operationName = $RequestParams.operation
+    $executionType = $RequestParams.executionType
+    $typeName = $RequestParams.resourceType
+    $target = $RequestParams.context.targetResource
+    $properties = $RequestParams.properties
+
+    if ($RequestParams -isnot [pscustomobject] -or $operationName -isnot [string] -or
+        $operationName -cnotin @('get', 'set', 'test', 'export') -or
+        $executionType -isnot [string] -or $executionType -cne 'actual' -or
+        $typeName -isnot [string] -or $typeName -notmatch '^[^/]+/[^/]+$' -or
+        $target -isnot [pscustomobject] -or $target.type -isnot [string] -or $typeName -ine $target.type -or
+        ($null -ne $target.path -and $target.path -isnot [string]) -or
+        ($null -ne $properties -and $properties -isnot [pscustomobject])) {
+        $Response.error = @{ code = -32602; message = 'Invalid or unsupported PowerShell adapter invocation.' }
+        return
+    }
+
+    $previousEnvironment = [Environment]::GetEnvironmentVariables()
+    $previousDirectory = [Environment]::CurrentDirectory
+    # Keep module imports and process-wide changes from carrying over to the next invocation.
+    $worker = [PowerShell]::Create()
+    try {
+        $arguments = @{
+            Operation = $operationName
+            ResourceType = $typeName
+            ScriptRoot = $PSScriptRoot
+            RpcProperties = $(if ($null -eq $properties) { [pscustomobject]@{} } else { $properties })
+        }
+        # Windows PowerShell resolves the resource through its own DSC discovery and module path.
+        if ($PSVersionTable.PSVersion.Major -ge 7) {
+            $arguments.ResourcePath = $target.path
+        }
+        $null = $worker.AddScript($operationScript).AddParameters($arguments)
+        $items = $worker.Invoke()
+        if ($worker.InvocationStateInfo.State -eq 'Failed') {
+            throw $worker.InvocationStateInfo.Reason
+        }
+        if ($operationName -ceq 'export') {
+            $Response.result = @($items)
+        } elseif ($items.Count -eq 1) {
+            $Response.result = $items[0]
+        } else {
+            throw "Expected a single state object from the '$operationName' operation."
+        }
+    } catch {
+        Write-DscTrace -Now -Operation Error -Message $_
+        $Response.error = @{ code = -32000; message = 'PowerShell adapted resource operation failed. See adapter diagnostics.' }
+    } finally {
+        foreach ($record in $worker.Streams.Error) {
+            Write-DscTrace -Now -Operation Error -Message $record
+        }
+        if ($traceLevel -ge [DscTraceLevel]::Warn) {
+            foreach ($record in $worker.Streams.Warning) {
+                Write-DscTrace -Now -Operation Warn -Message $record.Message
+            }
+        }
+        if ($traceLevel -ge [DscTraceLevel]::Info) {
+            foreach ($record in $worker.Streams.Information) {
+                if ($null -ne $record.MessageData) {
+                    Write-DscTrace -Now -Operation Info -Message ([string]$record.MessageData)
+                }
+            }
+        }
+        if ($traceLevel -ge [DscTraceLevel]::Debug) {
+            foreach ($record in $worker.Streams.Verbose) {
+                Write-DscTrace -Now -Operation Debug -Message $record.Message
+            }
+        }
+        if ($traceLevel -ge [DscTraceLevel]::Trace) {
+            foreach ($record in $worker.Streams.Debug) {
+                Write-DscTrace -Now -Operation Trace -Message $record.Message
+            }
+        }
+        $worker.Dispose()
+        $currentEnvironment = [Environment]::GetEnvironmentVariables()
+        foreach ($key in $currentEnvironment.Keys) {
+            if (-not $previousEnvironment.ContainsKey($key)) {
+                [Environment]::SetEnvironmentVariable($key, $null)
+            }
+        }
+        foreach ($key in $previousEnvironment.Keys) {
+            if ($currentEnvironment[$key] -cne $previousEnvironment[$key]) {
+                [Environment]::SetEnvironmentVariable($key, $previousEnvironment[$key])
+            }
+        }
+        if ([Environment]::CurrentDirectory -cne $previousDirectory) {
+            [Environment]::CurrentDirectory = $previousDirectory
+        }
+    }
+}
+
+function Start-DscJsonRpc {
+    $ErrorActionPreference = 'Stop'
+    # Reserve the protocol pipes for the server, including when a resource starts a native command.
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class DscAdapterRpcStreams : IDisposable
+{
+    [DllImport("libc", SetLastError = true)] private static extern int dup(int fd);
+    [DllImport("libc", SetLastError = true)] private static extern int dup2(int source, int destination);
+    [DllImport("libc", SetLastError = true)] private static extern int fcntl(int fd, int command, int value);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int id);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int id, IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetHandleInformation(IntPtr handle, out int flags);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(string path, uint access, int share, IntPtr security, int mode, int flags, IntPtr template);
+
+    private readonly bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
+    private SafeFileHandle inputHandle, outputHandle, nullHandle;
+    private Stream nullStream;
+    private int inputFlags, outputFlags;
+    public Stream Input { get; private set; }
+    public Stream Output { get; private set; }
+
+    private static void Check(bool success)
+    {
+        if (!success) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    private static SafeFileHandle CopyUnixHandle(int descriptor)
+    {
+        int copy = dup(descriptor);
+        Check(copy >= 0);
+        var handle = new SafeFileHandle(new IntPtr(copy), true);
+        if (fcntl(copy, 2, 1) != 0) { // F_SETFD, FD_CLOEXEC
+            var error = new Win32Exception(Marshal.GetLastWin32Error());
+            handle.Dispose();
+            throw error;
+        }
+        return handle;
+    }
+
+    public DscAdapterRpcStreams()
+    {
+        try {
+            if (windows) {
+                inputHandle = new SafeFileHandle(GetStdHandle(-10), false);
+                outputHandle = new SafeFileHandle(GetStdHandle(-11), false);
+                Input = Console.OpenStandardInput();
+                Output = Console.OpenStandardOutput();
+                nullHandle = CreateFile("NUL", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                Check(!nullHandle.IsInvalid);
+                Check(GetHandleInformation(inputHandle.DangerousGetHandle(), out inputFlags));
+                Check(GetHandleInformation(outputHandle.DangerousGetHandle(), out outputFlags));
+                Check(SetHandleInformation(inputHandle.DangerousGetHandle(), 1, 0));
+                Check(SetHandleInformation(outputHandle.DangerousGetHandle(), 1, 0));
+                Check(SetHandleInformation(nullHandle.DangerousGetHandle(), 1, 1));
+                Check(SetStdHandle(-10, nullHandle.DangerousGetHandle()));
+                Check(SetStdHandle(-11, GetStdHandle(-12)));
+            } else {
+                inputHandle = CopyUnixHandle(0);
+                outputHandle = CopyUnixHandle(1);
+                Input = new FileStream(inputHandle, FileAccess.Read);
+                Output = new FileStream(outputHandle, FileAccess.Write);
+                var device = File.OpenRead("/dev/null");
+                nullStream = device;
+                Check(dup2(device.SafeFileHandle.DangerousGetHandle().ToInt32(), 0) >= 0);
+                Check(dup2(2, 1) >= 0);
+            }
+        } catch {
+            Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (inputHandle != null) {
+            if (windows) {
+                SetHandleInformation(inputHandle.DangerousGetHandle(), 1, inputFlags);
+                SetStdHandle(-10, inputHandle.DangerousGetHandle());
+            }
+            else dup2(inputHandle.DangerousGetHandle().ToInt32(), 0);
+        }
+        if (outputHandle != null) {
+            if (windows) {
+                SetHandleInformation(outputHandle.DangerousGetHandle(), 1, outputFlags);
+                SetStdHandle(-11, outputHandle.DangerousGetHandle());
+            }
+            else dup2(outputHandle.DangerousGetHandle().ToInt32(), 1);
+        }
+        if (Input != null) Input.Dispose();
+        if (Output != null) Output.Dispose();
+        if (inputHandle != null) inputHandle.Dispose();
+        if (outputHandle != null) outputHandle.Dispose();
+        if (nullStream != null) nullStream.Dispose();
+        if (nullHandle != null) nullHandle.Dispose();
+    }
+}
+'@
+    $streams = [DscAdapterRpcStreams]::new()
+    $encoding = [Text.UTF8Encoding]::new($false, $true)
+    $reader = [IO.StreamReader]::new($streams.Input, $encoding, $false, 4096, $true)
+    $writer = [IO.StreamWriter]::new($streams.Output, $encoding, 4096, $true)
+    $writer.AutoFlush = $true
+    $writer.NewLine = "`n"
+    $previousInput = [Console]::In
+    $previousOutput = [Console]::Out
+    [Console]::SetIn([IO.TextReader]::Null)
+    [Console]::SetOut([Console]::Error)
+
+    $state = 'uninitialized'
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            $response = @{ jsonrpc = '2.0'; id = $null }
+            try {
+                $request = ConvertFrom-Json -InputObject $line
+            } catch {
+                $response.error = @{ code = -32700; message = 'Invalid JSON.' }
+                $writer.WriteLine((ConvertTo-Json -InputObject $response -Compress))
+                continue
+            }
+
+            $hasId = $request -is [pscustomobject] -and $null -ne $request.PSObject.Properties['id']
+            if ($line -notmatch '^\s*\{' -or $request -isnot [pscustomobject] -or
+                $request.jsonrpc -isnot [string] -or $request.jsonrpc -cne '2.0' -or
+                $request.method -isnot [string] -or
+                ($hasId -and $request.id -isnot [long] -and $request.id -isnot [int]) -or
+                $null -ne $request.PSObject.Properties['result'] -or $null -ne $request.PSObject.Properties['error']) {
+                $response.error = @{ code = -32600; message = 'Invalid JSON-RPC request.' }
+            } elseif (-not $hasId) {
+                if ($request.method -ceq 'exit') {
+                    if ($state -ne 'shutdown') {
+                        throw 'JSON-RPC exit received before shutdown.'
+                    }
+                    return
+                }
+                continue
+            } else {
+                $response.id = $request.id
+                switch -CaseSensitive ($request.method) {
+                    'initialize' {
+                        $versions = $request.params.protocolVersions
+                        if ($state -ne 'uninitialized') {
+                            $response.error = @{ code = -32600; message = 'JSON-RPC is already initialized.' }
+                        } elseif ($versions -isnot [array] -or 1 -notin $versions -or
+                            @($versions | Where-Object { ($_ -isnot [int] -and $_ -isnot [long]) -or $_ -lt 0 }).Count -gt 0) {
+                            $response.error = @{ code = -32602; message = 'JSON-RPC protocol version 1 is required.' }
+                        } else {
+                            $state = 'running'
+                            $response.result = @{ protocolVersion = 1 }
+                        }
+                    }
+                    { $_ -cin @('dsc_invoke', 'shutdown') } {
+                        if ($state -ne 'running') {
+                            $response.error = @{ code = -32600; message = 'JSON-RPC is not running.' }
+                        } elseif ($_ -ceq 'dsc_invoke') {
+                            Invoke-DscRpcOperation -RequestParams $request.params -Response $response
+                        } else {
+                            $state = 'shutdown'
+                            $response.result = $null
+                        }
+                    }
+                    default {
+                        $response.error = @{ code = -32601; message = 'Unknown JSON-RPC method.' }
+                    }
+                }
+            }
+            try {
+                $serialized = ConvertTo-Json -InputObject $response -Compress -Depth 100 -WarningAction Stop
+            } catch {
+                Write-DscTrace -Now -Operation Error -Message $_
+                $serialized = ConvertTo-Json -Compress -InputObject @{
+                    jsonrpc = '2.0'; id = $response.id
+                    error = @{ code = -32603; message = 'Failed to serialize the PowerShell adapter response.' }
+                }
+            }
+            $writer.WriteLine($serialized)
+        }
+        throw 'JSON-RPC input closed before exit.'
+    } finally {
+        [Console]::SetIn($previousInput)
+        [Console]::SetOut($previousOutput)
+        $reader.Dispose()
+        $writer.Dispose()
+        $streams.Dispose()
+    }
+}
+
+if ($Operation -eq 'JsonRpc') {
+    try {
+        Start-DscJsonRpc
+    } catch {
+        Write-DscTrace -Now -Operation Error -Message $_
+        exit 1
+    }
+    return
+}
+
+$ps = [PowerShell]::Create().AddScript($operationScript).AddParameter('Operation', $Operation).AddParameter('jsonInput', $jsonInput).AddParameter('ResourceType', $ResourceType).AddParameter('ResourcePath', $ResourcePath).AddParameter('ScriptRoot', $PSScriptRoot)
 
 $null = Register-ObjectEvent -SourceIdentifier 'PSAdapter.Error' -InputObject $ps.Streams.Error -EventName DataAdding -MessageData @{traceQueue=$traceQueue; hadErrors=$hadErrors} -Action {
     $traceQueue = $Event.MessageData.traceQueue
