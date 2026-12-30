@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::DscError;
 use crate::configure::context::{Context, ProcessMode};
-use crate::functions::user_function::invoke_user_function;
+use crate::functions::user_function::{invoke_user_function, invoke_user_function_with_classified_args};
 use crate::schemas::dsc_repo::DscRepoSchema;
 use dsc_lib_jsonschema::transforms::idiomaticize_string_enum;
 use rust_i18n::t;
@@ -280,10 +280,23 @@ impl FunctionDispatcher {
     ///
     /// This function will return an error if the function fails to execute.
     pub fn invoke(&self, name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        self.dispatch(name, args, context, false)
+    }
+
+    pub(crate) fn invoke_from_expression(&self, name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        self.dispatch(name, args, context, true)
+    }
+
+    fn dispatch(&self, name: &str, args: &[Value], context: &Context, from_expression: bool) -> Result<Value, DscError> {
         let Some(function) = self.functions.get(name) else {
             // if function name contains a period, it might be a user function
             if name.contains('.') {
-                return invoke_user_function(name, args, context);
+                return if from_expression {
+                    // The parser has already classified the expression and set its diagnostic scope.
+                    invoke_user_function_with_classified_args(name, args, context, crate::parser::input_tracing_is_redacted())
+                } else {
+                    invoke_user_function(name, args, context)
+                };
             }
             return Err(DscError::Parser(t!("functions.unknownFunction", name = name).to_string()));
         };

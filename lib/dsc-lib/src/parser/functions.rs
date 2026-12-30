@@ -112,7 +112,7 @@ impl Function {
         if self.name.to_lowercase() == "lambda" {
             // Store raw args in context for lambda function to access
             *context.lambda_raw_args.borrow_mut() = self.args.clone();
-            let result = function_dispatcher.invoke("lambda", &[], context);
+            let result = function_dispatcher.invoke_from_expression("lambda", &[], context);
             // Clear raw args
             *context.lambda_raw_args.borrow_mut() = None;
             return result;
@@ -142,7 +142,7 @@ impl Function {
         if context.is_config_resource_scope() && resolved_args.iter().any(crate::util::contains_secure_value) {
             return Err(DscError::SecureValueTransformation);
         }
-        function_dispatcher.invoke(&self.name, &resolved_args, context)
+        function_dispatcher.invoke_from_expression(&self.name, &resolved_args, context)
     }
 
     /// Get the name of the function.

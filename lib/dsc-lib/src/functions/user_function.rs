@@ -4,7 +4,7 @@
 use crate::configure::{{config_doc::{DataType, UserFunctionDefinition}, context::ProcessMode}, validate_parameter_type};
 use crate::dscerror::DscError;
 use crate::functions::Context;
-use crate::parser::{Statement, input_tracing_is_redacted};
+use crate::parser::Statement;
 use rust_i18n::t;
 use serde_json::Value;
 
@@ -22,11 +22,17 @@ use serde_json::Value;
 /// * `DscError::Parser` - If the function is not found, parameters are invalid, or output type is incorrect.
 ///
 pub fn invoke_user_function(name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
+    // Direct callers supply values without an expression tree to establish their provenance.
+    let sensitive_args = !args.is_empty()
+        && (context.has_sensitive_references() || context.has_sensitive_expression_inputs());
+    invoke_user_function_with_classified_args(name, args, context, sensitive_args)
+}
+
+pub(super) fn invoke_user_function_with_classified_args(
+    name: &str, args: &[Value], context: &Context, sensitive_args: bool,
+) -> Result<Value, DscError> {
     if let Some(function_definition) = context.user_functions.get(name) {
         validate_parameters(name, function_definition, args)?;
-        // Direct callers pass plain JSON without provenance; parser calls may already be redacted.
-        let sensitive_args = !args.is_empty() && !input_tracing_is_redacted()
-            && context.has_sensitive_expression_inputs();
         let mut user_context = context.clone();
         user_context.process_mode.set(ProcessMode::UserFunction);
         // can only use its own parameters and not the global ones
@@ -131,6 +137,20 @@ mod tests {
         let public_error = invoke_user_function(name, args, &context).unwrap_err().to_string();
         assert!(public_error.contains(canary), "{public_error}");
 
+        context.insert_reference("Test/Resource:source".into(), value.clone(), true);
+        for result in [
+            invoke_user_function(name, args, &context),
+            crate::functions::FunctionDispatcher::new().invoke(name, args, &context),
+        ] {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("expression details are redacted"), "{error}");
+            assert!(!error.contains(canary), "{error}");
+        }
+        let public_error = Statement::new().unwrap()
+            .parse_and_execute("[example.lookup('public-key')]", &context).unwrap_err().to_string();
+        assert!(public_error.contains("public-key"), "{public_error}");
+
+        context.insert_reference("Test/Resource:source".into(), "public".into(), false);
         context.bind_parameter("input".into(), value.clone(), DataType::String, true);
         for result in [
             invoke_user_function(name, args, &context),
