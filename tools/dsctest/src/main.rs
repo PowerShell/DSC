@@ -163,7 +163,7 @@ fn run() -> Result<(), u8> {
                 let instance = Export {
                     count: i,
                     name: Some(format!("Instance{i}")),
-                    _name: Some("TestName".to_string()),
+                    _name: Some(format!("TestName{i}")),
                     _security_context: Some("elevated".to_string()),
                 };
                 println!("{}", serde_json::to_string(&instance).unwrap());
