@@ -762,10 +762,11 @@ fn take_config_resource_outcome(context: &mut Context, execution_information: &m
     Some(outcome.changed)
 }
 
-/// Get whether an importer resource changed any of the resources it includes.
+/// Get the results of the resources that an importer resource included.
 ///
 /// An importer returns the results of the included resources as its state. That state is an array, so
-/// it has no changed properties of its own to tell whether the set changed anything.
+/// it has no changed properties or metadata of its own. Whether the set changed anything, and which
+/// restarts it requires, come from the included results.
 ///
 /// # Arguments
 ///
@@ -775,15 +776,14 @@ fn take_config_resource_outcome(context: &mut Context, execution_information: &m
 /// # Returns
 ///
 /// `None` if the resource isn't an importer, or if its state isn't a list of set results.
-fn get_importer_state_changed(resource: &dyn ResourceInvoke, set_result: &SetResult) -> Option<bool> {
+fn get_included_set_results(resource: &dyn ResourceInvoke, set_result: &SetResult) -> Option<Vec<config_result::ResourceSetResult>> {
     if resource.as_dsc_resource()?.kind != Kind::Importer {
         return None;
     }
     let SetResult::Resource(response) = set_result else {
         return None;
     };
-    let included = serde_json::from_value::<Vec<config_result::ResourceSetResult>>(response.after_state.clone()).ok()?;
-    Some(SetResult::Group(included).is_changed())
+    serde_json::from_value(response.after_state.clone()).ok()
 }
 
 fn inherit_group_restarts<'a>(
@@ -1277,8 +1277,13 @@ impl Configurator {
                 },
             }
 
+            let included = get_included_set_results(&*dsc_resource, &set_result);
+            if let Some(included) = &included {
+                inherit_group_restarts(&mut self.context, &mut execution_information,
+                    included.iter().map(|child| child.execution_information.as_ref()));
+            }
             let nested_state_changed = take_config_resource_outcome(&mut self.context, &mut execution_information)
-                .or_else(|| get_importer_state_changed(&*dsc_resource, &set_result));
+                .or_else(|| included.map(|included| SetResult::Group(included).is_changed()));
             execution_information.state_changed = nested_state_changed;
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
@@ -2274,7 +2279,27 @@ mod tests {
         let set_result = SetResult::Resource(ResourceSetResponse {
             before_state: json!([]), after_state, changed_properties: Some(Vec::new()),
         });
-        assert_eq!(get_importer_state_changed(&resource, &set_result), expected);
+        let changed = get_included_set_results(&resource, &set_result).map(|included| SetResult::Group(included).is_changed());
+        assert_eq!(changed, expected);
+    }
+
+    #[test]
+    fn importer_inherits_restarts_of_included_resources() {
+        let restart = json!([{"system": "included"}]);
+        let mut resource = DscResource::new();
+        resource.kind = Kind::Importer;
+        let set_result = SetResult::Resource(ResourceSetResponse {
+            before_state: json!([]),
+            after_state: included(json!([]), json!({"restartRequired": restart})),
+            changed_properties: Some(Vec::new()),
+        });
+        let included = get_included_set_results(&resource, &set_result).unwrap();
+        let mut context = Context::new();
+        let mut execution_information = ExecutionInformation::new();
+        inherit_group_restarts(&mut context, &mut execution_information,
+            included.iter().map(|child| child.execution_information.as_ref()));
+        assert_eq!(serde_json::to_value(&execution_information.restart_required).unwrap(), restart);
+        assert_eq!(serde_json::to_value(&context.restart_required).unwrap(), restart);
     }
 
     #[test]

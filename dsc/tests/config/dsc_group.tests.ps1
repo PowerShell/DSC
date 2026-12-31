@@ -227,5 +227,41 @@ Add-Content -LiteralPath $env:TEST_NESTED_ACTION_LOG -Value 'ran'
             $before[0].type | Should -BeExactly 'Microsoft.DSC.Debug/Echo'
             $before[0].result.actualState.output | Should -BeExactly 'state'
         }
+
+        It 'set gets the state of a group resource that does not return nested results' {
+            # The group logs each operation and returns the same object as its state
+            @'
+param([string]$Operation)
+Add-Content -LiteralPath $env:TEST_NESTED_ACTION_LOG -Value $Operation
+@{ value = 1 } | ConvertTo-Json -Compress
+'@ | Set-Content -LiteralPath (Join-Path $TestDrive 'stategroup.ps1')
+
+            $command = {
+                param($operation)
+                @{
+                    executable = 'pwsh'
+                    args = @('-NoLogo', '-NonInteractive', '-NoProfile', '-File', './stategroup.ps1', $operation)
+                }
+            }
+            @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+                type = 'Test/StateGroup'
+                version = '0.1.0'
+                kind = 'group'
+                get = & $command 'get'
+                set = (& $command 'set') + @{ implementsPretest = $true; return = 'state' }
+                schema = @{ embedded = @{ type = 'object' } }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'stategroup.dsc.resource.json')
+
+            $config = @{
+                '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+                resources = @(@{ name = 'group'; type = 'Test/StateGroup'; properties = @{ value = 1 } })
+            } | ConvertTo-Json -Depth 10 -Compress
+            $out = dsc config set -i $config 2> "$TestDrive/error.log" | ConvertFrom-Json -Depth 30
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+            Get-Content -LiteralPath $env:TEST_NESTED_ACTION_LOG | Should -Be @('get', 'set')
+            $out.results[0].result.beforeState.value | Should -Be 1
+            $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+        }
     }
 }

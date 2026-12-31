@@ -488,4 +488,32 @@ resources:
         $out.results[0].result.changedProperties | Should -BeNullOrEmpty
         $out.results.name | Should -Be $(if ($expected) { @('include', 'dependent') } else { @('include') })
     }
+
+    It 'set reports the restart that an included resource requires' {
+        $content = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'restart'; type = 'Test/RestartRequired'; properties = @{ _restartRequired = @(@{ system = 'included' }) } }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{ name = 'include'; type = 'Microsoft.DSC/Include'; properties = @{ configurationContent = $content } }
+                @{
+                    name = 'dependent'
+                    type = 'Microsoft.DSC.Debug/Echo'
+                    condition = "[restartRequired('system')]"
+                    properties = @{ output = 'ran' }
+                    dependsOn = @("[resourceId('Microsoft.DSC/Include', 'include')]")
+                }
+            )
+        } | ConvertTo-Json -Depth 20 -Compress
+
+        $out = dsc config set -i $config 2> $TestDrive/error.log | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
+        $out.results[0].executionInformation.restartRequired.system | Should -Be @('included')
+        $out.executionInformation.restartRequired.system | Should -Be @('included')
+        $out.results.name | Should -Be @('include', 'dependent')
+    }
 }

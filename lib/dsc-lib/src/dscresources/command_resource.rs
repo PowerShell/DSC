@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::{collections::HashMap, env, io, path::{Path, PathBuf}, process::Stdio, sync::LazyLock};
 use crate::{configure::{config_doc::{ExecutionKind, Operation, SecurityContextKind}, config_result::{ResourceGetResult, ResourceSetResult, ResourceTestResult}, context::Context, parameters::SECURE_VALUE_REDACTED, schema_cache::{SchemaVariant, cache_resource_schema, get_resource_schema}}, dscresources::resource_manifest::{ExportSchemaKind, ExportSchemaOrFiltering, SchemaArgKind}, settings::fields::ResourcePathResolvedSettings, types::ExitCodesMap, util::canonicalize_which};
 use crate::dscerror::DscError;
-use crate::configure::input_diagnostic_schema;
+use crate::configure::{input_diagnostic_schema, resolve::{ASSERTION, GROUP, INCLUDE}};
 use crate::resources::{invoke_result::{DeleteResult, DeleteResultKind, GetResult, SetResult, TestResult, ValidateResult, ResolveResult, ExportResult, ResourceGetResponse, ResourceSetResponse, ResourceTestResponse, get_in_desired_state}, resource_invoke::process_expression_arg};
 use crate::settings::global as global_settings;
 use super::{
@@ -279,8 +279,9 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
 
     // The results of the nested resources include their state before the set. A get for all of them up
     // front can fail, because a nested resource might only support set or have a condition that uses the
-    // outcome of an earlier one. It would also run nested actions an extra time.
-    let returns_nested_results = matches!(command_resource.kind, Kind::Group | Kind::Importer)
+    // outcome of an earlier one. It would also run nested actions an extra time. Other group and importer
+    // resources can return any state, so DSC still gets their state before the set.
+    let returns_nested_results = is_builtin_group_resource(command_resource)
         && return_kind == Some(&ReturnKind::State);
     let sensitive = set_delete_args_are_sensitive(set.args.as_deref(), context)
         || get_args_are_sensitive(manifest.get.as_ref().and_then(|get| get.args.as_deref()), context)
@@ -307,7 +308,7 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
             resource_environment(context, env), manifest.exit_codes.as_ref(), CommandInvocationOptions::redact(sensitive))
     })?;
 
-    if command_resource.kind == Kind::Group && returns_nested_results
+    if command_resource.kind == Kind::Group && return_kind == Some(&ReturnKind::State)
         && let Ok(group_set_response) = serde_json::from_str::<Vec<ResourceSetResult>>(&stdout) {
             return Ok(SetResult::Group(group_set_response));
     }
@@ -395,6 +396,32 @@ pub fn invoke_set(resource: &DscResource, desired: &str, skip_test: bool, contex
     }
 }
 
+/// Check whether a resource is one of the built-in resources that run a nested configuration.
+///
+/// The set of `Microsoft.DSC/Assertion`, `Microsoft.DSC/Group`, and `Microsoft.DSC/Include` always
+/// returns the results of the nested resources. Other group and importer resources define their own
+/// state.
+///
+/// # Arguments
+///
+/// * `resource` - The resource to check.
+fn is_builtin_group_resource(resource: &DscResource) -> bool {
+    [ASSERTION, GROUP, INCLUDE].iter().any(|type_name| resource.type_name == *type_name)
+}
+
+#[test]
+fn only_builtin_group_resources_skip_the_get_before_set() {
+    for (type_name, expected) in [
+        ("Microsoft.DSC/Assertion", true), ("Microsoft.DSC/Group", true), ("Microsoft.DSC/Include", true),
+        ("microsoft.dsc/group", true), ("Test/Group", false), ("Microsoft.DSC.Debug/Echo", false),
+    ] {
+        let mut resource = DscResource::new();
+        resource.type_name = type_name.parse().unwrap();
+        resource.kind = Kind::Group;
+        assert_eq!(is_builtin_group_resource(&resource), expected, "{type_name}");
+    }
+}
+
 /// Get the current state of a resource before its set runs.
 ///
 /// # Arguments
@@ -453,7 +480,7 @@ fn get_state_before_set(resource: &DscResource, desired: &str, context: &Context
 /// # Returns
 ///
 /// The get results of the nested resources, or `null` if the output isn't a list of results. DSC then
-/// reports every returned property as changed.
+/// reports every returned property as changed. The built-in group resources always return a list.
 ///
 /// # Errors
 ///
@@ -485,8 +512,22 @@ fn nested_before_state_uses_child_results() {
     // A nested group returns its own results, and a nested importer returns them as its state
     let nested = json!([child(expected.clone())]);
     assert_eq!(get_nested_before_state(&json!([child(json!([set]))])).unwrap(), nested);
-    let importer = child(json!({"beforeState": expected, "afterState": [set], "changedProperties": []}));
+    let mut importer = child(json!({"beforeState": expected, "afterState": [set], "changedProperties": []}));
+    importer["executionInformation"] = json!({"stateChanged": true});
     assert_eq!(get_nested_before_state(&json!([importer])).unwrap(), nested);
+}
+
+#[test]
+fn nested_before_state_keeps_an_array_state_of_a_resource() {
+    use serde_json::json;
+
+    // An action or resource can return an array as its state, which isn't a list of nested results
+    for state in [json!([]), json!([{"name": "child", "type": "Test/Child", "result": {"actualState": {}}}])] {
+        let set = json!({"name": "action", "type": "Test/Action",
+            "result": {"beforeState": state, "afterState": state, "changedProperties": []}});
+        let expected = json!([{"name": "action", "type": "Test/Action", "result": {"actualState": state}}]);
+        assert_eq!(get_nested_before_state(&json!([set])).unwrap(), expected);
+    }
 }
 
 #[test]
@@ -1280,6 +1321,8 @@ async fn run_process_async(executable: &str, args: Option<Vec<String>>, input: O
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
+    // Only the environment of this invocation says whether the process runs in what-if mode
+    command.env_remove(DSC_CONFIG_WHAT_IF);
     if let Some(env) = env {
         command.envs(env);
     }

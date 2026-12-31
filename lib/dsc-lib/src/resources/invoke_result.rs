@@ -45,15 +45,9 @@ impl From<SetResult> for GetResult {
     fn from(value: SetResult) -> Self {
         match value {
             SetResult::Group(group) => GetResult::Group(group.into_iter().map(Into::into).collect()),
-            SetResult::Resource(resource) => {
-                // An importer returns the results of its nested resources as its state, while its get returns a group
-                match serde_json::from_value::<Vec<ResourceGetResult>>(resource.before_state.clone()) {
-                    Ok(group) => GetResult::Group(group),
-                    Err(_) => GetResult::Resource(ResourceGetResponse {
-                        actual_state: resource.before_state
-                    }),
-                }
-            }
+            SetResult::Resource(resource) => GetResult::Resource(ResourceGetResponse {
+                actual_state: resource.before_state
+            }),
         }
     }
 }

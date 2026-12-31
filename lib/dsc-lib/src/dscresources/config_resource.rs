@@ -692,8 +692,9 @@ fn merge_desired(observed: &mut Map<String, Value>, desired: &Map<String, Value>
 
 /// Collect the what-if messages that the children reported for a simulated set.
 ///
-/// A group returns the messages of its own children on their results, so those are collected too.
-/// Children that share a dependency often report the same message, so repeats are dropped.
+/// A group returns the messages of its own children on their results, and an importer returns those
+/// results as its state, so those are collected too. Children that share a dependency often report
+/// the same message, so repeats are dropped.
 fn what_if_messages(children: &[ResourceSetResult]) -> Vec<Value> {
     fn collect(children: &[ResourceSetResult], reported: &mut Vec<Value>) {
         for child in children {
@@ -704,6 +705,8 @@ fn what_if_messages(children: &[ResourceSetResult]) -> Vec<Value> {
             }
             if let SetResult::Group(group) = &child.result {
                 collect(group, reported);
+            } else if let Some(included) = child.included_results() {
+                collect(&included, reported);
             }
         }
     }
@@ -1254,6 +1257,37 @@ mod tests {
         ]);
         let children = [child("outer", Some(json!(["shared"])), leaf()), child("group", None, group)];
         assert_eq!(what_if_messages(&children), vec![json!("shared"), json!("inner"), json!("deep")]);
+    }
+
+    #[test]
+    fn config_resource_what_if_messages_include_included_children() {
+        let child = |name: &str, messages: Option<Value>, result: SetResult| ResourceSetResult {
+            execution_information: None,
+            metadata: messages.map(|messages| crate::configure::config_doc::Metadata {
+                microsoft: None, other: Map::from_iter([("whatIf".to_string(), messages)]),
+            }),
+            name: name.to_string(),
+            resource_type: "Test/Child".parse().unwrap(),
+            result,
+        };
+        let state = |after_state: Value| SetResult::Resource(ResourceSetResponse {
+            before_state: json!([]), after_state, changed_properties: Some(Vec::new()),
+        });
+        let included = |children: Vec<ResourceSetResult>| {
+            let mut importer = child("include", None, state(serde_json::to_value(children).unwrap()));
+            importer.execution_information = Some(crate::configure::config_doc::ExecutionInformation {
+                state_changed: Some(false), ..Default::default()
+            });
+            importer
+        };
+        let nested = included(vec![child("deep", Some(json!("deep")), state(json!({})))]);
+        let children = [
+            child("outer", Some(json!("outer")), state(json!({}))),
+            included(vec![child("inner", Some(json!(["inner", "outer"])), state(json!({}))), nested]),
+            // The state of a resource that isn't an importer can also be a list of results
+            child("lookalike", None, state(serde_json::to_value(vec![child("hidden", Some(json!("hidden")), state(json!({})))]).unwrap())),
+        ];
+        assert_eq!(what_if_messages(&children), vec![json!("outer"), json!("inner"), json!("deep")]);
     }
 
     #[test]

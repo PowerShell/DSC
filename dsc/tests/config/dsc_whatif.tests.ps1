@@ -517,16 +517,18 @@ if (-not $WhatIf) {
             $previousResourcePath = $env:DSC_RESOURCE_PATH
             $previousRestrictedPath = $env:DSC_RESTRICTED_PATH
             $previousActionLog = $env:TEST_MUTATING_ACTION_LOG
+            $previousWhatIf = $env:DSC_CONFIG_WHAT_IF
             $env:DSC_RESOURCE_PATH = $TestDrive
             $env:DSC_RESTRICTED_PATH = $null
             $env:TEST_MUTATING_ACTION_LOG = Join-Path $TestDrive "$([guid]::NewGuid()).log"
+            $env:DSC_CONFIG_WHAT_IF = $null
         }
 
         AfterEach {
             $env:DSC_RESOURCE_PATH = $previousResourcePath
             $env:DSC_RESTRICTED_PATH = $previousRestrictedPath
             $env:TEST_MUTATING_ACTION_LOG = $previousActionLog
-            $env:DSC_CONFIG_WHAT_IF = $null
+            $env:DSC_CONFIG_WHAT_IF = $previousWhatIf
         }
 
         It 'config set whatif does not run an action for real in <groups>' -TestCases @(
@@ -560,6 +562,18 @@ if (-not $WhatIf) {
             $LASTEXITCODE | Should -Be 0
             $result.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'actual'
             $result.results[0].result.afterState.executionType | Should -BeExactly 'Actual'
+        }
+
+        It 'the inherited what-if mode does not apply to <group> in a configuration that is not nested' -TestCases @(
+            @{ group = 'Group' }
+            @{ group = 'Include' }
+        ) {
+            param($group)
+            $env:DSC_CONFIG_WHAT_IF = '1'
+            $result = dsc config set -i (New-NestedActionConfig -Groups $group) 2> "$TestDrive/error.log" | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content "$TestDrive/error.log" -Raw)
+            $result.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'actual'
+            $env:TEST_MUTATING_ACTION_LOG | Should -Exist
         }
     }
 }
