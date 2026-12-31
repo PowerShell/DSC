@@ -72,11 +72,13 @@ Describe '_restartRequired tests' {
             type: Test/RestartRequired
             properties:
               _restartRequired:
-                - invalid: item
+                - invalid: private-restart-value-canary
 '@
         $out = dsc config get -i $configYaml 2>$TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.log -Raw)
-        (Get-Content $TestDrive/error.log) | Should -BeLike "*WARN*Resource returned property '_restartRequired' which contains invalid value: ``[{`"invalid`":`"item`"}]*" -Because (Get-Content $TestDrive/error.log -Raw)
+        $diagnostics = Get-Content $TestDrive/error.log -Raw
+        $diagnostics | Should -Match "WARN.*Resource returned an invalid '_restartRequired' property"
+        $diagnostics | Should -Not -Match 'private-restart-value-canary'
         $out.results[0].executionInformation.restartRequired | Should -BeNullOrEmpty
         $out.executionInformation.restartRequired | Should -BeNullOrEmpty
     }
@@ -118,15 +120,7 @@ Describe '_restartRequired tests' {
 
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - service: myService
-                - process:
-                    name: myProcess
-                    id: 1234
+        resources: []
         outputs:
           unknown:
             type: bool
@@ -141,15 +135,7 @@ Describe '_restartRequired tests' {
     It 'restartRequired function returns error if invalid kind specified' {
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - service: myService
-                - process:
-                    name: myProcess
-                    id: 1234
+        resources: []
         outputs:
           unknown:
             type: bool
@@ -164,12 +150,7 @@ Describe '_restartRequired tests' {
     It 'restartRequired function returns an error if name used with system kind' {
         $configYaml = @"
         `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-        resources:
-          - name: test
-            type: Test/RestartRequired
-            properties:
-              _restartRequired:
-                - system: mySystem
+        resources: []
         outputs:
           unknown:
             type: bool

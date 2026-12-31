@@ -46,6 +46,12 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
         return json!({"configuration": params["properties"]["configuration"], "parameters": null});
     }
     let mut actual = params.get("properties").cloned().unwrap_or_else(|| json!({}));
+    if matches!(operation, "get" | "test-state") && actual["dropComparisonObject"] == true {
+        actual["comparisonObject"] = if actual["comparisonObject"].is_array() { json!([{}]) } else { json!({}) };
+    }
+    if operation == "get" && actual["dropAfterDelete"] == true && state["deleted"] == true {
+        actual["comparisonObject"] = json!([{}]);
+    }
     actual["value"] = state.get("value").cloned().unwrap_or(json!(0));
     actual["processId"] = json!(std::process::id());
     actual["requestCount"] = json!(count);
@@ -66,7 +72,10 @@ fn invoke(params: &Value, state: &mut Value, count: u64, transport: &str) -> Val
             actual["_exist"] = json!(false);
             actual
         },
-        "delete" => { *state = json!({}); Value::Null },
+        "delete" => {
+            *state = if params["properties"]["dropAfterDelete"] == true { json!({"deleted": true}) } else { json!({}) };
+            Value::Null
+        },
         "export" => json!([actual]),
         _ => actual,
     };
@@ -92,6 +101,20 @@ pub fn fallback(operation: &str, input: Option<&str>) -> Result<(), Box<dyn std:
     }
     let properties = input.map(serde_json::from_str::<Value>).transpose()?.unwrap_or_else(|| json!({}));
     record("fallback", &json!({"operation": operation}))?;
+    if operation == "validate" && let Some(value) = properties["validatorDiagnostic"].as_str() {
+        eprintln!("validator stderr: {value}");
+        return Err(format!("validator error: {value}").into());
+    }
+    if operation == "export" && let Some(value) = properties["malformedExport"].as_str() {
+        eprintln!("export stderr: {value}");
+        println!("not JSON: {value}");
+        return Ok(());
+    }
+    if operation == "action-diagnostic" {
+        eprintln!("{}", json!({"error": properties["token"]}));
+        write_message(&mut io::stdout().lock(), &properties)?;
+        return Ok(());
+    }
     let result = invoke(&json!({"operation": operation, "properties": properties}), &mut json!({}), 1, "executable");
     let mut output = io::stdout().lock();
     if operation == "set" || operation == "test" {
@@ -153,6 +176,13 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 let properties = &params["properties"];
+                if params["operation"] == "validate" && let Some(value) = properties["validatorDiagnostic"].as_str() {
+                    eprintln!("validator stderr: {value}");
+                    write_message(&mut output, &json!({"jsonrpc": "2.0", "id": id, "error": {
+                        "code": -32001, "message": format!("validator error: {value}"), "data": {"details": value}
+                    }}))?;
+                    continue;
+                }
                 if let Some(milliseconds) = properties["delayMS"].as_u64() {
                     thread::sleep(Duration::from_millis(milliseconds));
                 }

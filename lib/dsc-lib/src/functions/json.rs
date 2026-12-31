@@ -34,7 +34,8 @@ impl Function for Json {
 
         match serde_json::from_str(json_str) {
             Ok(value) => Ok(value),
-            Err(e) => Err(DscError::Parser(format!("{}: {}", t!("functions.json.invalidJson"), e))),
+            Err(e) => Err(DscError::ValueFreeFunctionArg(
+                "json", format!("{}: {}", t!("functions.json.invalidJson"), e))),
         }
     }
 }

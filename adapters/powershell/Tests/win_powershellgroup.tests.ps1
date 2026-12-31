@@ -406,9 +406,11 @@ resources:
 '@
     # Compared to PowerShell we use test here as it filters out the properties
     $out = dsc -l debug config test -i $yaml 2> "$testdrive/error.log" | Out-String
-    $LASTEXITCODE | Should -Be 2
+    $errorLog = Get-Content -Path "$testdrive/error.log" -Raw
+    $LASTEXITCODE | Should -Be 2 -Because $errorLog
     $out | Should -BeNullOrEmpty
-    (Get-Content -Path "$testdrive/error.log" -Raw) | Should -BeLike "*ERROR*Credential object 'Credential' requires both 'username' and 'password' properties*" -Because (Get-Content -Path "$testdrive/error.log" -Raw | Out-String)
+    $errorLog | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $errorLog | Should -Not -Match "requires both 'username' and 'password' properties"
   }
 
   ## Script base resources test running
@@ -460,9 +462,11 @@ resources:
 '@
 
 $out = dsc -l trace config test -i $yaml 2>"$testdrive/error.log" | Out-String
-$LASTEXITCODE | Should -Be 2
+$errorLog = Get-Content -Path "$testdrive/error.log" -Raw
+$LASTEXITCODE | Should -Be 2 -Because $errorLog
 $out | Should -BeNullOrEmpty
-(Get-Content -Path "$testdrive/error.log" -Raw) | Should -BeLike "*ERROR*Credential object 'Credential' requires both 'username' and 'password' properties*" -Because (Get-Content -Path "$testdrive/error.log" -Raw | Out-String)
+$errorLog | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+$errorLog | Should -Not -Match "requires both 'username' and 'password' properties"
 
 }
 

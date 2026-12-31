@@ -140,11 +140,16 @@ impl DscTracingOptions {
     /// A `tracing::Subscriber` that can be set as the global default subscriber using
     /// [`tracing::subscriber::set_global_default`].
     pub fn init_subscriber(&self) -> Box<dyn tracing::Subscriber + Send + Sync> {
+        self.init_subscriber_filtered(None)
+    }
+
+    /// Initializes tracing with an optional target predicate that also applies to telemetry.
+    pub fn init_subscriber_filtered(&self, target_enabled: Option<fn(&str) -> bool>) -> Box<dyn tracing::Subscriber + Send + Sync> {
         // Box the returned subscriber to match the return type
         if self.enable_otel {
-            self.init_otel_subscriber()
+            self.init_otel_subscriber(target_enabled)
         } else {
-            self.init_basic_subscriber()
+            self.init_basic_subscriber(target_enabled)
         }
     }
 }
@@ -217,15 +222,15 @@ impl DscTracingOptions {
     /// # Returns
     /// 
     /// A boxed `tracing::Subscriber` instance.
-    fn init_basic_subscriber(&self) -> Box<dyn tracing::Subscriber + Send + Sync> {
+    fn init_basic_subscriber(&self, target_enabled: Option<fn(&str) -> bool>) -> Box<dyn tracing::Subscriber + Send + Sync> {
         let indicatif_layer = self.indicatif_layer();
         let format_layer = self.format_layer(&indicatif_layer);
-        let filter = self.filter();
 
         Box::new(
             Registry::default()
                 .with(format_layer.and_then(indicatif_layer))
-                .with(filter)
+                .with(self.filter())
+                .with(target_enabled.map(TargetFilter))
         )
     }
 
@@ -234,10 +239,9 @@ impl DscTracingOptions {
     /// # Returns
     /// 
     /// A boxed `tracing::Subscriber` instance.
-    fn init_otel_subscriber(&self) -> Box<dyn tracing::Subscriber + Send + Sync> {
+    fn init_otel_subscriber(&self, target_enabled: Option<fn(&str) -> bool>) -> Box<dyn tracing::Subscriber + Send + Sync> {
         let indicatif_layer = self.indicatif_layer();
         let format_layer = self.format_layer(&indicatif_layer);
-        let filter = self.filter();
 
         let otel_provider = crate::otel_sdk::trace::SdkTracerProvider::builder()
             // For now, use noop exporter - need to wire for extension output
@@ -254,7 +258,16 @@ impl DscTracingOptions {
             Registry::default()
                 .with(telemetry)
                 .with(format_layer.and_then(indicatif_layer))
-                .with(filter)
+                .with(self.filter())
+                .with(target_enabled.map(TargetFilter))
         )
+    }
+}
+
+struct TargetFilter(fn(&str) -> bool);
+
+impl<S: tracing::Subscriber> Layer<S> for TargetFilter {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>, _: tracing_subscriber::layer::Context<'_, S>) -> bool {
+        (self.0)(metadata.target())
     }
 }

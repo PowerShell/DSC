@@ -57,7 +57,8 @@ Describe 'Tests for the secret() function and extensions' {
         dsc -l trace config get -i $configYaml 2> $TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 2
         $errorMessage = Get-Content -Raw -Path $TestDrive/error.log
-        $errorMessage | Should -Match "Secret 'NonExistentSecret' not found"
+        $errorMessage | Should -Match 'expression details are redacted'
+        $errorMessage | Should -Not -Match 'NonExistentSecret'
     }
 
     It 'Vault that does not exist' {
@@ -73,7 +74,8 @@ Describe 'Tests for the secret() function and extensions' {
         dsc -l trace config get -i $configYaml 2> $TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 2
         $errorMessage = Get-Content -Raw -Path $TestDrive/error.log
-        $errorMessage | Should -Match "Secret 'MySecret' not found"
+        $errorMessage | Should -Match 'expression details are redacted'
+        $errorMessage | Should -Not -Match 'MySecret|NonExistentVault'
     }
 
     It 'Duplicate secret' {
@@ -89,7 +91,8 @@ Describe 'Tests for the secret() function and extensions' {
         dsc -l trace config get -i $configYaml 2> $TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 2
         $errorMessage = Get-Content -Raw -Path $TestDrive/error.log
-        $errorMessage | Should -Match "Multiple secrets with the same name 'DuplicateSecret' and different values was returned, try specifying a vault"
+        $errorMessage | Should -Match 'expression details are redacted'
+        $errorMessage | Should -Not -Match 'DuplicateSecret'
     }
 
     It 'Secret and vault to disambiguate' {
@@ -137,7 +140,9 @@ Describe 'Tests for the secret() function and extensions' {
         dsc -l trace config get -i $configYaml 2> $TestDrive/error.log | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 2
         $errorMessage = Get-Content -Raw -Path $TestDrive/error.log
-        $errorMessage | Should -Match "Extension 'Test/Secret2' returned multiple lines which is not supported for secrets"
+        $errorMessage | Should -Match 'Unable to resolve the requested secret'
+        $errorMessage | Should -Match 'expression details are redacted'
+        $errorMessage | Should -Not -Match 'MultiLine'
     }
 
     It 'Allows to pass in secret() through parameters' {

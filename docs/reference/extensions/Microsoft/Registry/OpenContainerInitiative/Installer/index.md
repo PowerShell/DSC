@@ -11,7 +11,7 @@ The Installer extension installs resources advertised by
 `Microsoft.Registry.OpenContainerInitiative/Discover`. Both extensions use the `oci_registry`
 binary and the registries configured with
 [`Microsoft.Registry.OpenContainerInitiative/Registry`][01].
-Its version is `0.5.0`.
+Its version is `0.6.0`.
 When no current-user registry preference file exists, both extensions use the built-in
 `Microsoft` registry at `orasdscartifacts.azurecr.io` anonymously, without writing settings.
 
@@ -29,9 +29,16 @@ name. Only registered registries are accepted. Private registries use the same `
 callback and secret references as discovery; credentials aren't stored in the cache.
 Parsed metadata, including JSON keys and cache-path components, is checked for supplied and
 exchanged bearer tokens before publication.
-The installer uses the existing OCI repository and tag discovery to locate the implementation
-package rather than inferring a package name from the resource type. Multiple packages advertising
-the same requested identity are an error.
+DSC forwards the selected discovery result's `installContext`, which identifies the repository
+and immutable OCI index digest. The installer reuses the host-platform descriptor from a matching
+fresh snapshot. If the snapshot has expired or changed, the installer fetches and verifies the
+original index by digest. If the pinned index or child manifest is unavailable, installation fails
+instead of following a repointed tag. Cached discovery metadata doesn't grant registry access.
+
+For requests without `installContext`, the installer looks up the type and version in the fresh
+snapshot, or discovers them through the registry on a cache miss. Multiple packages advertising
+the same requested identity are an error. If a cached child manifest is gone, the installer must
+invalidate the matching snapshot before retrying discovery once.
 
 The installer selects the host platform's child descriptor, downloads the child manifest by
 digest, and verifies SHA-256 digests and exact sizes for the child manifest, resource manifest,

@@ -15,7 +15,7 @@ Manages the registries used by `Microsoft.Registry.OpenContainerInitiative/Disco
 ## Metadata
 
 ```yaml
-Version    : 0.5.0
+Version    : 0.6.0
 Kind       : resource
 Tags       : [OCI]
 Author     : Microsoft Corporation
@@ -169,6 +169,34 @@ or MCP results. Discovery continues with later tags and preserves valid resource
 collected from that registry.
 Catalog pagination failures retain repositories already enumerated; repository and tag pagination
 failures do not discard collected tags or prevent other repositories from being processed.
+
+Completed discovery results are cached per user, registry URL, credential, and host platform for
+five minutes. Fresh results require no registry requests. Tags and indexes are revalidated every
+five minutes when discovery runs, and repository catalog membership every fifteen minutes.
+Discovery uses `ETag` validators when available and can reuse unchanged indexes by comparing the
+registry's manifest digest. Optional `HEAD` probes share a four-second budget per registry refresh.
+When a probe fails or the budget runs out, discovery uses `GET` for the remaining tags.
+Metadata requests ask intermediary caches to revalidate. Discovery
+stores only the catalog and tag fields needed for reuse. Failed or partial scans don't make a
+snapshot fresh. Discovery skips caching when `Cache-Control` or `Vary: *` prohibits reuse, or when
+`Cache-Control` or `Expires` would
+require revalidation sooner than the discovery interval. A `304 Not Modified` response retains the
+previous policy for headers it omits. Credentials aren't stored in the cache.
+Discovery also skips caching when an anonymous catalog requires a negotiated bearer grant,
+so a later scan cannot combine cached catalog pages with metadata it cannot check against that grant.
+
+Each registry URL and host platform has one anonymous snapshot slot and up to sixteen
+credential-bound slots. A successful refresh replaces any prior snapshot in its slot under
+the same lock. A different credential can't read that prior snapshot through the cache, even
+if both credentials map to the same slot. Each snapshot is limited to 32 MiB.
+On Windows, discovery uses a private cache subtree and doesn't reuse entries readable by
+untrusted users.
+
+Set `DSC_OCI_DISCOVERY_REFRESH=1` before starting DSC to revalidate discovery metadata immediately.
+When a registry needs a refresh, discovery waits up to two seconds for its cache lock,
+independently of the registry retry budget. If it can't acquire the lock, DSC warns and skips
+that registry.
+Refreshing doesn't reinstall or update already installed resources.
 
 Annotation metadata is returned through the Discover operation's `resourceMetadata` property.
 DSC imports it without executable commands, resource content, schemas, or local paths. Adapted
