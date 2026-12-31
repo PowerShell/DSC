@@ -429,7 +429,7 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
             }
         }
 
-        It 'reports <Diagnostic> with either transport' -ForEach @(
+        It 'redacts <Diagnostic> with either transport' -ForEach @(
             @{ Operation = 'get'; ScriptText = 'if ('; Diagnostic = 'Script has syntax errors' }
             @{ Operation = 'test'; ScriptText = '"not a boolean"'; Diagnostic = 'Test operation did not return a single boolean value' }
         ) {
@@ -441,7 +441,13 @@ Describe 'PSScript DSC transport for <ResourceName>' -ForEach $hosts {
             $errorLog = Get-Content -LiteralPath $errorPath -Raw
             $exitCode | Should -Be 2 -Because $errorLog
             $output | Should -BeNullOrEmpty
-            $errorLog | Should -Match $Diagnostic
+            $redactedDiagnostic = if ($Reuse -eq 'true') {
+                'JSON-RPC resource diagnostic details are redacted'
+            } else {
+                'Child process diagnostic details are redacted'
+            }
+            $errorLog | Should -Match "ERROR.*$redactedDiagnostic"
+            $errorLog | Should -Not -Match $Diagnostic
         }
     }
 }

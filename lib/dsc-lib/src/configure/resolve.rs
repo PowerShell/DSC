@@ -9,14 +9,14 @@ use super::{
         Configuration, DataType, IntOrExpression, MicrosoftDscMetadata, Resource, ValueOrCopy,
     },
     context::{Context, ProcessMode},
-    depends_on::get_type_and_name,
+    depends_on::{invalid_dependency, parse_dependency},
     include::{self, Include, IncludeKind},
+    validate_configuration_document_with_diagnostics,
 };
 use crate::{
     discovery::Discovery,
     dscerror::DscError,
-    dscresources::dscresource::validate_json,
-    parser::Statement,
+    parser::{Statement, evaluate_with_redacted_diagnostics},
     progress::ProgressFormat,
     schemas::dsc_repo::{DscRepoSchema, RecognizedSchemaVersion, SchemaForm, SchemaUriPrefix},
     types::{FullyQualifiedTypeName, SemanticVersion},
@@ -40,7 +40,11 @@ impl Configurator {
     /// # Errors
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_resolve(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
-        let mut configurator = Self::new_for_include(json, dsc_version)?;
+        Self::new_for_resolve_with_sensitivity(json, dsc_version, false)
+    }
+
+    fn new_for_resolve_with_sensitivity(json: &str, dsc_version: SemanticVersion, sensitive: bool) -> Result<Self, DscError> {
+        let mut configurator = Self::new_for_include_with_sensitivity(json, dsc_version, sensitive)?;
         configurator.context.process_mode =
             ProcessMode::StaticResolution(Box::new(ProcessMode::Normal));
         Ok(configurator)
@@ -52,9 +56,18 @@ impl Configurator {
     /// # Errors
     /// Returns an error for an invalid document or an unsatisfied DSC version requirement.
     pub fn new_for_include(json: &str, dsc_version: SemanticVersion) -> Result<Self, DscError> {
+        Self::new_for_include_with_sensitivity(json, dsc_version, true)
+    }
+
+    fn new_for_include_with_sensitivity(json: &str, dsc_version: SemanticVersion, sensitive: bool) -> Result<Self, DscError> {
         let value: Value = serde_json::from_str(json)?;
-        validate_document(&value)?;
-        let config: Configuration = serde_json::from_value(value)?;
+        validate_document(&value, sensitive)?;
+        let config = || Ok(serde_json::from_value::<Configuration>(value)?);
+        let config = if sensitive {
+            evaluate_with_redacted_diagnostics(config, || t!("configure.resolve.includeLoadFailed").to_string())?
+        } else {
+            config()?
+        };
         if let Some(required) = config.directives.as_ref().and_then(|d| d.version.as_ref())
             && !required.matches(&dsc_version)
         {
@@ -69,6 +82,7 @@ impl Configurator {
         }
         let mut context = Context::new();
         context.dsc_version = dsc_version;
+        context.inherited_sensitive_inputs = sensitive;
         Ok(Self {
             json: json.to_owned(),
             config,
@@ -118,7 +132,7 @@ impl Configurator {
                 DscError::Validation(
                     t!(
                         "configure.resolve.resourceError",
-                        name = resource.name,
+                        name = self.context.diagnostic_expression(&resource.name),
                         error = error
                     )
                     .to_string(),
@@ -142,13 +156,17 @@ impl Configurator {
             }
             if let Some(dependencies) = &mut resource.depends_on {
                 for dependency in dependencies {
-                    let identity = get_type_and_name(dependency)?;
+                    let identity = parse_dependency(dependency, self.context.diagnostic_expression(dependency) != dependency)?;
                     let (resource_type, name) = replacements.get(&identity).unwrap_or(&identity);
+                    let sensitive = self.context.is_sensitive_name(dependency);
                     *dependency = resource_id(resource_type, name);
+                    if sensitive {
+                        self.context.mark_sensitive_name(dependency.clone());
+                    }
                 }
             }
         }
-        config.resources = order_resources(resources)?;
+        config.resources = order_resources(resources, &self.context)?;
         let excluded: HashSet<_> = excluded
             .into_iter()
             .map(|id| replacements.get(&id).cloned().unwrap_or(id))
@@ -160,7 +178,7 @@ impl Configurator {
             if let Some(dependencies) = &mut resource.depends_on {
                 let mut resolved = Vec::new();
                 for dependency in dependencies.iter() {
-                    let identity = get_type_and_name(dependency)?;
+                    let identity = parse_dependency(dependency, self.context.diagnostic_expression(dependency) != dependency)?;
                     if !excluded.contains(&identity) {
                         resolved.push(dependency_expression(&identity.0, &identity.1));
                     }
@@ -172,27 +190,29 @@ impl Configurator {
         if let Some(outputs) = &mut config.outputs {
             let mut resolved = HashMap::new();
             for (name, output) in outputs.iter() {
-                if let Some(condition) = &output.condition
-                    && self
-                        .statement_parser
-                        .parse_and_execute(condition, &self.context)?
-                        != Value::Bool(true)
-                {
-                    continue;
+                let secure = matches!(output.r#type, DataType::SecureString | DataType::SecureObject);
+                let secure_output_error = || t!("configure.resolve.secureOutputEvaluationFailed", name = name).to_string();
+                if let Some(condition) = &output.condition {
+                    let mut evaluate = || self.statement_parser.parse_and_execute(condition, &self.context);
+                    let condition = if secure { evaluate_with_redacted_diagnostics(evaluate, secure_output_error)? } else { evaluate()? };
+                    if condition != Value::Bool(true) {
+                        continue;
+                    }
                 }
                 let ValueOrCopy::Value(expression) = &output.value_or_copy else {
                     return Err(DscError::NotSupported(
                         t!("configure.mod.copyNotSupported", name = name).to_string(),
                     ));
                 };
-                let value = self
-                    .statement_parser
-                    .parse_and_execute(expression, &self.context)?;
+                let evaluate = || self.statement_parser.parse_and_execute(expression, &self.context);
+                let value = if secure {
+                    evaluate_with_redacted_diagnostics(evaluate, secure_output_error)?
+                } else {
+                    let mut evaluate = evaluate;
+                    evaluate()?
+                };
                 // Secure outputs are suppressed by deployment, not validated as parameter wrappers.
-                if !matches!(
-                    output.r#type,
-                    DataType::SecureString | DataType::SecureObject
-                ) {
+                if !secure {
                     super::validate_parameter_type(name, &value, &output.r#type)?;
                 }
                 let mut output = output.clone();
@@ -205,7 +225,9 @@ impl Configurator {
         config.parameters = None;
         config.variables = None;
         config.functions = None;
-        validate_document(&serde_json::to_value(&config)?)?;
+        let sensitive = self.context.has_sensitive_expression_inputs()
+            || self.statement_parser.value_may_use_sensitive_inputs(&serde_json::to_value(&self.config)?, &self.context);
+        validate_document(&serde_json::to_value(&config)?, sensitive)?;
         Ok(config)
     }
 
@@ -239,7 +261,9 @@ impl Configurator {
                     t!("configure.resolve.invalidCopyCount").to_string(),
                 ));
             }
-            let saved = self.context.clone();
+            let saved_mode = self.context.process_mode.clone();
+            let saved_copy = self.context.copy.clone();
+            let saved_loop_name = self.context.copy_current_loop_name.clone();
             self.context.process_mode.set(ProcessMode::Copy);
             self.context.copy_current_loop_name.clone_from(&copy.name);
             for index in 0..count {
@@ -263,35 +287,38 @@ impl Configurator {
                     preserve_properties,
                 )?;
             }
-            self.context = saved;
+            self.context.process_mode = saved_mode;
+            self.context.copy = saved_copy;
+            self.context.copy_current_loop_name = saved_loop_name;
             return Ok(());
         }
         let mut resource = resource.clone();
-        resource.name = self
+        let (name, redact) = self
             .statement_parser
-            .parse_and_execute(&resource.name, &self.context)?
+            .parse_and_execute_with_redaction(&resource.name, &self.context);
+        let sensitive_name = redact && super::value_is_expression(&resource.name);
+        resource.name = name?
             .as_str()
             .ok_or_else(|| {
                 DscError::Validation(t!("configure.mod.nameResultNotString").to_string())
             })?
             .to_owned();
+        if sensitive_name {
+            self.context.mark_sensitive_name(resource.name.clone());
+        }
         if let Some(dependencies) = &mut resource.depends_on {
             for dependency in dependencies {
-                *dependency = self
+                let (result, redact) = self
                     .statement_parser
-                    .parse_and_execute(dependency, &self.context)?
+                    .parse_and_execute_with_redaction(dependency, &self.context);
+                *dependency = result?
                     .as_str()
-                    .ok_or_else(|| {
-                        DscError::Validation(
-                            t!(
-                                "configure.dependsOn.syntaxIncorrect",
-                                dependency = dependency
-                            )
-                            .to_string(),
-                        )
-                    })?
+                    .ok_or_else(|| invalid_dependency(dependency, redact))?
                     .to_owned();
-                get_type_and_name(dependency)?;
+                parse_dependency(dependency, redact)?;
+                if redact {
+                    self.context.mark_sensitive_name(dependency.clone());
+                }
             }
         }
         if let Some(condition) = &resource.condition
@@ -341,46 +368,61 @@ impl Configurator {
         });
         let property_context = copy_context.as_ref().unwrap_or(&self.context);
         let properties = resource.properties.take();
+        let sensitive = property_context.has_sensitive_expression_inputs() || properties.as_ref().is_some_and(|properties| {
+            properties.values().any(|value| self.statement_parser.value_may_use_sensitive_inputs(value, property_context))
+        });
         resource.properties = if resource.resource_type == INCLUDE {
             let mut descriptor = properties.unwrap_or_default();
+            let sensitive_path = sensitive || ["configurationFile", "parametersFile"].iter().any(|key| {
+                descriptor.get(*key).is_some_and(super::value_contains_expression)
+            });
             // Includes are ordinary resources: inline configurations receive a parent pass.
             for value in descriptor.values_mut() {
-                *value = evaluate_value(&mut self.statement_parser, property_context, value)?;
+                *value = evaluate_without_input_diagnostics(&resource.resource_type, || {
+                    evaluate_value(&mut self.statement_parser, property_context, value)
+                })?;
             }
-            let input = serde_json::to_string(&descriptor)?;
-            let include: Include = serde_json::from_str(&input)?;
-            let (parameters, document) =
-                include::get_contents(&input, base).map_err(DscError::Validation)?;
-            let parameters = parameters
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?;
-            let child_base;
-            let mut path = None;
-            if let IncludeKind::ConfigurationFile(file) = include.configuration {
-                let file = include::normalize_path(Path::new(&file), base)
-                    .map_err(DscError::Validation)?
-                    .canonicalize()?;
-                if files.contains(&file) {
-                    let mut chain: Vec<_> = files.iter().map(|p| p.display().to_string()).collect();
-                    chain.push(file.display().to_string());
+            let load = || {
+                let input = serde_json::to_string(&descriptor)?;
+                let include: Include = serde_json::from_str(&input)?;
+                let (parameters, document) =
+                    include::get_contents(&input, base).map_err(DscError::Validation)?;
+                let parameters = parameters.as_deref().map(serde_json::from_str).transpose()?;
+                let path = if let IncludeKind::ConfigurationFile(file) = include.configuration {
+                    Some(include::normalize_path(Path::new(&file), base)
+                        .map_err(DscError::Validation)?.canonicalize()?)
+                } else {
+                    None
+                };
+                Ok((parameters, document, path))
+            };
+            let (parameters, document, path) =
+                evaluate_with_redacted_diagnostics(load, || t!("configure.resolve.includeLoadFailed").to_string())?;
+            let child_base = if let Some(file) = &path {
+                if files.contains(file) {
+                    let chain = if sensitive_path {
+                        crate::configure::parameters::SECURE_VALUE_REDACTED.to_string()
+                    } else {
+                        files.iter().chain(std::iter::once(file))
+                            .map(|p| p.display().to_string()).collect::<Vec<_>>().join(" -> ")
+                    };
                     return Err(DscError::Validation(
-                        t!("configure.resolve.includeCycle", chain = chain.join(" -> "))
+                        t!("configure.resolve.includeCycle", chain = chain)
                             .to_string(),
                     ));
                 }
-                child_base = file.parent().unwrap_or(base).to_path_buf();
                 files.push(file.clone());
-                path = Some(file);
+                file.parent().unwrap_or(base)
             } else {
-                child_base = base.to_path_buf();
-            }
+                base
+            };
             let child = self.resolve_child(
                 &document,
                 parameters.as_ref(),
-                &child_base,
+                child_base,
                 files,
                 preserve_properties,
+                true,
             )?;
             if path.is_some() {
                 files.pop();
@@ -393,7 +435,7 @@ impl Configurator {
             )
         } else if resource.resource_type == GROUP || resource.resource_type == ASSERTION {
             let document = serde_json::to_string(&properties.unwrap_or_default())?;
-            let child = self.resolve_child(&document, None, base, files, preserve_properties)?;
+            let child = self.resolve_child(&document, None, base, files, preserve_properties, true)?;
             Some(
                 serde_json::to_value(child)?
                     .as_object()
@@ -406,11 +448,13 @@ impl Configurator {
             properties
                 .as_ref()
                 .map(|properties| {
-                    let value = evaluate_value(
-                        &mut self.statement_parser,
-                        property_context,
-                        &Value::Object(properties.clone()),
-                    )?;
+                    let value = evaluate_without_input_diagnostics(&resource.resource_type, || {
+                        evaluate_value(
+                            &mut self.statement_parser,
+                            property_context,
+                            &Value::Object(properties.clone()),
+                        )
+                    })?;
                     Ok::<_, DscError>(
                         escape_literals(value)?
                             .as_object()
@@ -436,24 +480,32 @@ impl Configurator {
         base: &Path,
         files: &mut Vec<PathBuf>,
         preserve_properties: &[FullyQualifiedTypeName],
+        sensitive: bool,
     ) -> Result<Configuration, DscError> {
-        let json = parse_input_to_json(document)?;
-        let mut child = Self::new_for_resolve(&json, self.context.dsc_version.clone())?;
+        let json = if sensitive {
+            evaluate_with_redacted_diagnostics(|| parse_input_to_json(document), || {
+                t!("configure.resolve.includeLoadFailed").to_string()
+            })?
+        } else {
+            parse_input_to_json(document)?
+        };
+        let mut child = Self::new_for_resolve_with_sensitivity(&json, self.context.dsc_version.clone(), sensitive)?;
         child.set_context(parameters)?;
         child.resolve_inner(base, files, preserve_properties)
     }
 }
 
-fn validate_document(value: &Value) -> Result<(), DscError> {
+fn validate_document(value: &Value, hide_document: bool) -> Result<(), DscError> {
     let schema = Configuration::generate_schema(
         RecognizedSchemaVersion::default(),
         SchemaForm::Bundled,
         SchemaUriPrefix::AkaDotMs,
     );
-    // Secure defaults have not been wrapped yet, so don't trace the input document.
-    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        validate_json("Configuration", &serde_json::to_value(schema)?, value)
-    })
+    validate_configuration_document_with_diagnostics(&serde_json::to_value(schema)?, value, hide_document)
+}
+
+fn evaluate_without_input_diagnostics(resource_type: &FullyQualifiedTypeName, evaluate: impl FnOnce() -> Result<Value, DscError>) -> Result<Value, DscError> {
+    evaluate_with_redacted_diagnostics(evaluate, || t!("configure.resolve.inputEvaluationFailed", resource_type = resource_type).to_string())
 }
 
 pub(super) fn evaluate_value(
@@ -518,7 +570,7 @@ fn dependency_expression(resource_type: &str, name: &str) -> String {
     )
 }
 
-fn order_resources(resources: Vec<Resource>) -> Result<Vec<Resource>, DscError> {
+fn order_resources(resources: Vec<Resource>, context: &Context) -> Result<Vec<Resource>, DscError> {
     let mut identities = HashMap::new();
     for (index, resource) in resources.iter().enumerate() {
         if identities
@@ -531,7 +583,7 @@ fn order_resources(resources: Vec<Resource>) -> Result<Vec<Resource>, DscError> 
             return Err(DscError::Validation(
                 t!(
                     "configure.dependsOn.duplicateResource",
-                    name = resource.name,
+                    name = context.diagnostic_expression(&resource.name),
                     type_name = resource.resource_type
                 )
                 .to_string(),
@@ -541,7 +593,7 @@ fn order_resources(resources: Vec<Resource>) -> Result<Vec<Resource>, DscError> 
     let mut result = Vec::new();
     let mut states = vec![0; resources.len()];
     for index in 0..resources.len() {
-        visit(index, &resources, &identities, &mut states, &mut result)?;
+        visit(index, &resources, &identities, &mut states, &mut result, context)?;
     }
     Ok(result)
 }
@@ -552,6 +604,7 @@ fn visit(
     identities: &HashMap<ResourceIdentity, usize>,
     states: &mut [u8],
     result: &mut Vec<Resource>,
+    context: &Context,
 ) -> Result<(), DscError> {
     let resource = &resources[index];
     match states[index] {
@@ -560,7 +613,7 @@ fn visit(
             return Err(DscError::Validation(
                 t!(
                     "configure.dependsOn.circularDependency",
-                    resource = resource.name
+                    resource = context.diagnostic_expression(&resource.name)
                 )
                 .to_string(),
             ));
@@ -569,18 +622,18 @@ fn visit(
     }
     states[index] = 1;
     for id in resource.depends_on.iter().flatten() {
-        let identity = get_type_and_name(id)?;
+        let identity = parse_dependency(id, context.has_sensitive_expression_inputs() || context.is_sensitive_name(id))?;
         let dependency_index = identities.get(&identity).ok_or_else(|| {
             DscError::Validation(
                 t!(
                     "configure.dependsOn.dependencyNotFound",
-                    dependency_name = id,
-                    resource_name = resource.name
+                    dependency_name = context.diagnostic_expression(id),
+                    resource_name = context.diagnostic_expression(&resource.name)
                 )
                 .to_string(),
             )
         })?;
-        visit(*dependency_index, resources, identities, states, result)?;
+        visit(*dependency_index, resources, identities, states, result, context)?;
     }
     states[index] = 2;
     result.push(resource.clone());
@@ -747,6 +800,26 @@ mod tests {
     }
 
     #[test]
+    fn static_resolve_hides_sensitive_child_binding_errors() {
+        let parent = Configurator::new_for_resolve(
+            &document(json!([])).to_string(), "3.4.0".parse().unwrap(),
+        ).unwrap();
+        let mut child = document(json!([]));
+        child["parameters"] = json!({"count": {"type": "int", "minValue": 90000, "defaultValue": 54321}});
+        let child = child.to_string();
+        let supplied = json!({"parameters": {"count": 65432}});
+        for (parameters, rejected) in [(Some(&supplied), "65432"), (None, "54321")] {
+            let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], false)
+                .unwrap_err().to_string();
+            assert!(error.contains("minimum value"), "{error}");
+            let error = parent.resolve_child(&child, parameters, Path::new("."), &mut vec![], &[], true)
+                .unwrap_err().to_string();
+            assert!(error.contains("binding details are redacted"), "{error}");
+            assert!(!error.contains(rejected), "{error}");
+        }
+    }
+
+    #[test]
     fn static_resolve_assertion_uses_child_scope() {
         let mut child = document(json!([{
             "type":"Unknown/Resource","name":"Child","properties":{"text":"[parameters('text')]"}
@@ -821,11 +894,11 @@ mod tests {
             Configurator::new_for_include(&config.to_string(), "3.4.0".parse().unwrap()).unwrap();
         configurator.set_context(None).unwrap();
         assert_eq!(
-            configurator.context.parameters["text"].0,
+            configurator.context.parameters()["text"].0,
             std::env::var("PATH").unwrap()
         );
         assert_eq!(
-            configurator.context.variables["text"],
+            *configurator.context.variable("text").unwrap(),
             std::env::var("PATH").unwrap()
         );
         assert!(configurator.resolve(Path::new("."), &[]).is_err());

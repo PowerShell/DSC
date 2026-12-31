@@ -41,8 +41,8 @@ impl Function for Variables {
         }
 
         if let Some(key) = args[0].as_str() {
-            if context.variables.contains_key(key) {
-                Ok(context.variables[key].clone())
+            if let Some(value) = context.variable(key) {
+                Ok(value.clone())
             } else {
                 Err(DscError::Parser(t!("functions.variables.keyNotFound", key = key).to_string()))
             }
@@ -61,7 +61,7 @@ mod tests {
     fn valid_variable() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
-        context.variables.insert("hello".to_string(), "world".into());
+        context.insert_variable("hello".to_string(), "world".into(), false);
         let result = parser.parse_and_execute("[variables('hello')]", &context).unwrap();
         assert_eq!(result, "world");
     }

@@ -42,8 +42,8 @@ impl Function for Reference {
         }
 
         if let Some(key) = args[0].as_str() {
-            if context.references.contains_key(key) {
-                Ok(context.references[key].clone())
+            if let Some(value) = context.reference(key) {
+                Ok(value.clone())
             } else {
                 Err(DscError::Parser(t!("functions.reference.keyNotFound", key = key).to_string()))
             }
@@ -62,7 +62,7 @@ mod tests {
     fn valid_resourceid() {
         let mut parser = Statement::new().unwrap();
         let mut context = Context::new();
-        context.references.insert("foo:bar".to_string(), "baz".into());
+        context.insert_reference("foo:bar".to_string(), "baz".into(), false);
         let result = parser.parse_and_execute("[reference('foo:bar')]", &context).unwrap();
         assert_eq!(result, "baz");
     }

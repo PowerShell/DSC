@@ -111,6 +111,12 @@ results. The list output uses `null` for unavailable implementation, manifest, a
 }
 ```
 
+### installContext
+
+Optional opaque string for the installer. DSC forwards it unchanged when it installs the selected
+remote resource. Do not include credentials. DSC does not include this field in
+`dsc resource list` output.
+
 ### registry
 
 The friendly name of the registry containing a discovered resource. DSC includes this value in

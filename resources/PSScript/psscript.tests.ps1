@@ -21,6 +21,10 @@ BeforeDiscovery {
 }
 
 Describe 'Tests for PSScript resource' {
+    BeforeAll {
+        $redactedDiagnostic = '(?:JSON-RPC resource|Child process) diagnostic details are redacted'
+    }
+
     It 'Get operation returns the script content for <resourceType>' -TestCases $testCases {
         param($resourceType)
 
@@ -109,7 +113,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 2 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $result | Should -BeNullOrEmpty -Because "Test operation should return an error"
         $errorLog = Get-Content $TestDrive/error.txt -Raw
-        $errorLog | Should -BeLike '*ERROR*:*Test operation did not return a single boolean value.*' -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'Test operation did not return a single boolean value'
     }
 
     It 'Test operation returns error for multiple boolean results for <resourceType>' -TestCases $testCases {
@@ -124,7 +129,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 2 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $result | Should -BeNullOrEmpty -Because "Test operation should return an error"
         $errorLog = Get-Content $TestDrive/error.txt -Raw
-        $errorLog | Should -BeLike '*ERROR*:*Test operation did not return a single boolean value.*' -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'Test operation did not return a single boolean value'
     }
 
     It 'Empty setScript is ignored for <resourceType>' -TestCases $testCases {
@@ -190,8 +196,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
-        $errorLog | Should -BeLike '*WARN*:*This is a warning*' -Because $errorLog
-        $errorLog | Should -BeLike '*WARN*:*This is second warning*' -Because $errorLog
+        [regex]::Matches($errorLog, "\bWARN\b.*$redactedDiagnostic").Count | Should -Be 2 -Because $errorLog
+        $errorLog | Should -Not -Match 'This is (a|second) warning'
     }
 
     It 'Write-Error shows up as error traces for <resourceType>' -TestCases $testCases {
@@ -206,7 +212,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 2 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*ERROR*:*This is an error*' -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'This is an error'
     }
 
     It 'Write-Verbose shows up as info traces for <resourceType>' -TestCases $testCases {
@@ -220,7 +227,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*INFO*:*This is a verbose message*' -Because $errorLog
+        $errorLog | Should -Match "\bINFO\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'This is a verbose message'
     }
 
     It 'Write-Debug shows up as debug traces for <resourceType>' -TestCases $testCases {
@@ -234,7 +242,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*DEBUG*:*This is a debug message*' -Because $errorLog
+        $errorLog | Should -Match "\bDEBUG\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'This is a debug message'
     }
 
     It 'Write-Information shows up as trace traces for <resourceType>' -TestCases $testCases {
@@ -249,7 +258,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*TRACE*:*This is an information message*' -Because $errorLog
+        $errorLog | Should -Match "\bTRACE\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'This is an information message'
     }
 
     It 'A thrown exception results in an error for <resourceType>' -TestCases $testCases {
@@ -263,7 +273,8 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 2 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*ERROR*:*This is an exception*' -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'This is an exception'
     }
 
     It 'Sample config works' {
@@ -302,7 +313,8 @@ Describe 'Tests for PSScript resource' {
         dsc resource get -r $resourceType -i $yaml 2> $TestDrive/error.txt | ConvertFrom-Json
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $LASTEXITCODE | Should -Be 2 -Because $errorLog
-        $errorLog | Should -BeLike '*ERROR*:*Input was provided but script does not have a parameter to accept input.*' -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'Input was provided but script does not have a parameter to accept input'
     }
 
     It 'Param without input is an error for <resourceType>' -TestCases $testCases {
@@ -316,7 +328,8 @@ Describe 'Tests for PSScript resource' {
         dsc resource get -r $resourceType -i $yaml 2> $TestDrive/error.txt | ConvertFrom-Json
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $LASTEXITCODE | Should -Be 2 -Because $errorLog
-        $errorLog | Should -BeLike "*ERROR*:*Script has a parameter 'inputObj' but no input was provided.*" -Because $errorLog
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match "Script has a parameter 'inputObj' but no input was provided"
     }
 
     It 'Write-Host results in an info message for <resourceType>' -TestCases $testCases {
@@ -332,9 +345,9 @@ Describe 'Tests for PSScript resource' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $errorLog = Get-Content $TestDrive/error.txt -Raw
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        $errorLog | Should -BeLike '*WARN*:*This is a warning*' -Because $errorLog
-        $errorLog | Should -BeLike '*INFO*:*This is a host message*' -Because $errorLog
-        $errorLog | Should -BeLike '*INFO*:*This is a verbose message*' -Because $errorLog
+        $errorLog | Should -Match "\bWARN\b.*$redactedDiagnostic"
+        [regex]::Matches($errorLog, "\bINFO\b.*$redactedDiagnostic").Count | Should -Be 2 -Because $errorLog
+        $errorLog | Should -Not -Match 'This is a (warning|host message|verbose message)'
     }
 
     It 'Non-terminating errors do not cause script to fail' -TestCases $testCases {
@@ -351,7 +364,8 @@ Describe 'Tests for PSScript resource' {
         $result.actualState.output.GetType().Name | Should -Be 'String'
         $result.actualState.output | Should -BeExactly "This should still be output"
         $errorLog = Get-Content $TestDrive/error.txt -Raw
-        $errorLog | Should -BeLike '*DEBUG*:*Non-terminating errors occurred during script execution.*' -Because $errorLog
+        $errorLog | Should -Match "\bDEBUG\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'Non-terminating errors occurred during script execution'
     }
 
     It 'Terminating errors result in an error for <resourceType>' -TestCases $testCases {
@@ -364,6 +378,8 @@ Describe 'Tests for PSScript resource' {
         $result = dsc resource get -r $resourceType -i $yaml 2> $TestDrive/error.txt | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 2 -Because (Get-Content $TestDrive/error.txt -Raw | Out-String)
         $result.actualState.output.Count | Should -Be 0 -Because ($result | ConvertTo-Json | Out-String)
-        (Get-Content $TestDrive/error.txt -Raw) | Should -BeLike '*ERROR*:*Cannot find path*'
+        $errorLog = Get-Content $TestDrive/error.txt -Raw
+        $errorLog | Should -Match "\bERROR\b.*$redactedDiagnostic"
+        $errorLog | Should -Not -Match 'Cannot find path'
     }
 }

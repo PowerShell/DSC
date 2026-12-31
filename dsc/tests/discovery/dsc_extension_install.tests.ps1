@@ -95,13 +95,17 @@ Describe 'Install extensions' {
                 network = $true
                 executable = (Get-Command pwsh).Source
                 args = @('-NoProfile', '-NonInteractive', '-Command', @'
-@{
+$discovered = @{
     resourceMetadata = @{
         type = 'Test.Install/Example'; version = '1.2.3'; kind = 'resource'; capabilities = @('get')
     }
     registry = 'install-test'
     installer = 'Test/Installer'
-} | ConvertTo-Json -Depth 10 -Compress
+}
+if ($env:DSC_INSTALL_TEST_MODE -eq 'pin') {
+    $discovered.installContext = 'opaque discovery context'
+}
+$discovered | ConvertTo-Json -Depth 10 -Compress
 '@)
             }
         } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json')
@@ -190,7 +194,7 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $LASTEXITCODE | Should -Be 0
         $resource.installer | Should -BeExactly 'Test/Installer'
         Join-Path $fixture 'install.log' | Should -Not -Exist
-        $cache | Should -Not -Exist
+        Join-Path $cache 'resource' | Should -Not -Exist
     }
 
     It 'Validates command and JSON-RPC installers with the <SchemaKind> schema' -ForEach @(
@@ -297,13 +301,58 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
                 Join-Path $schemaDirectory 'extension\input\install.json'
             ) -Raw)
         )
-        $json = @{
+        $request = @{
             type = 'Test/Resource'
             version = $Version
             registry = 'test'
-        } | ConvertTo-Json
-        $instance = [System.Text.Json.Nodes.JsonNode]::Parse($json)
-        $schema.Evaluate($instance, $options).IsValid | Should -BeTrue
+        }
+        foreach ($case in @(
+            @{ Valid = $true }
+            @{ Value = 'opaque discovery context'; Valid = $true }
+            @{ Value = 42; Valid = $false }
+        )) {
+            if ($case.ContainsKey('Value')) {
+                $request.installContext = $case.Value
+            }
+            $instance = [System.Text.Json.Nodes.JsonNode]::Parse(($request | ConvertTo-Json))
+            $schema.Evaluate($instance, $options).IsValid | Should -Be $case.Valid
+        }
+    }
+
+    It 'Validates install context in the regenerated discovery schemas' {
+        $forms = @{
+            Canonical = 'extension/stdout/discover.json'
+            Bundle = 'bundled/extension/stdout/discover.json'
+            EditorBundle = 'bundled/extension/stdout/discover.vscode.json'
+        }
+        $sets = foreach ($form in $forms.Keys) {
+            @{ Name = $form; Root = $schemaDirectory; Form = $form }
+        }
+        $cases = foreach ($case in @(
+            @{ Id = 'omitted'; Valid = $true }
+            @{ Id = 'string'; Value = 'opaque discovery context'; Valid = $true }
+            @{ Id = 'number'; Value = 42; Valid = $false }
+        )) {
+            $record = @{
+                registry = 'test'
+                resourceMetadata = @{ type = 'Test/Resource'; version = '1.2.3'; kind = 'resource'; capabilities = @('get') }
+            }
+            if ($case.ContainsKey('Value')) {
+                $record.installContext = $case.Value
+            }
+            $expect = @{}
+            foreach ($form in $forms.Keys) {
+                $expect[$form] = @{ valid = $case.Valid }
+                if (!$case.Valid) {
+                    $expect[$form].diagnostic = @{ instancePointer = '/installContext'; keyword = 'type' }
+                }
+            }
+            @{ id = $case.Id; instance = $record; checks = @(@{ schema = $forms; expect = $expect }) }
+        }
+        $caseFile = Join-Path $TestDrive 'discover-install-context.json'
+        @{ cases = $cases } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $caseFile
+        $result = & "$PSScriptRoot\..\..\..\.github\skills\update-schemas\tools\Test-DscSchemaCase.ps1" -CaseFile $caseFile -SchemaSet $sets
+        $result.Outcome | Should -Be 'Passed' -Because ($result.Cases | ConvertTo-Json -Depth 12 -Compress)
     }
 
     It 'Reacquires a cached version evicted during adapter discovery before selection protection' {
@@ -371,7 +420,12 @@ if (Test-Path -LiteralPath $VersionDirectory) {
         }
         & $dscCommand @arguments 2> (Join-Path $fixture 'error.log')
         $LASTEXITCODE | Should -Not -Be 0
-        Get-Content (Join-Path $fixture 'error.log') -Raw | Should -Match 'cache it before running what-if'
+        $expectedError = if ($Mode -eq 'grouped config') {
+            'Resource validation failed; invocation details are redacted'
+        } else {
+            'cache it before running what-if'
+        }
+        Get-Content (Join-Path $fixture 'error.log') -Raw | Should -Match $expectedError
         Join-Path $fixture 'install.log' | Should -Not -Exist
     }
 
@@ -404,10 +458,14 @@ if (Test-Path -LiteralPath $VersionDirectory) {
         }
     }
 
-    It 'Installs using <Transport> and reuses the cached resource without either extension' -ForEach @(
-        @{ Transport = 'command' }
-        @{ Transport = 'JSON-RPC' }
+    It 'Installs using <Transport> with context=<WithContext> and reuses the cached resource' -ForEach @(
+        @{ Transport = 'command'; WithContext = $false }
+        @{ Transport = 'command'; WithContext = $true }
+        @{ Transport = 'JSON-RPC'; WithContext = $true }
     ) {
+        if ($WithContext) {
+            $env:DSC_INSTALL_TEST_MODE = 'pin'
+        }
         if ($Transport -eq 'JSON-RPC') {
             @'
 $ErrorActionPreference = 'Stop'
@@ -445,10 +503,15 @@ while ($line = [Console]::ReadLine()) {
         $result = & $dscCommand config get --input $configuration 2> (Join-Path $fixture 'error.log') | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath (Join-Path $fixture 'error.log') -Raw)
         $result.results[0].result.actualState.installed | Should -BeTrue
-        $request = Get-Content -LiteralPath (Join-Path $fixture 'install.log') | ConvertFrom-Json
+        $request = Get-Content -LiteralPath (Join-Path $fixture 'install.log') | ConvertFrom-Json -AsHashtable
         $request.type | Should -BeExactly 'Test.Install/Example'
         $request.version | Should -BeExactly '1.2.3'
         $request.registry | Should -BeExactly 'install-test'
+        if ($WithContext) {
+            $request.installContext | Should -BeExactly 'opaque discovery context'
+        } else {
+            $request.ContainsKey('installContext') | Should -BeFalse
+        }
         Join-Path $cache 'resource\test-package\Test.Install\Example\1.2.3\example.dsc.resource.json' | Should -Exist
         Remove-Item -LiteralPath (Join-Path $fixture 'remote.dsc.extension.json'), (Join-Path $fixture 'installer.dsc.extension.json')
         $result = & $dscCommand config get --input $configuration | ConvertFrom-Json

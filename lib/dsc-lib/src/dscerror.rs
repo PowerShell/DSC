@@ -55,6 +55,10 @@ pub enum DscError {
     #[error("{t} '{0}': {1}", t = t!("dscerror.function"))]
     FunctionArg(String, String),
 
+    /// The reason must not include any input value.
+    #[error("{t} '{0}': {1}", t = t!("dscerror.function"))]
+    ValueFreeFunctionArg(&'static str, String),
+
     #[error("{t}: {0}", t = t!("dscerror.integerConversion"))]
     IntegerConversion(#[from] std::num::ParseIntError),
 
@@ -126,6 +130,17 @@ pub enum DscError {
 
     #[error("{t}: {0}", t = t!("dscerror.parser"))]
     Parser(String),
+
+    /// A built-in argument diagnostic that contains no input values.
+    #[error("{t}: {0}", t = t!("dscerror.parser"))]
+    BuiltinArgument(String),
+
+    #[error("{t}: {reason}", t = t!("dscerror.parser"),
+        reason = t!("parser.redactedSyntaxError", line = .line, column = .column))]
+    ExpressionSyntax { line: usize, column: usize },
+
+    #[error("{t}: {message}", t = t!("dscerror.parser"))]
+    RuntimeFunctionDuringResolve { message: String },
 
     #[error("{t}: {0}", t = t!("dscerror.progress"))]
     Progress(#[from] TemplateError),
@@ -201,6 +216,9 @@ pub enum DscError {
 
     #[error("{t}: {0}", t = t!("dscerror.validation"))]
     Validation(String),
+
+    #[error("{t}: {reason}", t = t!("dscerror.validation"), reason = t!("parser.secureValueTransformation"))]
+    SecureValueTransformation,
 
     #[error(transparent)]
     WildcardTypeName(#[from] crate::types::WildcardTypeNameError),

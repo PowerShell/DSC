@@ -86,6 +86,17 @@ allOf:
           errorMessage: For manifestPath, omit registry or set it to 'local'.
 unevaluatedProperties: false
 properties:
+  # Discovery can supply opaque install context; the host keeps it with the selected resource
+  # (lib/dsc-lib/src/extensions/discover.rs:121-122, 233, 262-264).
+  installContext:
+    type: string
+    title: Install context
+    description: >-
+      Optional opaque string for the installer. DSC forwards it unchanged when it installs
+      the selected remote resource. Do not include credentials.
+    markdownDescription: |-
+      Optional opaque string for the installer. DSC forwards it unchanged when it installs
+      the selected remote resource. Do not include credentials.
   # DiscoverResult omits installer when unset
   # (c3a298e9 lib/dsc-lib/src/extensions/discover.rs:116-118).
   installer:

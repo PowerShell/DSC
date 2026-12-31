@@ -104,7 +104,7 @@ impl McpServer {
                     Ok(map) => map,
                     Err(e) => return Err(McpError::invalid_params(t!("server.invoke_dsc_resource.invalidPropertiesJson", error = e.to_string()), None)),
                 };
-                context.properties = Some(json_map);
+                context.set_resource_properties(&*resource, Some(json_map));
             }
             let result = match operation {
                 DscOperation::Get => {
