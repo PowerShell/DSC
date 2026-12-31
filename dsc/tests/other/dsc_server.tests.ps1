@@ -897,7 +897,7 @@ Describe 'Tests for DSC server' {
         $because = ($response | ConvertTo-Json -Depth 20 | Out-String)
         $response.result.structuredContent.result.result | Should -Not -BeNullOrEmpty -Because $because
         $response.result.structuredContent.result.result.resources.Count | Should -Be 2 -Because $because
-        $response.result.structuredContent.result.result.resources[0].name | Should -Be 'TestName' -Because $because
+        $response.result.structuredContent.result.result.resources[0].name | Should -Be 'TestName0' -Because $because
     }
 
     It 'Calling invoke_dsc_config with <format> JSON parameters works' -TestCases @(

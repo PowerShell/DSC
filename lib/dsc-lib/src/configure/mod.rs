@@ -417,7 +417,7 @@ pub fn add_resource_export_results_to_configuration(
                 } else {
                     &resource.type_name()
                 };
-                format!("{resource_type_short}-{i}")
+                format!("{resource_type_short} {i}")
             };
             let mut metadata = Metadata {
                 microsoft: None,

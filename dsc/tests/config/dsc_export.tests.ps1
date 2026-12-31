@@ -40,7 +40,7 @@ Describe 'resource export tests' {
         $exportedConfig.metadata.'Microsoft.DSC'.operation | Should -BeExactly 'export'
         # contentVersion on export is always 1.0.0
         $exportedConfig.contentVersion | Should -BeExactly '1.0.0'
-        $exportedConfig.resources.name | Should -BeExactly @('TestName', 'TestName', 'TestName')
+        $exportedConfig.resources.name | Should -BeExactly @('TestName0', 'TestName1', 'TestName2')
     }
 
     It 'Configuration Export can be piped to configuration Set' {
@@ -171,7 +171,7 @@ resources:
         $out = dsc config export -i $yaml | ConvertFrom-Json
         $LASTEXITCODE | Should -Be 0
         $out.resources.count | Should -Be 1
-        $out.resources[0].name | Should -BeExactly 'TestName'
+        $out.resources[0].name | Should -BeExactly 'TestName0'
         $out.resources[0].metadata.'Microsoft.DSC'.securityContext | Should -BeExactly 'elevated'
         $out.resources[0].properties.psobject.properties.name | Should -Not -Contain '_securityContext'
         $out.resources[0].properties.psobject.properties.name | Should -Not -Contain '_name'
@@ -257,5 +257,21 @@ resources:
         $LASTEXITCODE | Should -Be 0 -Because $errorlog
         @($out.resources).Count | Should -Be 3
         $errorlog | Should -Not -Match 'the engine will filter the exported instances'
+    }
+}
+
+Describe 'resource export schema validation' {
+    It 'resource <resource> exports configuration conforming to instance schema' -TestCases @(
+        @{ resource="Test/Export"; json = '{ "count": 3 }'; expected = 3 }
+        @{ resource="Test/ExportSchemaNoFiltering"; json = '{ "name": "*e*" }'; expected = 2 }
+    ){
+        param($resource, $json, $expected)
+
+        $output = dsc resource export -r $resource -i $json  2>$TESTDRIVE/error.log | ConvertFrom-Json
+        $errorlog = Get-Content "$TESTDRIVE/error.log" -Raw
+        $LASTEXITCODE | Should -Be 0 -Because $errorlog
+        $output.resources | Should -HaveCount $expected -Because 'The export must contain the expected number of instances'
+        $output.resources | Select-Object name -Unique | Should -HaveCount $expected -Because 'Instance names must be unique'
+        $output.resources.name | Should -Match '^[a-zA-Z0-9 ]+$' -Because 'Instance names match instanceName schema restrictions'
     }
 }
