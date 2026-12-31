@@ -178,9 +178,10 @@ hadErrors: false
 
 The `format()` function requires a template string that includes placeholders for argument values.
 
-Placeholders use the zero-based index of the function arguments. You can reference the same
-argument any number of times. If DSC can't resolve the placeholder index to an argument, DSC raises
-an error.
+Placeholders with an index use the zero-based index of the function arguments. You can reference
+the same argument any number of times. Placeholders without an index use the arguments in order,
+starting with the first one, and placeholders with an index don't change that order. If DSC can't
+resolve a placeholder to an argument, DSC raises an error.
 
 For more information about the syntax for defining placeholders, see
 [Placeholder syntax](#placeholder-syntax).
