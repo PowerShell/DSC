@@ -255,8 +255,10 @@ function GetExportMethod ($ResourceType, $HasFilterProperties, $ResourceTypeName
 
 .DESCRIPTION
     When a manifest names all of its exports, `Get-Module -ListAvailable` does not analyze the nested
-    modules. They then have no version, and a name without a folder gets a path in the current
-    location instead of in the module folder. Any other nested module is returned unchanged.
+    modules. A name without a folder then gets a path in the current location instead of in the
+    module folder, and a nested manifest has no root module or nested modules of its own. This
+    function looks for the file in the module folder and reads a nested manifest again. Any other
+    nested module is returned unchanged.
 #>
 function Resolve-NestedModule {
     [CmdletBinding()]
@@ -267,25 +269,100 @@ function Resolve-NestedModule {
         [PSModuleInfo]$nestedModule
     )
 
-    # Take both folders from a file path, so that a file system root keeps its separator on both sides
-    $currentLocation = (Get-Location -PSProvider FileSystem).ProviderPath
-    $unresolvedFolder = [System.IO.Path]::GetDirectoryName((Join-Path $currentLocation 'module'))
-    if ($null -ne $nestedModule.Version -or [System.IO.Path]::GetDirectoryName($nestedModule.Path) -ne $unresolvedFolder) {
+    if (-not $nestedModule.Path) {
         return $nestedModule
     }
 
-    $basePath = Join-Path $parentModule.ModuleBase ([System.IO.Path]::GetFileName($nestedModule.Path))
-    foreach ($extension in '', '.psd1', '.psm1') {
-        $candidate = $basePath + $extension
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            $resolvedModule = Get-Module -ListAvailable -Name $candidate -ErrorAction Ignore | Select-Object -First 1
-            if ($resolvedModule) {
-                return $resolvedModule
-            }
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    # Take both folders from a file path, so that a file system root keeps its separator on both sides
+    $currentLocation = (Get-Location -PSProvider FileSystem).ProviderPath
+    $unresolvedFolder = [System.IO.Path]::GetDirectoryName((Join-Path $currentLocation 'module'))
+    if ([System.IO.Path]::GetDirectoryName($nestedModule.Path) -eq $unresolvedFolder) {
+        $basePath = Join-Path $parentModule.ModuleBase ([System.IO.Path]::GetFileName($nestedModule.Path))
+        foreach ($extension in '', '.psd1', '.psm1') {
+            $candidates.Add($basePath + $extension)
+        }
+    }
+    $candidates.Add($nestedModule.Path)
+
+    foreach ($candidate in $candidates) {
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            continue
+        }
+
+        # The version does not show whether PowerShell read a nested manifest, its contents do
+        $isManifest = [System.IO.Path]::GetExtension($candidate) -eq '.psd1'
+        $isAnalyzed = -not $isManifest -or $nestedModule.RootModule -or $nestedModule.NestedModules
+        if ($candidate -eq $nestedModule.Path -and $isAnalyzed) {
+            return $nestedModule
+        }
+
+        $resolvedModule = Get-Module -ListAvailable -Name $candidate -ErrorAction Ignore | Select-Object -First 1
+        if ($resolvedModule) {
+            return $resolvedModule
         }
     }
 
     return $nestedModule
+}
+
+<#
+.SYNOPSIS
+    Returns the path of the manifest of a module, or nothing when the module has no manifest.
+
+.DESCRIPTION
+    `Get-Module -ListAvailable` reports the manifest as the path of the module. An imported module
+    reports its root module file instead, so the manifest is looked up in the module folder.
+#>
+function Get-ModuleManifestPath {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [PSModuleInfo]$module
+    )
+
+    if (-not $module.Path) {
+        return
+    }
+
+    if ([System.IO.Path]::GetExtension($module.Path) -eq '.psd1') {
+        return $module.Path
+    }
+
+    $manifestPath = Join-Path $module.ModuleBase "$($module.Name).psd1"
+    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        return $manifestPath
+    }
+}
+
+<#
+.SYNOPSIS
+    Returns the names in `DscResourcesToExport` of a manifest, which can hold wildcards.
+
+.DESCRIPTION
+    Returns nothing when the manifest cannot be read or does not have the key. The caller then
+    treats every resource as exported.
+#>
+function Get-DscResourceExport {
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$manifestPath
+    )
+
+    try {
+        $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath -ErrorAction Stop
+    }
+    catch {
+        Write-Debug -Debug -Message "Cannot read the DSC resource exports of '$manifestPath': $_"
+        return
+    }
+
+    if ($manifest.ContainsKey('DscResourcesToExport')) {
+        # the comma keeps an empty list, which exports nothing, apart from a missing key
+        return , [string[]]@($manifest.DscResourcesToExport)
+    }
 }
 
 function LoadPowerShellClassResourcesFromModule {
@@ -294,10 +371,23 @@ function LoadPowerShellClassResourcesFromModule {
         [Parameter(Mandatory = $true)]
         [PSModuleInfo]$moduleInfo,
         # The module that users import. Resources in nested modules belong to it, not to the nested file.
-        [PSModuleInfo]$owningModule = $moduleInfo
+        [PSModuleInfo]$owningModule = $moduleInfo,
+        # Receives, for each class file, the manifests that lead to it. A change in any of them can
+        # change the resources, so the cache watches them.
+        [hashtable]$manifestsByClassFile = @{},
+        # The manifests between the owning module and this module, both included
+        [string[]]$traversedManifests = @()
     )
 
     Write-Debug -Debug -Message "Loading resources from module '$($moduleInfo.Path)'"
+
+    if ($moduleInfo.Path -and [System.IO.Path]::GetExtension($moduleInfo.Path) -eq '.psd1') {
+        if ($traversedManifests -contains $moduleInfo.Path) {
+            Write-Debug -Debug -Message "Manifest '$($moduleInfo.Path)' nests itself"
+            return
+        }
+        $traversedManifests += $moduleInfo.Path
+    }
 
     if ($moduleInfo.RootModule) {
         if (".psm1", ".ps1" -notcontains ([System.IO.Path]::GetExtension($moduleInfo.RootModule)) -and
@@ -321,20 +411,54 @@ function LoadPowerShellClassResourcesFromModule {
     $Resources = [System.Collections.Generic.List[DscResourceInfo]]::new()
     $FoundResources = FindAndParseResourceDefinitions -filePath $scriptPath -moduleName $owningModule.Name -moduleVersion $version
     if ($FoundResources) {
+        if (-not $manifestsByClassFile.ContainsKey($scriptPath)) {
+            $manifestsByClassFile[$scriptPath] = [System.Collections.Generic.HashSet[string]]::new()
+        }
+        foreach ($manifest in $traversedManifests) {
+            [void]$manifestsByClassFile[$scriptPath].Add($manifest)
+        }
         foreach ($res in $FoundResources) {
             $Resources.Add($res)
         }
     }
 
     if ($moduleInfo.NestedModules) {
+        $nestedResources = [System.Collections.Generic.List[DscResourceInfo]]::new()
         foreach ($nestedModule in $moduleInfo.NestedModules) {
             $resolvedModule = Resolve-NestedModule -parentModule $moduleInfo -nestedModule $nestedModule
-            $resourcesOfNestedModules = LoadPowerShellClassResourcesFromModule -moduleInfo $resolvedModule -owningModule $owningModule
+            $nestedParameters = @{
+                moduleInfo           = $resolvedModule
+                owningModule         = $owningModule
+                manifestsByClassFile = $manifestsByClassFile
+                traversedManifests   = $traversedManifests
+            }
+            $resourcesOfNestedModules = LoadPowerShellClassResourcesFromModule @nestedParameters
             if ($resourcesOfNestedModules) {
                 foreach ($res in $resourcesOfNestedModules) {
-                    $Resources.Add($res)
+                    $nestedResources.Add($res)
                 }
             }
+        }
+
+        if (-not [object]::ReferenceEquals($moduleInfo, $owningModule)) {
+            $Resources.AddRange($nestedResources)
+            return $Resources
+        }
+
+        # Only the owning module knows which resources it exports and what users have to import
+        $manifestPath = Get-ModuleManifestPath -module $owningModule
+        $exports = if ($manifestPath) { Get-DscResourceExport -manifestPath $manifestPath }
+        foreach ($res in $nestedResources) {
+            $resourceName = $res.Name
+            if ($null -ne $exports -and -not ($exports | Where-Object { $resourceName -like $_ })) {
+                Write-Debug -Debug -Message "Module '$($owningModule.Name)' does not export '$($res.Name)' from '$($res.Module)'"
+                continue
+            }
+
+            # A nested file can depend on what the manifest loads first, such as `ScriptsToProcess`.
+            # `Module` keeps the class file.
+            $res.Path = if ($manifestPath) { $manifestPath } else { $owningModule.Path }
+            $Resources.Add($res)
         }
     }
 
@@ -484,6 +608,7 @@ function Invoke-DscCacheRefresh {
             [dscResourceCacheEntry[]]$dscResourceCacheEntries = [System.Collections.Generic.List[Object]]::new()
 
             $DscResources = [System.Collections.Generic.List[DscResourceInfo]]::new()
+            $manifestsByClassFile = @{}
             $dscResourceModulePsd1s = Get-DscModuleManifestList
             if ($null -ne $dscResourceModulePsd1s) {
                 $modules = Get-Module -ListAvailable -Name ($dscResourceModulePsd1s) -ErrorAction Ignore
@@ -498,7 +623,7 @@ function Invoke-DscCacheRefresh {
                         }
                         $modulePaths.Add($mod.Name, $selectedMod.Path)
 
-                        [System.Collections.Generic.List[DscResourceInfo]]$r = LoadPowerShellClassResourcesFromModule -moduleInfo $selectedMod
+                        [System.Collections.Generic.List[DscResourceInfo]]$r = LoadPowerShellClassResourcesFromModule -moduleInfo $selectedMod -manifestsByClassFile $manifestsByClassFile
                         if ($r) {
                             $DscResources.AddRange($r)
                         }
@@ -514,9 +639,10 @@ function Invoke-DscCacheRefresh {
                 Get-ChildItem -Recurse -File -LiteralPath $dscResource.ParentPath -Include "*.ps1", "*.psd1", "*.psm1", "*.mof" -ErrorAction Ignore | ForEach-Object {
                     $lastWriteTimes.Add($_.FullName, $_.LastWriteTime)
                 }
-                # the version comes from the module manifest, which can be outside the folder of the class file
-                $modulePath = $modulePaths[$moduleName]
-                $lastWriteTimes[$modulePath] = (Get-Item -LiteralPath $modulePath).LastWriteTime
+                # the version and the nested modules come from manifests, which can be outside the folder of the class file
+                foreach ($manifestPath in $manifestsByClassFile[$dscResource.Module]) {
+                    $lastWriteTimes[$manifestPath] = (Get-Item -LiteralPath $manifestPath).LastWriteTime
+                }
 
                 $dscResourceCacheEntries += [dscResourceCacheEntry]@{
                     Type            = "$moduleName/$($dscResource.Name)"
