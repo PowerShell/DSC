@@ -30,7 +30,7 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             param($Process, [int]$Id, [string]$Method, $RequestParams)
 
             $request = @{ jsonrpc = '2.0'; id = $Id; method = $Method; params = $RequestParams }
-            $response = Invoke-AdapterFrame $Process (ConvertTo-Json -InputObject $request -Compress -Depth 10)
+            $response = Invoke-AdapterFrame $Process (ConvertTo-Json -InputObject $request -Compress -Depth 20)
             $response.id | Should -Be $Id
             return $response
         }
@@ -61,7 +61,10 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
                 $startInfo.Environment[$key] = $testEnvironment[$key]
             }
             $null = $startInfo.Environment.Remove('DSC_ADAPTER_RPC_TEST_ISOLATION')
+            $startInfo.Environment['DSC_ADAPTER_RPC_TEST_CHANGE'] = 'original'
+            $startInfo.Environment['DSC_ADAPTER_RPC_TEST_REMOVE'] = 'original'
             $startInfo.Environment['DSC_ADAPTER_RPC_TEST_DIRECTORY'] = $adapterRoot
+            $startInfo.Environment['DSC_TRACE_LEVEL'] = 'Warn'
             return [Diagnostics.Process]::Start($startInfo)
         }
     }
@@ -85,7 +88,7 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
 
     It 'Serves all four operations over one session and survives request and resource errors' {
         $process = Start-TestAdapter
-        $null = $process.StandardError.ReadToEndAsync()
+        $diagnostics = $process.StandardError.ReadToEndAsync()
         $nativeChildId = $null
         try {
             foreach ($case in @(
@@ -115,6 +118,16 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             $invokeParams.properties = @{ name = 'RpcCheckStdin' }
             (Invoke-AdapterRequest $process 40 dsc_invoke $invokeParams).result.name | Should -BeExactly 'RpcCheckStdin'
             (Invoke-AdapterRequest $process 41 dsc_invoke $invokeParams).result.name | Should -BeExactly 'RpcCheckStdin'
+            $nested = @{ value = 'leaf' }
+            foreach ($level in 1..11) {
+                $nested = @{ next = $nested }
+            }
+            $invokeParams.properties = @{ name = 'EchoBack'; hashTableProp = $nested }
+            $actual = (Invoke-AdapterRequest $process 43 dsc_invoke $invokeParams).result.HashTableProp
+            for ($level = 0; $level -lt 9; $level++) {
+                $actual = $actual.next
+            }
+            $actual.next | Should -BeOfType ([string])
             $invokeParams.properties = $properties
             $invokeParams.operation = 'test'
             (Invoke-AdapterRequest $process 5 dsc_invoke $invokeParams).result._inDesiredState | Should -BeTrue
@@ -126,12 +139,10 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             ,$export | Should -BeOfType ([array])
             $export | Should -HaveCount 1
             $export[0].name | Should -BeExactly 'Object1'
-            if (-not $IsWindows) {
-                $invokeParams.operation = 'get'
-                $invokeParams.properties = @{ name = 'RpcCheckPipeInheritance' }
-                $nativeChildId = [int](Invoke-AdapterRequest $process 42 dsc_invoke $invokeParams).result.prop1
-                $nativeChildId | Should -BeGreaterThan 0
-            }
+            $invokeParams.operation = 'get'
+            $invokeParams.properties = @{ name = 'RpcCheckPipeInheritance' }
+            $nativeChildId = [int](Invoke-AdapterRequest $process 42 dsc_invoke $invokeParams).result.prop1
+            $nativeChildId | Should -BeGreaterThan 0
             $shutdown = Invoke-AdapterRequest $process 8 shutdown
             $shutdown.PSObject.Properties.Name | Should -Contain 'result'
             $shutdown.result | Should -BeNullOrEmpty
@@ -141,6 +152,7 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             $outputEnd = $process.StandardOutput.ReadToEndAsync()
             $outputEnd.Wait(5000) | Should -BeTrue -Because 'native children must not inherit the protocol pipe'
             $outputEnd.Result | Should -BeNullOrEmpty
+            Get-Process -Id $nativeChildId | Should -Not -BeNullOrEmpty
             $process.ExitCode | Should -Be 0
         } finally {
             if ($nativeChildId -gt 0) {
@@ -150,6 +162,11 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
                 $process.Kill($true)
             }
             $process.Dispose()
+        }
+        $diagnostics.Wait(5000) | Should -BeTrue
+        $diagnostics.Result | Should -Match 'Script failed with terminating error at line \d+ for statement'
+        if (-not $IsWindowsPowerShell) {
+            $diagnostics.Result | Should -Match 'serialization has exceeded the set depth of 10'
         }
     }
 

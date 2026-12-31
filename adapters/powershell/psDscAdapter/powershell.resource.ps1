@@ -669,6 +669,23 @@ $traceLevel = if ($env:DSC_TRACE_LEVEL) {
     [DscTraceLevel]::Warn
 }
 
+function Format-InvocationFailure {
+    param($Reason)
+
+    $record = $Reason.ErrorRecord
+    if ($null -eq $record) {
+        return "Script failed with terminating error: $Reason"
+    }
+    $recordException = if ($PSVersionTable.PSVersion.Major -ge 7) {
+        Get-Error $record | Out-String
+    } else {
+        $record.Exception.ToString()
+    }
+    "Script failed with terminating error at line {0} for statement ``{1}`` - {2}" -f @(
+        $record.InvocationInfo.ScriptLineNumber, $record.InvocationInfo.Line, $recordException
+    )
+}
+
 function Invoke-DscRpcOperation {
     param($RequestParams, [hashtable]$Response)
 
@@ -739,10 +756,10 @@ function Invoke-DscRpcOperation {
         while (-not $pending.AsyncWaitHandle.WaitOne(50)) {
             Write-WorkerTrace
         }
-        $items = $worker.EndInvoke($pending)
         if ($worker.InvocationStateInfo.State -eq 'Failed') {
-            throw $worker.InvocationStateInfo.Reason
+            throw (Format-InvocationFailure $worker.InvocationStateInfo.Reason)
         }
+        $items = $worker.EndInvoke($pending)
         if ($operationName -ceq 'export') {
             $Response.result = @($items)
         } elseif ($items.Count -eq 1) {
@@ -773,6 +790,17 @@ function Invoke-DscRpcOperation {
     }
 }
 
+function ConvertTo-RpcResourceJson {
+    param($Value)
+
+    ConvertTo-Json -InputObject $Value -Compress -Depth 10 -WarningAction SilentlyContinue -WarningVariable serializationWarning
+    if ($traceLevel -ge [DscTraceLevel]::Warn) {
+        foreach ($warning in $serializationWarning) {
+            Write-DscTrace -Now -Operation Warn -Message $warning.Message
+        }
+    }
+}
+
 function Start-DscJsonRpc {
     $ErrorActionPreference = 'Stop'
     # Reserve the protocol pipes for the server, including when a resource starts a native command.
@@ -790,15 +818,69 @@ public sealed class DscAdapterRpcStreams : IDisposable
     [DllImport("libc", SetLastError = true)] private static extern int ioctl(int fd, UIntPtr request);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int id);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int id, IntPtr handle);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetHandleInformation(IntPtr handle, out int flags);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFile(string path, uint access, int share, IntPtr security, int mode, int flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetHandleInformation(IntPtr handle, out uint flags);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, int share, IntPtr security, int mode, int flags, IntPtr template);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(IntPtr source, IntPtr handle, IntPtr target,
+        out SafeFileHandle duplicate, uint access, bool inherit, uint options);
+    [DllImport("kernelbase.dll")] private static extern bool CompareObjectHandles(IntPtr first, IntPtr second);
+    [DllImport("kernel32.dll")] private static extern int PssCaptureSnapshot(IntPtr process, int flags, int contextFlags, out IntPtr snapshot);
+    [DllImport("kernel32.dll")] private static extern int PssFreeSnapshot(IntPtr process, IntPtr snapshot);
+    [DllImport("kernel32.dll")] private static extern int PssWalkMarkerCreate(IntPtr allocator, out IntPtr marker);
+    [DllImport("kernel32.dll")] private static extern int PssWalkMarkerFree(IntPtr marker);
+    [DllImport("kernel32.dll")] private static extern int PssWalkSnapshot(IntPtr snapshot, int informationClass,
+        IntPtr marker, out PssHandleEntry entry, int bufferLength);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssHandleEntry
+    {
+        public IntPtr Handle;
+        public uint Flags, ObjectType;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CaptureTime;
+        public uint Attributes, GrantedAccess, HandleCount, PointerCount, PagedPoolCharge, NonPagedPoolCharge;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+        public ushort TypeNameLength;
+        public IntPtr TypeName;
+        public ushort ObjectNameLength;
+        public IntPtr ObjectName;
+        public PssHandleTypeInformation TypeSpecificInformation;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct PssHandleTypeInformation
+    {
+        // Thread determines the union size; Section preserves LARGE_INTEGER alignment.
+        [FieldOffset(0)] public PssThreadInformation Thread;
+        [FieldOffset(0)] public PssSectionInformation Section;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssThreadInformation
+    {
+        public uint ExitStatus;
+        public IntPtr TebBaseAddress;
+        public uint ProcessId, ThreadId;
+        public UIntPtr AffinityMask;
+        public int Priority, BasePriority;
+        public IntPtr Win32StartAddress;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PssSectionInformation
+    {
+        public IntPtr BaseAddress;
+        public uint AllocationAttributes;
+        public long MaximumSize;
+    }
 
     private readonly bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
     private SafeFileHandle inputHandle, outputHandle, nullHandle;
     private Stream nullStream;
-    private int inputFlags, outputFlags;
+    private IntPtr originalInput, originalOutput;
+    private bool inputReplaced, outputReplaced;
     public Stream Input { get; private set; }
     public Stream Output { get; private set; }
 
@@ -822,23 +904,52 @@ public sealed class DscAdapterRpcStreams : IDisposable
         return handle;
     }
 
+    private static void PreventPipeHandleInheritance(IntPtr process, IntPtr input, IntPtr output)
+    {
+        // Windows PowerShell can retain inheritable aliases of the startup handles.
+        const int CaptureHandles = 4;
+        const int WalkHandles = 2;
+        const int NoMoreItems = 259;
+        IntPtr snapshot;
+        int error = PssCaptureSnapshot(process, CaptureHandles, 0, out snapshot);
+        if (error != 0) throw new Win32Exception(error);
+        try {
+            IntPtr marker;
+            error = PssWalkMarkerCreate(IntPtr.Zero, out marker);
+            if (error != 0) throw new Win32Exception(error);
+            try {
+                int entrySize = Marshal.SizeOf(typeof(PssHandleEntry));
+                PssHandleEntry entry;
+                while ((error = PssWalkSnapshot(snapshot, WalkHandles, marker, out entry, entrySize)) == 0) {
+                    uint flags;
+                    if (GetHandleInformation(entry.Handle, out flags) && (flags & 1) != 0 &&
+                        (CompareObjectHandles(entry.Handle, input) || CompareObjectHandles(entry.Handle, output)))
+                        Check(SetHandleInformation(entry.Handle, 1, 0));
+                }
+                if (error != NoMoreItems) throw new Win32Exception(error);
+            } finally { PssWalkMarkerFree(marker); }
+        } finally { PssFreeSnapshot(process, snapshot); }
+    }
+
     public DscAdapterRpcStreams(bool macOS)
     {
         try {
             if (windows) {
-                inputHandle = new SafeFileHandle(GetStdHandle(-10), false);
-                outputHandle = new SafeFileHandle(GetStdHandle(-11), false);
-                Input = Console.OpenStandardInput();
-                Output = Console.OpenStandardOutput();
-                nullHandle = CreateFile("NUL", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                originalInput = GetStdHandle(-10);
+                originalOutput = GetStdHandle(-11);
+                IntPtr self = GetCurrentProcess();
+                Check(DuplicateHandle(self, originalInput, self, out inputHandle, 0, false, 2));
+                Check(DuplicateHandle(self, originalOutput, self, out outputHandle, 0, false, 2));
+                PreventPipeHandleInheritance(self, originalInput, originalOutput);
+                Input = new FileStream(inputHandle, FileAccess.Read);
+                Output = new FileStream(outputHandle, FileAccess.Write);
+                nullHandle = CreateFileW("NUL", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
                 Check(!nullHandle.IsInvalid);
-                Check(GetHandleInformation(inputHandle.DangerousGetHandle(), out inputFlags));
-                Check(GetHandleInformation(outputHandle.DangerousGetHandle(), out outputFlags));
-                Check(SetHandleInformation(inputHandle.DangerousGetHandle(), 1, 0));
-                Check(SetHandleInformation(outputHandle.DangerousGetHandle(), 1, 0));
                 Check(SetHandleInformation(nullHandle.DangerousGetHandle(), 1, 1));
                 Check(SetStdHandle(-10, nullHandle.DangerousGetHandle()));
+                inputReplaced = true;
                 Check(SetStdHandle(-11, GetStdHandle(-12)));
+                outputReplaced = true;
             } else {
                 inputHandle = CopyUnixHandle(0, macOS);
                 outputHandle = CopyUnixHandle(1, macOS);
@@ -857,19 +968,12 @@ public sealed class DscAdapterRpcStreams : IDisposable
 
     public void Dispose()
     {
-        if (inputHandle != null) {
-            if (windows) {
-                SetHandleInformation(inputHandle.DangerousGetHandle(), 1, inputFlags);
-                SetStdHandle(-10, inputHandle.DangerousGetHandle());
-            }
-            else dup2(inputHandle.DangerousGetHandle().ToInt32(), 0);
-        }
-        if (outputHandle != null) {
-            if (windows) {
-                SetHandleInformation(outputHandle.DangerousGetHandle(), 1, outputFlags);
-                SetStdHandle(-11, outputHandle.DangerousGetHandle());
-            }
-            else dup2(outputHandle.DangerousGetHandle().ToInt32(), 1);
+        if (windows) {
+            if (inputReplaced) SetStdHandle(-10, originalInput);
+            if (outputReplaced) SetStdHandle(-11, originalOutput);
+        } else {
+            if (inputHandle != null) dup2(inputHandle.DangerousGetHandle().ToInt32(), 0);
+            if (outputHandle != null) dup2(outputHandle.DangerousGetHandle().ToInt32(), 1);
         }
         if (Input != null) Input.Dispose();
         if (Output != null) Output.Dispose();
@@ -949,7 +1053,20 @@ public sealed class DscAdapterRpcStreams : IDisposable
                 }
             }
             try {
-                $serialized = ConvertTo-Json -InputObject $response -Compress -Depth 100 -WarningAction Stop
+                if ($hasId -and $request.method -ceq 'dsc_invoke' -and $response.ContainsKey('result')) {
+                    # Serialize resource states at the same depth as the executable transport, before wrapping them.
+                    $resultJson = if ($request.params.operation -ceq 'export') {
+                        $instances = foreach ($instance in $response.result) {
+                            ConvertTo-RpcResourceJson $instance
+                        }
+                        '[' + ($instances -join ',') + ']'
+                    } else {
+                        ConvertTo-RpcResourceJson $response.result
+                    }
+                    $serialized = '{{"jsonrpc":"2.0","id":{0},"result":{1}}}' -f $response.id, $resultJson
+                } else {
+                    $serialized = ConvertTo-Json -InputObject $response -Compress
+                }
             } catch {
                 Write-DscTrace -Now -Operation Error -Message $_
                 $serialized = ConvertTo-Json -Compress -InputObject @{
@@ -1028,21 +1145,7 @@ try {
     }
 
     if ($ps.InvocationStateInfo.State -eq 'Failed') {
-        $record  = $ps.InvocationStateInfo.Reason.ErrorRecord
-        $recordException = if ($PSVersionTable.PSVersion.Major -ge 7) {
-            (Get-Error $record | Out-String)
-        } else {
-            $record.Exception.ToString()
-        }
-        $message = if ($null -ne $record) {
-            "Script failed with terminating error at line {0} for statement ``{1}`` - {2}" -f @(
-                $record.InvocationInfo.ScriptLineNumber,
-                $record.InvocationInfo.Line,
-                $recordException
-            )
-        } else {
-            "Script failed with terminating error: $($ps.InvocationStateInfo.Reason)"
-        }
+        $message = Format-InvocationFailure $ps.InvocationStateInfo.Reason
         Clear-EventSubscribers
         Write-TraceQueue
         Write-DscTrace -Now -Operation Error -Message $message

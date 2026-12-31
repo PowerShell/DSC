@@ -85,11 +85,15 @@ class TestClassResource : BaseTestClass
         }
         elseif ($this.Name -eq 'RpcCheckStdin')
         {
-            if ($env:DSC_ADAPTER_RPC_TEST_ISOLATION)
+            if ($env:DSC_ADAPTER_RPC_TEST_ISOLATION -or
+                $env:DSC_ADAPTER_RPC_TEST_CHANGE -cne 'original' -or
+                $env:DSC_ADAPTER_RPC_TEST_REMOVE -cne 'original')
             {
                 throw 'An earlier invocation changed the process environment.'
             }
             $env:DSC_ADAPTER_RPC_TEST_ISOLATION = '1'
+            $env:DSC_ADAPTER_RPC_TEST_CHANGE = 'changed'
+            Remove-Item Env:DSC_ADAPTER_RPC_TEST_REMOVE
             if ([Environment]::CurrentDirectory -ne $env:DSC_ADAPTER_RPC_TEST_DIRECTORY)
             {
                 throw 'An earlier invocation changed the process working directory.'
@@ -104,8 +108,16 @@ class TestClassResource : BaseTestClass
         }
         elseif ($this.Name -eq 'RpcCheckPipeInheritance')
         {
-            $child = Start-Process -FilePath '/bin/sleep' -ArgumentList '60' -PassThru
-            $this.Prop1 = [string]$child.Id
+            $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+            $startInfo.UseShellExecute = $false
+            $startInfo.Arguments = '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 60"'
+            $child = [System.Diagnostics.Process]::Start($startInfo)
+            try {
+                $this.Prop1 = [string]$child.Id
+            } finally {
+                $child.Dispose()
+            }
         }
         else
         {
