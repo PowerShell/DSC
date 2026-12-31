@@ -1,6 +1,6 @@
 ---
 description: Microsoft.Adapter/PowerShell resource adapter reference documentation
-ms.date:     03/23/2026
+ms.date:     12/31/2026
 ms.topic:    reference
 title:       Microsoft.Adapter/PowerShell
 ---
@@ -14,11 +14,11 @@ Adapter for resources implemented as PowerShell DSC classes.
 ## Metadata
 
 ```yaml
-Version:            0.1.0
+Version:            0.2.0
 Kind:               adapter
 Tags:               [linux, windows, macos, pwsh, powershell]
 Executable:         pwsh
-MinimumDSCVersion:  3.2.0
+MinimumDSCVersion:  3.4.0
 ```
 
 ## Adapted resource instance definition syntax
@@ -48,6 +48,10 @@ MinimumDSCVersion:  3.2.0
 The `Microsoft.Adapter/PowerShell` adapter resource enables you to use PowerShell Desired State
 Configuration (PSDSC) resources in DSC. The adapter discovers and invokes PSDSC resources
 implemented as PowerShell classes compatible with PowerShell.
+
+DSC uses JSON-RPC for get, set, test, and export when resource reuse is enabled. It starts a
+separate PowerShell process for each operation when reuse is disabled or a request exceeds the
+JSON-RPC size limit. Resource discovery continues to use a separate process.
 
 The adapter manages the PSDSC resources in PowerShell (`pwsh`), not Windows PowerShell (`powershell.exe`). To use
 MOF-based PSDSC resources or PSDSC resources that require Windows PowerShell, use the

@@ -344,7 +344,7 @@ Describe 'PowerShell adapter resource tests' {
     $out = dsc config get -i $yaml 2>&1 | Out-String
     $LASTEXITCODE | Should -Be 2
     $out | Should -Not -BeNullOrEmpty
-    $out | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $out | Should -Match 'ERROR.*(\[exit code 1\] Child process|JSON-RPC resource) diagnostic details are redacted'
     $out | Should -Not -Match "requires both 'username' and 'password' properties"
   }
 

@@ -409,7 +409,7 @@ resources:
     $errorLog = Get-Content -Path "$testdrive/error.log" -Raw
     $LASTEXITCODE | Should -Be 2 -Because $errorLog
     $out | Should -BeNullOrEmpty
-    $errorLog | Should -Match 'ERROR.*\[exit code 1\] Child process diagnostic details are redacted'
+    $errorLog | Should -Match 'ERROR.*(\[exit code 1\] Child process|JSON-RPC resource) diagnostic details are redacted'
     $errorLog | Should -Not -Match "requires both 'username' and 'password' properties"
   }
 
