@@ -35,7 +35,12 @@ function Write-DscTrace {
     $trace = @{$Operation.ToLower() = $Message }
 
     if ($Now) {
-        $host.ui.WriteErrorLine(($trace | ConvertTo-Json -Compress -Depth 10))
+        $line = $trace | ConvertTo-Json -Compress -Depth 10
+        if ($script:Operation -eq 'JsonRpc') {
+            # Resource stdout shares stderr and may leave a partial line.
+            $line = "`n$line"
+        }
+        $host.ui.WriteErrorLine($line)
     } else {
         $traceQueue.Enqueue($trace)
     }

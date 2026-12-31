@@ -113,6 +113,8 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             $invokeParams.operation = 'get'
             $invokeParams.properties = @{ invalidProperty = 'invalid' }
             (Invoke-AdapterRequest $process 3 dsc_invoke $invokeParams).error.code | Should -Be -32000
+            $invokeParams.properties = @{ name = 'RpcFailAfterPartialOutput' }
+            (Invoke-AdapterRequest $process 44 dsc_invoke $invokeParams).error.code | Should -Be -32000
             $invokeParams.properties = $properties
             (Invoke-AdapterRequest $process 4 dsc_invoke $invokeParams).result.prop1 | Should -BeExactly 'ValueForProp1'
             $invokeParams.properties = @{ name = 'RpcCheckStdin' }
@@ -165,6 +167,9 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
         }
         $diagnostics.Wait(5000) | Should -BeTrue
         $diagnostics.Result | Should -Match 'Script failed with terminating error at line \d+ for statement'
+        $traceRecords = $diagnostics.Result -split '\r?\n' | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json
+        ($traceRecords.error -join "`n") | Should -Match 'Adapter resource failed after partial output'
+        $diagnostics.Result | Should -Match '(?m)^Partial adapter resource output\r?$'
         if (-not $IsWindowsPowerShell) {
             $diagnostics.Result | Should -Match 'serialization has exceeded the set depth of 10'
         }

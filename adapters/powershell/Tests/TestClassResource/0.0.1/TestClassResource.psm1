@@ -106,6 +106,11 @@ class TestClassResource : BaseTestClass
             }
             [Console]::WriteLine('Adapter resource diagnostic')
         }
+        elseif ($this.Name -eq 'RpcFailAfterPartialOutput')
+        {
+            [Console]::Write('Partial adapter resource output')
+            throw 'Adapter resource failed after partial output.'
+        }
         elseif ($this.Name -eq 'RpcCheckPipeInheritance')
         {
             $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
