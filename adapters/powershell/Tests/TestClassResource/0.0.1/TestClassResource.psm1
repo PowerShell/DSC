@@ -90,12 +90,22 @@ class TestClassResource : BaseTestClass
                 throw 'An earlier invocation changed the process environment.'
             }
             $env:DSC_ADAPTER_RPC_TEST_ISOLATION = '1'
+            if ([Environment]::CurrentDirectory -ne $env:DSC_ADAPTER_RPC_TEST_DIRECTORY)
+            {
+                throw 'An earlier invocation changed the process working directory.'
+            }
+            [Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
             & pwsh -NoProfile -NonInteractive -Command 'if ([Console]::Read() -ne -1) { exit 1 }'
             if ($LASTEXITCODE -ne 0)
             {
                 throw 'The native subprocess did not receive EOF on stdin.'
             }
             [Console]::WriteLine('Adapter resource diagnostic')
+        }
+        elseif ($this.Name -eq 'RpcCheckPipeInheritance')
+        {
+            $child = Start-Process -FilePath '/bin/sleep' -ArgumentList '60' -PassThru
+            $this.Prop1 = [string]$child.Id
         }
         else
         {

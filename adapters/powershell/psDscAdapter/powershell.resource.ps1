@@ -535,7 +535,11 @@ $operationScript = {
                     $desiredState = if ($PSBoundParameters.ContainsKey('RpcProperties')) {
                         $psDscAdapter.Invoke({
                             param($Properties, $Type)
-                            [dscResourceObject]@{ name = ''; type = $Type; properties = $Properties }
+                            $copy = [ordered]@{}
+                            foreach ($property in $Properties.PSObject.Properties) {
+                                $copy[$property.Name] = $property.Value
+                            }
+                            [dscResourceObject]@{ name = ''; type = $Type; properties = [pscustomobject]$copy }
                         }, $RpcProperties, $ResourceType)
                     } else {
                         $psDscAdapter.Invoke({ param($jsonInput, $type) Get-DscResourceObject -jsonInput $jsonInput -type $type }, $jsonInput, $ResourceType)
@@ -689,6 +693,36 @@ function Invoke-DscRpcOperation {
     $previousDirectory = [Environment]::CurrentDirectory
     # Keep module imports and process-wide changes from carrying over to the next invocation.
     $worker = [PowerShell]::Create()
+    $streamOffsets = @{}
+    $streams = [ordered]@{
+        Error = $worker.Streams.Error
+        Warn = $worker.Streams.Warning
+        Info = $worker.Streams.Information
+        Debug = $worker.Streams.Verbose
+        Trace = $worker.Streams.Debug
+    }
+    function Write-WorkerTrace {
+        foreach ($level in $streams.Keys) {
+            if ($traceLevel -lt [DscTraceLevel]$level) {
+                continue
+            }
+            $stream = $streams[$level]
+            $count = $stream.Count
+            for ($index = [int]$streamOffsets[$level]; $index -lt $count; $index++) {
+                $record = $stream[$index]
+                $message = switch ($level) {
+                    Error { [string]$record }
+                    Info { [string]$record.MessageData }
+                    default { $record.Message }
+                }
+                if ($null -ne $message) {
+                    Write-DscTrace -Now -Operation $level -Message $message
+                }
+            }
+            $streamOffsets[$level] = $count
+        }
+    }
+
     try {
         $arguments = @{
             Operation = $operationName
@@ -701,7 +735,11 @@ function Invoke-DscRpcOperation {
             $arguments.ResourcePath = $target.path
         }
         $null = $worker.AddScript($operationScript).AddParameters($arguments)
-        $items = $worker.Invoke()
+        $pending = $worker.BeginInvoke()
+        while (-not $pending.AsyncWaitHandle.WaitOne(50)) {
+            Write-WorkerTrace
+        }
+        $items = $worker.EndInvoke($pending)
         if ($worker.InvocationStateInfo.State -eq 'Failed') {
             throw $worker.InvocationStateInfo.Reason
         }
@@ -716,31 +754,7 @@ function Invoke-DscRpcOperation {
         Write-DscTrace -Now -Operation Error -Message $_
         $Response.error = @{ code = -32000; message = 'PowerShell adapted resource operation failed. See adapter diagnostics.' }
     } finally {
-        foreach ($record in $worker.Streams.Error) {
-            Write-DscTrace -Now -Operation Error -Message $record
-        }
-        if ($traceLevel -ge [DscTraceLevel]::Warn) {
-            foreach ($record in $worker.Streams.Warning) {
-                Write-DscTrace -Now -Operation Warn -Message $record.Message
-            }
-        }
-        if ($traceLevel -ge [DscTraceLevel]::Info) {
-            foreach ($record in $worker.Streams.Information) {
-                if ($null -ne $record.MessageData) {
-                    Write-DscTrace -Now -Operation Info -Message ([string]$record.MessageData)
-                }
-            }
-        }
-        if ($traceLevel -ge [DscTraceLevel]::Debug) {
-            foreach ($record in $worker.Streams.Verbose) {
-                Write-DscTrace -Now -Operation Debug -Message $record.Message
-            }
-        }
-        if ($traceLevel -ge [DscTraceLevel]::Trace) {
-            foreach ($record in $worker.Streams.Debug) {
-                Write-DscTrace -Now -Operation Trace -Message $record.Message
-            }
-        }
+        Write-WorkerTrace
         $worker.Dispose()
         $currentEnvironment = [Environment]::GetEnvironmentVariables()
         foreach ($key in $currentEnvironment.Keys) {
@@ -773,7 +787,7 @@ public sealed class DscAdapterRpcStreams : IDisposable
 {
     [DllImport("libc", SetLastError = true)] private static extern int dup(int fd);
     [DllImport("libc", SetLastError = true)] private static extern int dup2(int source, int destination);
-    [DllImport("libc", SetLastError = true)] private static extern int fcntl(int fd, int command, int value);
+    [DllImport("libc", SetLastError = true)] private static extern int ioctl(int fd, UIntPtr request);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetStdHandle(int id);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetStdHandle(int id, IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetHandleInformation(IntPtr handle, out int flags);
@@ -793,12 +807,14 @@ public sealed class DscAdapterRpcStreams : IDisposable
         if (!success) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    private static SafeFileHandle CopyUnixHandle(int descriptor)
+    private static SafeFileHandle CopyUnixHandle(int descriptor, bool macOS)
     {
         int copy = dup(descriptor);
         Check(copy >= 0);
         var handle = new SafeFileHandle(new IntPtr(copy), true);
-        if (fcntl(copy, 2, 1) != 0) { // F_SETFD, FD_CLOEXEC
+        // FIOCLEX needs no variadic argument, including on Apple Silicon.
+        uint closeOnExec = macOS ? 0x20006601u : 0x5451u;
+        if (ioctl(copy, new UIntPtr(closeOnExec)) != 0) {
             var error = new Win32Exception(Marshal.GetLastWin32Error());
             handle.Dispose();
             throw error;
@@ -806,7 +822,7 @@ public sealed class DscAdapterRpcStreams : IDisposable
         return handle;
     }
 
-    public DscAdapterRpcStreams()
+    public DscAdapterRpcStreams(bool macOS)
     {
         try {
             if (windows) {
@@ -824,8 +840,8 @@ public sealed class DscAdapterRpcStreams : IDisposable
                 Check(SetStdHandle(-10, nullHandle.DangerousGetHandle()));
                 Check(SetStdHandle(-11, GetStdHandle(-12)));
             } else {
-                inputHandle = CopyUnixHandle(0);
-                outputHandle = CopyUnixHandle(1);
+                inputHandle = CopyUnixHandle(0, macOS);
+                outputHandle = CopyUnixHandle(1, macOS);
                 Input = new FileStream(inputHandle, FileAccess.Read);
                 Output = new FileStream(outputHandle, FileAccess.Write);
                 var device = File.OpenRead("/dev/null");
@@ -864,7 +880,7 @@ public sealed class DscAdapterRpcStreams : IDisposable
     }
 }
 '@
-    $streams = [DscAdapterRpcStreams]::new()
+    $streams = [DscAdapterRpcStreams]::new([bool]$IsMacOS)
     $encoding = [Text.UTF8Encoding]::new($false, $true)
     $reader = [IO.StreamReader]::new($streams.Input, $encoding, $false, 4096, $true)
     $writer = [IO.StreamWriter]::new($streams.Output, $encoding, 4096, $true)

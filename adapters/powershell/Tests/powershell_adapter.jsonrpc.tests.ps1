@@ -30,36 +30,75 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             param($Process, [int]$Id, [string]$Method, $RequestParams)
 
             $request = @{ jsonrpc = '2.0'; id = $Id; method = $Method; params = $RequestParams }
-            $Process.StandardInput.WriteLine((ConvertTo-Json -InputObject $request -Compress -Depth 10))
-            $responseTask = $Process.StandardOutput.ReadLineAsync()
-            $responseTask.Wait(30000) | Should -BeTrue -Because "the adapter should answer $Method"
-            $response = $responseTask.Result | ConvertFrom-Json
-            $response.jsonrpc | Should -BeExactly '2.0'
+            $response = Invoke-AdapterFrame $Process (ConvertTo-Json -InputObject $request -Compress -Depth 10)
             $response.id | Should -Be $Id
             return $response
+        }
+
+        function Invoke-AdapterFrame {
+            param($Process, [string]$Frame)
+
+            $Process.StandardInput.WriteLine($Frame)
+            $responseTask = $Process.StandardOutput.ReadLineAsync()
+            $responseTask.Wait(30000) | Should -BeTrue -Because 'the adapter should answer the request'
+            $response = $responseTask.Result | ConvertFrom-Json
+            $response.jsonrpc | Should -BeExactly '2.0'
+            return $response
+        }
+        function Start-TestAdapter {
+            $startInfo = [Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = (Get-Command $manifest.jsonrpc.executable -CommandType Application | Select-Object -First 1).Source
+            $startInfo.WorkingDirectory = $adapterRoot
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardInput = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $startInfo.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+            foreach ($argument in $manifest.jsonrpc.args) {
+                $startInfo.ArgumentList.Add($argument)
+            }
+            foreach ($key in $testEnvironment.Keys) {
+                $startInfo.Environment[$key] = $testEnvironment[$key]
+            }
+            $null = $startInfo.Environment.Remove('DSC_ADAPTER_RPC_TEST_ISOLATION')
+            $startInfo.Environment['DSC_ADAPTER_RPC_TEST_DIRECTORY'] = $adapterRoot
+            return [Diagnostics.Process]::Start($startInfo)
+        }
+    }
+
+    It 'Rejects an exit notification sent before shutdown' {
+        $process = Start-TestAdapter
+        $diagnostics = $process.StandardError.ReadToEndAsync()
+        try {
+            (Invoke-AdapterRequest $process 1 initialize @{ protocolVersions = @(1) }).result.protocolVersion | Should -Be 1
+            $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"exit"}')
+            $process.WaitForExit(5000) | Should -BeTrue
+            $process.ExitCode | Should -Be 1
+            $diagnostics.Result | Should -Match 'exit received before shutdown'
+        } finally {
+            if (-not $process.HasExited) {
+                $process.Kill($true)
+            }
+            $process.Dispose()
         }
     }
 
     It 'Serves all four operations over one session and survives request and resource errors' {
-        $startInfo = [Diagnostics.ProcessStartInfo]::new()
-        $startInfo.FileName = (Get-Command $manifest.jsonrpc.executable -CommandType Application | Select-Object -First 1).Source
-        $startInfo.WorkingDirectory = $adapterRoot
-        $startInfo.UseShellExecute = $false
-        $startInfo.RedirectStandardInput = $true
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $startInfo.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
-        foreach ($argument in $manifest.jsonrpc.args) {
-            $startInfo.ArgumentList.Add($argument)
-        }
-        foreach ($key in $testEnvironment.Keys) {
-            $startInfo.Environment[$key] = $testEnvironment[$key]
-        }
-        $null = $startInfo.Environment.Remove('DSC_ADAPTER_RPC_TEST_ISOLATION')
-        $process = [Diagnostics.Process]::Start($startInfo)
-        $diagnostics = $process.StandardError.ReadToEndAsync()
+        $process = Start-TestAdapter
+        $null = $process.StandardError.ReadToEndAsync()
+        $nativeChildId = $null
         try {
+            foreach ($case in @(
+                @{ Frame = '{'; Code = -32700 }
+                @{ Frame = '{"jsonrpc":"2.0","id":"invalid","method":"initialize"}'; Code = -32600 }
+            )) {
+                $response = Invoke-AdapterFrame $process $case.Frame
+                $response.error.code | Should -Be $case.Code
+                $response.id | Should -BeNullOrEmpty
+            }
+            (Invoke-AdapterRequest $process 0 dsc_invoke).error.code | Should -Be -32600
             (Invoke-AdapterRequest $process 1 initialize @{ protocolVersions = @(1) }).result.protocolVersion | Should -Be 1
+            (Invoke-AdapterRequest $process 10 unknown).error.code | Should -Be -32601
             $invokeParams = @{
                 operation = 'delete'
                 executionType = 'actual'
@@ -87,14 +126,26 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
             ,$export | Should -BeOfType ([array])
             $export | Should -HaveCount 1
             $export[0].name | Should -BeExactly 'Object1'
+            if (-not $IsWindows) {
+                $invokeParams.operation = 'get'
+                $invokeParams.properties = @{ name = 'RpcCheckPipeInheritance' }
+                $nativeChildId = [int](Invoke-AdapterRequest $process 42 dsc_invoke $invokeParams).result.prop1
+                $nativeChildId | Should -BeGreaterThan 0
+            }
             $shutdown = Invoke-AdapterRequest $process 8 shutdown
             $shutdown.PSObject.Properties.Name | Should -Contain 'result'
             $shutdown.result | Should -BeNullOrEmpty
+            (Invoke-AdapterRequest $process 9 dsc_invoke).error.code | Should -Be -32600
             $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"exit"}')
             $process.WaitForExit(5000) | Should -BeTrue
-            $process.ExitCode | Should -Be 0 -Because $diagnostics.Result
-            $process.StandardOutput.ReadToEnd() | Should -BeNullOrEmpty
+            $outputEnd = $process.StandardOutput.ReadToEndAsync()
+            $outputEnd.Wait(5000) | Should -BeTrue -Because 'native children must not inherit the protocol pipe'
+            $outputEnd.Result | Should -BeNullOrEmpty
+            $process.ExitCode | Should -Be 0
         } finally {
+            if ($nativeChildId -gt 0) {
+                Stop-Process -Id $nativeChildId -ErrorAction SilentlyContinue
+            }
             if (-not $process.HasExited) {
                 $process.Kill($true)
             }
@@ -102,7 +153,7 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
         }
     }
 
-    It 'Gets an adapted resource through DSC with reuse=<Reuse>' -ForEach @(
+    It 'Invokes an adapted resource through DSC with reuse=<Reuse>' -ForEach @(
         @{ Reuse = 'true' }
         @{ Reuse = 'false' }
     ) {
@@ -138,18 +189,41 @@ Describe '<ManifestName> JSON-RPC' -ForEach $launchers {
                 }
             }
             $errorPath = Join-Path $TestDrive "dsc-$Reuse.log"
+            $instanceType = $resourceType
+            $instanceProperties = $properties
+            if ($IsWindowsPowerShell) {
+                $instanceType = 'PSDesiredStateConfiguration/Script'
+                $statePath = Join-Path $TestDrive "script-$Reuse.state"
+                $escapedPath = $statePath.Replace("'", "''")
+                $instanceProperties = @{
+                    getScript = "if (Test-Path -LiteralPath '$escapedPath') { @{ Result = 'updated' } } else { @{ Result = 'initial' } }"
+                    setScript = "Set-Content -LiteralPath '$escapedPath' -Value 'updated'"
+                    testScript = "Test-Path -LiteralPath '$escapedPath'"
+                }
+            }
             $document = @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
                 resources = @(@{
                     name = $name
-                    type = $resourceType
+                    type = $instanceType
                     directives = @{ requireAdapter = $manifest.type }
-                    properties = $properties
+                    properties = $instanceProperties
                 })
             } | ConvertTo-Json -Depth 10 -Compress
             $output = $document | dsc config get --file - 2> $errorPath
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
-            ($output | ConvertFrom-Json).results[0].result.actualState.name | Should -BeExactly $name
+            $actualState = ($output | ConvertFrom-Json).results[0].result.actualState
+            if ($IsWindowsPowerShell) {
+                $actualState.result | Should -BeExactly 'initial'
+                $output = $document | dsc config set --file - 2> $errorPath
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
+                ($output | ConvertFrom-Json).results[0].result.afterState.result | Should -BeExactly 'updated'
+                $output = $document | dsc config test --file - 2> $errorPath
+                $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $errorPath)
+                ($output | ConvertFrom-Json).results[0].result.inDesiredState | Should -BeTrue
+            } else {
+                $actualState.name | Should -BeExactly $name
+            }
         } finally {
             foreach ($key in $savedEnvironment.Keys) {
                 if ($null -eq $savedEnvironment[$key]) {

@@ -18,7 +18,7 @@ Version:            0.2.0
 Kind:               adapter
 Tags:               [linux, windows, macos, pwsh, powershell]
 Executable:         pwsh
-MinimumDSCVersion:  3.2.0
+MinimumDSCVersion:  3.4.0
 ```
 
 ## Adapted resource instance definition syntax

@@ -18,7 +18,7 @@ Version:            0.2.0
 Kind:               adapter
 Tags:               [windows, powershell]
 Executable:         powershell
-MinimumDSCVersion:  3.2.0
+MinimumDSCVersion:  3.4.0
 ```
 
 ## Adapted resource instance definition syntax
