@@ -270,6 +270,7 @@ Describe 'resource export schema validation' {
         $output = dsc resource export -r $resource -i $json  2>$TESTDRIVE/error.log | ConvertFrom-Json
         $errorlog = Get-Content "$TESTDRIVE/error.log" -Raw
         $LASTEXITCODE | Should -Be 0 -Because $errorlog
+        $output.resources | Should -HaveCount $expected -Because 'The export must contain the expected number of instances'
         $output.resources | Select-Object name -Unique | Should -HaveCount $expected -Because 'Instance names must be unique'
         $output.resources.name | Should -Match '^[a-zA-Z0-9 ]+$' -Because 'Instance names match instanceName schema restrictions'
     }
