@@ -226,7 +226,7 @@ impl Configurator {
         config.variables = None;
         config.functions = None;
         let sensitive = self.context.has_sensitive_expression_inputs()
-            || self.statement_parser.value_may_produce_sensitive_value(&serde_json::to_value(&self.config)?);
+            || self.statement_parser.value_may_use_sensitive_inputs(&serde_json::to_value(&self.config)?, &self.context);
         validate_document(&serde_json::to_value(&config)?, sensitive)?;
         Ok(config)
     }
@@ -369,7 +369,7 @@ impl Configurator {
         let property_context = copy_context.as_ref().unwrap_or(&self.context);
         let properties = resource.properties.take();
         let sensitive = property_context.has_sensitive_expression_inputs() || properties.as_ref().is_some_and(|properties| {
-            properties.values().any(|value| self.statement_parser.value_may_produce_sensitive_value(value))
+            properties.values().any(|value| self.statement_parser.value_may_use_sensitive_inputs(value, property_context))
         });
         resource.properties = if resource.resource_type == INCLUDE {
             let mut descriptor = properties.unwrap_or_default();

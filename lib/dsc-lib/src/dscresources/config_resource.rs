@@ -444,6 +444,12 @@ impl ConfigResource {
         Self::outputs(configurator)
     }
 
+    fn report_output_sensitivity(parent: &Context, sensitive: bool) {
+        if sensitive {
+            parent.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
     /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
@@ -469,6 +475,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(context, !config.context.sensitive_outputs.is_empty());
         Self::report(&config, context, false);
         Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
     }
@@ -494,20 +501,23 @@ impl ConfigResource {
             config.project_outputs()?;
         }
         let mut after_state = Self::outputs(&config)?;
+        let after_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), set_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.project_outputs()?;
         let before_state = Self::outputs(&config)?;
         let changed_properties = output_diff(&before_state, &after_state);
         let changed = config.context.state_changed.values().any(|changed| *changed);
-        Self::report(&config, context, changed);
         let messages = what_if_messages(&result.results);
-        if what_if && !messages.is_empty() {
+        let has_unclassified_messages = what_if && !messages.is_empty();
+        if has_unclassified_messages {
             // Native what-if resources return their messages the same way.
             after_state["_metadata"] = json!({"whatIf": messages});
         }
+        Self::report_output_sensitivity(context, after_state_sensitive || has_unclassified_messages);
+        Self::report(&config, context, changed);
         Ok(SetResult::Resource(ResourceSetResponse {
             before_state, after_state, changed_properties: Some(changed_properties),
         }))
@@ -550,6 +560,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let mut state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(context, config.context.sensitive_outputs.iter().any(|name| self.accepts_input(name)));
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }
@@ -562,10 +573,11 @@ impl ConfigResource {
         let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        let actual_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
             config.context.insert_reference(resource_id(&child.resource_type, &child.name), test_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.process_parameter_outputs()?;
         let mut desired_state = Self::outputs(&config)?;
         // DSC handles `_exist` itself, so an `_exist` output has no parameter to compare against.
@@ -585,6 +597,7 @@ impl ConfigResource {
         } else {
             vec![EXIST_PROPERTY.to_string()]
         };
+        Self::report_output_sensitivity(context, actual_state_sensitive);
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
             desired_state, actual_state, diff_properties, in_desired_state,
@@ -1137,6 +1150,41 @@ mod tests {
             vec![json!({"text": "supplied"})]);
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({"text": "default", "computed": 7}));
+    }
+
+    #[test]
+    fn config_resource_reports_stored_output_sensitivity_to_the_parent() {
+        use std::sync::atomic::Ordering;
+
+        for sensitive in [false, true] {
+            let mut definition = full_definition();
+            let input = if sensitive {
+                definition["parameters"]["credential"] = json!({"type": "secureString"});
+                r#"{"credential":"private-canary"}"#
+            } else {
+                ""
+            };
+            let resource = resource(definition).unwrap();
+            let parent = Context::new();
+            let GetResult::Resource(result) = resource.get(input, &parent).unwrap() else { panic!() };
+            assert_eq!(result.actual_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "get");
+
+            let parent = Context::new();
+            let result = resource.export(input, &parent).unwrap();
+            assert_eq!(result.actual_state, vec![json!({"text": "default"})]);
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "export");
+
+            let parent = Context::new();
+            let SetResult::Resource(result) = resource.set(input, false, &parent).unwrap() else { panic!() };
+            assert_eq!(result.after_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "set");
+
+            let parent = Context::new();
+            let TestResult::Resource(result) = resource.test(input, &parent).unwrap() else { panic!() };
+            assert_eq!(result.actual_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "test");
+        }
     }
 
     #[test]
