@@ -1,0 +1,16 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config set --file environment-path-variable-remove.config.dsc.yaml
+resources:
+  - name: Remove the example path variable
+    type: Microsoft.Windows/EnvironmentPathVariable
+    properties:
+      scope: currentUser
+      name: DSCExamplePath
+      _exist: false
+
+  - name: Remove the example path variable with a custom delimiter
+    type: Microsoft.Windows/EnvironmentPathVariable
+    properties:
+      scope: currentUser
+      name: DSCExamplePathCustom
+      _exist: false

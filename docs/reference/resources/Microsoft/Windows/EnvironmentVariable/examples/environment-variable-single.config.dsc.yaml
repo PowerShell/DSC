@@ -1,0 +1,9 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Use with: dsc config get|test|set --file environment-variable-single.config.dsc.yaml
+resources:
+  - name: Ensure the example scalar variable
+    type: Microsoft.Windows/EnvironmentVariable
+    properties:
+      scope: currentUser
+      name: DSCExampleSingle
+      value: single value
