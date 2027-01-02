@@ -290,6 +290,42 @@ class DeleteResource : BaseTestClass
     }
 }
 
+# Is always absent and requires a property that Get doesn't use
+[DscResource()]
+class MandatoryDeleteResource : BaseTestClass
+{
+    [DscProperty(Key)]
+    [string] $Name
+
+    [DscProperty(Mandatory)]
+    [string] $Reason
+
+    [DscProperty()]
+    [bool] $_exist = $true
+
+    [void] Set()
+    {
+    }
+
+    [bool] Test()
+    {
+        return -not $this._exist
+    }
+
+    [MandatoryDeleteResource] Get()
+    {
+        $result = [MandatoryDeleteResource]::new()
+        $result.Name = $this.Name
+        $result.Reason = $this.Reason
+        $result._exist = $false
+        return $result
+    }
+
+    static [void] Delete([MandatoryDeleteResource] $instance)
+    {
+    }
+}
+
 # Has Delete methods, but none with the signature that the adapter calls
 [DscResource()]
 class NonStaticDelete : BaseTestClass

@@ -90,6 +90,20 @@ impl From<TestResult> for SetResult {
 }
 
 impl SetResult {
+    /// Convert the test that simulated a delete to the result of the set that it stands for.
+    ///
+    /// An instance that is already in the desired state keeps its observed state and reports no
+    /// changed properties, like a set that its pretest skips.
+    #[must_use]
+    pub fn from_simulated_delete(test_result: TestResult) -> Self {
+        let in_desired_state = get_in_desired_state(&test_result);
+        let mut result: Self = test_result.into();
+        if in_desired_state {
+            result.preserve_noop_state();
+        }
+        result
+    }
+
     /// Keep observed properties when a compliant pretest skips the actual set operation.
     pub(crate) fn preserve_noop_state(&mut self) {
         match self {
@@ -293,6 +307,40 @@ mod tests {
         assert_eq!(response.before_state, json!({ "value": "observed", "extra": "kept" }));
         assert_eq!(response.after_state, json!({ "value": "observed", "extra": "kept" }));
         assert_eq!(response.changed_properties, None);
+    }
+
+    #[test]
+    fn from_simulated_delete_keeps_observed_state_when_in_desired_state() {
+        let result = SetResult::from_simulated_delete(TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({ "name": "a", "extra": "desired", "_exist": false }),
+            actual_state: json!({ "name": "a", "_exist": false, "_inDesiredState": true }),
+            in_desired_state: true,
+            diff_properties: vec!["extra".to_string()],
+        }));
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "name": "a", "_exist": false }));
+        assert_eq!(response.after_state, json!({ "name": "a", "_exist": false }));
+        assert_eq!(response.changed_properties, None);
+    }
+
+    #[test]
+    fn from_simulated_delete_reports_the_removal_when_not_in_desired_state() {
+        let result = SetResult::from_simulated_delete(TestResult::Resource(ResourceTestResponse {
+            desired_state: json!({ "name": "a", "_exist": false }),
+            actual_state: json!({ "name": "a", "_exist": true }),
+            in_desired_state: false,
+            diff_properties: vec!["_exist".to_string()],
+        }));
+
+        let SetResult::Resource(response) = result else {
+            panic!("expected Resource SetResult");
+        };
+        assert_eq!(response.before_state, json!({ "name": "a", "_exist": true }));
+        assert_eq!(response.after_state, json!({ "name": "a", "_exist": false }));
+        assert_eq!(response.changed_properties, Some(vec!["_exist".to_string()]));
     }
 
     #[test]

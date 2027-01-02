@@ -27,8 +27,18 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
             param(
                 [Parameter(Mandatory)]
                 [string]$InstancePath,
-                [string]$Name = 'test'
+                [string]$Name = 'test',
+                [hashtable]$HashTableProp
             )
+
+            $properties = @{
+                name         = $Name
+                instancePath = $InstancePath
+                _exist       = $false
+            }
+            if ($HashTableProp) {
+                $properties.hashTableProp = $HashTableProp
+            }
 
             @{
                 '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
@@ -37,11 +47,7 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
                         name       = 'instance'
                         type       = 'TestClassResource/DeleteResource'
                         directives = @{ requireAdapter = $Adapter }
-                        properties = @{
-                            name         = $Name
-                            instancePath = $InstancePath
-                            _exist       = $false
-                        }
+                        properties = $properties
                     }
                 )
             } | ConvertTo-Json -Depth 10
@@ -189,6 +195,57 @@ Describe 'Delete operation for class-based resources with <Adapter>' -ForEach $a
         $out.beforeState._exist | Should -BeTrue
         $out.afterState._exist | Should -BeFalse
         $out.changedProperties | Should -BeExactly '_exist'
+    }
+
+    It 'Reports no change during config set what-if when the instance is already absent' {
+        Remove-Item -LiteralPath $instancePath
+
+        # Get doesn't return this property, so it differs from the desired state
+        $config = New-DeleteConfig -InstancePath $instancePath -HashTableProp @{ key = 'value' }
+        $out = dsc config set --what-if -i $config 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        Get-Content -LiteralPath $logPath | Should -Not -Match '^(Delete|Set)'
+        $out.results[0].result.beforeState._exist | Should -BeFalse
+        $out.results[0].result.afterState._exist | Should -BeFalse
+        $out.results[0].result.afterState.hashTableProp | Should -BeNullOrEmpty
+        $out.results[0].result.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Reports no change during resource set what-if when the instance is already absent' {
+        Remove-Item -LiteralPath $instancePath
+        $inputJson = @{ name = 'test'; instancePath = $instancePath; hashTableProp = @{ key = 'value' }; _exist = $false } | ConvertTo-Json -Compress
+
+        $out = dsc resource set --what-if -r TestClassResource/DeleteResource -i $inputJson 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        Get-Content -LiteralPath $logPath | Should -Not -Match '^(Delete|Set)'
+        $out.beforeState._exist | Should -BeFalse
+        $out.afterState._exist | Should -BeFalse
+        $out.afterState.hashTableProp | Should -BeNullOrEmpty
+        $out.changedProperties | Should -BeNullOrEmpty
+    }
+
+    It 'Validates all of the input during config set when the instance is already absent' {
+        $config = @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
+            resources = @(
+                @{
+                    name       = 'instance'
+                    type       = 'TestClassResource/MandatoryDeleteResource'
+                    directives = @{ requireAdapter = $Adapter }
+                    properties = @{ name = 'test'; _exist = $false }
+                }
+            )
+        }
+
+        $null = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath
+        $errorLog = Get-Content -LiteralPath $errorPath -Raw
+        $LASTEXITCODE | Should -Be 2 -Because $errorLog
+        $errorLog | Should -Match 'reason'
+
+        $config.resources[0].properties.reason = 'cleanup'
+        $out = dsc config set -i ($config | ConvertTo-Json -Depth 10) 2> $errorPath | ConvertFrom-Json
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorPath -Raw)
+        $out.results[0].result.changedProperties | Should -BeNullOrEmpty
     }
 
     It 'Does not delete the instance during resource delete what-if' {

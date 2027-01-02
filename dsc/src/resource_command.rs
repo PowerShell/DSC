@@ -236,7 +236,7 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
         // A synthetic what-if removes nothing, so the state after it doesn't show the change. The
         // test that it ran compares the instance with the desired state.
         let result = if let DeleteResultKind::SyntheticWhatIf(test_result) = delete_result {
-            test_result.into()
+            SetResult::from_simulated_delete(test_result)
         } else {
             let after_state = match resource.get(input, &context) {
                 Ok(GetResult::Resource(response)) => response.actual_state,

@@ -180,8 +180,10 @@ Describe 'whatif tests' {
         $out.results[0].type | Should -BeExactly 'Test/Delete'
         $out.results[0].result.beforeState.deleteCalled | Should -BeTrue
         $out.results[0].result.beforeState._exist | Should -BeFalse
-        $out.results[0].result.afterState.deleteCalled | Should -BeNullOrEmpty
+        # The instance is already absent, so it keeps its observed state
+        $out.results[0].result.afterState.deleteCalled | Should -BeTrue
         $out.results[0].result.afterState._exist | Should -BeFalse
+        $out.results[0].result.changedProperties | Should -BeNullOrEmpty
         $out.metadata.'Microsoft.DSC'.executionType | Should -BeExactly 'whatIf'
     }
 
@@ -198,6 +200,39 @@ Describe 'whatif tests' {
         $LASTEXITCODE | Should -Be 0
         "$result" | Should -Match 'generate synthetic what-if'
         "$result" | Should -Not -Match '^\s*\{'
+    }
+
+    It 'Redacts secure values in the state after a synthetic what-if delete' {
+        $script = Join-Path $TestDrive 'secretdelete.ps1'
+        "@{ name = 'a'; _exist = `$true } | ConvertTo-Json -Compress" | Set-Content -LiteralPath $script
+        $method = @{ executable = 'pwsh'; args = @('-NoProfile', '-File', $script); input = 'stdin' }
+        @{
+            '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/resource/manifest.json'
+            type      = 'Test/SecretDelete'
+            version   = '1.0.0'
+            get       = $method
+            delete    = $method
+            schema    = @{
+                embedded = @{
+                    type       = 'object'
+                    properties = @{ name = @{ type = 'string' }; secret = @{ type = 'object' }; _exist = @{ type = 'boolean' } }
+                }
+            }
+        } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $TestDrive 'secretdelete.dsc.resource.json')
+
+        $oldResourcePath = $env:DSC_RESOURCE_PATH
+        try {
+            $env:DSC_RESOURCE_PATH = $TestDrive
+            $out = dsc resource set --what-if -r Test/SecretDelete -i '{"name":"a","secret":{"secureString":"canary"},"_exist":false}' 2> "$TestDrive/secretdelete.log"
+            $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath "$TestDrive/secretdelete.log" -Raw)
+        } finally {
+            $env:DSC_RESOURCE_PATH = $oldResourcePath
+        }
+        "$out" | Should -Not -Match 'canary'
+        $result = $out | ConvertFrom-Json
+        $result.beforeState._exist | Should -BeTrue
+        $result.afterState._exist | Should -BeFalse
+        $result.changedProperties | Should -Contain '_exist'
     }
     
     It 'Test/WhatIfReturnDiff resource returns state and diff in what-if mode' {

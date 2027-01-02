@@ -654,9 +654,12 @@ if (Test-Path -LiteralPath $path) {
             $result.outputs.changed | Should -BeTrue
             @(Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Where-Object { $_ -like 'delete *' }) |
                 Should -Be @('delete second', 'delete first')
+            Remove-Item -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG
             $result = dsc config set -i ($consumer | ConvertTo-Json -Depth 20) 2> $errorFile | ConvertFrom-Json
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -LiteralPath $errorFile -Raw)
             $result.outputs.changed | Should -BeFalse
+            # The children that are already gone aren't deleted again.
+            Get-Content -LiteralPath $env:DSC_CONFIG_RESOURCE_TEST_LOG | Should -Not -Match '^delete'
         }
 
         It 'previews a delete with what-if without removing children' {

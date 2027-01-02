@@ -352,6 +352,31 @@ impl DscResource {
         Ok(DeleteResultKind::ResourceActual)
     }
 
+    /// Validate the input of a delete without invoking it.
+    ///
+    /// A get only validates the properties that identify the instance when a single-input adapter
+    /// runs it, so a caller that skips the delete after a get uses this to validate the rest. Any
+    /// other resource validates the same schema for both operations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the input doesn't match the schema of the adapted resource.
+    pub(crate) fn validate_delete_input(&self, filter: &str, context: &Context) -> Result<(), DscError> {
+        let Some(adapter) = &self.require_adapter else {
+            return Ok(());
+        };
+        let mut context = context.clone();
+        context.target_resource = Some(self.clone());
+        context.properties = Some(convert_input_to_map(filter)?);
+        let mut configurator = self.clone().create_config_for_adapter(adapter, filter, &context)?;
+        let adapter = Self::get_adapter_resource(&mut configurator, adapter)?;
+        if get_adapter_input_kind(&*adapter)? == AdapterInputKind::Single
+            && let Some(adapter) = adapter.as_dsc_resource() {
+            return command_resource::verify_json_from_manifest(adapter, filter, &context);
+        }
+        Ok(())
+    }
+
     fn invoke_export_with_adapter(&self, adapter: &FullyQualifiedTypeName, input: &str, context: &Context) -> Result<ExportResult, DscError> {
         let mut configurator = self.clone().create_config_for_adapter(adapter, input, context)?;
         let adapter = Self::get_adapter_resource(&mut configurator, adapter)?;
