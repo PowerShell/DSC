@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     DscError,
     configure::{
-        Configurator, invoke_property_expressions, validate_parameter_type,
+        Configurator, invoke_resource_property_expressions, validate_parameter_type,
         config_doc::{Configuration, DataType, ExecutionKind, Output, ValueOrCopy},
         config_result::ResourceSetResult,
         constraints::{check_allowed_values, check_length, check_number_limits},
@@ -306,16 +306,7 @@ impl ConfigResource {
 
     pub(crate) fn evaluate_properties(&self, parser: &mut Statement, context: &Context, properties: Option<&Map<String, Value>>) -> Result<Option<Map<String, Value>>, DscError> {
         let parameters = self.configuration.parameters.as_ref();
-        let sensitive = properties.is_some_and(|properties| properties.keys().any(|name|
-            parameters.and_then(|parameters| parameters.get(name))
-                .is_some_and(|parameter| secure_parameter_key(&parameter.parameter_type).is_some())));
-        let mut evaluate = || invoke_property_expressions(parser, context, properties);
-        let mut result = if sensitive {
-            tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), evaluate)
-                .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = self.manifest.type_name).to_string()))?
-        } else {
-            evaluate()?
-        };
+        let mut result = invoke_resource_property_expressions(parser, context, properties, Some(&self.resource_schema()?), Some(&self.manifest.type_name))?;
         if let Some(properties) = &mut result {
             for (name, value) in properties {
                 if let Some(key) = parameters.and_then(|parameters| parameters.get(name))
@@ -356,6 +347,13 @@ impl ConfigResource {
             }
         }
         let mut context = Context::new();
+        context.inherited_sensitive_inputs = parent.has_sensitive_expression_inputs()
+            || self.configuration.parameters.as_ref().is_some_and(|parameters| {
+                parameters.iter().any(|(name, parameter)| (input.contains_key(name) || parameter.default_value.is_some())
+                    && !self.configuration.outputs.as_ref().is_some_and(|outputs| {
+                        outputs.get(name).is_some_and(Self::is_public_output)
+                    }))
+            });
         // Discovery runs while the configurator is constructed, so it has to know about a what-if
         // by then. Otherwise it installs children that aren't available yet.
         context.execution_type.clone_from(&parent.execution_type);
@@ -398,7 +396,7 @@ impl ConfigResource {
         configurator.set_context(parameters.as_ref())
             .map_err(|_| DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()))?;
         if configuration.parameters.as_ref().is_some_and(|parameters|
-            parameters.keys().any(|name| !configurator.context.parameters.contains_key(name))) {
+            parameters.keys().any(|name| !configurator.context.parameters().contains_key(name))) {
             return Err(DscError::Validation(t!("configResource.invalidInput", resource = resource.type_name).to_string()));
         }
         Ok((configurator, exist))
@@ -446,6 +444,12 @@ impl ConfigResource {
         Self::outputs(configurator)
     }
 
+    fn report_output_sensitivity(parent: &Context, sensitive: bool) {
+        if sensitive {
+            parent.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     /// Hand the aggregate change and restart signals of the children to the invoking configuration.
     ///
     /// A pending outcome is kept, because removing an instance through `_exist` invokes get,
@@ -471,6 +475,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(context, !config.context.sensitive_outputs.is_empty());
         Self::report(&config, context, false);
         Ok(GetResult::Resource(ResourceGetResponse { actual_state }))
     }
@@ -491,25 +496,28 @@ impl ConfigResource {
             for child in &result.results {
                 let id = resource_id(&child.resource_type, &child.name);
                 let simulated = config.context.simulated_sets.contains(&id);
-                config.context.references.insert(id, what_if_view(&child.result, simulated)?);
+                config.context.insert_reference(id, what_if_view(&child.result, simulated)?, true);
             }
             config.project_outputs()?;
         }
         let mut after_state = Self::outputs(&config)?;
+        let after_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
-            config.context.references.insert(resource_id(&child.resource_type, &child.name), set_view(&child.result)?);
+            config.context.insert_reference(resource_id(&child.resource_type, &child.name), set_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.project_outputs()?;
         let before_state = Self::outputs(&config)?;
         let changed_properties = output_diff(&before_state, &after_state);
         let changed = config.context.state_changed.values().any(|changed| *changed);
-        Self::report(&config, context, changed);
         let messages = what_if_messages(&result.results);
-        if what_if && !messages.is_empty() {
+        let has_unclassified_messages = what_if && !messages.is_empty();
+        if has_unclassified_messages {
             // Native what-if resources return their messages the same way.
             after_state["_metadata"] = json!({"whatIf": messages});
         }
+        Self::report_output_sensitivity(context, after_state_sensitive || has_unclassified_messages);
+        Self::report(&config, context, changed);
         Ok(SetResult::Resource(ResourceSetResponse {
             before_state, after_state, changed_properties: Some(changed_properties),
         }))
@@ -552,6 +560,7 @@ impl ConfigResource {
         let mut config = self.prepare(resource, input, context)?;
         config.invoke_get()?;
         let mut state = Self::observed_outputs(&mut config)?;
+        Self::report_output_sensitivity(context, config.context.sensitive_outputs.iter().any(|name| self.accepts_input(name)));
         if let Some(state) = state.as_object_mut() {
             state.retain(|name, _| self.accepts_input(name));
         }
@@ -564,10 +573,11 @@ impl ConfigResource {
         let (mut config, exist) = self.prepare_instance(resource, input, context)?;
         let result = config.invoke_test()?;
         let actual_state = Self::observed_outputs(&mut config)?;
+        let actual_state_sensitive = !config.context.sensitive_outputs.is_empty();
         for child in &result.results {
-            config.context.references.insert(resource_id(&child.resource_type, &child.name), test_view(&child.result)?);
+            config.context.insert_reference(resource_id(&child.resource_type, &child.name), test_view(&child.result)?, true);
         }
-        config.context.outputs.clear();
+        config.context.clear_outputs();
         config.process_parameter_outputs()?;
         let mut desired_state = Self::outputs(&config)?;
         // DSC handles `_exist` itself, so an `_exist` output has no parameter to compare against.
@@ -580,13 +590,14 @@ impl ConfigResource {
             get_in_desired_state(&child.result) || (!exist && is_absent(&child.result)));
         let diff_properties = if exist {
             output_diff(&desired_state, &actual_state).into_iter()
-                .filter(|name| config.context.parameters.contains_key(name)
+                .filter(|name| config.context.parameters().contains_key(name)
                     || (reports_exist && name == EXIST_PROPERTY)).collect()
         } else if in_desired_state {
             Vec::new()
         } else {
             vec![EXIST_PROPERTY.to_string()]
         };
+        Self::report_output_sensitivity(context, actual_state_sensitive);
         Self::report(&config, context, false);
         Ok(TestResult::Resource(ResourceTestResponse {
             desired_state, actual_state, diff_properties, in_desired_state,
@@ -809,6 +820,25 @@ mod tests {
     }
 
     #[test]
+    fn config_resource_evaluation_masks_input_only_errors_and_wraps_secure_values() {
+        let mut document = definition();
+        document["outputs"] = json!({"public": {"type": "string", "value": "public"}});
+        document["parameters"]["credential"] = json!({"type": "secureString"});
+        let resource = resource(document).unwrap();
+        let config = resource.as_config_resource().unwrap().unwrap();
+        let mut parser = Statement::new().unwrap();
+        let context = Context::new();
+        let invalid = json!({"text": "[concat('private-canary', , 'other')]"});
+        let error = config.evaluate_properties(&mut parser, &context, invalid.as_object()).unwrap_err().to_string();
+        assert!(!error.contains("private-canary"), "{error}");
+
+        let valid = json!({"text": "[concat('input', '-only')]", "credential": "private-canary"});
+        let evaluated = config.evaluate_properties(&mut parser, &context, valid.as_object()).unwrap().unwrap();
+        assert_eq!(evaluated["text"], "input-only");
+        assert_eq!(evaluated["credential"], json!({"secureString": "private-canary"}));
+    }
+
+    #[test]
     fn config_resource_preparation_requires_all_parameter_bindings() {
         let mut definition = definition();
         definition["parameters"]["text"].as_object_mut().unwrap().remove("defaultValue");
@@ -946,7 +976,7 @@ mod tests {
                 let resource = resource(definition).unwrap();
                 let config_resource = resource.config_resource.as_ref().unwrap();
                 let config = config_resource.prepare(&resource, &json!({"settings": value}).to_string(), &Context::new()).unwrap();
-                let bound = &config.context.parameters["settings"].0;
+                let bound = &config.context.parameters()["settings"].0;
                 assert_eq!(if kind == "secureObject" { &bound["secureObject"] } else { bound }, &value);
             }
         }
@@ -984,13 +1014,13 @@ mod tests {
     fn config_resource_scopes_and_unsupported_operations() {
         let resource = resource(definition()).unwrap();
         let mut parent = Context::new();
-        parent.parameters.insert("parent".to_string(), (json!("private"), DataType::String));
-        parent.references.insert("parent".to_string(), json!("private"));
+        parent.bind_parameter("parent".to_string(), json!("private"), DataType::String, false);
+        parent.insert_reference("parent".to_string(), json!("private"), false);
         parent.reuse_resources = false;
         let config_resource = resource.config_resource.as_ref().unwrap();
         let child = config_resource.prepare(&resource, "", &parent).unwrap();
-        assert!(!child.context.parameters.contains_key("parent"));
-        assert!(child.context.references.is_empty());
+        assert!(!child.context.parameters().contains_key("parent"));
+        assert!(child.context.reference("parent").is_none());
         assert!(!child.context.reuse_resources);
         assert!(!std::sync::Arc::ptr_eq(&child.context.resource_processes, &parent.resource_processes));
         assert!(config_resource.prepare(&resource, "", &child.context).is_err());
@@ -1120,6 +1150,41 @@ mod tests {
             vec![json!({"text": "supplied"})]);
         let GetResult::Resource(result) = resource.get("", &Context::new()).unwrap() else { panic!() };
         assert_eq!(result.actual_state, json!({"text": "default", "computed": 7}));
+    }
+
+    #[test]
+    fn config_resource_reports_stored_output_sensitivity_to_the_parent() {
+        use std::sync::atomic::Ordering;
+
+        for sensitive in [false, true] {
+            let mut definition = full_definition();
+            let input = if sensitive {
+                definition["parameters"]["credential"] = json!({"type": "secureString"});
+                r#"{"credential":"private-canary"}"#
+            } else {
+                ""
+            };
+            let resource = resource(definition).unwrap();
+            let parent = Context::new();
+            let GetResult::Resource(result) = resource.get(input, &parent).unwrap() else { panic!() };
+            assert_eq!(result.actual_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "get");
+
+            let parent = Context::new();
+            let result = resource.export(input, &parent).unwrap();
+            assert_eq!(result.actual_state, vec![json!({"text": "default"})]);
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "export");
+
+            let parent = Context::new();
+            let SetResult::Resource(result) = resource.set(input, false, &parent).unwrap() else { panic!() };
+            assert_eq!(result.after_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "set");
+
+            let parent = Context::new();
+            let TestResult::Resource(result) = resource.test(input, &parent).unwrap() else { panic!() };
+            assert_eq!(result.actual_state, json!({"text": "default"}));
+            assert_eq!(parent.sensitive_invocation_arguments.load(Ordering::Relaxed), sensitive, "test");
+        }
     }
 
     #[test]

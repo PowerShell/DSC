@@ -1029,7 +1029,13 @@ resources:
         $response.result.structuredContent.result.results[0].result.actualState.hello | Should -Be 'Hello from YAML parameters' -Because $because
     }
 
-    It 'Calling invoke_dsc_config with invalid configuration returns error' {
+    It 'Calling invoke_dsc_config hides configuration <Failure> error details' -ForEach @(
+        @{ Failure = 'parse'; Configuration = '{[private-configuration-canary' }
+        @{
+            Failure = 'deserialization'
+            Configuration = '{"$schema":"https://aka.ms/dsc/schemas/v3/bundled/config/document.json","parameters":{"credential":{"type":"secureString","allowedValues":"private-configuration-canary"}},"resources":[]}'
+        }
+    ) {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 17
@@ -1038,7 +1044,7 @@ resources:
                 name      = "invoke_dsc_config"
                 arguments = @{
                     operation     = 'get'
-                    configuration = '{ invalid json }'
+                    configuration = $Configuration
                 }
             }
         }
@@ -1047,6 +1053,8 @@ resources:
         $response.id | Should -Be 17
         $response.error.code | Should -Be -32600
         $response.error.message | Should -Match 'Invalid configuration document'
+        $response.error.data | Should -BeNullOrEmpty
+        ($response | ConvertTo-Json -Depth 10) | Should -Not -Match 'private-configuration-canary'
     }
 
     It 'Calling invoke_dsc_config with invalid parameters returns error' {
@@ -1141,7 +1149,10 @@ resources:
         }
     }
 
-    It 'Calling invoke_dsc_expression with invalid expression returns error' {
+    It 'Calling invoke_dsc_expression redacts <failure> errors' -ForEach @(
+        @{ failure = 'syntax'; expression = '[invalid private-expression]' }
+        @{ failure = 'evaluation'; expression = "[variables('private-expression')]" }
+    ) {
         $mcpRequest = @{
             jsonrpc = "2.0"
             id      = 21
@@ -1149,7 +1160,7 @@ resources:
             params  = @{
                 name      = "invoke_dsc_expression"
                 arguments = @{
-                    expression = "[invalid expression]"
+                    expression = $expression
                 }
             }
         }
@@ -1157,7 +1168,8 @@ resources:
         $response = Send-McpRequest -request $mcpRequest
         $response.id | Should -Be 21
         $response.error.code | Should -Be -32600
-        $response.error.message | Should -BeExactly "Failed to evaluate expression '[invalid expression]': Parser: Unable to parse statement root: [invalid expression]"
+        $response.error.message | Should -Match 'expression details are redacted'
+        $response.error.message | Should -Not -Match 'private-expression'
     }
 
     It 'Calling invoke_dsc_function works: <function>' -TestCases @(

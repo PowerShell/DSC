@@ -238,6 +238,8 @@ For **IPv6** addresses:
 
 **Note**: For `/32` IPv4 networks (single host), `firstUsable` and `lastUsable`
 are both set to the network address since there are no additional host addresses.
+Both IPv4 `/31` addresses are usable on a point-to-point link. `firstUsable`
+equals `network`, and `lastUsable` equals `broadcast`.
 
 ```yaml
 Type: object

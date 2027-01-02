@@ -32,6 +32,17 @@ required: [type, version, registry]
 # (c3a298e9 lib/dsc-lib/src/extensions/install.rs:65-66).
 unevaluatedProperties: false
 properties:
+  # The host forwards context only when it was supplied by discovery
+  # (lib/dsc-lib/src/extensions/install.rs:79-80; lib/dsc-lib/src/discovery/command_discovery.rs:215).
+  installContext:
+    type: string
+    title: Install context
+    description: >-
+      Optional opaque string copied from the selected discovery result. DSC omits it when
+      discovery did not supply it.
+    markdownDescription: |-
+      Optional opaque string copied from the selected discovery result. DSC forwards it
+      unchanged and omits it when discovery did not supply it.
   type:
     title: Resource type
     description: >-

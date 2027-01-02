@@ -25,7 +25,22 @@
                 "Single"
             ]
         },
-        "config": "single"
+        "inputKind": "single"
+    },
+    "jsonrpc": {
+        "executable": "pwsh",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "./psDscAdapter/powershell.resource.ps1",
+            "JsonRpc"
+        ],
+        "initializeTimeoutMS": 5000,
+        "shutdownTimeoutMS": 5000
     },
     "get": {
         "executable": "pwsh",

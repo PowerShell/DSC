@@ -42,6 +42,16 @@ pub struct Include {
     pub parameters: Option<IncludeParametersKind>,
 }
 
+/// Read an unclassified Include envelope without exposing its contents in diagnostics.
+///
+/// # Errors
+///
+/// Returns a redacted error if the envelope is invalid or cannot be loaded.
+pub fn get_contents_redacted(input: &str, base: &Path) -> Result<(Option<String>, String), String> {
+    crate::parser::without_input_tracing(|| get_contents(input, base))
+        .map_err(|_| t!("configure.resolve.includeLoadFailed").to_string())
+}
+
 /// Resolve the configuration and parameters specified in the Include input as JSON strings.
 ///
 /// # Arguments

@@ -71,6 +71,26 @@ changes since the last release, see the [diff on GitHub][unreleased].
     for the `v3.0.0.0-alpha.5` release. Leave the release links under the release section.
 -->
 
+### Changed
+
+- **Breaking library API change:** `dsc-lib` hosts can no longer assign `Context`'s `properties`,
+  `references`, and `variables` fields directly. Use `set_resource_properties` to classify inputs
+  with an already available resource schema, or `set_unclassified_properties` when the resource is
+  unknown. Use `insert_reference` and `insert_variable` to keep diagnostic sensitivity synchronized
+  with those values, and `properties`, `reference`, and `variable` to read them. This does not
+  change the DSC CLI or configuration format.
+- **Breaking library API change:** Update exhaustive `DscError` matches to handle the new variants:
+  - `BuiltinArgument` replaces `Parser` for built-in argument count and type errors.
+  - `ExpressionSyntax` replaces `Parser` for expression syntax errors and reports the location
+    without echoing the expression.
+  - `RuntimeFunctionDuringResolve` replaces `Parser` when a runtime-only function is called during
+    static resolution.
+  - `SecureValueTransformation` replaces `Validation` for disallowed transformations of secure
+    values in configuration resource scopes.
+  - `ValueFreeFunctionArg` replaces `Parser` for invalid JSON text passed to `json()` and calls to
+    `parameters()` in a parameter default. It replaces `FunctionArg` for rejected counts or
+    integer overflow in `range()`.
+
 <!-- Unreleased change links -->
 
 
