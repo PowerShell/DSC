@@ -39,7 +39,7 @@ impl Function for CidrSubnet {
         debug!("{}", t!("functions.cidrSubnet.invoked"));
 
         let cidr_string = args[0].as_str().unwrap();
-        let new_cidr = args[1].as_i64().unwrap() as u8;
+        let new_cidr = args[1].as_i64().unwrap();
         let subnet_index = args[2].as_i64().unwrap();
 
         if subnet_index < 0 {
@@ -58,12 +58,13 @@ impl Function for CidrSubnet {
 
         let result = match network {
             IpNetwork::V4(net) => {
-                if new_cidr > 32 {
+                if !(0..=32).contains(&new_cidr) {
                     return Err(DscError::FunctionArg(
                         "cidrSubnet".to_string(),
                         t!("functions.cidrSubnet.invalidPrefixV4", prefix = new_cidr).to_string(),
                     ));
                 }
+                let new_cidr = new_cidr as u8;
 
                 if new_cidr < net.prefix() {
                     return Err(DscError::FunctionArg(
@@ -80,12 +81,13 @@ impl Function for CidrSubnet {
                 calculate_ipv4_subnet(net, new_cidr, subnet_index as usize)?
             }
             IpNetwork::V6(net) => {
-                if new_cidr > 128 {
+                if !(0..=128).contains(&new_cidr) {
                     return Err(DscError::FunctionArg(
                         "cidrSubnet".to_string(),
                         t!("functions.cidrSubnet.invalidPrefixV6", prefix = new_cidr).to_string(),
                     ));
                 }
+                let new_cidr = new_cidr as u8;
 
                 if new_cidr < net.prefix() {
                     return Err(DscError::FunctionArg(
@@ -313,6 +315,27 @@ mod tests {
         let result =
             parser.parse_and_execute("[cidrSubnet('2001:db8::/32', 129, 0)]", &Context::new());
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn cidr_subnet_prefix_does_not_wrap() {
+        let mut parser = Statement::new().unwrap();
+        // 280 and -232 are both 24 modulo 256, 304 and -208 are both 48
+        for (network, prefix) in [
+            ("10.0.0.0/16", 280),
+            ("10.0.0.0/16", -232),
+            ("2001:db8::/32", 304),
+            ("2001:db8::/32", -208),
+        ] {
+            let error = parser
+                .parse_and_execute(
+                    &format!("[cidrSubnet('{network}', {prefix}, 1)]"),
+                    &Context::new(),
+                )
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(&format!("prefix: {prefix}.")), "{error}");
+        }
     }
 
     #[test]

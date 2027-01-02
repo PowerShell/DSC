@@ -54,7 +54,7 @@ impl Function for CidrHost {
         })?;
 
         let result = match network {
-            IpNetwork::V4(net) => calculate_ipv4_host(&net, host_index as u32)?,
+            IpNetwork::V4(net) => calculate_ipv4_host(&net, host_index as u64)?,
             IpNetwork::V6(net) => calculate_ipv6_host(&net, host_index as u128)?,
         };
 
@@ -62,7 +62,7 @@ impl Function for CidrHost {
     }
 }
 
-fn calculate_ipv4_host(net: &Ipv4Network, host_index: u32) -> Result<String, DscError> {
+fn calculate_ipv4_host(net: &Ipv4Network, host_index: u64) -> Result<String, DscError> {
     let prefix = net.prefix();
 
     // Special case: /32 has no usable hosts
@@ -75,7 +75,7 @@ fn calculate_ipv4_host(net: &Ipv4Network, host_index: u32) -> Result<String, Dsc
 
     // Special case: /31 (point-to-point) has 2 usable hosts (both IPs are usable)
     if prefix == 31 {
-        let host_ip = net.nth(host_index).ok_or_else(|| {
+        let host_ip = net.nth(u32::try_from(host_index).unwrap_or(u32::MAX)).ok_or_else(|| {
             DscError::FunctionArg(
                 "cidrHost".to_string(),
                 t!(
@@ -94,7 +94,7 @@ fn calculate_ipv4_host(net: &Ipv4Network, host_index: u32) -> Result<String, Dsc
     let size = net.size();
     let max_usable_index = size.saturating_sub(2); // size - 2 (network and broadcast)
 
-    if host_index >= max_usable_index {
+    if host_index >= u64::from(max_usable_index) {
         return Err(DscError::FunctionArg(
             "cidrHost".to_string(),
             t!(
@@ -107,7 +107,7 @@ fn calculate_ipv4_host(net: &Ipv4Network, host_index: u32) -> Result<String, Dsc
     }
 
     // Get the host at position (host_index + 1) to skip network address
-    let host_ip = net.nth(host_index + 1).ok_or_else(|| {
+    let host_ip = net.nth(host_index as u32 + 1).ok_or_else(|| {
         DscError::FunctionArg(
             "cidrHost".to_string(),
             t!("functions.cidrHost.hostCalculationFailed").to_string(),
@@ -271,6 +271,27 @@ mod tests {
 
         let result = parser.parse_and_execute("[cidrHost('192.168.1.0/24', 254)]", &Context::new());
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn cidr_host_ipv4_index_does_not_wrap() {
+        let mut parser = Statement::new().unwrap();
+        // 4294967297 is 1 modulo 2^32, int() is needed because a literal of this size is refused
+        for (network, max_index) in [("192.168.1.0/24", 253), ("192.168.1.0/31", 1)] {
+            let error = parser
+                .parse_and_execute(
+                    &format!("[cidrHost('{network}', int('4294967297'))]"),
+                    &Context::new(),
+                )
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&format!(
+                    "4294967297 is out of range. Maximum index is {max_index}"
+                )),
+                "{error}"
+            );
+        }
     }
 
     #[test]
