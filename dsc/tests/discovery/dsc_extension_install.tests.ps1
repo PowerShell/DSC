@@ -4,12 +4,32 @@
 Describe 'Install extensions' {
     BeforeAll {
         $savedEnvironment = @{}
-        foreach ($name in 'APPDATA', 'HOME', 'DSC_RESOURCE_PATH', 'DSC_RESTRICTED_PATH', 'DSC_INSTALL_TEST_MODE') {
+        foreach ($name in 'PATH', 'APPDATA', 'HOME', 'DSC_RESOURCE_PATH', 'DSC_RESTRICTED_PATH', 'DSC_INSTALL_TEST_MODE') {
             $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
         }
-        $dscCommand = (Get-Command dsc).Source
         . "$PSScriptRoot\..\..\..\schemas\test.helpers.ps1"
         $schemaDirectory = New-DscSchemaTestDirectory -Path (Join-Path $TestDrive 'schema-build')
+
+        $source = Get-Item -LiteralPath (Get-Command dsc -CommandType Application -ErrorAction Stop |
+            Select-Object -First 1).Source -ErrorAction Stop
+        $source = $source.ResolveLinkTarget($true) ?? $source
+        $dscHome = (New-Item -ItemType Directory -Path (Join-Path $TestDrive 'dsc') -ErrorAction Stop).FullName
+        foreach ($name in $source.Name, "dscecho$($source.Extension)", "dsc_cache$($source.Extension)",
+            'cache.dsc.extension.json', 'group.dsc.resource.json', 'dsc.settings.json', 'dsc_default.settings.json') {
+            Copy-Item -LiteralPath (Join-Path $source.DirectoryName $name) -Destination $dscHome -ErrorAction Stop
+        }
+        $dscCommand = Join-Path $dscHome $source.Name
+        $env:PATH = @($dscHome, $PSHOME) -join [IO.Path]::PathSeparator
+        $env:DSC_RESOURCE_PATH = $dscHome
+        $env:DSC_RESTRICTED_PATH = $null
+        $extensions = & $dscCommand -p none extension list --output-format json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not list the isolated DSC extensions (exit code $LASTEXITCODE)."
+        }
+        $extensionTypes = @(($extensions | ConvertFrom-Json -ErrorAction Stop).type | Select-Object -Unique)
+        if ($extensionTypes.Count -ne 1 -or $extensionTypes[0] -ne 'Microsoft.DSC.Cache/Discover') {
+            throw "Expected only the cache extension in the isolated DSC directory, but found: $($extensionTypes -join ', ')"
+        }
 
         function Send-InstallMcpRequest {
             param($Process, [hashtable]$Request, [switch]$AllowError)
@@ -139,6 +159,12 @@ $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
         $env:DSC_RESOURCE_PATH = $savedEnvironment.DSC_RESOURCE_PATH
         $env:DSC_RESTRICTED_PATH = $savedEnvironment.DSC_RESTRICTED_PATH
         $env:DSC_INSTALL_TEST_MODE = $savedEnvironment.DSC_INSTALL_TEST_MODE
+    }
+
+    AfterAll {
+        $env:PATH = $savedEnvironment.PATH
+        $env:DSC_RESOURCE_PATH = $savedEnvironment.DSC_RESOURCE_PATH
+        $env:DSC_RESTRICTED_PATH = $savedEnvironment.DSC_RESTRICTED_PATH
     }
 
     It 'Quarantines adapter-mismatched installations across subsequent lookups' {

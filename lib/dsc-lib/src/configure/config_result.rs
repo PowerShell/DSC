@@ -64,6 +64,56 @@ impl From<ResourceTestResult> for ResourceGetResult {
     }
 }
 
+impl From<ResourceSetResult> for ResourceGetResult {
+    /// Convert to the state before the set.
+    fn from(set_result: ResourceSetResult) -> Self {
+        // The get of an importer returns a group, while its set returns the nested results as its state
+        let result = match (set_result.is_importer_result(), set_result.result) {
+            (true, SetResult::Resource(response)) => match serde_json::from_value(response.before_state.clone()) {
+                Ok(group) => GetResult::Group(group),
+                Err(_) => SetResult::Resource(response).into(),
+            },
+            (_, result) => result.into(),
+        };
+        Self {
+            execution_information: None,
+            metadata: None,
+            name: set_result.name,
+            resource_type: set_result.resource_type,
+            result,
+        }
+    }
+}
+
+impl ResourceSetResult {
+    /// Check whether the result is from an importer resource, like `Microsoft.DSC/Include`.
+    ///
+    /// The result doesn't have the kind of the resource. An importer returns a list of nested results
+    /// as its state, but any resource or action can return an array. DSC only sets
+    /// `executionInformation.stateChanged` for configuration and importer resources, and the state of a
+    /// configuration resource is an object.
+    fn is_importer_result(&self) -> bool {
+        self.execution_information.as_ref().is_some_and(|info| info.state_changed.is_some())
+            && matches!(&self.result, SetResult::Resource(response) if response.after_state.is_array())
+    }
+
+    /// Get the results of the resources that an importer resource included.
+    ///
+    /// # Returns
+    ///
+    /// `None` if the result isn't from an importer resource.
+    #[must_use]
+    pub fn included_results(&self) -> Option<Vec<ResourceSetResult>> {
+        let SetResult::Resource(response) = &self.result else {
+            return None;
+        };
+        if !self.is_importer_result() {
+            return None;
+        }
+        serde_json::from_value(response.after_state.clone()).ok()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, DscRepoSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[dsc_repo_schema(base_name = "get", folder_path = "outputs/config")]

@@ -29,9 +29,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const INCLUDE: &str = "Microsoft.DSC/Include";
-const GROUP: &str = "Microsoft.DSC/Group";
-const ASSERTION: &str = "Microsoft.DSC/Assertion";
+pub(crate) const INCLUDE: &str = "Microsoft.DSC/Include";
+pub(crate) const GROUP: &str = "Microsoft.DSC/Group";
+pub(crate) const ASSERTION: &str = "Microsoft.DSC/Assertion";
 type ResourceIdentity = (FullyQualifiedTypeName, String);
 
 impl Configurator {

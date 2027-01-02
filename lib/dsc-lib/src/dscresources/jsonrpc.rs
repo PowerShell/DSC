@@ -238,8 +238,11 @@ impl RpcProcess {
         verify_executable_is_invokable(std::path::Path::new(&executable))?;
         let mut command = Command::new(&executable);
         command.envs(crate::settings::global::inherited_resource_environment()?);
+        // Only the context of this invocation says whether the process runs in what-if mode
+        command.env_remove(super::command_resource::DSC_CONFIG_WHAT_IF);
         if context.execution_type == ExecutionKind::WhatIf {
             command.env("DSC_RESOURCE_INSTALL_FORBIDDEN", "1");
+            command.env(super::command_resource::DSC_CONFIG_WHAT_IF, "1");
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(args) = &rpc.args { command.args(args); }

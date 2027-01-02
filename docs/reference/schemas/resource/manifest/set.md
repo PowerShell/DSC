@@ -405,6 +405,11 @@ operation concludes and compares the result to the state of the instance before 
 determine which properties the operation changed. For more information, see
 [DSC resource set operation stdout schema reference][10].
 
+The built-in `Microsoft.DSC/Assertion`, `Microsoft.DSC/Group`, and `Microsoft.DSC/Include` resources
+return the results of their nested instances. Those results already include the state of each instance
+before the operation, so DSC doesn't invoke the `get` operation for these resources before the `set`
+operation. For every other group and importer resource, DSC invokes the `get` operation first.
+
 ```yaml
 Type:        string
 Required:    false

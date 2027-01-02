@@ -762,6 +762,30 @@ fn take_config_resource_outcome(context: &mut Context, execution_information: &m
     Some(outcome.changed)
 }
 
+/// Get the results of the resources that an importer resource included.
+///
+/// An importer returns the results of the included resources as its state. That state is an array, so
+/// it has no changed properties or metadata of its own. Whether the set changed anything, and which
+/// restarts it requires, come from the included results.
+///
+/// # Arguments
+///
+/// * `resource` - The resource that ran the set.
+/// * `set_result` - The result of the set.
+///
+/// # Returns
+///
+/// `None` if the resource isn't an importer, or if its state isn't a list of set results.
+fn get_included_set_results(resource: &dyn ResourceInvoke, set_result: &SetResult) -> Option<Vec<config_result::ResourceSetResult>> {
+    if resource.as_dsc_resource()?.kind != Kind::Importer {
+        return None;
+    }
+    let SetResult::Resource(response) = set_result else {
+        return None;
+    };
+    serde_json::from_value(response.after_state.clone()).ok()
+}
+
 fn inherit_group_restarts<'a>(
     context: &mut Context,
     execution_information: &mut ExecutionInformation,
@@ -1253,8 +1277,14 @@ impl Configurator {
                 },
             }
 
-            let config_resource_changed = take_config_resource_outcome(&mut self.context, &mut execution_information);
-            execution_information.state_changed = config_resource_changed;
+            let included = get_included_set_results(&*dsc_resource, &set_result);
+            if let Some(included) = &included {
+                inherit_group_restarts(&mut self.context, &mut execution_information,
+                    included.iter().map(|child| child.execution_information.as_ref()));
+            }
+            let nested_state_changed = take_config_resource_outcome(&mut self.context, &mut execution_information)
+                .or_else(|| included.map(|included| SetResult::Group(included).is_changed()));
+            execution_information.state_changed = nested_state_changed;
             let resource_result = config_result::ResourceSetResult {
                 execution_information: Some(execution_information),
                 metadata: Some(metadata),
@@ -1263,7 +1293,7 @@ impl Configurator {
                 result: set_result.clone(),
             };
             result.results.push(resource_result);
-            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), config_resource_changed.unwrap_or_else(|| set_result.is_changed()));
+            self.context.state_changed.insert(resource_id(&resource.resource_type, &evaluated_name), nested_state_changed.unwrap_or_else(|| set_result.is_changed()));
             if progress.format() == ProgressFormat::Json {
                 progress.set_result(&serde_json::to_value(set_result)?);
             }
@@ -2229,6 +2259,48 @@ mod tests {
     use crate::schemas::dsc_repo::DscRepoSchema;
     use super::*;
     use serde_json::json;
+
+    fn included(changed_properties: Value, execution_information: Value) -> Value {
+        json!([{
+            "executionInformation": execution_information, "name": "child", "type": "Test/Child",
+            "result": {"beforeState": {}, "afterState": {}, "changedProperties": changed_properties}
+        }])
+    }
+
+    #[test_case::test_case(Kind::Importer, included(json!(["value"]), json!({})), Some(true); "changed child")]
+    #[test_case::test_case(Kind::Importer, included(json!([]), json!({})), Some(false); "unchanged child")]
+    #[test_case::test_case(Kind::Importer, included(json!([]), json!({"stateChanged": true})), Some(true); "nested importer with a changed child")]
+    #[test_case::test_case(Kind::Importer, json!([]), Some(false); "no children")]
+    #[test_case::test_case(Kind::Importer, json!({"value": 1}), None; "state is not a list of results")]
+    #[test_case::test_case(Kind::Resource, included(json!(["value"]), json!({})), None; "not an importer")]
+    fn importer_state_changed(kind: Kind, after_state: Value, expected: Option<bool>) {
+        let mut resource = DscResource::new();
+        resource.kind = kind;
+        let set_result = SetResult::Resource(ResourceSetResponse {
+            before_state: json!([]), after_state, changed_properties: Some(Vec::new()),
+        });
+        let changed = get_included_set_results(&resource, &set_result).map(|included| SetResult::Group(included).is_changed());
+        assert_eq!(changed, expected);
+    }
+
+    #[test]
+    fn importer_inherits_restarts_of_included_resources() {
+        let restart = json!([{"system": "included"}]);
+        let mut resource = DscResource::new();
+        resource.kind = Kind::Importer;
+        let set_result = SetResult::Resource(ResourceSetResponse {
+            before_state: json!([]),
+            after_state: included(json!([]), json!({"restartRequired": restart})),
+            changed_properties: Some(Vec::new()),
+        });
+        let included = get_included_set_results(&resource, &set_result).unwrap();
+        let mut context = Context::new();
+        let mut execution_information = ExecutionInformation::new();
+        inherit_group_restarts(&mut context, &mut execution_information,
+            included.iter().map(|child| child.execution_information.as_ref()));
+        assert_eq!(serde_json::to_value(&execution_information.restart_required).unwrap(), restart);
+        assert_eq!(serde_json::to_value(&context.restart_required).unwrap(), restart);
+    }
 
     #[test]
     fn resource_expression_diagnostics_account_for_nested_schema_and_missing_schema() {

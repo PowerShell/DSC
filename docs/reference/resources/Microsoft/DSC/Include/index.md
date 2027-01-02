@@ -14,7 +14,7 @@ Includes a nested configuration document, with optional parameters, into the cur
 ## Metadata
 
 ```yaml
-Version    : 0.1.0
+Version    : 0.2.0
 Kind       : importer
 Tags       : [Windows, Linux, MacOS]
 Author     : Microsoft
@@ -107,6 +107,8 @@ The resource has the following capabilities:
 
 - `get` - You can use the resource to retrieve the actual state of the nested resource instances.
 - `set` - You can use the resource to enforce the desired state for the nested resource instances.
+- `whatIf` - You can use the resource with the `--what-if` option of the `dsc config set` command to
+  see how the nested resource instances would change without applying the changes.
 - `test` - You can use the resource to check whether the nested resource instances are in the
   desired state.
 
