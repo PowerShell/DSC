@@ -1,7 +1,7 @@
 ---
 description: >-
   Describes the different kinds of resources that DSC supports.
-ms.date:     03/25/2025
+ms.date:     01/02/2027
 ms.topic:    conceptual
 title:       DSC resource kinds
 ---
@@ -54,6 +54,18 @@ delete, and export.
 For authoring requirements and an example, see
 [DSC configuration resource schema reference](../../reference/schemas/configResource/configResource.md).
 
+## Action resources
+
+Action resources run tasks rather than manage state. Examples of tasks run by action resources include starting or stopping a service or process.
+During the execution of a `dsc config set` command, DSC runs each action when it encounters the corresponding instance, without checking the instance state.
+
+Unlike other resources, an action has its own manifest. You can’t use `dsc resource` commands to run actions.
+To view actions, use the `dsc action list` command.
+
+An example of an action is `Microsoft.System.Action/TerminateProcess` which is used to terminate a process using the process ID or process name.
+
+For more information, see [DSC action resources][05].
+
 ## Importer resources
 
 Importer resources resolve an external source to a set of nested DSC Resource instances. The
@@ -70,3 +82,4 @@ configuration document, enabling you to compose configurations from multiple fil
 [02]: ../../reference/schemas/config/resource.md#dependson
 [03]: ../../reference/schemas/resource/manifest/root.md#kind
 [04]: ../../reference/schemas/resource/manifest/resolve.md
+[05]: ./actions.md
