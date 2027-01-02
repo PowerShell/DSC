@@ -136,13 +136,36 @@ The resource adapter has the following capabilities:
 - `get` - Retrieve the actual state of an adapted DSC resource instance.
 - `set` - Enforce the desired state for an adapted DSC resource instance.
 - `test` - Determine whether an adapted DSC resource instance is in the desired state.
+- `delete` - Remove an adapted DSC resource instance.
 - `export` - Discover and enumerate adapted DSC resource instances available on the system.
 - `list` - List available Windows PowerShell DSC resources that can be used as adapted DSC
   resources.
 
 > [!NOTE]
-> The `export` capability is only available for class-based PSDSC resources. Script-based and
-> binary PSDSC resources don't support the export operation.
+> The `delete` and `export` capabilities are only available for class-based PSDSC resources.
+> Script-based and binary PSDSC resources don't support these operations.
+
+### Delete operation
+
+A class-based PSDSC resource supports the `delete` operation when it defines a static `Delete`
+method that takes an instance of the class and returns nothing:
+
+```powershell
+static [void] Delete([TSToy] $instance)
+{
+    # Remove the instance. Throw an exception if that fails.
+}
+```
+
+The adapter creates the instance from the input properties and passes it to the method. The
+operation fails when the method throws an exception or when the class doesn't define a `Delete`
+method with this signature.
+
+To remove an instance with [dsc config set][07], the class must also have an `_exist` property.
+When the desired state sets `_exist` to `false` and the class has no `SetHandlesExist` method, DSC
+calls `Delete` instead of `Set`. DSC doesn't call `Delete` when `Get` returns `_exist` as `false`,
+because the instance is already removed. In what-if mode, DSC uses the result of `Test` and doesn't
+call `Delete`.
 
 ## Examples
 
@@ -246,8 +269,8 @@ configuration document with the following exceptions:
    discarding other property metadata.
 
    Class-based schemas use the DSC-specific `x-dsc-getRequired` annotation to require only keys
-   for single-resource adapted get filters, including when no input is supplied. Set/test input and
-   export output still use the full desired-state schema.
+   for single-resource adapted get filters, including when no input is supplied. Set/test/delete
+   input and export output still use the full desired-state schema.
    Schemas without `x-dsc-getRequired` retain parameterless get behavior and omit optional input
    arguments when no input was supplied.
    Generated observed-state schemas are self-contained and use explicit property schemas.
@@ -318,3 +341,4 @@ an error message with details about the failure.
 [04]: https://learn.microsoft.com/powershell/module/microsoft.powershell.core/enable-psremoting?view=powershell-5.1&preserveView=true
 [05]: examples/manage-a-windows-service.md
 [06]: ../../../../schemas/definitions/resourceType.md
+[07]: ../../../../cli/config/set.md

@@ -95,6 +95,23 @@
         "input": "stdin",
         "return": "state"
     },
+    "delete": {
+        "executable": "powershell",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "Delete",
+            {
+                "resourceTypeArg": "-ResourceType"
+            }
+        ],
+        "input": "stdin"
+    },
     "export": {
         "schema": {
             "embedded": { "type": "object" }

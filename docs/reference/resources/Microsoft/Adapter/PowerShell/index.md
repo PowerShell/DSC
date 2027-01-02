@@ -129,9 +129,32 @@ The resource adapter has the following capabilities:
 - `get` - Retrieve the actual state of an adapted DSC resource instance.
 - `set` - Enforce the desired state for an adapted DSC resource instance.
 - `test` - Determine whether an adapted DSC resource instance is in the desired state.
+- `delete` - Remove an adapted DSC resource instance.
 - `export` - Discover and enumerate adapted DSC resource instances available on the system.
 - `list` - List available Windows PowerShell DSC resources that can be used as adapted DSC
   resources.
+
+### Delete operation
+
+A class-based PSDSC resource supports the `delete` operation when it defines a static `Delete`
+method that takes an instance of the class and returns nothing:
+
+```powershell
+static [void] Delete([TSToy] $instance)
+{
+    # Remove the instance. Throw an exception if that fails.
+}
+```
+
+The adapter creates the instance from the input properties and passes it to the method. The
+operation fails when the method throws an exception or when the class doesn't define a `Delete`
+method with this signature.
+
+To remove an instance with [dsc config set][08], the class must also have an `_exist` property.
+When the desired state sets `_exist` to `false` and the class has no `SetHandlesExist` method, DSC
+calls `Delete` instead of `Set`. DSC doesn't call `Delete` when `Get` returns `_exist` as `false`,
+because the instance is already removed. In what-if mode, DSC uses the result of `Test` and doesn't
+call `Delete`.
 
 ## Examples
 
@@ -237,7 +260,8 @@ configuration document with the following exceptions:
    Class-based schemas distinguish keys from other mandatory properties. The DSC-specific
    `x-dsc-getRequired` annotation lists the names required for a `get` filter. DSC uses that list
    instead of the full `required` list for single-resource adapted `get` input only, including when
-   no input is supplied. Set/test input and export output still use the full desired-state schema.
+   no input is supplied. Set/test/delete input and export output still use the full desired-state
+   schema.
    Schemas without `x-dsc-getRequired` retain parameterless get behavior and omit optional input
    arguments when no input was supplied.
    MOF metadata that doesn't distinguish
@@ -395,3 +419,4 @@ failure.
 [05]: examples/invoke-a-resource.md
 [06]: examples/configure-a-machine.md
 [07]: ../../../../schemas/definitions/resourceType.md
+[08]: ../../../../cli/config/set.md

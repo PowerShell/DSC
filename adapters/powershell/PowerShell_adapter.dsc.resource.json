@@ -108,6 +108,27 @@
         "input": "stdin",
         "return": "state"
     },
+    "delete": {
+        "executable": "pwsh",
+        "args": [
+            "-NoLogo",
+            "-NonInteractive",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "$Input | ./psDscAdapter/powershell.resource.ps1",
+            "Delete",
+            {
+                "resourceTypeArg": "-ResourceType"
+            },
+            {
+                "resourcePathArg": "-ResourcePath",
+                "includeQuotes": true
+            }
+        ],
+        "input": "stdin"
+    },
     "export": {
         "schema": {
             "embedded": { "type": "object" }

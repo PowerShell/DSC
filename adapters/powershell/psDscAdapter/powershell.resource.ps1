@@ -6,8 +6,8 @@
     ''
 )]
 param(
-    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache, JsonRpc.')]
-    [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache', 'JsonRpc')]
+    [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Delete, Export, ClearCache, JsonRpc.')]
+    [ValidateSet('List', 'Get', 'Set', 'Test', 'Delete', 'Export', 'ClearCache', 'JsonRpc')]
     [string]$Operation,
     [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
     [string]$jsonInput = '{}',
@@ -67,8 +67,8 @@ function Clear-EventSubscribers {
 $operationScript = {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Export, ClearCache.')]
-        [ValidateSet('List', 'Get', 'Set', 'Test', 'Export', 'ClearCache')]
+        [Parameter(Mandatory = $true, Position = 0, HelpMessage = 'Operation to perform. Choose from List, Get, Set, Test, Delete, Export, ClearCache.')]
+        [ValidateSet('List', 'Get', 'Set', 'Test', 'Delete', 'Export', 'ClearCache')]
         [string]$Operation,
         [Parameter(Mandatory = $false, Position = 1, ValueFromPipeline = $true, HelpMessage = 'Configuration or resource input in JSON format.')]
         [string]$jsonInput = '{}',
@@ -520,7 +520,7 @@ $operationScript = {
                     }
                 }
             }
-            { @('Get','Set','Test','Export') -contains $_ } {
+            { @('Get','Set','Test','Delete','Export') -contains $_ } {
                 if ($ResourceType) {
                     Write-Debug -Debug -Message "Using resource type override: $ResourceType"
                     if ($ResourcePath) {
@@ -560,6 +560,10 @@ $operationScript = {
                     if ($null -eq $actualState) {
                         Write-Error -Message "Incomplete GET for resource $($desiredState.Name)"
                         exit 1
+                    }
+                    if ($Operation -eq 'Delete') {
+                        # the delete operation returns no data
+                        return
                     }
                     if ($actualState.Properties.InDesiredState -eq $false) {
                         $inDesiredState = $false
@@ -633,7 +637,7 @@ $operationScript = {
                 return $result
             }
             Default {
-                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Export, ClearCache'
+                Write-Error 'Unsupported operation. Please use one of the following: List, Get, Set, Test, Delete, Export, ClearCache'
             }
         }
 
@@ -701,7 +705,7 @@ function Invoke-DscRpcOperation {
     $properties = $RequestParams.properties
 
     if ($RequestParams -isnot [pscustomobject] -or $operationName -isnot [string] -or
-        $operationName -cnotin @('get', 'set', 'test', 'export') -or
+        $operationName -cnotin @('get', 'set', 'test', 'delete', 'export') -or
         $executionType -isnot [string] -or $executionType -cne 'actual' -or
         $typeName -isnot [string] -or $typeName -notmatch '^[^/]+/[^/]+$' -or
         $target -isnot [pscustomobject] -or $target.type -isnot [string] -or $typeName -ine $target.type -or
@@ -767,6 +771,9 @@ function Invoke-DscRpcOperation {
         $items = $worker.EndInvoke($pending)
         if ($operationName -ceq 'export') {
             $Response.result = @($items)
+        } elseif ($operationName -ceq 'delete') {
+            # the delete operation returns no data
+            $Response.result = $null
         } elseif ($items.Count -eq 1) {
             $Response.result = $items[0]
         } else {

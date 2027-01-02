@@ -545,6 +545,12 @@ fn escape_property_values(properties: &Map<String, Value>) -> Result<Option<Map<
     Ok(Some(result))
 }
 
+/// The `_exist` output of a configuration resource doesn't have to cover all of its children, so
+/// it is removed even when that output reports it as absent.
+fn is_config_resource(dsc_resource: &dyn ResourceInvoke) -> bool {
+    dsc_resource.as_dsc_resource().is_some_and(|resource| resource.kind == Kind::ConfigResource)
+}
+
 /// `properties` is optional for an instance, but `set` and `test` parse their input as JSON, so
 /// send an empty object when there is none. Actions keep taking no input.
 fn default_to_empty_object(dsc_resource: &dyn ResourceInvoke, input: String) -> String {
@@ -1158,22 +1164,51 @@ impl Configurator {
                     },
                 };
 
-                let delete_result = match dsc_resource.delete(&desired, &self.context) {
-                    Ok(result) => result,
-                    Err(e) => {
+                // Like the pretest of a set, don't invoke the operation when there is nothing to do.
+                let already_absent = !skip_test
+                    && self.context.execution_type == ExecutionKind::Actual
+                    && !is_config_resource(&*dsc_resource)
+                    && matches!(&before_result, GetResult::Resource(before) if before.actual_state.get("_exist") == Some(&Value::Bool(false)));
+                let delete_result = if already_absent {
+                    // The delete that is skipped is also what validates all of the input.
+                    if let Some(resource) = dsc_resource.as_dsc_resource()
+                        && let Err(e) = resource.validate_delete_input(&desired, &self.context) {
                         progress.set_failure(get_failure_from_error(&e));
                         progress.write_increment(1);
                         return Err(e);
-                    },
+                    }
+                    debug!("{}", t!("configure.mod.alreadyAbsent"));
+                    None
+                } else {
+                    match dsc_resource.delete(&desired, &self.context) {
+                        Ok(result) => Some(result),
+                        Err(e) => {
+                            progress.set_failure(get_failure_from_error(&e));
+                            progress.write_increment(1);
+                            return Err(e);
+                        },
+                    }
                 };
 
-                simulated = matches!(delete_result, DeleteResultKind::SyntheticWhatIf(_));
+                simulated = matches!(delete_result, Some(DeleteResultKind::SyntheticWhatIf(_)));
                 match delete_result {
-                    DeleteResultKind::SyntheticWhatIf(test_result) => {
+                    None => {
+                        let GetResult::Resource(before_response) = before_result else {
+                            return Err(DscError::NotSupported(t!("configure.mod.groupNotSupportedForDelete").to_string()))
+                        };
                         end_datetime = local_now();
-                        set_result = test_result.into();
+                        set_result = SetResult::Resource(ResourceSetResponse {
+                            before_state: before_response.actual_state,
+                            after_state: Value::Null,
+                            changed_properties: None,
+                        });
+                        set_result.preserve_noop_state();
                     },
-                    _ => {
+                    Some(DeleteResultKind::SyntheticWhatIf(test_result)) => {
+                        end_datetime = local_now();
+                        set_result = SetResult::from_simulated_delete(test_result);
+                    },
+                    Some(delete_result) => {
                         if let DeleteResultKind::ResourceWhatIf(delete_res) = delete_result {
                             delete_what_if_metadata = Some(delete_res);
                         }
@@ -1556,6 +1591,10 @@ impl Configurator {
                     SetResult::Group(_) => None,
                 };
                 (reported, would_remove)
+            } else if !existed && !what_if && !is_config_resource(&*dsc_resource) {
+                // Like a configuration that sets `_exist` to false, don't delete what is already gone.
+                debug!("{}", t!("configure.mod.alreadyAbsent"));
+                (None, false)
             } else {
                 debug!("{}", t!("configure.mod.implementsDelete"));
                 let (reported, would_remove) = match dsc_resource.delete(&desired, &self.context)? {

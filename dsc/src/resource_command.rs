@@ -225,31 +225,40 @@ pub fn set(dsc: &mut DscManager, resource_type: &FullyQualifiedTypeName, version
             }
         };
 
-        if let Err(err) = resource.delete(input, &context) {
-            context.set_resource_progress(None);
-            return Err(fail_resource_progress(progress, &err));
-        }
-
-        let after_state = match resource.get(input, &context) {
-            Ok(GetResult::Resource(response)) => response.actual_state,
-            Ok(_) => unreachable!(),
+        let delete_result = match resource.delete(input, &context) {
+            Ok(delete_result) => delete_result,
             Err(err) => {
                 context.set_resource_progress(None);
                 return Err(fail_resource_progress(progress, &err));
             }
         };
 
-        let diff = get_diff_without_logging(&before_state, &after_state);
+        // A synthetic what-if removes nothing, so the state after it doesn't show the change. The
+        // test that it ran compares the instance with the desired state.
+        let result = if let DeleteResultKind::SyntheticWhatIf(test_result) = delete_result {
+            SetResult::from_simulated_delete(test_result)
+        } else {
+            let after_state = match resource.get(input, &context) {
+                Ok(GetResult::Resource(response)) => response.actual_state,
+                Ok(_) => unreachable!(),
+                Err(err) => {
+                    context.set_resource_progress(None);
+                    return Err(fail_resource_progress(progress, &err));
+                }
+            };
+            let diff = get_diff_without_logging(&before_state, &after_state);
+            SetResult::Resource(ResourceSetResponse {
+                before_state,
+                after_state,
+                changed_properties: Some(diff),
+            })
+        };
+
         context.set_resource_progress(None);
         if let Err(err) = context.complete_resource_operation(Ok(())) {
             return Err(fail_resource_progress(progress, &err));
         }
 
-        let result = SetResult::Resource(ResourceSetResponse {
-            before_state,
-            after_state,
-            changed_properties: Some(diff),
-        });
         complete_resource_progress(progress, Some(&result));
 
         let json = match serde_json::to_string(&result) {

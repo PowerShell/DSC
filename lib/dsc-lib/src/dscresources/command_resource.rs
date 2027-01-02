@@ -654,6 +654,8 @@ fn invoke_synthetic_test(resource: &DscResource, expected: &str, context: &Conte
     };
     let sensitive = operation_input_is_sensitive(resource, target, expected, context);
     let diff_properties = get_diff_with_diagnostic_sensitivity(&expected_value, &actual_state, schema.as_ref(), sensitive);
+    // A simulated set or delete returns the desired state as the state after it.
+    let expected_value = redact(&expected_value);
     Ok(TestResult::Resource(ResourceTestResponse {
         desired_state: expected_value,
         actual_state,
