@@ -33,13 +33,12 @@ impl Function for Parameters {
     fn invoke(&self, args: &[Value], context: &Context) -> Result<Value, DscError> {
         debug!("{}", t!("functions.parameters.invoked"));
         if context.process_mode.is(ProcessMode::ParametersDefault) {
-            return Err(DscError::Parser(t!("functions.parameters.unavailableInParameters").to_string()));
+            return Err(DscError::ValueFreeFunctionArg("parameters", t!("functions.parameters.unavailableInParameters").to_string()));
         }
 
         if let Some(key) = args[0].as_str() {
             trace!("{}", t!("functions.parameters.traceKey", key = key));
-            if context.parameters.contains_key(key) {
-                let (value, data_type) = &context.parameters[key];
+            if let Some((value, data_type)) = context.parameters().get(key) {
 
                 // if secureString or secureObject types, we keep it as JSON object
                 match data_type {

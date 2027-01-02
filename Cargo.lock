@@ -2774,15 +2774,20 @@ dependencies = [
 
 [[package]]
 name = "oci_registry"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "aho-corasick",
+ "base64 0.23.1",
  "clap",
  "dsc-lib",
  "dsc-lib-jsonrpc",
  "dsc-lib-security_context",
  "http-auth",
+ "httpdate",
  "oci-client",
+ "percent-encoding",
  "reqwest",
+ "ring",
  "rust-i18n",
  "rustls",
  "schemars",

@@ -82,7 +82,7 @@ fn dsc_main() -> Result<(), ExitCode> {
     let mut settings = DscSettings::new_with_command_line((&args).into());
     settings.load();
 
-    util::enable_tracing(settings.resolved());
+    util::enable_tracing(settings.resolved(), matches!(args.subcommand, SubCommand::Server));
     let root_span = tracing::trace_span!("root");
     let _root_guard = root_span.enter();
     info!("Trace-level is {:?}", settings.resolved().tracing.level.value);

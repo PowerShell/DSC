@@ -21,9 +21,8 @@ Describe 'SSHDConfig resource tests' -Skip:($skipTest) {
         $filepath = Join-Path $TestDrive 'test_sshd_config'
         $yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: sshdconfig
   type: Microsoft.OpenSSH.SSHD/sshd_config
@@ -57,9 +56,8 @@ resources:
     It 'Export with filter works' {
         $export_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-    Microsoft.DSC:
-        securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: sshdconfig
   type: Microsoft.OpenSSH.SSHD/sshd_config
@@ -82,9 +80,8 @@ resources:
         $filepath = Join-Path $TestDrive 'test_sshd_config'
         $input = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: sshdconfig
   type: Microsoft.OpenSSH.SSHD/sshd_config
@@ -139,9 +136,8 @@ resources:
         It 'Set works with _purge: true' {
             $set_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: sshdconfig
   type: Microsoft.OpenSSH.SSHD/sshd_config
@@ -218,9 +214,8 @@ PasswordAuthentication yes
         It 'Should add a new subsystem that does not already exist' -Skip:($script:skipSubsystemTests) {
             $config_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: newsub
   type: Microsoft.OpenSSH.SSHD/Subsystem
@@ -249,9 +244,8 @@ resources:
         It 'Should remove a subsystem when _exist is false' -Skip:($script:skipSubsystemTests) {
             $config_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: removesub
   type: Microsoft.OpenSSH.SSHD/Subsystem
@@ -274,9 +268,8 @@ resources:
         It 'Should add multiple new subsystems with SubsystemList' -Skip:($script:skipSubsystemTests) {
             $config_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: multisubsystem
   type: Microsoft.OpenSSH.SSHD/SubsystemList
@@ -318,9 +311,8 @@ resources:
         It 'Should preserve unlisted subsystems when _purge is false' {
             $config_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: preservesubsystem
   type: Microsoft.OpenSSH.SSHD/SubsystemList
@@ -353,9 +345,8 @@ resources:
         It 'Should remove unlisted subsystems when _purge is true' {
             $config_yaml = @"
 `$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
-metadata:
-  Microsoft.DSC:
-    securityContext: elevated
+directives:
+  securityContext: elevated
 resources:
 - name: purgesubsystem
   type: Microsoft.OpenSSH.SSHD/SubsystemList

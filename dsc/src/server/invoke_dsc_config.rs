@@ -103,21 +103,13 @@ impl McpServer {
                     None,
                 ));
             }
-            let config_value = match parse_input_to_json_value(&configuration, "Configuration") {
-                Ok(value) => value,
-                Err(e) => {
-                    return Err(McpError::invalid_request(
-                        t!("server.invoke_dsc_config.invalidConfiguration"),
-                        Some(serde_json::Value::String(e.to_string())),
-                    ));
-                }
+            let invalid_configuration = || {
+                McpError::invalid_request(t!("server.invoke_dsc_config.invalidConfiguration"), None)
             };
-            let config = serde_json::from_value::<Configuration>(config_value).map_err(|e| {
-                McpError::invalid_request(
-                    t!("server.invoke_dsc_config.invalidConfiguration"),
-                    Some(serde_json::Value::String(e.to_string())),
-                )
-            })?;
+            let config_value = parse_input_to_json_value(&configuration, "Configuration")
+                .map_err(|_| invalid_configuration())?;
+            let config = serde_json::from_value::<Configuration>(config_value)
+                .map_err(|_| invalid_configuration())?;
 
             let config_json = match serde_json::to_string(&config) {
                 Ok(json) => json,

@@ -202,14 +202,14 @@ Describe 'OCI Registry set' {
         ($tested | ConvertFrom-Json).inDesiredState | Should -BeTrue
     }
     It 'rejects set input <InputJson> before compliance can skip validation' -ForEach @(
-        @{ InputJson = '{}' }
-        @{ InputJson = '{"registries":null}' }
+        @{ InputJson = '{}'; Diagnostic = 'The registries property is required for set' }
+        @{ InputJson = '{"registries":null}'; Diagnostic = 'JSON-RPC resource diagnostic details are redacted' }
     ) {
         $folder = if ($IsWindows) { 'dsc' } else { '.dsc' }
         $settingsPath = Join-Path $root "$folder\Microsoft.Registry.OpenContainerInitaitive.settings.json"
         $InputJson | dsc resource set -r $resource -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        $LASTEXITCODE | Should -Be 2 -Because (Get-Content -Raw $TestDrive/error.log)
+        Get-Content -Raw $TestDrive/error.log | Should -Match "ERROR.*\(-32602\): $Diagnostic"
         $settingsPath | Should -Not -Exist
         $configuration = @{
             '$schema' = 'https://aka.ms/dsc/schemas/v3/bundled/config/document.json'
@@ -219,8 +219,8 @@ Describe 'OCI Registry set' {
             })
         } | ConvertTo-Json -Depth 10
         $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        $LASTEXITCODE | Should -Be 2 -Because (Get-Content -Raw $TestDrive/error.log)
+        Get-Content -Raw $TestDrive/error.log | Should -Match "ERROR.*\(-32602\): $Diagnostic"
         $settingsPath | Should -Not -Exist
 
         $desired = '{"registries":{"public":{"location":"example.com"}}}'
@@ -231,12 +231,12 @@ Describe 'OCI Registry set' {
         $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
         $tested.inDesiredState | Should -BeTrue
         $configuration | dsc config set --what-if -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        $LASTEXITCODE | Should -Be 2 -Because (Get-Content -Raw $TestDrive/error.log)
+        Get-Content -Raw $TestDrive/error.log | Should -Match "ERROR.*\(-32602\): $Diagnostic"
         Get-Content -Raw $settingsPath | Should -BeExactly $before
         $InputJson | dsc resource set -r $resource -f - 2>$TestDrive/error.log
-        $LASTEXITCODE | Should -Not -Be 0
-        Get-Content -Raw $TestDrive/error.log | Should -Match 'registries property is required for set'
+        $LASTEXITCODE | Should -Be 2 -Because (Get-Content -Raw $TestDrive/error.log)
+        Get-Content -Raw $TestDrive/error.log | Should -Match "ERROR.*\(-32602\): $Diagnostic"
         Get-Content -Raw $settingsPath | Should -BeExactly $before
     }
 

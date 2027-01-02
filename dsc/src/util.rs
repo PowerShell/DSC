@@ -345,7 +345,7 @@ pub fn write_object(json: &str, format: Option<&OutputFormat>, include_separator
 }
 
 #[allow(clippy::too_many_lines)]
-pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
+pub fn enable_tracing(resolved_settings: &DscSettingsResolved, is_server: bool) {
     let tracing_setting = &resolved_settings.tracing;
 
     let default_guard = DscTracingOptions::init_default_guard();
@@ -361,12 +361,13 @@ pub fn enable_tracing(resolved_settings: &DscSettingsResolved) {
     // For now, always enable OpenTelemetry.
     let enable_otel = true;
 
-    // enable tracing
+    // The MCP transport traces complete request and response payloads.
+    let target_enabled: fn(&str) -> bool = |target| target != "rmcp" && !target.starts_with("rmcp::");
     let subscriber = DscTracingOptions {
         tracing_level,
         stderr_format,
         enable_otel,
-    }.init_subscriber();
+    }.init_subscriber_filtered(is_server.then_some(target_enabled));
 
     drop(default_guard);
     if tracing::subscriber::set_global_default(subscriber).is_err() {

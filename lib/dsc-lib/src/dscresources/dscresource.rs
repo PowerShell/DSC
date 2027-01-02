@@ -68,6 +68,8 @@ pub struct DscResource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installer: Option<FullyQualifiedTypeName>,
     #[serde(skip)]
+    pub(crate) install_context: Option<String>,
+    #[serde(skip)]
     pub(crate) cache_manifest: Option<PathBuf>,
     #[serde(skip)]
     pub(crate) cache_lease: Option<std::sync::Arc<std::fs::File>>,
@@ -186,6 +188,7 @@ impl DscResource {
             author: None,
             registry: local_registry(),
             installer: None,
+            install_context: None,
             cache_manifest: None,
             cache_lease: None,
             discovery_generation: None,
@@ -253,7 +256,7 @@ impl DscResource {
             return adapter.get(filter, context);
         }
 
-        let result = configurator.invoke_get()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_get)?;
         let GetResult::Resource(ref resource_result) = result.results[0].result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult", operation = "get", resource = self.type_name).to_string()));
         };
@@ -276,7 +279,7 @@ impl DscResource {
             return adapter.set(desired, skip_test, context);
         }
 
-        let result = configurator.invoke_set(false)?;
+        let result = invoke_full_adapter(&mut configurator, context, |configurator| configurator.invoke_set(false))?;
         if !configurator.context.simulated_sets.is_empty() {
             // The adapter runs in its own configuration, so pass on that it simulated the what-if.
             context.synthetic_what_if.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -296,7 +299,7 @@ impl DscResource {
             .as_array().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "array").to_string()))?[0]
             .as_object().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "object").to_string()))?
             .get("properties").ok_or(DscError::Operation(t!("dscresources.dscresource.propertyNotFound", property = "properties").to_string()))?.clone();
-        let diff = get_diff(&before_state, &after_state);
+        let diff = get_diff_with_diagnostics(&before_state, &after_state, None, context);
         let set_result = SetResult::Resource(ResourceSetResponse {
             before_state: before_state.clone(),
             after_state: after_state.clone(),
@@ -312,7 +315,7 @@ impl DscResource {
             return adapter.test(expected, context);
         }
 
-        let result = configurator.invoke_test()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_test)?;
         let TestResult::Resource(ref resource_result) = result.results[0].result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeReturnedWrongResult", operation = "test", resource = self.type_name).to_string()));
         };
@@ -328,7 +331,7 @@ impl DscResource {
             .as_array().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "array").to_string()))?[0]
             .as_object().ok_or(DscError::Operation(t!("dscresources.dscresource.propertyIncorrectType", property = "result", property_type = "object").to_string()))?
             .get("properties").ok_or(DscError::Operation(t!("dscresources.dscresource.propertyNotFound", property = "properties").to_string()))?.clone();
-        let diff_properties = get_diff(&desired_state, &actual_state);
+        let diff_properties = get_diff_with_diagnostics(&desired_state, &actual_state, None, context);
         let test_result = TestResult::Resource(ResourceTestResponse {
             desired_state,
             actual_state,
@@ -348,7 +351,7 @@ impl DscResource {
             return Err(DscError::NotSupported(t!("dscresources.dscresource.adapterDoesNotSupportDelete", adapter = adapter.type_name()).to_string()));
         }
 
-        configurator.invoke_set(false)?;
+        invoke_full_adapter(&mut configurator, context, |configurator| configurator.invoke_set(false))?;
         Ok(DeleteResultKind::ResourceActual)
     }
 
@@ -359,14 +362,13 @@ impl DscResource {
             return adapter.export(input, context);
         }
 
-        let result = configurator.invoke_export()?;
+        let result = invoke_full_adapter(&mut configurator, context, Configurator::invoke_export)?;
         let Some(configuration) = result.result else {
             return Err(DscError::Operation(t!("dscresources.dscresource.invokeExportReturnedNoResult", resource = self.type_name).to_string()));
         };
         let mut export_result = ExportResult {
             actual_state: Vec::new(),
         };
-        debug!("{}", t!("dscresources.dscresource.exportResult", result = serde_json::to_string(&configuration)?));
         for resource in configuration.resources {
             let Some(properties) = resource.properties else {
                 return Err(DscError::Operation(t!("dscresources.dscresource.invokeExportReturnedNoResult", resource = self.type_name).to_string()));
@@ -402,6 +404,16 @@ impl DscResource {
     }
 }
 
+fn invoke_full_adapter<T>(
+    configurator: &mut Configurator, context: &Context, invoke: impl FnOnce(&mut Configurator) -> Result<T, DscError>,
+) -> Result<T, DscError> {
+    let result = invoke(configurator);
+    if configurator.context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed) {
+        context.sensitive_invocation_arguments.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    result
+}
+
 impl Default for DscResource {
     fn default() -> Self {
         DscResource::new()
@@ -421,7 +433,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(filter)?);
+            context.transfer_adapter_properties(convert_input_to_map(filter)?);
             return self.invoke_get_with_adapter(adapter, filter, &context);
         }
 
@@ -447,7 +459,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(desired)?);
+            context.transfer_adapter_properties(convert_input_to_map(desired)?);
             return self.invoke_set_with_adapter(adapter, desired, skip_test, &context);
         }
 
@@ -473,7 +485,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(expected)?);
+            context.transfer_adapter_properties(convert_input_to_map(expected)?);
             return self.invoke_test_with_adapter(adapter, expected, &context);
         }
 
@@ -512,7 +524,7 @@ impl ResourceInvoke for DscResource {
                             Err(_) => None,
                         }
                     };
-                    let diff_properties = get_diff_with_schema( &desired_state, &actual_state, schema.as_ref());
+                    let diff_properties = get_diff_with_diagnostics(&desired_state, &actual_state, schema.as_ref(), context);
                     desired_state = redact(&desired_state);
                     let test_result = TestResult::Resource(ResourceTestResponse {
                         desired_state,
@@ -544,7 +556,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(filter)?);
+            context.transfer_adapter_properties(convert_input_to_map(filter)?);
             return self.invoke_delete_with_adapter(adapter, filter, &context);
         }
 
@@ -643,7 +655,7 @@ impl ResourceInvoke for DscResource {
         if let Some(adapter) = &self.require_adapter {
             let mut context = context.clone();
             context.target_resource = Some(self.clone());
-            context.properties = Some(convert_input_to_map(input)?);
+            context.transfer_adapter_properties(convert_input_to_map(input)?);
             return self.invoke_export_with_adapter(adapter, input, &context);
         }
 
@@ -762,9 +774,32 @@ pub(crate) fn redact_with_schema(value: &Value, schema: &Value) -> Value {
 }
 
 pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> Value {
+    redact_schema_values(value, schemas, false)
+}
+
+pub(crate) fn redact_expression_inputs(value: &Value, schema: &Value) -> Value {
+    redact_schema_values(value, [schema], true)
+}
+
+fn redact_schema_values<'a>(value: &Value, schemas: impl IntoIterator<Item = &'a Value>, expressions: bool) -> Value {
+    fn may_be_sensitive(schema: &Value) -> bool {
+        match schema {
+            Value::Object(object) => object.contains_key("$ref") || object.contains_key("$dynamicRef") || object.contains_key("$recursiveRef")
+                || object.get("writeOnly").and_then(Value::as_bool) == Some(true)
+                || object.values().any(may_be_sensitive),
+            Value::Array(values) => values.iter().any(may_be_sensitive),
+            _ => false,
+        }
+    }
+
     type Scope<'a> = (&'a Value, Draft);
     type PatternMatchers<'a> = HashMap<&'a str, Option<Validator>>;
     type RedactionVisit = (*const Value, *const Value, (*const Value, Draft), Draft);
+    struct Walk<'a> {
+        visited: HashSet<RedactionVisit>,
+        matchers: PatternMatchers<'a>,
+        expressions: bool,
+    }
 
     fn uses_legacy_definitions(draft: Draft) -> bool {
         matches!(draft, Draft::Draft4 | Draft::Draft6 | Draft::Draft7)
@@ -820,25 +855,32 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
 
     fn redact_node<'a>(
         value: &mut Value, schema: &'a Value, root: &'a Value, scope: Scope<'a>, draft: Draft,
-        visited: &mut HashSet<RedactionVisit>,
-        matchers: &mut PatternMatchers<'a>,
+        walk: &mut Walk<'a>,
     ) {
         let draft = draft.detect(schema);
         let scope = if draft.create_resource_ref(schema).id().is_some() { (schema, draft) } else { scope };
         // Redaction only removes subtrees, so repeated visits cannot reveal new values.
         let visit = (std::ptr::from_ref(&*value), std::ptr::from_ref(schema), (std::ptr::from_ref(scope.0), scope.1), draft);
-        if !visited.insert(visit) {
+        if !walk.visited.insert(visit) {
             return;
         }
         // The redactor does not track dynamic reference scope.
         if schema.get("writeOnly").and_then(Value::as_bool) == Some(true)
             || schema.get("$dynamicRef").is_some()
-            || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some()) {
+            || (draft == Draft::Draft201909 && schema.get("$recursiveRef").is_some())
+            || ((!value.is_object() && (walk.expressions || schema.get("type").is_none_or(|kind| kind == "object"
+                    || kind.as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "object")))))
+                && ["properties", "patternProperties", "additionalProperties", "unevaluatedProperties", "dependentSchemas", "dependencies"]
+                    .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive)))
+            || ((!value.is_array() && (walk.expressions || schema.get("type").is_none_or(|kind| kind == "array"
+                    || kind.as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "array")))))
+                && ["items", "prefixItems", "additionalItems", "contains", "unevaluatedItems"]
+                    .iter().any(|keyword| schema.get(keyword).is_some_and(may_be_sensitive))) {
             *value = Value::String(SECURE_VALUE_REDACTED.to_string());
         } else {
             if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
                 if let Some((referenced, referenced_draft, referenced_scope)) = resolve_reference(reference, root, scope) {
-                    redact_node(value, referenced, root, referenced_scope, referenced_draft, visited, matchers);
+                    redact_node(value, referenced, root, referenced_scope, referenced_draft, walk);
                 } else {
                     // Unresolved references cannot establish whether the value is sensitive.
                     *value = Value::String(SECURE_VALUE_REDACTED.to_string());
@@ -853,7 +895,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                         for (_, property_schema) in schemas.iter().filter(|(key, _)| {
                             key.to_lowercase() == name.to_lowercase() || key.to_uppercase() == name.to_uppercase()
                         }) {
-                            redact_node(value, property_schema, root, scope, draft, visited, matchers);
+                            redact_node(value, property_schema, root, scope, draft, walk);
                         }
                     }
                     let mut covered = named.is_some_and(|schemas| schemas.contains_key(name));
@@ -861,13 +903,13 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                         let key = Value::String(name.clone());
                         for (pattern, property_schema) in patterns {
                             // Use the validator's ECMA-262 matcher; an uncertain match is not a miss.
-                            let matcher = matchers.entry(pattern).or_insert_with(|| {
+                            let matcher = walk.matchers.entry(pattern).or_insert_with(|| {
                                 jsonschema::validator_for(&serde_json::json!({"pattern": pattern})).ok()
                             });
                             match matcher.as_ref().map(|matcher| matcher.validate(&key)) {
                                 Some(Ok(())) => {
                                     covered = true;
-                                    redact_node(value, property_schema, root, scope, draft, visited, matchers);
+                                    redact_node(value, property_schema, root, scope, draft, walk);
                                 }
                                 Some(Err(err)) if matches!(err.kind(), ValidationErrorKind::Pattern { .. }) => {}
                                 _ => {
@@ -878,7 +920,11 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                         }
                     }
                     if !covered && let Some(additional) = additional {
-                        redact_node(value, additional, root, scope, draft, visited, matchers);
+                        redact_node(value, additional, root, scope, draft, walk);
+                    }
+                    // Evaluation annotations can depend on other branches; mask conservatively.
+                    if let Some(unevaluated) = schema.get("unevaluatedProperties") {
+                        redact_node(value, unevaluated, root, scope, draft, walk);
                     }
                 }
             }
@@ -887,7 +933,7 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                     if let Some(dependencies) = schema.get(keyword).and_then(Value::as_object) {
                         // Apply schema dependencies even if their trigger is absent.
                         for dependency in dependencies.values().filter(|dependency| dependency.is_object()) {
-                            redact_node(value, dependency, root, scope, draft, visited, matchers);
+                            redact_node(value, dependency, root, scope, draft, walk);
                         }
                     }
                 }
@@ -899,23 +945,26 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
                 };
                 for (index, item) in items.iter_mut().enumerate() {
                     if let Some(item_schema) = prefix.and_then(|schemas| schemas.get(index)).or(remaining) {
-                        redact_node(item, item_schema, root, scope, draft, visited, matchers);
+                        redact_node(item, item_schema, root, scope, draft, walk);
                     }
                     if let Some(contains_schema) = schema.get("contains") {
-                        redact_node(item, contains_schema, root, scope, draft, visited, matchers);
+                        redact_node(item, contains_schema, root, scope, draft, walk);
+                    }
+                    if let Some(unevaluated) = schema.get("unevaluatedItems") {
+                        redact_node(item, unevaluated, root, scope, draft, walk);
                     }
                 }
             }
             for keyword in ["allOf", "anyOf", "oneOf"] {
                 if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
                     for branch in branches {
-                        redact_node(value, branch, root, scope, draft, visited, matchers);
+                        redact_node(value, branch, root, scope, draft, walk);
                     }
                 }
             }
             for keyword in ["if", "then", "else"] {
                 if let Some(branch) = schema.get(keyword) {
-                    redact_node(value, branch, root, scope, draft, visited, matchers);
+                    redact_node(value, branch, root, scope, draft, walk);
                 }
             }
         }
@@ -923,22 +972,32 @@ pub(crate) fn redact_with_schemas<'a>(value: &Value, schemas: impl IntoIterator<
 
     // Diagnostics also mask malformed wrappers, including properties without a schema.
     let mut redacted = redact_secure_values(value, true);
-    let mut matchers = HashMap::new();
+    let mut walk = Walk { visited: HashSet::new(), matchers: HashMap::new(), expressions };
     for schema in schemas {
+        walk.visited.clear();
         let draft = Draft::default().detect(schema);
-        redact_node(&mut redacted, schema, schema, (schema, draft), draft, &mut HashSet::new(), &mut matchers);
+        redact_node(&mut redacted, schema, schema, (schema, draft), draft, &mut walk);
     }
     redacted
 }
 
 pub(crate) fn schema_error_message<'a>(error: &ValidationError<'_>, value: &Value, schemas: impl IntoIterator<Item = &'a Value>) -> String {
     let redacted = redact_with_schemas(value, schemas);
-    if redacted == *value {
+    schema_error_with_diagnostic_view(error, value, &redacted)
+}
+
+pub(crate) fn schema_error_with_diagnostic_view(error: &ValidationError<'_>, value: &Value, redacted: &Value) -> String {
+    if redacted == value {
         return error.to_string();
     }
     let mut instance_path = error.instance_path().to_string();
-    let message = if matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
-        && redacted.pointer(&instance_path).is_some_and(Value::is_object) {
+    let diagnostic_instance = redacted.pointer(&instance_path);
+    let unchanged_instance = diagnostic_instance.is_some_and(|instance| {
+        value.pointer(&instance_path) == Some(instance) && error.instance().as_ref() == instance
+    });
+    let message = if unchanged_instance
+        || (matches!(error.kind(), ValidationErrorKind::Required { .. } | ValidationErrorKind::AdditionalProperties { .. })
+            && diagnostic_instance.is_some_and(Value::is_object)) {
             error.to_string().into()
     } else if is_secure_value(error.instance())
         && matches!(error.kind(), ValidationErrorKind::Type { .. }) {
@@ -988,7 +1047,7 @@ pub fn get_diff(expected: &Value, actual: &Value) -> Vec<String> {
 
 #[must_use]
 /// Compares state without logging potentially sensitive property names.
-pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
+pub fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<String> {
     get_diff_impl(expected, actual, None, false)
 }
 
@@ -1009,6 +1068,19 @@ pub(crate) fn get_diff_without_logging(expected: &Value, actual: &Value) -> Vec<
 /// An array of top level properties that differ, if any
 pub(crate) fn get_diff_with_schema(expected: &Value, actual: &Value, schema: Option<&Value>) -> Vec<String> {
     get_diff_impl(expected, actual, schema, true)
+}
+
+pub(crate) fn get_diff_with_diagnostics(expected: &Value, actual: &Value, schema: Option<&Value>, context: &Context) -> Vec<String> {
+    let sensitive = context.has_sensitive_expression_inputs()
+        || context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed);
+    get_diff_with_diagnostic_sensitivity(expected, actual, schema, sensitive)
+}
+
+pub(super) fn get_diff_with_diagnostic_sensitivity(expected: &Value, actual: &Value, schema: Option<&Value>, sensitive: bool) -> Vec<String> {
+    let log_changes = !sensitive && schema.is_some_and(|schema| {
+        redact_with_schema(expected, schema) == *expected && redact_with_schema(actual, schema) == *actual
+    });
+    get_diff_impl(expected, actual, schema, log_changes)
 }
 
 fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_changes: bool) -> Vec<String> {
@@ -1084,7 +1156,7 @@ fn get_diff_impl(expected: &Value, actual: &Value, schema: Option<&Value>, log_c
                     if actual_object.contains_key(key) {
                         if let Some(value_array) = value.as_array() {
                             if let Some(actual_array) = actual[key].as_array() {
-                                if !is_same_array(value_array, actual_array) {
+                                if !is_same_array(value_array, actual_array, log_changes) {
                                     if log_changes {
                                         info!("{}", t!("dscresources.dscresource.diffArray", key = key));
                                     }
@@ -1204,10 +1276,22 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
     }
     // if so, see if it implements validate via the resource manifest
     let type_name = resource.type_name();
+    let sensitive = context.has_sensitive_expression_inputs()
+        || crate::configure::has_unclassified_input_envelope(resource)
+        || crate::parser::Statement::new()?.value_may_use_sensitive_inputs(properties, context);
+    let validate = |schema: &Value| {
+        validate_json_with_diagnostics(&type_name, schema, properties, |value| {
+            if sensitive {
+                Value::String(SECURE_VALUE_REDACTED.to_string())
+            } else {
+                redact_expression_inputs(value, schema)
+            }
+        })
+    };
     if let Some(schema) = &resource.schema_as_map() {
         debug!("{}: {type_name} ", t!("dscresources.dscresource.validatingAgainstSchema"));
         let schema = serde_json::to_value(schema)?;
-        return validate_json(&resource.type_name(), &schema, properties);
+        return validate(&schema);
     }
     if resource.kind() == ResourceKind::Action && properties.is_null() {
         // an action without an input schema expects no input
@@ -1219,7 +1303,14 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
             let resource_config = properties.to_string();
             let result = resource.validate(&resource_config, context)?;
             if !result.valid {
-                let reason = result.reason.unwrap_or(t!("dscresources.dscresource.noReason").to_string());
+                let reason = if sensitive || context.sensitive_invocation_arguments.load(std::sync::atomic::Ordering::Relaxed)
+                    || resource.as_dsc_resource().is_none_or(|resource| {
+                        command_resource::validation_input_diagnostics(resource, &resource_config, context, false) != *properties
+                    }) {
+                    t!("dscresources.commandResource.sensitiveSchemaErrorMessage").to_string()
+                } else {
+                    result.reason.unwrap_or(t!("dscresources.dscresource.noReason").to_string())
+                };
                 return Err(DscError::Validation(format!("{}: {type_name} {reason}", t!("dscresources.dscresource.resourceValidationFailed"))));
             }
             return Ok(())
@@ -1233,7 +1324,7 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
             Err(err) => return Err(err),
         };
         let schema = serde_json::from_str(&schema)?;
-        return validate_json(&resource.type_name(), &schema, properties)
+        return validate(&schema)
     }
     Err(DscError::Validation(format!("{}: {type_name}", t!("dscresources.dscresource.noManifest"))))
 }
@@ -1254,8 +1345,34 @@ pub fn validate_properties(resource: &dyn ResourceInvoke, properties: &Value, co
 ///
 /// * `DscError` - The JSON is invalid
 pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), DscError> {
+    validate_json_with_diagnostics(source, schema, json, |value| redact_expression_inputs(value, schema))
+}
+
+#[test]
+fn configuration_validation_masks_object_expressions_with_sensitive_fields() {
+    use serde_json::json;
+    let schema = json!({"properties": {"settings": {
+        "type": "object", "properties": {"token": {"writeOnly": true}}
+    }}});
+    for value in [
+        json!("[createObject('token', 'private-canary')]"),
+        json!("[[createObject('token', 'private-canary')]"),
+        json!("private-canary-suffix"),
+        json!([{"token": "private-canary"}]),
+    ] {
+        let input = json!({"settings": value});
+        let error = validate_json("test", &schema, &input).unwrap_err().to_string();
+        assert!(error.contains("/settings"), "{error}");
+        assert!(!error.contains("private-canary"), "{error}");
+        assert_eq!(redact_expression_inputs(&input, &schema)["settings"], SECURE_VALUE_REDACTED);
+    }
+}
+
+pub(crate) fn validate_json_with_diagnostics(
+    source: &str, schema: &Value, json: &Value, diagnostic_view: impl Fn(&Value) -> Value,
+) -> Result<(), DscError> {
     debug!("{}: {source}", t!("dscresources.dscresource.validatingSchema"));
-    trace!("{}", t!("dscresources.dscresource.json", json = redact_with_schema(json, schema)));
+    trace!("{}", t!("dscresources.dscresource.json", json = diagnostic_view(json)));
     trace!("{}", t!("dscresources.dscresource.schema", schema = schema));
     let compiled_schema = match Validator::new(schema) {
         Ok(compiled_schema) => compiled_schema,
@@ -1266,7 +1383,7 @@ pub fn validate_json(source: &str, schema: &Value, json: &Value) -> Result<(), D
 
     if let Err(err) = compiled_schema.validate(json) {
         return Err(DscError::Validation(format!("{}: '{source}' {}", t!("dscresources.dscresource.validationFailed"),
-            schema_error_message(&err, json, [schema]))));
+            schema_error_with_diagnostic_view(&err, json, &diagnostic_view(json)))));
     }
 
     Ok(())
@@ -1299,15 +1416,19 @@ mod jsonrpc_tests {
 }
 
 /// Compares two arrays independent of order
-fn is_same_array(expected: &Vec<Value>, actual: &Vec<Value>) -> bool {
+fn is_same_array(expected: &[Value], actual: &[Value], log_changes: bool) -> bool {
     if expected.len() != actual.len() {
-        info!("{}", t!("dscresources.dscresource.diffArraySize"));
+        if log_changes {
+            info!("{}", t!("dscresources.dscresource.diffArraySize"));
+        }
         return false;
     }
 
     for item in expected {
-        if !array_contains(actual, item) {
-            info!("{}", t!("dscresources.dscresource.diffMissingItem"));
+        if !array_contains(actual, item, log_changes) {
+            if log_changes {
+                info!("{}", t!("dscresources.dscresource.diffMissingItem"));
+            }
             return false;
         }
     }
@@ -1315,7 +1436,7 @@ fn is_same_array(expected: &Vec<Value>, actual: &Vec<Value>) -> bool {
     true
 }
 
-fn array_contains(array: &Vec<Value>, find: &Value) -> bool {
+fn array_contains(array: &[Value], find: &Value, log_changes: bool) -> bool {
     for item in array {
         if find.is_boolean() && item.is_boolean() && find.as_bool().unwrap() == item.as_bool().unwrap() {
             return true;
@@ -1346,13 +1467,13 @@ fn array_contains(array: &Vec<Value>, find: &Value) -> bool {
         }
 
         if find.is_object() && item.is_object() {
-            let obj_diff = get_diff(find, item);
+            let obj_diff = get_diff_impl(find, item, None, log_changes);
             if obj_diff.is_empty() {
                 return true;
             }
         }
 
-        if find.is_array() && item.is_array() && is_same_array(item.as_array().unwrap(), find.as_array().unwrap()) {
+        if find.is_array() && item.is_array() && is_same_array(item.as_array().unwrap(), find.as_array().unwrap(), log_changes) {
             return true;
         }
     }
@@ -1378,7 +1499,7 @@ fn same_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(null)];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(null)];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1386,7 +1507,7 @@ fn same_array_out_of_order() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(true), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(true)];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1394,7 +1515,7 @@ fn different_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(2)];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1402,7 +1523,7 @@ fn different_array_sizes() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a")];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1410,7 +1531,7 @@ fn array_with_multiple_objects_with_actual_superset() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"c":"d"})];
     let array_two = vec![json!("a"), json!(1), json!({"c":"d", "a":"b"}), json!({"c":"d"})];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1418,7 +1539,7 @@ fn array_with_multiple_objects_with_expected_superset() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b", "c":"d"}), json!({"c":"d"})];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"c":"d"})];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1426,7 +1547,7 @@ fn array_with_duplicates_out_of_order() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!({"a":"b"})];
     let array_two = vec![json!({"a":"b"}), json!("a"), json!(1), json!({"a":"b"})];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1434,7 +1555,7 @@ fn same_array_with_nested_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
-    assert_eq!(is_same_array(&array_one, &array_two), true);
+    assert_eq!(is_same_array(&array_one, &array_two, true), true);
 }
 
 #[test]
@@ -1442,7 +1563,7 @@ fn different_array_with_nested_array() {
     use serde_json::json;
     let array_one = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(1)])];
     let array_two = vec![json!("a"), json!(1), json!({"a":"b"}), json!(vec![json!("a"), json!(2)])];
-    assert_eq!(is_same_array(&array_one, &array_two), false);
+    assert_eq!(is_same_array(&array_one, &array_two, true), false);
 }
 
 #[test]
@@ -1616,6 +1737,40 @@ fn diff_without_schema_reports_missing_property() {
     let actual = json!({"name": "test"});
     let diff = get_diff_with_schema(&expected, &actual, None);
     assert_eq!(diff, vec!["enabled".to_string()]);
+}
+
+#[test]
+fn schema_redaction_masks_unevaluated_properties_and_object_expressions() {
+    let schema = serde_json::json!({"unevaluatedProperties": {"writeOnly": true}});
+    let literal = serde_json::json!({"credential": "private-canary"});
+    let redacted = serde_json::json!({"credential": SECURE_VALUE_REDACTED});
+    assert_eq!(redact_with_schema(&literal, &schema), redacted);
+    assert_eq!(redact_expression_inputs(&literal, &schema), redacted);
+    let expression = serde_json::json!("[createObject('credential', 'private-canary')]");
+    assert_eq!(redact_expression_inputs(&expression, &schema), SECURE_VALUE_REDACTED);
+}
+
+#[test]
+fn schema_redaction_masks_unevaluated_items_and_dependency_expressions() {
+    use serde_json::json;
+    for (schema, literal, expected, expression) in [
+        (
+            json!({"unevaluatedItems": {"writeOnly": true}}),
+            json!(["private-canary"]),
+            json!([SECURE_VALUE_REDACTED]),
+            "[createArray('private-canary')]",
+        ),
+        (
+            json!({"dependentSchemas": {"trigger": {"properties": {"token": {"writeOnly": true}}}}}),
+            json!({"trigger": true, "token": "private-canary"}),
+            json!({"trigger": true, "token": SECURE_VALUE_REDACTED}),
+            "[createObject('trigger', true, 'token', 'private-canary')]",
+        ),
+    ] {
+        assert_eq!(redact_with_schema(&literal, &schema), expected);
+        assert_eq!(redact_expression_inputs(&literal, &schema), expected);
+        assert_eq!(redact_expression_inputs(&json!(expression), &schema), SECURE_VALUE_REDACTED);
+    }
 }
 
 #[test]
@@ -1842,6 +1997,22 @@ fn schema_redaction_resolves_site_relative_references_in_current_origin() {
     let error = validate_json("test", &schema, &input).unwrap_err().to_string();
     assert!(error.contains("redacted"), "{error}");
     assert!(!error.contains("origin-canary"), "{error}");
+}
+
+#[test]
+fn config_diagnostics_mask_wrong_shaped_sensitive_containers() {
+    use serde_json::json;
+    let input = json!({"settings": "private-container", "public": "public-value"});
+    for keywords in [
+        json!({"type": ["object", "null"], "properties": {"token": {"writeOnly": true}}}),
+        json!({"properties": {"token": {"writeOnly": true}}}),
+        json!({"type": ["array", "null"], "items": {"writeOnly": true}}),
+        json!({"items": {"writeOnly": true}}),
+    ] {
+        let schema = json!({"properties": {"settings": keywords}});
+        let diagnostic = redact_with_schema(&input, &schema);
+        assert_eq!(diagnostic, json!({"settings": SECURE_VALUE_REDACTED, "public": "public-value"}));
+    }
 }
 
 #[test]

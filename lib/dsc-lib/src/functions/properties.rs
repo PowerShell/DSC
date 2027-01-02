@@ -30,6 +30,6 @@ impl Function for Properties {
     }
 
     fn invoke(&self, _args: &[Value], context: &Context) -> Result<Value, DscError> {
-        Ok(Value::Object(context.properties.clone().unwrap_or_default()))
+        Ok(Value::Object(context.properties().cloned().unwrap_or_default()))
     }
 }

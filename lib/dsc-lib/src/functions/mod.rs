@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use crate::DscError;
 use crate::configure::context::{Context, ProcessMode};
-use crate::functions::user_function::invoke_user_function;
+use crate::functions::user_function::{invoke_user_function, invoke_user_function_with_classified_args};
+use crate::parser::evaluate_with_redacted_diagnostics;
 use crate::schemas::dsc_repo::DscRepoSchema;
 use dsc_lib_jsonschema::transforms::idiomaticize_string_enum;
 use rust_i18n::t;
@@ -280,17 +281,32 @@ impl FunctionDispatcher {
     ///
     /// This function will return an error if the function fails to execute.
     pub fn invoke(&self, name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        self.dispatch(name, args, context, false)
+    }
+
+    pub(crate) fn invoke_from_expression(&self, name: &str, args: &[Value], context: &Context) -> Result<Value, DscError> {
+        self.dispatch(name, args, context, true)
+    }
+
+    fn dispatch(&self, name: &str, args: &[Value], context: &Context, from_expression: bool) -> Result<Value, DscError> {
         let Some(function) = self.functions.get(name) else {
             // if function name contains a period, it might be a user function
             if name.contains('.') {
-                return invoke_user_function(name, args, context);
+                return if from_expression {
+                    // The parser has already classified the expression and set its diagnostic scope.
+                    invoke_user_function_with_classified_args(name, args, context, crate::parser::input_tracing_is_redacted())
+                } else {
+                    invoke_user_function(name, args, context)
+                };
             }
             return Err(DscError::Parser(t!("functions.unknownFunction", name = name).to_string()));
         };
 
         let metadata = function.get_metadata();
         if context.process_mode.is_static_resolution() && metadata.requires_runtime {
-            return Err(DscError::Parser(t!("functions.runtimeDuringResolve", name = name).to_string()));
+            return Err(DscError::RuntimeFunctionDuringResolve {
+                message: t!("functions.runtimeDuringResolve", name = name).to_string(),
+            });
         }
 
         // check if arg number are valid
@@ -298,16 +314,16 @@ impl FunctionDispatcher {
         let max_args = metadata.max_args;
         if args.len() < min_args || args.len() > max_args {
             if max_args == 0 {
-                return Err(DscError::Parser(t!("functions.noArgsAccepted", name = name).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.noArgsAccepted", name = name).to_string()));
             }
             else if min_args == max_args {
-                return Err(DscError::Parser(t!("functions.invalidArgCount", name = name, count = min_args).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.invalidArgCount", name = name, count = min_args).to_string()));
             }
             else if max_args == usize::MAX {
-                return Err(DscError::Parser(t!("functions.minArgsRequired", name = name, count = min_args).to_string()));
+                return Err(DscError::BuiltinArgument(t!("functions.minArgsRequired", name = name, count = min_args).to_string()));
             }
 
-            return Err(DscError::Parser(t!("functions.argCountRequired", name = name, min = min_args, max = max_args).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.argCountRequired", name = name, min = min_args, max = max_args).to_string()));
         }
 
         for (index, value) in args.iter().enumerate() {
@@ -331,7 +347,13 @@ impl FunctionDispatcher {
         if accepts_lambda {
             let mut lambda_context = context.clone();
             lambda_context.process_mode.set(ProcessMode::Lambda);
-            function.invoke(args, &lambda_context)
+            let invoke = || function.invoke(args, &lambda_context);
+            // Direct calls have no enclosing statement to classify the lambda invocation.
+            if !from_expression && unclassified_arguments_are_sensitive(args, context) {
+                evaluate_with_redacted_diagnostics(invoke, || t!("parser.sensitiveExpressionFailed").to_string())
+            } else {
+                invoke()
+            }
         } else {
             function.invoke(args, context)
         }
@@ -341,19 +363,19 @@ impl FunctionDispatcher {
         let is_lambda = arg.as_str().is_some_and(|s| s.starts_with("__lambda_"));
 
         if arg.is_array() && !expected_types.contains(&FunctionArgKind::Array) {
-            return Err(DscError::Parser(t!("functions.noArrayArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noArrayArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_boolean() && !expected_types.contains(&FunctionArgKind::Boolean) {
-            return Err(DscError::Parser(t!("functions.noBooleanArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noBooleanArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if is_lambda && !expected_types.contains(&FunctionArgKind::Lambda) {
-            return Err(DscError::Parser(t!("functions.noLambdaArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noLambdaArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_null() && !expected_types.contains(&FunctionArgKind::Null) {
-            return Err(DscError::Parser(t!("functions.noNullArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noNullArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_number() && !expected_types.contains(&FunctionArgKind::Number) {
-            return Err(DscError::Parser(t!("functions.noNumberArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noNumberArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_object() && !expected_types.contains(&FunctionArgKind::Object) {
-            return Err(DscError::Parser(t!("functions.noObjectArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noObjectArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         } else if arg.is_string() && !is_lambda && !expected_types.contains(&FunctionArgKind::String) {
-            return Err(DscError::Parser(t!("functions.noStringArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
+            return Err(DscError::BuiltinArgument(t!("functions.noStringArgs", name = name, accepted_args_string = expected_types.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")).to_string()));
         }
         Ok(())
     }
@@ -377,6 +399,11 @@ impl FunctionDispatcher {
             }
         }).collect()
     }
+}
+
+fn unclassified_arguments_are_sensitive(args: &[Value], context: &Context) -> bool {
+    !args.is_empty() && (context.has_sensitive_references() || context.has_sensitive_expression_inputs()
+        || args.iter().any(crate::util::contains_secure_value))
 }
 
 impl Default for FunctionDispatcher {

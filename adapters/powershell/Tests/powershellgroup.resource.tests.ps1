@@ -322,17 +322,18 @@ Describe 'PowerShell adapter resource tests' {
         }
     }
 
-    It 'Verify validate operation shows reason on adapted resource' {
+    It 'Rejects invalid input without exposing the full adapter validator diagnostics' {
         $oldPath = $env:PATH
         try {
             $adapterPath = Join-Path $PSScriptRoot 'TestAdapter'
             $env:PATH += [System.IO.Path]::PathSeparator + $adapterPath
 
-            # Test with invalid TestCaseId that should trigger validation failure with reason
-            $r = '{"TestCaseId": 99}' | dsc resource get -r 'Test/TestCase' -f - 2>&1
+            $r = '{"TestCaseId": 99, "Input": "private-full-adapter-canary"}' |
+                dsc --trace-level trace resource get -r 'Test/TestCase' -f - 2>&1
             $LASTEXITCODE | Should -Not -Be 0
             $errorOutput = $r | Out-String
-            $errorOutput | Should -Match "TestCaseId 99 is not allowed for testing purposes"
+            $errorOutput | Should -Match 'Resource data does not match the schema; sensitive values have been redacted'
+            $errorOutput | Should -Not -Match 'TestCaseId 99 is not allowed for testing purposes|private-full-adapter-canary'
         }
         finally {
             $env:PATH = $oldPath

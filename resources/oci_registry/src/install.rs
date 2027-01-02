@@ -28,6 +28,8 @@ pub struct Request {
     pub type_name: String,
     pub version: String,
     pub registry: String,
+    #[serde(rename = "installContext")]
+    pub install_context: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,6 +115,21 @@ async fn download(
     descriptor: &Value,
     output: &mut (impl Write + Seek),
 ) -> Result<(), String> {
+    if download_if_present(http, base, reference, token, descriptor, output).await? {
+        Ok(())
+    } else {
+        Err(t!("install.integrity").to_string())
+    }
+}
+
+async fn download_if_present(
+    http: &oci::Http,
+    base: &reqwest::Url,
+    reference: &Reference,
+    token: &mut Option<Arc<str>>,
+    descriptor: &Value,
+    output: &mut (impl Write + Seek),
+) -> Result<bool, String> {
     let (blob, limit) = match descriptor["mediaType"].as_str() {
         Some(IMAGE) => (false, 8 * 1024 * 1024),
         Some("application/json") => (true, MANIFEST_LIMIT),
@@ -151,6 +168,9 @@ async fn download(
         }
         break response;
     };
+    if !blob && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
     response.read_body(async |mut response| {
         if !response.status().is_success()
             || response.content_length().is_some_and(|length| length != size) {
@@ -171,7 +191,8 @@ async fn download(
         }
         Ok(())
     }).await?;
-    output.rewind().map_err(io_error)
+    output.rewind().map_err(io_error)?;
+    Ok(true)
 }
 
 fn manifest_filename(manifest: &Value, request: &Request, advertised_adapter: &Value) -> Result<String, String> {
@@ -252,7 +273,7 @@ fn extract(zip: &mut File, directory: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
+pub(crate) fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
     if !path.starts_with(boundary) { return Err(invalid()); }
     for ancestor in path.ancestors() {
         match fs::symlink_metadata(ancestor) {
@@ -284,7 +305,7 @@ fn check_path(path: &Path, boundary: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn create_directory(path: &Path) -> Result<(), String> {
+pub(crate) fn create_directory(path: &Path) -> Result<(), String> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -346,6 +367,77 @@ async fn find_artifact(
     Ok(artifact)
 }
 
+fn cached_artifact(
+    cache: &Path, base: &reqwest::Url, token: Option<&str>, request: &Request,
+) -> Result<Option<(oci::Artifact, crate::discovery_cache::Store)>, String> {
+    let store = crate::discovery_cache::Store::open(cache, base, token)?;
+    let Some(snapshot) = store.load()?.filter(crate::discovery_cache::Snapshot::fresh) else {
+        return Ok(None);
+    };
+    let mut found = None;
+    for index in snapshot.indexes.values() {
+        let Some(candidate) = &index.candidate else { continue; };
+        if !candidate.metadata["type"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(&request.type_name))
+            || candidate.metadata["version"] != request.version {
+            continue;
+        }
+        let artifact = oci::Artifact::from_candidate(candidate, &index.digest)?;
+        if let Some(context) = &request.install_context {
+            if artifact.install_context() == *context {
+                return Ok(Some((artifact, store)));
+            }
+        } else if found.replace(artifact).is_some() {
+            return Err(t!("install.ambiguous").to_string());
+        }
+    }
+    Ok(found.map(|artifact| (artifact, store)))
+}
+
+async fn fetch_artifact(
+    http: &oci::Http, base: &reqwest::Url, token: Option<&str>, retries: u32, request: &Request, cache: &Path,
+) -> Result<(oci::Artifact, Option<Arc<str>>, Vec<u8>), String> {
+    let cached = if cache.join(crate::discovery_cache::DIRECTORY).is_dir() {
+        match cached_artifact(cache, base, token, request) {
+            Err(error) if error == crate::discovery_cache::unavailable() => {
+                eprintln!("{}", serde_json::json!({"warn": error}));
+                None
+            }
+            result => result?,
+        }
+    } else {
+        None
+    };
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    if let Some((artifact, store)) = cached {
+        let mut repository_token = oci::pull_token(http, base, &artifact.reference, token).await?.map(Arc::from);
+        if download_if_present(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await? {
+            return Ok((artifact, repository_token, bytes.into_inner()));
+        }
+        invalidate_artifact(&store, &artifact).await?;
+        if request.install_context.is_some() {
+            return Err(t!("install.integrity").to_string());
+        }
+    }
+    let artifact = if let Some(context) = &request.install_context {
+        oci::pinned_artifact(http, base, token, context, &request.type_name, &request.version).await?
+    } else {
+        find_artifact(http, base.as_str(), token, retries, request).await?
+    };
+    let mut repository_token = artifact.repository_token.clone();
+    download(http, base, &artifact.reference, &mut repository_token, &artifact.descriptor, &mut bytes).await?;
+    Ok((artifact, repository_token, bytes.into_inner()))
+}
+
+async fn invalidate_artifact(store: &crate::discovery_cache::Store, artifact: &oci::Artifact) -> Result<(), String> {
+    let _guard = store.lock(Instant::now()).await?;
+    let reference = artifact.reference.to_string();
+    if store.load()?.is_some_and(|snapshot| snapshot.candidates().any(|candidate|
+        candidate.reference == reference && candidate.descriptor == artifact.descriptor)) {
+        store.discard()?;
+    }
+    Ok(())
+}
+
 pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_deadline: Instant, request: &Request, cache: &Path) -> Result<Installed, String> {
     let (namespace, resource) = request.type_name.split_once('/').ok_or_else(invalid)?;
     if !cache.is_absolute() || !filesystem_component(namespace) || !filesystem_component(resource)
@@ -353,13 +445,9 @@ pub async fn install(location: &str, token: Option<&str>, retries: u32, retry_de
         return Err(invalid());
     }
     let http = oci::http_client(retries, retry_deadline)?;
-    let artifact = find_artifact(&http, location, token, retries, request).await?;
     let base = oci::registry_url(location)?;
-    let mut repository_token = artifact.repository_token.clone();
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    download(&http, &base, &artifact.reference, &mut repository_token,
-        &artifact.descriptor, &mut bytes).await?;
-    let document: Value = serde_json::from_slice(bytes.get_ref()).map_err(|_| invalid())?;
+    let (artifact, mut repository_token, bytes) = fetch_artifact(&http, &base, token, retries, request, cache).await?;
+    let document: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let verify_credentials = |token: Option<&str>| {
         if token.filter(|token| !token.is_empty()).is_some_and(|token|
             artifact.contains_credential(token) || oci::contains_credential(&document, token)) {
@@ -567,7 +655,153 @@ pub(crate) mod tests {
     }
 
     fn request() -> Request {
-        Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into() }
+        Request { type_name: "Test.Oci/Example".into(), version: "1.0.0".into(), registry: "test".into(), install_context: None }
+    }
+
+    #[tokio::test]
+    async fn selected_discovery_pin_survives_a_repointed_tag_but_never_substitutes() {
+        const PREFIX: &str = "/v2/dsc/resource/test.oci/manifests/";
+        let tag = format!("{PREFIX}example-1.0.0");
+        let mut routes = install_routes(test_archive("original"));
+        let old_index = routes[&tag].clone();
+        let old_digest = format!("sha256:{}", hex(&Sha256::digest(&old_index.1)));
+        let pinned_path = format!("{PREFIX}{old_digest}");
+        routes.insert(pinned_path.clone(), old_index);
+        let server = RegistryServer::new(routes, None);
+        let cache = tempfile::tempdir().unwrap();
+        let discover = |refresh| oci::discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), refresh, |_, _, error| panic!("{error}"));
+        let pin = discover(false).await.unwrap().0[0].install_context();
+        assert_eq!(pin, format!("dsc/resource/test.oci@{old_digest}"));
+        server.requests.lock().unwrap().clear();
+        assert_eq!(discover(false).await.unwrap().0[0].install_context(), pin);
+        assert!(server.requests.lock().unwrap().is_empty());
+
+        server.routes.lock().unwrap().extend(install_routes(test_archive("replacement")));
+        assert_ne!(discover(true).await.unwrap().0[0].install_context(), pin);
+        let mut request = request();
+        request.install_context = Some(pin);
+        server.requests.lock().unwrap().clear();
+        let installed = install(&server.url, None, 0, &request, cache.path()).await.unwrap();
+        assert!(installed.manifest_path.with_file_name("original").is_file());
+        assert!(!installed.manifest_path.with_file_name("replacement").exists());
+        {
+            let requests = server.requests.lock().unwrap();
+            assert!(requests.contains(&pinned_path));
+            assert!(!requests.contains(&tag));
+            assert!(!requests.iter().any(|path| path.contains("_catalog")));
+        }
+        server.requests.lock().unwrap().clear();
+        server.routes.lock().unwrap().remove(&pinned_path);
+        assert!(install(&server.url, None, 0, &request, cache.path()).await.is_err());
+        assert!(!server.requests.lock().unwrap().contains(&tag));
+    }
+
+    #[tokio::test]
+    async fn missing_pinned_child_invalidates_discovery_without_falling_back() {
+        let routes = install_routes(test_archive("original"));
+        let child = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+        let server = RegistryServer::new(routes, None);
+        let cache = tempfile::tempdir().unwrap();
+        let discover = || oci::discover_with_pins(&server.url, None, 0, Instant::now(),
+            Some(cache.path()), false, |_, _, error| panic!("{error}"));
+        let mut request = request();
+        request.install_context = Some(discover().await.unwrap().0[0].install_context());
+        server.statuses.lock().unwrap().insert(child.clone(), "404 Not Found");
+        server.requests.lock().unwrap().clear();
+
+        let error = install(&server.url, None, 0, &request, cache.path()).await.unwrap_err();
+        assert_eq!(error, t!("install.integrity").to_string());
+        assert_eq!(*server.requests.lock().unwrap(), ["/v2/".to_owned(), child]);
+        let base = oci::registry_url(&server.url).unwrap();
+        let store = crate::discovery_cache::Store::open(cache.path(), &base, None).unwrap();
+        assert!(store.load().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn invalid_discovery_pins_never_reach_blob_download() {
+        const REPOSITORY: &str = "dsc/resource/test.oci";
+        let mut routes = install_routes(test_archive("original"));
+        let index = routes[&format!("/v2/{REPOSITORY}/manifests/example-1.0.0")].clone();
+        let digest = format!("sha256:{}", hex(&Sha256::digest(&index.1)));
+        let wrong_digest = format!("sha256:{}", "0".repeat(64));
+        routes.insert(format!("/v2/{REPOSITORY}/manifests/{digest}"), index.clone());
+        routes.insert(format!("/v2/{REPOSITORY}/manifests/{wrong_digest}"), index);
+        let server = RegistryServer::new(routes, None);
+        let base = oci::registry_url(&server.url).unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let http = oci::http_client(0, Instant::now()).unwrap();
+        let pin = format!("{REPOSITORY}@{digest}");
+        let control = oci::pinned_artifact(&http, &base, None, &pin, "Test.Oci/Example", "1.0.0").await.unwrap();
+        assert_eq!(control.install_context(), pin);
+
+        for (context, name, version, request_path) in [
+            (REPOSITORY.to_owned(), "Test.Oci/Example", "1.0.0", None),
+            (format!("dsc/resource/missing@{digest}"), "Test.Oci/Example", "1.0.0",
+                Some(format!("/v2/dsc/resource/missing/manifests/{digest}"))),
+            (format!("{REPOSITORY}@{wrong_digest}"), "Test.Oci/Example", "1.0.0",
+                Some(format!("/v2/{REPOSITORY}/manifests/{wrong_digest}"))),
+            (pin.clone(), "Test.Oci/Other", "1.0.0", Some(format!("/v2/{REPOSITORY}/manifests/{digest}"))),
+            (pin.clone(), "Test.Oci/Example", "2.0.0", Some(format!("/v2/{REPOSITORY}/manifests/{digest}"))),
+        ] {
+            let request = Request {
+                type_name: name.into(), version: version.into(), install_context: Some(context), ..request()
+            };
+            server.requests.lock().unwrap().clear();
+            let error = install(&server.url, None, 0, &request, cache.path()).await.unwrap_err();
+            if request_path.as_deref().is_some_and(|path| path.contains("/missing/")) {
+                assert_eq!(error, t!("oci.transport").to_string());
+            } else {
+                assert_eq!(error, t!("oci.document").to_string());
+            }
+            let expected = request_path.map_or_else(Vec::new, |path| vec!["/v2/".to_owned(), path]);
+            assert_eq!(*server.requests.lock().unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn install_uses_discovered_child_digest_and_still_checks_registry_access() {
+        let credential = "configured-test-credential";
+        let routes = install_routes(test_archive("implementation"));
+        let child = routes.keys().find(|path| path.contains("/manifests/sha256:")).unwrap().clone();
+        let server = RegistryServer::new(routes, Some(credential));
+        let cache = tempfile::tempdir().unwrap();
+        let discovered = oci::discover_cached(&server.url, Some(credential), 0,
+            oci::retry_deadline(Instant::now(), oci::EXTENSION_TIMEOUT), Some(cache.path()), false,
+            |_, _, error| panic!("{error}")).await.unwrap();
+        assert_eq!(discovered.len(), 1);
+        server.requests.lock().unwrap().clear();
+        server.statuses.lock().unwrap().insert(child.clone(), "403 Forbidden");
+        assert!(install(&server.url, Some(credential), 0, &request(), cache.path()).await.is_err());
+        assert_eq!(*server.requests.lock().unwrap(), [child.clone()]);
+        server.statuses.lock().unwrap().insert(child.clone(), "404 Not Found");
+        server.requests.lock().unwrap().clear();
+        let store = crate::discovery_cache::Store::open(cache.path(), &oci::registry_url(&server.url).unwrap(), Some(credential)).unwrap();
+        {
+            let _lock = store.lock(Instant::now()).await.unwrap();
+            let error = install(&server.url, Some(credential), 0, &request(), cache.path()).await.unwrap_err();
+            assert_eq!(error, crate::discovery_cache::unavailable());
+            assert_eq!(*server.requests.lock().unwrap(), [child.clone()]);
+        }
+        server.requests.lock().unwrap().clear();
+        assert!(install(&server.url, Some(credential), 0, &request(), cache.path()).await.is_err());
+        {
+            let requests = server.requests.lock().unwrap();
+            assert_eq!(requests[0], child);
+            assert_eq!(requests.iter().filter(|path| path.contains("_catalog?n=100&last=")).count(), 1);
+        }
+        assert!(store.load().unwrap().is_none());
+        server.statuses.lock().unwrap().remove(&child);
+        oci::discover_cached(&server.url, Some(credential), 0,
+            oci::retry_deadline(Instant::now(), oci::EXTENSION_TIMEOUT), Some(cache.path()), false,
+            |_, _, error| panic!("{error}")).await.unwrap();
+        server.requests.lock().unwrap().clear();
+        let installed = install(&server.url, Some(credential), 0, &request(), cache.path()).await.unwrap();
+        assert!(installed.manifest_path.is_file());
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0], child);
+        assert!(requests[1..].iter().all(|path| path.contains("/blobs/sha256:")));
     }
 
     #[tokio::test]
