@@ -3,6 +3,8 @@
 
 Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
     BeforeDiscovery {
+        $arpTemplateMissing = !$IsWindows -or
+            !(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'PolicyDefinitions/AddRemovePrograms.admx'))
         $isAdmin = if ($IsWindows) {
             $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
             $principal = [Security.Principal.WindowsPrincipal]$identity
@@ -33,6 +35,13 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
             $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
             return ($out | ConvertFrom-Json).actualState
         }
+
+        function Assert-ResourceDiscovered {
+            $out = dsc resource list $resourceType --adapter $adapterType 2>$TestDrive/error.log
+            $errorLog = Get-Content -Raw $TestDrive/error.log
+            $LASTEXITCODE | Should -Be 0 -Because $errorLog
+            ($out | ConvertFrom-Json).type | Should -BeExactly $resourceType -Because $errorLog
+        }
     }
 
     It 'Lists resources corresponding to installed ADMX templates' {
@@ -46,6 +55,37 @@ Describe 'Microsoft.Adapter/GroupPolicyTemplate tests' -Skip:(!$IsWindows) {
             $_.requireAdapter | Should -BeExactly $adapterType
             $_.path | Should -Exist
         }
+    }
+
+    It 'Publishes the JSON Schema of an adapted resource without a wrapper' -Skip:$arpTemplateMissing {
+        Assert-ResourceDiscovered
+
+        $out = dsc resource schema -r $resourceType 2>$TestDrive/error.log
+
+        $LASTEXITCODE | Should -Be 0 -Because (Get-Content -Raw $TestDrive/error.log)
+        $schema = $out | ConvertFrom-Json
+        $schema.psobject.Properties.Name | Should -Not -Contain 'embedded'
+        $schema.type | Should -BeExactly 'object'
+        $schema.additionalProperties | Should -BeExactly $false
+        $schema.properties.scope.enum | Should -BeExactly 'allUsers', 'currentUser'
+        $schema.properties.NoAddPage.enum | Should -BeExactly 'enabled', 'disabled', 'notConfigured'
+    }
+
+    It 'Rejects desired state with <reason>' -Skip:$arpTemplateMissing -TestCases @(
+        @{ reason = 'an invalid policy state'; json = '{"NoAddPage":"bogus"}'; expectedError = '"bogus" is not one of' }
+        @{ reason = 'an unknown policy'; json = '{"UnknownPolicy":"enabled"}'; expectedError = "'UnknownPolicy' was unexpected" }
+        @{ reason = 'an invalid scope'; json = '{"scope":"everyone"}'; expectedError = '"everyone" is not one of' }
+    ) {
+        param($json, $expectedError)
+
+        Assert-ResourceDiscovered
+
+        $json | dsc resource get -r $resourceType -f - 2>$TestDrive/error.log | Out-Null
+
+        $LASTEXITCODE | Should -Be 2
+        $errorLog = Get-Content -Raw $TestDrive/error.log
+        $errorLog | Should -Match 'ERROR Schema: ' -Because $errorLog
+        $errorLog | Should -Match ([regex]::Escape($expectedError)) -Because $errorLog
     }
 
     It 'Gets all current user values without input' {
