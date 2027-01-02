@@ -1,0 +1,12 @@
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+# Requires an elevated session.
+# Use with: dsc config set --file gpo-powershell-set.config.dsc.yaml
+resources:
+- name: GPO PowerShell module logging
+  type: GPO.WindowsComponents/PowerShell
+  properties:
+    scope: currentUser
+    ModuleLogging:
+      state: Enabled
+      Listbox_ModuleNames:
+      - Microsoft.PowerShell.*
