@@ -131,7 +131,9 @@ The adapter maps the ADMX setting types to JSON schema types as follows:
 | `multiText`  | Array of strings                                  |
 | `text`       | `string`                                          |
 
-To see the schema for a resource, use [dsc resource schema][02]:
+The command below currently returns the generated schema under an `embedded` property rather than
+at the JSON root. The inner object describes the policy properties, but DSC doesn't enforce its
+constraints when validating resource instances. Use [dsc resource schema][02] to inspect the output:
 
 ```powershell
 dsc resource schema -r 'GPO.WindowsComponents/PowerShell'
